@@ -6,7 +6,9 @@
 #include "configuration/launcher_exclusions_generated.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -59,6 +61,7 @@ namespace {
                 right.swapchain_image_count_compatibility &&
             left.mailbox_presentation_compatibility ==
                 right.mailbox_presentation_compatibility &&
+            left.anti_lag == right.anti_lag &&
             left.scaling_method == right.scaling_method &&
             left.scaling_factor == right.scaling_factor &&
             left.scaling_supersampling == right.scaling_supersampling &&
@@ -86,6 +89,12 @@ namespace {
             left.flow_scale == right.flow_scale &&
             left.performance_mode == right.performance_mode &&
             left.pacing == right.pacing &&
+            left.overlay == right.overlay &&
+            left.overlay_style == right.overlay_style &&
+            left.overlay_bar_position == right.overlay_bar_position &&
+            left.overlay_position == right.overlay_position &&
+            left.overlay_size == right.overlay_size &&
+            left.overlay_opacity == right.overlay_opacity &&
             left.power_profiles.size() == right.power_profiles.size() &&
             std::equal(left.power_profiles.begin(), left.power_profiles.end(),
                 right.power_profiles.begin(), sameGameConf);
@@ -177,6 +186,143 @@ namespace {
         expect(ls::effectiveFlowScale(profile) == 0.7F && ls::effectivePerformanceMode(profile) &&
                 ls::effectiveScalingMethod(profile) == ls::ScalingMethod::Mako,
             "Ultra Performance also selects LSFG Performance for Lossless Scaling");
+    }
+
+    void testMakoFgResolutionFlowScale() {
+        const auto near = [](const float actual, const double expected) {
+            return std::abs(static_cast<double>(actual) - expected) < 1e-5;
+        };
+        // 1440p and smaller frames keep the selected value exactly.
+        constexpr std::array<std::pair<uint32_t, uint32_t>, 4> small{{
+            {1280, 800}, {1920, 1080}, {2560, 1440}, {1600, 2304}}};
+        for (const auto& [width, height] : small) {
+            for (const float flow : {0.25F, 0.6F, 0.8F, 1.0F})
+                expect(ls::makoFgResolutionFlowScale(flow, width, height) == flow,
+                    "Frames up to 2560×1440 pixels keep their Flow Scale");
+        }
+        // Larger frames get the motion grid the setting gives at 1440p.
+        expect(near(ls::makoFgResolutionFlowScale(0.8F, 3840, 2160), 0.8 * 2.0 / 3.0) &&
+                near(ls::makoFgResolutionFlowScale(1.0F, 3840, 2160), 2.0 / 3.0) &&
+                near(ls::makoFgResolutionFlowScale(1.0F, 7680, 4320), 1.0 / 3.0) &&
+                near(ls::makoFgResolutionFlowScale(1.0F, 3440, 1440), std::sqrt(2560.0 / 3440.0)),
+            "4K, 8K and ultrawide frames scale Flow Scale by the square root of the pixel ratio");
+        expect(ls::makoFgResolutionFlowScale(0.3F, 3840, 2160) == ls::GameConfLimits::minimumFlowScale &&
+                ls::makoFgResolutionFlowScale(0.25F, 7680, 4320) == ls::GameConfLimits::minimumFlowScale,
+            "The resolution rule never goes below the supported Flow Scale floor");
+
+        ls::GameConf profile;
+        profile.frame_generation_model = ls::FrameGenerationModel::MakoFg;
+        profile.flow_scale = 0.8F;
+        expect(near(ls::appliedFlowScale(profile, 3840, 2160), 0.8 * 2.0 / 3.0) &&
+                ls::appliedFlowScale(profile, 2560, 1440) == 0.8F,
+            "MAKO FG opens 4K contexts at the 1440p-equivalent Flow Scale");
+        profile.ultra_performance = true;
+        expect(near(ls::appliedFlowScale(profile, 3840, 2160), 0.6 * 2.0 / 3.0),
+            "The rule applies after Ultra Performance's MAKO FG Flow Scale");
+        profile.ultra_performance = false;
+        profile.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
+        expect(ls::appliedFlowScale(profile, 3840, 2160) == 0.8F,
+            "Lossless Scaling keeps the profile Flow Scale at every resolution");
+    }
+
+    void testOverlay(const std::filesystem::path& directory) {
+        const auto path = directory / "overlay.toml";
+        const ls::GameConf defaults;
+        expect(!defaults.overlay && defaults.overlay_position == ls::OverlayPosition::TopLeft &&
+                defaults.overlay_size == ls::OverlaySize::Medium && defaults.overlay_opacity == 100,
+            "The MAKO Overlay defaults off, medium and opaque, in the top-left corner");
+        writeText(path, "version = 2\n[[profile]]\nname = 'unset'\n");
+        const auto unset = ls::ConfigFile(path).profiles().front();
+        expect(unset.overlay_style == ls::OverlayStyle::Rectangle &&
+                unset.overlay_bar_position == ls::OverlayBarPosition::Top,
+            "Older profiles keep their rectangle and default to the top edge for a bar");
+        expect(!unset.overlay && unset.overlay_position == ls::OverlayPosition::TopLeft &&
+                unset.overlay_size == ls::OverlaySize::Medium && unset.overlay_opacity == 100,
+            "Profiles without overlay keys keep the overlay off, medium and opaque");
+        writeText(path, "version = 2\n[[profile]]\nname = 'saved'\noverlay = true\n"
+            "overlay_style = 'bar'\noverlay_bar_position = 'bottom'\n"
+            "overlay_position = 'top-center'\noverlay_size = 'small'\noverlay_opacity = 40\n");
+        ls::ConfigFile saved(path);
+        expect(saved.profiles().front().overlay &&
+                saved.profiles().front().overlay_position == ls::OverlayPosition::TopCenter &&
+                saved.profiles().front().overlay_size == ls::OverlaySize::Small &&
+                saved.profiles().front().overlay_opacity == 40,
+            "A saved overlay, position, size and opacity are read");
+        saved.write(path);
+        const auto rewritten = ls::ConfigFile(path).profiles().front();
+        expect(rewritten.overlay_style == ls::OverlayStyle::Bar &&
+                rewritten.overlay_bar_position == ls::OverlayBarPosition::Bottom,
+            "Style and bar edge survive a write independently of the rectangle position");
+        expect(rewritten.overlay && rewritten.overlay_position == ls::OverlayPosition::TopCenter &&
+                rewritten.overlay_size == ls::OverlaySize::Small && rewritten.overlay_opacity == 40,
+            "The overlay, its position, size and opacity survive a write");
+        saved.profiles().front().overlay_style = ls::OverlayStyle::FpsOnly;
+        saved.write(path);
+        const auto counter = ls::ConfigFile(path).profiles().front();
+        expect(counter.overlay_style == ls::OverlayStyle::FpsOnly && counter.overlay_position == rewritten.overlay_position &&
+                counter.overlay_size == rewritten.overlay_size && counter.overlay_opacity == rewritten.overlay_opacity,
+            "FPS only round-trips with the rectangle position, size and opacity");
+        for (const auto* invalid : {"overlay_position = 'centre'\n", "overlay_position = 2\n",
+                "overlay_position = 'middle'\n", "overlay_style = 'wide'\n", "overlay_style = 2\n",
+                "overlay_bar_position = 'center'\n", "overlay_bar_position = false\n",
+                "overlay = 'yes'\n", "overlay_size = 'huge'\n", "overlay_size = 1\n",
+                "overlay_opacity = 9\n", "overlay_opacity = 101\n", "overlay_opacity = 50.5\n",
+                "overlay_opacity = '50'\n"}) {
+            writeText(path, "version = 2\n[[profile]]\nname = 'invalid'\n" + std::string(invalid));
+            bool rejected = false;
+            try { const ls::ConfigFile rejectedConfig(path); } catch (const std::exception&) { rejected = true; }
+            expect(rejected, "Malformed overlay keys are rejected");
+        }
+        for (const auto opacity : {10, 100}) {
+            writeText(path, "version = 2\n[[profile]]\nname = 'edge'\noverlay_opacity = " +
+                std::to_string(opacity) + "\n");
+            expect(ls::ConfigFile(path).profiles().front().overlay_opacity == static_cast<uint32_t>(opacity),
+                "Overlay opacity accepts its 10% and 100% limits");
+        }
+        for (const auto position : {ls::OverlayPosition::TopLeft, ls::OverlayPosition::TopCenter,
+                ls::OverlayPosition::TopRight, ls::OverlayPosition::Center,
+                ls::OverlayPosition::BottomLeft, ls::OverlayPosition::BottomCenter,
+                ls::OverlayPosition::BottomRight})
+            expect(ls::overlayPositionFromName(ls::overlayPositionName(position)) == position,
+                "Overlay position names round-trip");
+        for (const auto size : {ls::OverlaySize::Small, ls::OverlaySize::Medium, ls::OverlaySize::Large})
+            expect(ls::overlaySizeFromName(ls::overlaySizeName(size)) == size,
+                "Overlay size names round-trip");
+        setenv("MAKO_ENV", "1", 1);
+        setenv("MAKO_OVERLAY", "1", 1);
+        setenv("MAKO_OVERLAY_STYLE", "bar", 1);
+        setenv("MAKO_OVERLAY_BAR_POSITION", "bottom", 1);
+        setenv("MAKO_OVERLAY_POSITION", "top-right", 1);
+        setenv("MAKO_OVERLAY_SIZE", "medium", 1);
+        setenv("MAKO_OVERLAY_OPACITY", "35", 1);
+        const auto environment = ls::WatchedConfig{}.get().profiles().front();
+        expect(environment.overlay_style == ls::OverlayStyle::Bar &&
+                environment.overlay_bar_position == ls::OverlayBarPosition::Bottom,
+            "Environment-only mode selects the horizontal bar and its edge");
+        expect(environment.overlay && environment.overlay_position == ls::OverlayPosition::TopRight &&
+                environment.overlay_size == ls::OverlaySize::Medium && environment.overlay_opacity == 35,
+            "Environment-only mode supports the overlay, its position, size and opacity");
+        for (const auto* invalid : {"5", "35%", "", "opaque"}) {
+            setenv("MAKO_OVERLAY_OPACITY", invalid, 1);
+            bool rejectedOpacity = false;
+            try { const ls::WatchedConfig invalidConfig; } catch (const std::exception&) { rejectedOpacity = true; }
+            expect(rejectedOpacity, "An invalid environment overlay opacity is rejected");
+        }
+        unsetenv("MAKO_OVERLAY_OPACITY");
+        setenv("MAKO_OVERLAY_SIZE", "giant", 1);
+        bool rejectedSize = false;
+        try { const ls::WatchedConfig invalid; } catch (const std::exception&) { rejectedSize = true; }
+        expect(rejectedSize, "An unknown environment overlay size is rejected");
+        unsetenv("MAKO_OVERLAY_SIZE");
+        setenv("MAKO_OVERLAY_POSITION", "middle", 1);
+        bool rejected = false;
+        try { const ls::WatchedConfig invalid; } catch (const std::exception&) { rejected = true; }
+        expect(rejected, "An unknown environment overlay position is rejected");
+        unsetenv("MAKO_OVERLAY_POSITION");
+        unsetenv("MAKO_OVERLAY_STYLE");
+        unsetenv("MAKO_OVERLAY_BAR_POSITION");
+        unsetenv("MAKO_OVERLAY");
+        unsetenv("MAKO_ENV");
     }
 
     void testGpuHeadroom(const std::filesystem::path& directory) {
@@ -376,6 +522,7 @@ frame_generation_provisioned = false
 scaling_enabled = true
 swapchain_image_count_compatibility = true
 mailbox_presentation_compatibility = true
+anti_lag = true
 scaling_method = "ls1"
 scaling_factor = 1.75
 scaling_supersampling = true
@@ -410,6 +557,8 @@ int main() {
                 ls::GameConfDefaults::swapchainImageCountCompatibility &&
             defaults.mailbox_presentation_compatibility ==
                 ls::GameConfDefaults::mailboxPresentationCompatibility &&
+            defaults.anti_lag == ls::GameConfDefaults::antiLag &&
+            !defaults.anti_lag &&
             defaults.scaling_method ==
                 ls::GameConfDefaults::scalingMethod &&
             defaults.scaling_factor == ls::GameConfDefaults::scalingFactor &&
@@ -479,10 +628,6 @@ int main() {
     nativeEngine.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
     nativeEngine.scaling_method = ls::ScalingMethod::Ls1;
     nativeEngine.ultra_performance = true;
-    expect(!ls::effectiveAllowFp16({.allow_fp16 = false}, nativeEngine),
-        "Ultra Performance must respect an explicit FP32 choice");
-    expect(ls::effectiveAllowFp16({.allow_fp16 = true}, nativeEngine),
-        "Ultra Performance must retain an explicit FP16 choice");
     expect(ls::effectiveScalingMethod(nativeEngine) ==
             ls::ScalingMethod::Mako,
         "Ultra Performance must select MAKO Scaler for an enabled engine");
@@ -497,7 +642,9 @@ int main() {
 
     unsetenv("MAKO_ENV");
     testFrameGenerationModel(directory);
+    testMakoFgResolutionFlowScale();
     testGpuHeadroom(directory);
+    testOverlay(directory);
     testOptionalLosslessScaling(directory);
     testPowerProfiles(directory);
 
@@ -619,6 +766,7 @@ int main() {
                 .swapchain_image_count_compatibility &&
             config.get().profiles().front()
                 .mailbox_presentation_compatibility &&
+            config.get().profiles().front().anti_lag &&
             config.get().profiles().front().scaling_method ==
                 ls::ScalingMethod::Ls1 &&
             config.get().profiles().front().scaling_factor == 1.75F &&
@@ -904,6 +1052,55 @@ scaling_sharpness = 0.5
     expect(ls::findProfile(detectionConfig, identification)->second.name == "mako",
         "Ordinary explicit launch profiles must ignore editor selection changes");
 
+    // Launchers predict the profile from the command before the game starts.
+    const ls::Identification launchEnvironment{.fallback = "mako"};
+    const std::vector<std::string> protonLaunch{
+        "/steam/reaper", "SteamLaunch", "AppId=12345", "--",
+        "/steam/Proton 11.0/proton", "waitforexitandrun",
+        "/games/Cool Game/CoolGame.exe", "-dx11",
+    };
+    auto launchProfile = ls::findLaunchProfile(
+        detectionConfig, launchEnvironment, protonLaunch);
+    expect(launchProfile && launchProfile->name == "captured",
+        "A launch command naming a captured executable must predict its profile");
+    const std::vector<std::string> windowsPathLaunch{
+        "/steam/proton", "run", "C:\\Games\\CoolGame.exe",
+    };
+    launchProfile = ls::findLaunchProfile(
+        detectionConfig, launchEnvironment, windowsPathLaunch);
+    expect(launchProfile && launchProfile->name == "captured",
+        "A Windows launch path must match like Wine's executable identity");
+    const std::vector<std::string> stubLaunch{
+        "/steam/proton", "waitforexitandrun", "/games/Cool Game/Launcher.exe",
+    };
+    launchProfile = ls::findLaunchProfile(
+        detectionConfig, launchEnvironment, stubLaunch);
+    expect(launchProfile && launchProfile->name == "mako",
+        "An unmatched launch command must keep the environment's fallback");
+    expect(!ls::findLaunchProfile(detectionConfig, ls::Identification{}, stubLaunch),
+        "An unmatched launch command without a fallback must predict no profile");
+    launchProfile = ls::findLaunchProfile(detectionConfig,
+        ls::Identification{.override = "mako"}, protonLaunch);
+    expect(launchProfile && launchProfile->name == "mako",
+        "An explicit profile must outrank a matching launch command");
+    const std::vector<std::string> excludedThenGame{
+        "/games/Cool Game/CoolGame.exe",
+        std::string("/games/") + std::string(
+            ls::detail::excludedWindowsLauncherExecutables.front()),
+    };
+    launchProfile = ls::findLaunchProfile(
+        detectionConfig, launchEnvironment, excludedThenGame);
+    expect(launchProfile && launchProfile->name == "captured",
+        "An excluded launcher argument must not hide the game's executable");
+    const std::vector<std::string> optionOnly{
+        "/steam/proton", "waitforexitandrun", "/games/Launcher.exe",
+        "--profile=CoolGame.exe",
+    };
+    launchProfile = ls::findLaunchProfile(
+        detectionConfig, launchEnvironment, optionOnly);
+    expect(launchProfile && launchProfile->name == "mako",
+        "A launch option must not match a profile as an executable");
+
     const auto selectionPath = directory / "selection-following.toml";
     detectionConfig.current_profile = "mako";
     detectionConfig.write(selectionPath);
@@ -996,6 +1193,43 @@ scaling_sharpness = 0.5
         expect(childProfile && childProfile->second.name == "mako",
             "Launcher directories, partial names, and inherited thread names must not block a game");
     }
+
+    // A Wine game can rename its main thread, and so its process, to a name
+    // that other games share. Only Wine's executable-derived name matches.
+    ls::ConfigFile threadNameConfig;
+    threadNameConfig.profiles() = {
+        ls::GameConf{.name = "mako"},
+        ls::GameConf{.name = "other-game", .active_in = {"Main", "Other.exe"}},
+        ls::GameConf{.name = "truncated", .active_in = {"AssassinsCreedI"}},
+    };
+    ls::Identification renamedWineProcess{
+        .fallback = "mako",
+        .executable = "/proton/files/bin/wine64-preloader",
+        .wine_executable = "/games/Ryse/Bin64/Ryse.exe",
+        .process_name = "Main",
+    };
+    auto threadNameProfile = ls::findProfile(threadNameConfig, renamedWineProcess);
+    expect(threadNameProfile &&
+            threadNameProfile->first == ls::IdentType::FALLBACK &&
+            threadNameProfile->second.name == "mako",
+        "A renamed Wine main thread must not select another game's profile");
+    renamedWineProcess.wine_executable = "Z:\\games\\AC2\\AssassinsCreedIIGame.exe";
+    renamedWineProcess.process_name = "AssassinsCreedI";
+    threadNameProfile = ls::findProfile(threadNameConfig, renamedWineProcess);
+    expect(threadNameProfile &&
+            threadNameProfile->first == ls::IdentType::PROCESS_NAME &&
+            threadNameProfile->second.name == "truncated",
+        "Wine's shortened executable name must still match a captured process");
+    const ls::Identification renamedNativeProcess{
+        .fallback = "mako",
+        .executable = "/games/native/game-binary",
+        .process_name = "Main",
+    };
+    threadNameProfile = ls::findProfile(threadNameConfig, renamedNativeProcess);
+    expect(threadNameProfile &&
+            threadNameProfile->first == ls::IdentType::PROCESS_NAME &&
+            threadNameProfile->second.name == "other-game",
+        "A native process without a Windows executable must keep its process name");
 
     setenv("MAKO_ENV", "1", 1);
     setenv("MAKO_ADAPTIVE", "0", 1);

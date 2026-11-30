@@ -37,7 +37,11 @@ namespace mako::ui {
     class Backend : public QObject {
         Q_OBJECT
 
+        Q_PROPERTY(bool support_expanded READ supportExpanded WRITE setSupportExpanded NOTIFY supportExpandedChanged)
+
+        // Rows show MAKO Decky's friendly names; profile_name is the TOML name.
         Q_PROPERTY(QStringListModel* profiles READ calculateProfileListModel NOTIFY refreshUI)
+        Q_PROPERTY(QString profile_name READ getProfileName NOTIFY refreshUI)
         Q_PROPERTY(bool separate_power_modes READ getSeparatePowerModes WRITE separatePowerModesUpdated NOTIFY refreshUI)
         Q_PROPERTY(int power_mode READ getPowerMode WRITE powerModeSelected NOTIFY refreshUI)
         Q_PROPERTY(int profile_index READ getProfileIndex WRITE profileSelected NOTIFY refreshUI)
@@ -58,9 +62,17 @@ namespace mako::ui {
         Q_PROPERTY(bool lossless_scaling_fallback READ losslessScalingFallback NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_unavailable READ isLsfgUnavailable NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_unavailable READ isLs1Unavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_incompatible READ isLsfgIncompatible NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_incompatible READ isLs1Incompatible NOTIFY refreshUI)
         Q_PROPERTY(bool model_inspection_unavailable READ isModelInspectionUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
+        Q_PROPERTY(int mako_fg_shader_completed_steps READ makoFgShaderCompletedSteps NOTIFY makoFgShaderStatusChanged)
+        Q_PROPERTY(int mako_fg_shader_total_steps READ makoFgShaderTotalSteps NOTIFY makoFgShaderStatusChanged)
+        Q_PROPERTY(QString mako_fg_shader_error READ makoFgShaderError NOTIFY makoFgShaderStatusChanged)
+        Q_PROPERTY(bool mako_fg_shader_requested READ makoFgShaderRequested NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(bool allow_fp16 READ getAllowFP16 WRITE allowFP16Updated NOTIFY refreshUI)
         Q_PROPERTY(bool enable_zink READ getEnableZink WRITE enableZinkUpdated NOTIFY refreshUI)
+        Q_PROPERTY(bool zink_gamescope_composition READ getZinkGamescopeComposition WRITE zinkGamescopeCompositionUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool disable_steam_overlay READ getDisableSteamOverlay WRITE disableSteamOverlayUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool enable_hdr READ getEnableHdr WRITE enableHdrUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool force_alsa_audio READ getForceAlsaAudio WRITE forceAlsaAudioUpdated NOTIFY refreshUI)
@@ -96,6 +108,13 @@ namespace mako::ui {
         Q_PROPERTY(bool scaling_enabled READ getScalingEnabled WRITE scalingEnabledUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool swapchain_image_count_compatibility READ getSwapchainImageCountCompatibility WRITE swapchainImageCountCompatibilityUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool mailbox_presentation_compatibility READ getMailboxPresentationCompatibility WRITE mailboxPresentationCompatibilityUpdated NOTIFY refreshUI)
+        Q_PROPERTY(bool anti_lag READ getAntiLag WRITE antiLagUpdated NOTIFY refreshUI)
+        Q_PROPERTY(bool overlay READ getOverlay WRITE overlayUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString overlay_style READ getOverlayStyle WRITE overlayStyleUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString overlay_bar_position READ getOverlayBarPosition WRITE overlayBarPositionUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString overlay_position READ getOverlayPosition WRITE overlayPositionUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString overlay_size READ getOverlaySize WRITE overlaySizeUpdated NOTIFY refreshUI)
+        Q_PROPERTY(uint overlay_opacity READ getOverlayOpacity WRITE overlayOpacityUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString scaling_method READ getScalingMethod WRITE scalingMethodUpdated NOTIFY refreshUI)
         Q_PROPERTY(float scaling_factor READ getScalingFactor WRITE scalingFactorUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_supersampling READ getScalingSupersampling WRITE scalingSupersamplingUpdated NOTIFY refreshUI)
@@ -133,6 +152,8 @@ namespace mako::ui {
         Q_PROPERTY(uint frame_generation_refresh_threshold_preset READ getFrameGenerationRefreshThresholdPreset CONSTANT)
         Q_PROPERTY(uint minimum_base_fps_cap READ getMinimumBaseFPSCap CONSTANT)
         Q_PROPERTY(uint maximum_base_fps_cap READ getMaximumBaseFPSCap CONSTANT)
+        Q_PROPERTY(uint minimum_overlay_opacity READ getMinimumOverlayOpacity CONSTANT)
+        Q_PROPERTY(uint maximum_overlay_opacity READ getMaximumOverlayOpacity CONSTANT)
         Q_PROPERTY(uint minimum_target_fps READ getMinimumTargetFPS CONSTANT)
         Q_PROPERTY(uint maximum_target_fps READ getMaximumTargetFPS CONSTANT)
         Q_PROPERTY(uint minimum_adaptive_max_multiplier READ getMinimumAdaptiveMaxMultiplier CONSTANT)
@@ -150,6 +171,8 @@ namespace mako::ui {
                          QString remotePlayHelper = {}, QString shaderHelper = {}, QString launcherHelper = {});
         ~Backend() override;
 
+        [[nodiscard]] bool supportExpanded() const;
+        void setSupportExpanded(bool expanded);
         [[nodiscard]] QVariantList getRunningGames() const;
         [[nodiscard]] bool isScanningGames() const { return m_scanning_games; }
         [[nodiscard]] bool captureFailed() const { return m_capture_failed; }
@@ -174,10 +197,25 @@ namespace mako::ui {
         Q_INVOKABLE bool deleteSelectedCustomShaders();
         Q_INVOKABLE void refreshLosslessScaling();
         [[nodiscard]] bool isLosslessScalingMissing() const { return m_lossless_scaling_missing; }
-        [[nodiscard]] bool losslessScalingFallback() const { return m_lossless_scaling_fallback; }
+        [[nodiscard]] bool losslessScalingFallback() const;
         [[nodiscard]] bool isLsfgUnavailable() const;
         [[nodiscard]] bool isLs1Unavailable() const;
+        [[nodiscard]] bool isLsfgIncompatible() const;
+        [[nodiscard]] bool isLs1Incompatible() const;
         [[nodiscard]] bool isModelInspectionUnavailable() const;
+        /// The shared MAKO FG shader cache: not-prepared, preparing, ready, failed or unavailable.
+        [[nodiscard]] QString makoFgShaderState() const { return m_mako_fg_shader_state; }
+        [[nodiscard]] int makoFgShaderCompletedSteps() const { return m_mako_fg_shader_completed_steps; }
+        [[nodiscard]] int makoFgShaderTotalSteps() const { return m_mako_fg_shader_total_steps; }
+        /// Why the last preparation failed, from its record.
+        [[nodiscard]] QString makoFgShaderError() const { return m_mako_fg_shader_error; }
+        /// A preparation was just requested and has not reported yet.
+        [[nodiscard]] bool makoFgShaderRequested() const { return m_mako_fg_shader_requested; }
+        /// Prepare now, after a failed or interrupted preparation.
+        Q_INVOKABLE void prepareMakoFgShaders();
+        /// Compile MAKO FG's shaders in the background after a MAKO or driver update. The app starts it;
+        /// tests construct the backend without it.
+        void startMakoFgShaderPreparation();
 
         [[nodiscard]] static bool isFractionalAdaptivePresetEnabled(
                 const ls::GameConf& conf) noexcept {
@@ -264,6 +302,9 @@ namespace mako::ui {
         [[nodiscard]] bool getEnableZink() const {
             return this->m_launch.enable_zink;
         }
+        [[nodiscard]] bool getZinkGamescopeComposition() const {
+            return this->m_launch.zink_gamescope_composition;
+        }
         [[nodiscard]] bool getDisableSteamOverlay() const {
             return this->m_launch.disable_steam_overlay;
         }
@@ -316,7 +357,8 @@ namespace mako::ui {
             ).string());
         }
         [[nodiscard]] QVariantList getCustomShaderEffects() const;
-        [[nodiscard]] QString shaderProfileName() const { return isValidProfileIndex() ? QString::fromStdString(m_profiles.at(static_cast<size_t>(m_profile_index)).name) : QString(); }
+        [[nodiscard]] QString getProfileName() const { return isValidProfileIndex() ? QString::fromStdString(m_profiles.at(static_cast<size_t>(m_profile_index)).name) : QString(); }
+        [[nodiscard]] QString shaderProfileName() const { return getProfileName(); }
         [[nodiscard]] QVariantList shaderParameterEffects() const { return m_shader_parameter_effects; }
         [[nodiscard]] bool shaderParametersLoading() const { return m_shader_parameters_loading; }
         [[nodiscard]] QString shaderParameterError() const { return m_shader_parameter_error; }
@@ -394,6 +436,34 @@ namespace mako::ui {
                 ls::GameConfDefaults::mailboxPresentationCompatibility
             )
             return conf.mailbox_presentation_compatibility;
+        }
+        [[nodiscard]] bool getAntiLag() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::antiLag)
+            return conf.anti_lag;
+        }
+        [[nodiscard]] bool getOverlay() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::overlay)
+            return conf.overlay;
+        }
+        [[nodiscard]] QString getOverlayStyle() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::overlayStyleName(ls::GameConfDefaults::overlayStyle)))
+            return QString::fromUtf8(ls::overlayStyleName(conf.overlay_style));
+        }
+        [[nodiscard]] QString getOverlayBarPosition() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::overlayBarPositionName(ls::GameConfDefaults::overlayBarPosition)))
+            return QString::fromUtf8(ls::overlayBarPositionName(conf.overlay_bar_position));
+        }
+        [[nodiscard]] QString getOverlayPosition() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::overlayPositionName(ls::GameConfDefaults::overlayPosition)))
+            return QString::fromUtf8(ls::overlayPositionName(conf.overlay_position));
+        }
+        [[nodiscard]] QString getOverlaySize() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::overlaySizeName(ls::GameConfDefaults::overlaySize)))
+            return QString::fromUtf8(ls::overlaySizeName(conf.overlay_size));
+        }
+        [[nodiscard]] uint getOverlayOpacity() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::overlayOpacity)
+            return conf.overlay_opacity;
         }
         [[nodiscard]] QString getFrameGenerationModel() const {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::frameGenerationModelName(ls::GameConfDefaults::frameGenerationModel)))
@@ -564,6 +634,12 @@ namespace mako::ui {
         [[nodiscard]] uint getMinimumBaseFPSCap() const noexcept {
             return ls::GameConfLimits::minimumBaseFpsCap;
         }
+        [[nodiscard]] uint getMinimumOverlayOpacity() const noexcept {
+            return ls::GameConfLimits::minimumOverlayOpacityPercent;
+        }
+        [[nodiscard]] uint getMaximumOverlayOpacity() const noexcept {
+            return ls::GameConfLimits::maximumOverlayOpacityPercent;
+        }
         [[nodiscard]] uint getMaximumBaseFPSCap() const noexcept {
             return ls::GameConfLimits::maximumBaseFpsCap;
         }
@@ -660,6 +736,10 @@ namespace mako::ui {
             this->m_launch.enable_zink = enable_zink;
             MARK_LAUNCH_DIRTY()
         }
+        void zinkGamescopeCompositionUpdated(bool composition) {
+            this->m_launch.zink_gamescope_composition = composition;
+            MARK_LAUNCH_DIRTY()
+        }
         void disableSteamOverlayUpdated(bool disabled) {
             this->m_launch.disable_steam_overlay = disabled;
             MARK_LAUNCH_DIRTY()
@@ -739,7 +819,6 @@ namespace mako::ui {
 
         void powerModeSelected(int mode) {
             if (mode < 0 || mode > 2 || (mode > 0 && !getSeparatePowerModes())) return;
-            if (m_power_mode != mode) m_lossless_scaling_fallback = false;
             m_power_mode = mode;
             if (selectAvailableModels()) { MARK_DIRTY() }
             else emit refreshUI();
@@ -812,6 +891,55 @@ namespace mako::ui {
         void mailboxPresentationCompatibilityUpdated(bool enabled) {
             VALIDATE_AND_GET_PROFILE()
             conf.mailbox_presentation_compatibility = enabled;
+            MARK_DIRTY()
+        }
+        void antiLagUpdated(bool enabled) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.anti_lag = enabled;
+            MARK_DIRTY()
+        }
+        void overlayUpdated(bool enabled) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.overlay = enabled;
+            MARK_DIRTY()
+        }
+        void overlayStyleUpdated(const QString& value) {
+            const auto parsed = ls::overlayStyleFromName(value.toStdString());
+            if (!parsed)
+                return;
+            VALIDATE_AND_GET_PROFILE()
+            conf.overlay_style = *parsed;
+            MARK_DIRTY()
+        }
+        void overlayBarPositionUpdated(const QString& value) {
+            const auto parsed = ls::overlayBarPositionFromName(value.toStdString());
+            if (!parsed)
+                return;
+            VALIDATE_AND_GET_PROFILE()
+            conf.overlay_bar_position = *parsed;
+            MARK_DIRTY()
+        }
+        void overlayPositionUpdated(const QString& value) {
+            const auto position = ls::overlayPositionFromName(value.toStdString());
+            if (!position)
+                return;
+            VALIDATE_AND_GET_PROFILE()
+            conf.overlay_position = *position;
+            MARK_DIRTY()
+        }
+        void overlaySizeUpdated(const QString& value) {
+            const auto size = ls::overlaySizeFromName(value.toStdString());
+            if (!size)
+                return;
+            VALIDATE_AND_GET_PROFILE()
+            conf.overlay_size = *size;
+            MARK_DIRTY()
+        }
+        void overlayOpacityUpdated(uint percent) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.overlay_opacity = std::clamp<uint>(percent,
+                ls::GameConfLimits::minimumOverlayOpacityPercent,
+                ls::GameConfLimits::maximumOverlayOpacityPercent);
             MARK_DIRTY()
         }
         void makoFgModeUpdated(const QString& value) {
@@ -1041,6 +1169,10 @@ namespace mako::ui {
 
         Q_INVOKABLE bool createProfile(const QString& name);
         Q_INVOKABLE bool renameProfile(const QString& name);
+        /// Restore the selected profile's settings to the Renderer defaults,
+        /// keeping its name, process matches, Decky metadata, custom shaders
+        /// and advanced shader options.
+        Q_INVOKABLE bool resetProfile();
         Q_INVOKABLE bool deleteProfile();
 
 #undef VALIDATE_AND_GET_PROFILE
@@ -1049,9 +1181,11 @@ namespace mako::ui {
 #undef MARK_SHADER_DIRTY
 
     signals:
+        void supportExpandedChanged();
         void shaderParametersChanged();
         void refreshUI();
         void runningGamesChanged();
+        void makoFgShaderStatusChanged();
 
     private:
         std::filesystem::path m_proc_root;
@@ -1087,7 +1221,6 @@ namespace mako::ui {
 
         QStringListModel* m_profile_list_model;
         bool m_lossless_scaling_missing{false};
-        bool m_lossless_scaling_fallback{false};
         enum class ModelInspectionState { Unchecked, Checking, Available, Unavailable, Unknown };
         struct ModelInspection {
             QString key;
@@ -1107,6 +1240,17 @@ namespace mako::ui {
         void updateModelInspectionKeys();
         void inspectSelectedModels();
         bool selectAvailableModels();
+        [[nodiscard]] bool losslessFrameGenerationShown() const;
+        [[nodiscard]] bool losslessScalingShown() const;
+        QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};
+        int m_mako_fg_shader_completed_steps{0};
+        int m_mako_fg_shader_total_steps{0};
+        QString m_mako_fg_shader_error;
+        bool m_mako_fg_shader_requested{false};
+        qint64 m_mako_fg_shader_requested_until{0};
+        QTimer m_mako_fg_shader_timer{this};
+        void initializeMakoFgShaders();
+        void refreshMakoFgShaderStatus();
         int m_profile_index{-1};
 
         std::vector<QStringListModel*> m_active_in_list_models;
@@ -1144,6 +1288,9 @@ namespace mako::ui {
         void writeVkBasaltProfiles();
         void writeSelectedVkBasaltConfig() const;
         void writeProfileMetadata() const;
+        /// Profile list rows: MAKO Decky's friendly names, or TOML names,
+        /// with clashing names told apart by ls::profileListLabels.
+        [[nodiscard]] QStringList profileLabels() const;
         void renameVkBasaltProfile(
             const std::string& oldName,
             const std::string& newName

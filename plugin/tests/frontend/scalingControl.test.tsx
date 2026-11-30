@@ -177,7 +177,7 @@ describe("Scaling controls", () => {
       const { container } = render(
         <>
           <ModelWarning
-            ls1={{ compatible: false, reason: "ls1-unavailable" }}
+            ls1={{ compatible: false, reason: "dll-unavailable" }}
           />
           <ScalingControl config={saved} onConfigChange={onConfigChange} />
         </>,

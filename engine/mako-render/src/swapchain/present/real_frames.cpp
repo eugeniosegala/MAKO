@@ -201,8 +201,9 @@ VkResult Swapchain::presentDirectApplicationFrame(
 
 VkResult Swapchain::presentOriginalImage(
         const PresentInvocation& invocation,
-        const VkSemaphore waitSemaphore, const void* nextChain,
+        const void* nextChain,
         DiagnosticsClock::duration* const duration) {
+    const VkSemaphore waitSemaphore = this->presentReadyByImage.at(invocation.imageIndex).handle();
     VkSemaphore presentWaitSemaphore = waitSemaphore;
     if (this->spatialScaler &&
             this->spatialFramePipelinePlacement ==
@@ -344,6 +345,20 @@ void Swapchain::submitSourceCopy(const PresentInvocation& invocation,
     );
 }
 
+void Swapchain::finishOriginalFrameCopy(const PresentInvocation& invocation,
+        const vk::CommandBuffer& commandBuffer, const uint64_t timelineValue,
+        const VkSemaphore previousCopy) {
+    commandBuffer.begin(invocation.vk);
+    commandBuffer.end(invocation.vk);
+    commandBuffer.submit(invocation.vk,
+        std::span{&previousCopy, previousCopy != VK_NULL_HANDLE ? 1u : 0u},
+        this->syncSemaphore->handle(), timelineValue,
+        std::array{this->presentReadyByImage.at(invocation.imageIndex).handle()},
+        VK_NULL_HANDLE, 0, this->renderFence->handle()
+    );
+    this->frameState.renderFenceInFlight = true;
+}
+
 VkResult Swapchain::presentHistoryOnly(
         const PresentInvocation& invocation,
         const PresentationFramePlan& plan) {
@@ -353,25 +368,11 @@ VkResult Swapchain::presentHistoryOnly(
     };
     const uint64_t sourceTimelineValue =
         this->frameState.backendTimelineIndex - 1;
-    auto& fallbackPass = this->passes.front();
-    auto& fallbackSemaphores = this->postCopySemaphores.at(
-        this->frameState.sequenceIndex % this->postCopySemaphores.size()
-    );
-    auto& fallbackSemaphore = fallbackSemaphores.second;
-
-    auto& fallbackCommandBuffer = fallbackPass.commandBuffer;
     const auto fallbackSubmitStarted = startPresentDiagnostic();
-    fallbackCommandBuffer.begin(invocation.vk);
-    fallbackCommandBuffer.end(invocation.vk);
-    fallbackCommandBuffer.submit(invocation.vk,
-        {}, this->syncSemaphore->handle(), sourceTimelineValue,
-        std::array{fallbackSemaphore.handle()}, VK_NULL_HANDLE, 0,
-        this->renderFence->handle()
-    );
+    this->finishOriginalFrameCopy(invocation, this->passes.front().commandBuffer, sourceTimelineValue);
     phases.generatedSubmit = finishPresentDiagnostic(
         fallbackSubmitStarted
     );
-    this->frameState.renderFenceInFlight = true;
 
     const auto historyScheduleStarted = startPresentDiagnostic();
     try {
@@ -381,7 +382,7 @@ VkResult Swapchain::presentHistoryOnly(
         );
     } catch (const std::exception& error) {
         phases.schedule = finishPresentDiagnostic(historyScheduleStarted);
-        // The fallback copy is already queued and signals fallbackSemaphore.
+        // The fallback copy is already queued and signals the real image's semaphore.
         // Present the real image through it and quarantine generation instead
         // of returning an error to the application.
         std::cerr << "MAKO Renderer: temporarily bypassing frame generation after "
@@ -393,7 +394,7 @@ VkResult Swapchain::presentHistoryOnly(
             this->adaptiveScheduler->cancelHistoryWarmup();
 
         const auto fallbackResult = this->presentOriginalImage(
-            invocation, fallbackSemaphore.handle(), invocation.nextChain,
+            invocation, invocation.nextChain,
             &phases.originalPresent
         );
         if (fallbackResult != VK_SUCCESS &&
@@ -463,7 +464,7 @@ VkResult Swapchain::presentHistoryOnly(
     }
 
     const auto result = this->presentOriginalImage(
-        invocation, fallbackSemaphore.handle(), invocation.nextChain,
+        invocation, invocation.nextChain,
         &phases.originalPresent
     );
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)

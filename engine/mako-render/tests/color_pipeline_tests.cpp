@@ -93,7 +93,7 @@ int main() {
         "Gamescope-normalized packed 10-bit should be classified as HDR");
     expect(layer::spatialScalingColorSupported(gamescopeHdr10),
         "classified HDR must use the high-precision scaler");
-    expect(gamescopeHdr10.gamescopeColorSpaceRecovered,
+    expect(gamescopeHdr10.source == "gamescope-normalized",
         "Gamescope-normalized HDR10 should identify its recovered source");
 
     // Compression is allowed only across the device boundary and only when
@@ -144,7 +144,7 @@ int main() {
     );
     expect(gamescopeScrgb.encoding == backend::FrameEncoding::ScRgbLinear,
         "Gamescope-normalized float swapchains should recover scRGB semantics");
-    expect(gamescopeScrgb.gamescopeColorSpaceRecovered,
+    expect(gamescopeScrgb.source == "gamescope-normalized",
         "Gamescope-normalized scRGB should identify its recovered source");
 
     const auto gamescopeSdr8 = layer::classifySwapchainColor(
@@ -171,29 +171,37 @@ int main() {
     expect(recoveredSdr10.encoding == backend::FrameEncoding::SdrHighPrecision,
         "SDR recovery retained HDR10/PQ transport semantics");
     expect(!recoveredSdr10.hdr &&
-            !recoveredSdr10.gamescopeColorSpaceRecovered &&
+            recoveredSdr10.source == "application" &&
             !recoveredSdr10.packedHdr10Transport,
         "HDR state leaked into the recovered SDR pipeline");
 
-    for (const auto format : {
-            VK_FORMAT_A2B10G10R10_UNORM_PACK32,
-            VK_FORMAT_A2R10G10B10_UNORM_PACK32}) {
-        const auto hdr10 = layer::classifySwapchainColor(
-            format, VK_COLOR_SPACE_HDR10_ST2084_EXT
+    using layer::ZinkWaylandSdr;
+    expect(layer::nativeZinkWaylandSdrPolicy(nullptr) == ZinkWaylandSdr::AssumeSrgb &&
+            layer::nativeZinkWaylandSdrPolicy("1") == ZinkWaylandSdr::AssumeSrgb &&
+            layer::nativeZinkWaylandSdrPolicy("0") == ZinkWaylandSdr::Disabled,
+        "native Wayland Zink must work with ordinary launch options and respect an explicit opt-out");
+    constexpr ZinkWaylandSdr zinkPolicies[] = {
+        ZinkWaylandSdr::Unidentified, ZinkWaylandSdr::AssumeSrgb, ZinkWaylandSdr::Disabled
+    };
+    for (const auto zinkWaylandSdr : zinkPolicies) {
+        for (const auto format : {
+                VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+                VK_FORMAT_A2R10G10B10_UNORM_PACK32}) {
+            const auto hdr10 = layer::classifySwapchainColor(
+                format, VK_COLOR_SPACE_HDR10_ST2084_EXT, false, zinkWaylandSdr
+            );
+            expect(hdr10.generationSupported && hdr10.hdr &&
+                    hdr10.encoding == backend::FrameEncoding::Hdr10Pq,
+                "explicit HDR10 should select PQ-to-scRGB conversion");
+        }
+        const auto scrgb = layer::classifySwapchainColor(
+            VK_FORMAT_R16G16B16A16_SFLOAT,
+            VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT, false, zinkWaylandSdr
         );
-        expect(hdr10.generationSupported, "Gamescope HDR10 formats should be supported");
-        expect(hdr10.encoding == backend::FrameEncoding::Hdr10Pq,
-            "HDR10 should select PQ-to-scRGB conversion");
-        expect(hdr10.hdr, "HDR10 should be classified as HDR");
+        expect(scrgb.generationSupported && scrgb.hdr &&
+                scrgb.encoding == backend::FrameEncoding::ScRgbLinear,
+            "explicit scRGB should use the native linear HDR model path");
     }
-
-    const auto scrgb = layer::classifySwapchainColor(
-        VK_FORMAT_R16G16B16A16_SFLOAT,
-        VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT
-    );
-    expect(scrgb.generationSupported, "Gamescope scRGB should be supported");
-    expect(scrgb.encoding == backend::FrameEncoding::ScRgbLinear,
-        "scRGB should use the native linear HDR model path");
 
     const auto badScrgb = layer::classifySwapchainColor(
         VK_FORMAT_A2B10G10R10_UNORM_PACK32,
@@ -219,6 +227,51 @@ int main() {
         "unvalidated wide colour should pass through");
     expect(!layer::spatialScalingColorSupported(unsupportedWideColor),
         "unvalidated wide colour must not enter spatial scaling");
+
+    for (const auto format : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB,
+            VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB}) {
+        const auto zinkSdr = layer::classifySwapchainColor(
+            format, VK_COLOR_SPACE_PASS_THROUGH_EXT, false, ZinkWaylandSdr::AssumeSrgb
+        );
+        expect(zinkSdr.generationSupported && layer::spatialScalingColorSupported(zinkSdr) &&
+                zinkSdr.encoding == backend::FrameEncoding::Sdr8 &&
+                zinkSdr.exchangeFormat == VK_FORMAT_R8G8B8A8_UNORM &&
+                !zinkSdr.hdr && zinkSdr.source == "zink-wayland-sdr",
+            "ordinary native Wayland Zink SDR should use the existing RGBA8 pipeline");
+        const auto disabled = layer::classifySwapchainColor(
+            format, VK_COLOR_SPACE_PASS_THROUGH_EXT, false, ZinkWaylandSdr::Disabled
+        );
+        expect(!disabled.generationSupported && !layer::spatialScalingColorSupported(disabled) &&
+                disabled.source == "zink-wayland-opt-out" && disabled.name == "unclassified-pass-through",
+            "the per-game opt-out should retain real frames and explain the fallback");
+        for (const bool gamescopeHdr : {false, true}) {
+            const auto passThrough = layer::classifySwapchainColor(
+                format, VK_COLOR_SPACE_PASS_THROUGH_EXT, gamescopeHdr
+            );
+            expect(!passThrough.generationSupported && !layer::spatialScalingColorSupported(passThrough),
+                "unidentified pass-through must retain real frames");
+        }
+        expect(!layer::classifySwapchainColor(format, VK_COLOR_SPACE_PASS_THROUGH_EXT,
+                true, ZinkWaylandSdr::AssumeSrgb).generationSupported,
+            "conflicting HDR feedback must exclude the SDR override");
+        expect(!layer::classifySwapchainColor(format, VK_COLOR_SPACE_DISPLAY_P3_NONLINEAR_EXT,
+                false, ZinkWaylandSdr::AssumeSrgb).generationSupported,
+            "the SDR override must preserve explicit wide-gamut colour spaces");
+    }
+    for (const auto format : {VK_FORMAT_A2B10G10R10_UNORM_PACK32,
+            VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT}) {
+        for (const bool gamescopeHdr : {false, true}) {
+            for (const auto zinkWaylandSdr : zinkPolicies) {
+                const auto deepPassThrough = layer::classifySwapchainColor(
+                    format, VK_COLOR_SPACE_PASS_THROUGH_EXT, gamescopeHdr, zinkWaylandSdr
+                );
+                expect(!deepPassThrough.generationSupported &&
+                        !layer::spatialScalingColorSupported(deepPassThrough) &&
+                        deepPassThrough.name == "unclassified-pass-through",
+                    "deep pass-through must keep real frames for every combination of SDR and HDR hints");
+            }
+        }
+    }
 
     std::cout << "All swapchain colour-pipeline tests passed.\n";
     return 0;

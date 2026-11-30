@@ -33,6 +33,11 @@ namespace mako::backend {
     /// The returned bytes are copied only during private-resource construction.
     [[nodiscard]] std::vector<uint8_t> hdrColorConversionShader(bool linearToPq);
 
+    /// One SHA-256 digest of the MAKO FG program and model package a game would load (following MAKO_FG_HOST and
+    /// MAKO_FG_PACKAGE), the files that decide which GPU shaders the program compiles.
+    /// @throws std::exception when this build has no MAKO FG or the files cannot be read
+    [[nodiscard]] std::string makoFgInstallIdentity();
+
     class [[gnu::visibility("default")]] ContextImpl;
     class [[gnu::visibility("default")]] InstanceImpl;
 

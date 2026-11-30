@@ -14,6 +14,8 @@ extern "C" {
     void mako_test_feedback_identity(unsigned, unsigned);
     void mako_test_feedback_hdr_output(int);
     void mako_test_feedback_change_pid_on_hdr_read();
+    void mako_test_feedback_identity_missing(bool);
+    unsigned mako_test_feedback_property_lists();
 }
 namespace {
     void expect(bool value, const char* message) {
@@ -55,6 +57,60 @@ int main() {
                     "diagnostic source must distinguish disabled HDR from per-swapchain HDR");
             }
         }
+        {
+            mako_test_feedback_reset();
+            mako::layer::GamescopeHdrFeedbackReader identified({
+                .gamescopeWsiDisabled = true, .hdrExposureDisabled = true,
+            }, true);
+            expect(identified.diagnosticSample().rootGamescopeProperties.empty() &&
+                mako_test_feedback_property_lists() == 0,
+                "an identified Gamescope display must not list root properties");
+        }
+        {
+            // Without present diagnostics nothing is listed.
+            mako_test_feedback_reset();
+            mako_test_feedback_identity_missing(true);
+            mako::layer::GamescopeHdrFeedbackReader quiet({
+                .gamescopeWsiDisabled = true, .hdrExposureDisabled = true,
+            });
+            expect(!quiet.diagnosticSample().gamescopeDetected &&
+                quiet.diagnosticSample().rootGamescopeProperties.empty() &&
+                mako_test_feedback_property_lists() == 0,
+                "root properties must not be listed unless diagnostics ask for them");
+        }
+        {
+            // Game Mode with neither identity property: list the GAMESCOPE_*
+            // markers once, sorted, without non-Gamescope root properties.
+            mako_test_feedback_reset();
+            mako_test_feedback_identity_missing(true);
+            mako::layer::GamescopeHdrFeedbackReader reader({
+                .gamescopeWsiDisabled = true, .hdrExposureDisabled = true,
+            }, true);
+            auto sample = reader.diagnosticSample();
+            expect(!sample.gamescopeDetected && sample.rootGamescopeProperties ==
+                "10:GAMESCOPE_ALLOW_TEARING,GAMESCOPE_COLOR_APP_HDR_METADATA_FEEDBACK,"
+                "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK,GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK,"
+                "GAMESCOPE_FOCUSED_APP,GAMESCOPE_FOCUSED_APP_GFX,GAMESCOPE_HDR_OUTPUT_FEEDBACK,"
+                "GAMESCOPE_VRR_CAPABLE,GAMESCOPE_VRR_ENABLED,GAMESCOPE_VRR_FEEDBACK",
+                "an unidentified display must report its GAMESCOPE_* root properties");
+            expect(mako_test_feedback_hdr_reads() == 0,
+                "listing property names must not read HDR values");
+            // The unidentified display is re-sampled every second.
+            mako_test_feedback_refresh(144);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+            while (reader.diagnosticSample().refreshHz != 144 &&
+                    std::chrono::steady_clock::now() < deadline)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            expect(reader.diagnosticSample().refreshHz == 144 &&
+                mako_test_feedback_property_lists() == 1 &&
+                reader.diagnosticSample().rootGamescopeProperties == sample.rootGamescopeProperties,
+                "root properties must be listed once per process and kept in later samples");
+        }
+        expect(mako::layer::describeGamescopeRootProperties({}) == "0:(none)" &&
+            mako::layer::describeGamescopeRootProperties(
+                {"GAMESCOPE_B", "_NET_WM", "GAMESCOPE_A", "GAMESCOPE_B", "GAMESCOPE_x y"}, 1) ==
+                "2:GAMESCOPE_A,+1",
+            "root property summary must filter, sort, deduplicate and bound names");
         for (bool disabled : {false, true}) {
             mako_test_feedback_reset();
             mako::layer::GamescopeHdrFeedbackReader reader({

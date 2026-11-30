@@ -26,6 +26,11 @@ from shared_config import (
     SCALING_FACTOR_MIN,
     SCALING_METHOD_MAKO,
     SCALING_SHARPNESS_MAX,
+    DEFAULT_PROFILE_NAME,
+    OVERLAY_BAR_POSITION_VALUES,
+    OVERLAY_POSITION_VALUES,
+    OVERLAY_STYLE_VALUES,
+    OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MIN,
     TARGET_FPS_MAX,
     TARGET_FPS_MIN,
@@ -112,6 +117,55 @@ class RendererConfigContractTests(unittest.TestCase):
 
         self.assertEqual(renderer_profile_fields, decky_fields)
         self.assertEqual(renderer_written_fields, decky_fields)
+
+    def test_decky_defaults_equal_renderer_defaults(self):
+        """New and reset profiles start alike in MAKO Decky and the Qt app."""
+        configuration = REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration"
+        config = (configuration / "config.hpp").read_text(encoding="utf-8")
+        defaults = config[config.index("struct GameConfDefaults"):config.index("struct GameConfLimits")]
+
+        def value(literal: str):
+            literal = " ".join(literal.split())
+            if literal in ("true", "false"):
+                return literal == "true"
+            if literal.startswith('"'):
+                return literal.strip('"')
+            if "::" in literal:
+                # Enum names are the kebab-case of their configuration values.
+                return re.sub(r"(?<!^)(?=[A-Z])", "-", literal.split("::")[-1]).lower()
+            return float(literal.rstrip("F"))
+
+        def members(header: str, struct: str) -> dict[str, object]:
+            source = (configuration / header).read_text(encoding="utf-8")
+            start = source.index("{", source.index(f"struct {struct} {{"))
+            depth = 0
+            for end, character in enumerate(source[start:], start):
+                depth += {"{": 1, "}": -1}.get(character, 0)
+                if depth == 0:
+                    break
+            body = source[start + 1:end]
+            return {name: value(literal) for name, literal in re.findall(r"\b(\w+)\{([^{}]*)\};", body)}
+
+        renderer = {
+            re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower(): value(literal)
+            for name, literal in re.findall(r"static constexpr [\w:]+\s+(\w+)\s*=\s*([^;]+);", defaults)
+        }
+        self.assertEqual(ULTRA_PERFORMANCE_FLOW_SCALE, renderer.pop("ultra_performance_flow_scale"))
+        self.assertEqual(ULTRA_PERFORMANCE_MAKO_FG_FLOW_SCALE, renderer.pop("ultra_performance_mako_fg_flow_scale"))
+        profile_fields = {
+            name for name, definition in CONFIG_SCHEMA_DEF.items()
+            if definition["location"] in ("toml", "profile")
+        } - {"active_in", "gpu"}
+        self.assertEqual(profile_fields, set(renderer), "every profile setting needs one shared default")
+        shaders = members("vkbasalt.hpp", "VkBasaltConf")
+        self.assertFalse(shaders.pop("enabled"))
+        self.assertEqual("", CONFIG_SCHEMA_DEF["external_vulkan_layer"]["default"])
+        renderer.update({"vkbasalt_" + name: setting for name, setting in shaders.items()})
+        renderer.update(members("launch.hpp", "LaunchConf"))
+        renderer["allow_fp16"] = members("config.hpp", "GlobalConf")["allow_fp16"]
+        for name, setting in renderer.items():
+            with self.subTest(setting=name):
+                self.assertEqual(CONFIG_SCHEMA_DEF[name]["default"], setting)
 
     def test_decky_ranges_and_defaults_fit_renderer_acceptance(self):
         source = (
@@ -277,6 +331,65 @@ class RendererConfigContractTests(unittest.TestCase):
             renderer_presets,
         )
 
+    def test_overlay_identifiers_match_renderer(self):
+        config = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()
+        for field, parser, values in (
+            ("overlay_style", "overlayStyleFromName", OVERLAY_STYLE_VALUES),
+            ("overlay_bar_position", "overlayBarPositionFromName", OVERLAY_BAR_POSITION_VALUES),
+        ):
+            body = re.search(rf"{parser}\([^{{]+{{(.*?)return std::nullopt;", config, flags=re.DOTALL)
+            self.assertIsNotNone(body)
+            self.assertEqual(tuple(re.findall(r'value == "([a-z-]+)"', body[1])), values)
+            self.assertEqual(CONFIG_SCHEMA_DEF[field]["default"], values[0])
+        names = re.search(r"overlayPositionName\(.*?\{(.*?)\n        \}", config, flags=re.DOTALL)
+        self.assertIsNotNone(names)
+        self.assertEqual(tuple(re.findall(r'return "([a-z-]+)";', names[1])), OVERLAY_POSITION_VALUES)
+        self.assertEqual(CONFIG_SCHEMA_DEF["overlay"]["default"], False)
+        self.assertEqual(CONFIG_SCHEMA_DEF["overlay_position"]["default"], OVERLAY_POSITION_VALUES[0])
+        sizes = re.search(r"overlaySizeName\(.*?\{(.*?)\n        \}", config, flags=re.DOTALL)
+        self.assertIsNotNone(sizes)
+        self.assertEqual(tuple(re.findall(r'return "([a-z]+)";', sizes[1])), OVERLAY_SIZE_VALUES)
+        self.assertEqual(CONFIG_SCHEMA_DEF["overlay_size"]["default"], "medium")
+        self.assertIn("OverlaySize overlaySize = OverlaySize::Medium;", config)
+
+    def test_renderer_reads_decky_profile_display_names(self):
+        # The MAKO Overlay and Qt list read Decky's friendly profile names
+        # from the metadata sidecar beside conf.toml; Decky owns the file.
+        from py_modules.mako_plugin.constants import PROFILE_METADATA_FILENAME
+        from py_modules.mako_plugin.profile_storage import ProfileMetadataEntry
+
+        header = (
+            REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/profile_metadata.hpp"
+        ).read_text()
+        self.assertIn(f'profileMetadataFileName = "{PROFILE_METADATA_FILENAME}"', header)
+        configuration = (REPOSITORY_ROOT / "plugin/py_modules/mako_plugin/configuration.py").read_text()
+        version = re.search(r"_PROFILE_METADATA_VERSION = (\d+)", configuration)
+        self.assertIsNotNone(version)
+        self.assertIn(f"profileMetadataVersion = {version[1]};", header)
+        self.assertIn(f'defaultProfileName = "{DEFAULT_PROFILE_NAME}"', header)
+        self.assertIn('defaultProfileLabel = "Default"', header)
+        self.assertIn("display_name", ProfileMetadataEntry.__annotations__)
+        reader = (REPOSITORY_ROOT / "engine/mako-common/src/configuration/profile_metadata.cpp").read_text()
+        self.assertIn('*key == "display_name"', reader)
+        qt = (REPOSITORY_ROOT / "engine/mako-ui/src/backend.cpp").read_text()
+        self.assertIn("ls::profileMetadataFileName", qt)
+        self.assertIn('QStringLiteral("display_name")', qt)
+        present = (REPOSITORY_ROOT / "engine/mako-render/src/swapchain/present.cpp").read_text()
+        self.assertIn("ls::profileMetadataFileName", present)
+
+    def test_overlay_shader_names_match_decky_labels(self):
+        source = (REPOSITORY_ROOT / "engine/mako-common/src/configuration/vkbasalt.cpp").read_text()
+        block = re.search(r"SHADER_LABELS\{(.*?)\n\};", source, flags=re.DOTALL)
+        self.assertIsNotNone(block)
+        renderer = dict(re.findall(r'\{"([a-z0-9_]+)", "([^"]+)"\}', block[1]))
+        template = json.loads((REPOSITORY_ROOT / "plugin/defaults/i18n/template.json").read_text(encoding="utf-8"))
+        decky = {
+            key.removeprefix("CONFIG_VKBASALT_SHADER_").lower(): value
+            for key, value in template.items()
+            if key.startswith("CONFIG_VKBASALT_SHADER_") and not key.endswith("_DESC")
+        }
+        self.assertEqual(renderer, decky)
+
     def test_config_format_version_matches_renderer(self):
         source = (
             REPOSITORY_ROOT
@@ -313,6 +426,13 @@ class RendererConfigContractTests(unittest.TestCase):
             ("dynamic_cadence_recovery", "bool"),
             ("dynamic_cadence_probe_interval_seconds", "double"),
             ("ultra_performance", "bool"),
+            ("overlay", "bool"),
+            ("overlay_style", "QString"),
+            ("overlay_bar_position", "QString"),
+            ("overlay_position", "QString"),
+            ("overlay_size", "QString"),
+            ("anti_lag", "bool"),
+            ("overlay_opacity", "uint"),
         ):
             with self.subTest(field=field):
                 self.assertIn(f"backend.{field}", ui_source)
@@ -322,6 +442,46 @@ class RendererConfigContractTests(unittest.TestCase):
 
         self.assertNotIn("backend.pacing_mode", ui_source)
         self.assertNotIn("Q_PROPERTY(int pacing_mode", backend_source)
+
+    def test_launchers_apply_the_same_profile_anti_lag(self):
+        # MAKO Decky's wrapper and standalone mako-launch are deployed
+        # independently, so each declares the values; they must agree and
+        # both read the shared profile through the Renderer's own matcher.
+        from py_modules.mako_plugin import wrapper_generation
+        from py_modules.mako_plugin.constants import ANTI_LAG_MARKER_ENV
+
+        launcher = (
+            REPOSITORY_ROOT / "engine/scripts/mako-launch"
+        ).read_text(encoding="utf-8")
+        context = type("Context", (), {"renderer_bin_dir": Path("/renderer/bin")})()
+        wrapper_lines = wrapper_generation.anti_lag_lines(context)
+        tool = "/renderer/bin/mako-cli"
+        self.assertIn(f"if [ -x {tool} ]; then", wrapper_lines)
+        self.assertIn(
+            f'    mako_launch_profile_settings="$({tool} launch-profile -- "$@" 2>/dev/null)" ||',
+            wrapper_lines,
+        )
+        self.assertIn(
+            'mako_launch_profile_settings="$("$mako_launch_profile_tool" '
+            'launch-profile -- "$@" 2>/dev/null)" ||',
+            launcher,
+        )
+        launcher_lines = [line.strip() for line in launcher.splitlines()]
+        for line in wrapper_lines:
+            if line.startswith("if [[") or line.startswith("    export "):
+                with self.subTest(line=line):
+                    self.assertIn(line.strip(), launcher_lines)
+        # The Renderer CLI prints the key both launchers look for, and the
+        # Renderer reads the same marker for the MAKO Overlay.
+        cli = (
+            REPOSITORY_ROOT / "engine/mako-cli/src/tools/launch_profile.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"anti_lag="', cli)
+        self.assertIn("anti_lag=1", "\n".join(wrapper_lines))
+        renderer = (
+            REPOSITORY_ROOT / "engine/mako-render/src/anti_lag.hpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn(f'antiLagEnv = "{ANTI_LAG_MARKER_ENV}"', renderer)
 
     def test_renderer_ui_exposes_safe_standalone_launch_controls(self):
         ui_source = (
@@ -333,6 +493,7 @@ class RendererConfigContractTests(unittest.TestCase):
 
         for field in (
             "enable_zink",
+            "zink_gamescope_composition",
             "force_alsa_audio",
             "enable_vkbasalt",
             "enable_mangohud",

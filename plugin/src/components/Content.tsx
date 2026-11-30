@@ -33,7 +33,6 @@ import { RemotePlaySection } from "./RemotePlaySection";
 import { ConfigurationSection } from "./ConfigurationSection";
 import { useModelStatus } from "../hooks/useModelStatus";
 import { useModelFallback } from "../hooks/useModelFallback";
-import { effectiveScalingMethod } from "../config/ultraPerformancePreset";
 import { ProfileManagement } from "./ProfileManagement";
 import { UsageInstructions } from "./UsageInstructions";
 import { FgmodClipboardButton } from "./FgmodClipboardButton";
@@ -137,9 +136,9 @@ export function Content() {
   const scalingRuntimeState = useRuntimeScalingStatus(
     editingProfile,
     Boolean(isInstalled && (mainRunningApp || remotePlayRunning)),
+    mainRunningApp ? String(mainRunningApp.appid) : "",
   );
-  // Live status shows the remembered reading only until the first poll, and
-  // only for display: model fallbacks use live readings alone.
+  // Live Status shows the remembered reading until the first poll completes.
   const initialRuntimeState = useRef(scalingRuntimeState);
   const [runtimeLive, setRuntimeLive] = useState(false);
   useEffect(() => {
@@ -154,7 +153,15 @@ export function Content() {
     useState<ProfilesSnapshot | null>();
   const [remotePlayStatus, setRemotePlayStatus] =
     useState<RemotePlayResult | null>();
-  const modelStatus = useModelStatus(config, isInstalled);
+  const canCheckModels =
+    isInstalled &&
+    installationVerified &&
+    !isConfigLoading &&
+    configProfile === editingProfile;
+  const modelStatus = useModelStatus(config, canCheckModels, [
+    editingProfile,
+    powerMode,
+  ]);
   const {
     saveConfigChanges: handleConfigChanges,
     saveConfigField: handleConfigChange,
@@ -175,15 +182,10 @@ export function Content() {
     config,
     profileName: editingProfile,
     powerMode,
-    enabled: isInstalled && installationVerified && !isConfigLoading,
+    enabled: canCheckModels,
     dllMissing,
     dllDetected,
     ...modelStatus,
-    ls1RuntimeFallback:
-      scalingRuntimeState.requestedMethod === effectiveScalingMethod(config) &&
-      scalingRuntimeState.scalingActive &&
-      scalingRuntimeState.activeMethod === "mako" &&
-      Boolean(scalingRuntimeState.fallbackReason),
     saveConfigChanges: handleConfigChanges,
   });
 
@@ -352,17 +354,6 @@ export function Content() {
     showModal(<FlatpaksModal />);
   };
 
-  const hasDevelopmentNotice = Boolean(localDevelopmentBuildInfo);
-  const hasRunningAppNotice = Boolean(
-    isInstalled && (mainRunningApp || remotePlayRunning),
-  );
-  const hasEngineUpdateNotice = Boolean(isInstalled && engineUpdateRequired);
-  const hasTopNotice =
-    isInstalled ||
-    hasDevelopmentNotice ||
-    hasRunningAppNotice ||
-    hasEngineUpdateNotice;
-
   return (
     <InfoVisibility>
       <MakoButtonTheme />
@@ -370,12 +361,10 @@ export function Content() {
         <MakoReleaseIdentity
           version={currentRelease.version}
           codename={currentRelease.codename}
-          bottomMargin={hasTopNotice ? "8px" : "2px"}
         />
         <ContentNotices
           developmentBuildInfo={localDevelopmentBuildInfo}
           mainRunningApp={isInstalled ? mainRunningApp : undefined}
-          showWelcome={isInstalled}
           engineUpdateRequired={isInstalled && engineUpdateRequired}
           installedEngineVersion={installedEngineVersion}
           expectedEngineVersion={expectedEngineVersion}
@@ -384,13 +373,11 @@ export function Content() {
           isUninstalling={isUninstalling}
           installationVerified={installationVerified}
           onInstall={onInstall}
-          modelStatus={{
-            ...availableModelStatus,
-          }}
         />
         {!isInstalled && (
           <>
             <InstallationButton
+              topMargin="8px"
               isInstalled={isInstalled}
               isInstalling={isInstalling}
               isInstallCompletionVisible={isInstallCompletionVisible}
@@ -405,6 +392,7 @@ export function Content() {
               dllDetected={dllDetected}
               isInstalled={isInstalled}
               installationStatus={installationStatus}
+              engineUpdateRequired={isInstalled && engineUpdateRequired}
               topMargin="16px"
             />
           </>
@@ -428,6 +416,10 @@ export function Content() {
               selectEditingProfile(profileName);
               await loadEditorConfig(profileName);
             }}
+            onProfileReset={async (profileName) => {
+              if (getEditingProfile() === profileName)
+                await loadEditorConfig(profileName);
+            }}
           />
         )}
 
@@ -445,8 +437,12 @@ export function Content() {
             {(mainRunningApp || remotePlayRunning) && (
               <RuntimeStatusCard
                 runtimeState={shownRuntimeState}
+                profileDetails={loadedProfiles?.details}
+                // The editor's settings describe the session only when it
+                // runs this profile.
                 activeConfig={
                   !isConfigLoadingShown &&
+                  !shownRuntimeState.runningProfileName &&
                   (!separatePowerModes ||
                     powerMode === (currentPowerSource ?? powerSource))
                     ? config
@@ -462,6 +458,7 @@ export function Content() {
             <div hidden={isConfigLoadingShown}>
               <FeatureSettings
                 config={config}
+                modelWarning={availableModelStatus.warning}
                 losslessFrameGenerationAvailable={
                   dllDetected && availableModelStatus.lsfg?.compatible !== false
                 }
@@ -483,7 +480,7 @@ export function Content() {
           </>
         )}
 
-        <UsageInstructions />
+        <UsageInstructions rendererInstalled={isInstalled} />
 
         {isInstalled && <FgmodClipboardButton />}
 
@@ -551,6 +548,7 @@ export function Content() {
               dllDetected={dllDetected}
               isInstalled={isInstalled}
               installationStatus={installationStatus}
+              engineUpdateRequired={isInstalled && engineUpdateRequired}
               topMargin="16px"
             />
 

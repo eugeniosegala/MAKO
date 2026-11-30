@@ -3,8 +3,6 @@ import type {
   ConfigResult,
   ConfigUpdateResult,
   DllDetectionResult,
-  DllStatsResult,
-  FileContentResult,
   FlatpakAppInfo,
   FlatpakExtensionStatus,
   FlatpakOperationResult,
@@ -46,13 +44,6 @@ const nullableResponseFixtures = {
     message: "",
     error: null,
   } satisfies DllDetectionResult,
-  dllStats: {
-    success: false,
-    dll_path: null,
-    dll_sha256: null,
-    dll_source: null,
-    error: null,
-  } satisfies DllStatsResult,
   config: {
     success: false,
     config: null,
@@ -68,11 +59,6 @@ const nullableResponseFixtures = {
     message: "",
     error: null,
   } satisfies ConfigUpdateResult,
-  fileContent: {
-    success: false,
-    content: null,
-    error: null,
-  } satisfies FileContentResult,
   flatpakStatus: {
     success: true,
     message: "",

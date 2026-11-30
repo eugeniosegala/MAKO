@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <locale>
 #include <sstream>
 #include <string_view>
 
@@ -16,18 +17,49 @@
 #include <link.h>
 
 namespace mako::layer::present_diagnostics {
-SteamOverlayLibraries steamOverlayLibraries() {
-    SteamOverlayLibraries libraries;
+namespace {
+// One write per record: the runtime health monitor and other threads also
+// write to the unbuffered std::cerr, and a record streamed field by field
+// could be cut by theirs, leaving neither machine-filterable.
+class RecordLine {
+public:
+    RecordLine() { this->stream.imbue(std::locale::classic()); }
+    ~RecordLine() { std::cerr << this->stream.str(); }
+    RecordLine(const RecordLine&) = delete;
+    RecordLine& operator=(const RecordLine&) = delete;
+    template<typename T> RecordLine& operator<<(const T& value) {
+        this->stream << value;
+        return *this;
+    }
+private:
+    std::ostringstream stream;
+};
+
+// Visit the file name of every shared object currently mapped in the process.
+template<typename Visit> void forEachLoadedLibrary(Visit visit) {
     dl_iterate_phdr([](dl_phdr_info* info, size_t, void* state) {
-        auto& loaded = *static_cast<SteamOverlayLibraries*>(state);
         std::string_view name{info->dlpi_name ? info->dlpi_name : ""};
         const auto slash = name.find_last_of('/');
         if (slash != std::string_view::npos) name.remove_prefix(slash + 1);
-        loaded.hookLoaded |= name == "gameoverlayrenderer.so";
-        loaded.vulkanLoaded |= name == "steamoverlayvulkanlayer.so";
+        (*static_cast<Visit*>(state))(name);
         return 0;
-    }, &libraries);
+    }, &visit);
+}
+}
+
+SteamOverlayLibraries steamOverlayLibraries() {
+    SteamOverlayLibraries libraries;
+    forEachLoadedLibrary([&](const std::string_view name) {
+        libraries.hookLoaded |= name == "gameoverlayrenderer.so";
+        libraries.vulkanLoaded |= name == "steamoverlayvulkanlayer.so";
+    });
     return libraries;
+}
+
+bool sharedLibraryLoaded(const std::string_view fileName) {
+    bool loaded = false;
+    forEachLoadedLibrary([&](const std::string_view name) { loaded |= name == fileName; });
+    return loaded;
 }
 
 void recordPresentPhaseTiming(const uint64_t context, const size_t frame,
@@ -255,11 +287,12 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=adaptive-stabilization"
-                  << " context=" << activeContextId
-                  << " reason=" << reason
-                  << " duration_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=adaptive-stabilization"
+               << " context=" << activeContextId
+               << " reason=" << reason
+               << " duration_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          duration
                      ).count()
                   << '\n';
@@ -270,11 +303,12 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=adaptive-ramp"
-                  << " context=" << activeContextId
-                  << " previous_generated_limit=" << previousLimit
-                  << " generated_limit=" << newLimit
-                  << " base_fps=" << baseFps << '\n';
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=adaptive-ramp"
+               << " context=" << activeContextId
+               << " previous_generated_limit=" << previousLimit
+               << " generated_limit=" << newLimit
+               << " base_fps=" << baseFps << '\n';
     }
 
     void logAdaptiveRampResult(const bool accepted,
@@ -285,18 +319,19 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << (accepted ? "adaptive-ramp-accepted" : "adaptive-load-shed")
-                  << " context=" << activeContextId
-                  << " previous_generated_limit=" << previousLimit
-                  << " tested_generated_limit=" << testedLimit
-                  << " previous_base_fps=" << previousBaseFps
-                  << " current_base_fps=" << currentBaseFps
-                  << " previous_output_fps=" << previousOutputFps
-                  << " current_output_fps=" << currentOutputFps;
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << (accepted ? "adaptive-ramp-accepted" : "adaptive-load-shed")
+               << " context=" << activeContextId
+               << " previous_generated_limit=" << previousLimit
+               << " tested_generated_limit=" << testedLimit
+               << " previous_base_fps=" << previousBaseFps
+               << " current_base_fps=" << currentBaseFps
+               << " previous_output_fps=" << previousOutputFps
+               << " current_output_fps=" << currentOutputFps;
         if (!reason.empty())
-            std::cerr << " reason=" << reason;
-        std::cerr << '\n';
+            record << " reason=" << reason;
+        record << '\n';
     }
 
     void logAdaptiveProbeAborted(const std::string_view reason,
@@ -304,10 +339,11 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=adaptive-probe-aborted"
-                  << " context=" << activeContextId
-                  << " reason=" << reason
-                  << " tested_generated_limit=" << testedLimit << '\n';
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=adaptive-probe-aborted"
+               << " context=" << activeContextId
+               << " reason=" << reason
+               << " tested_generated_limit=" << testedLimit << '\n';
     }
 
     void logAdaptiveRearm(const std::string_view operation,
@@ -318,13 +354,14 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=" << operation
-                  << " context=" << activeContextId
-                  << " reason=" << reason
-                  << " consecutive_failures=" << failures;
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=" << operation
+               << " context=" << activeContextId
+               << " reason=" << reason
+               << " consecutive_failures=" << failures;
         if (operation == "adaptive-rearm-scheduled") {
-            std::cerr << " cooldown_ms="
-                      << std::chrono::duration_cast<std::chrono::milliseconds>(
+            record << " cooldown_ms="
+                   << std::chrono::duration_cast<std::chrono::milliseconds>(
                              cooldown
                          ).count()
                       << " stable_required_ms="
@@ -334,13 +371,13 @@ namespace {
                       << " fallback_generated_limit=" << fallbackLimit
                       << " baseline_base_fps=" << baselineBaseFps;
         } else {
-            std::cerr << " fallback_generated_limit=" << fallbackLimit
-                      << " baseline_base_fps=" << baselineBaseFps
-                      << " current_base_fps=" << currentBaseFps;
+            record << " fallback_generated_limit=" << fallbackLimit
+                   << " baseline_base_fps=" << baselineBaseFps
+                   << " current_base_fps=" << currentBaseFps;
             if (!decision.empty())
-                std::cerr << " decision=" << decision;
+                record << " decision=" << decision;
         }
-        std::cerr << '\n';
+        record << '\n';
     }
 
     void logAdaptiveFastCadenceBurst(const double baselineBaseFps,
@@ -350,16 +387,17 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << "adaptive-fast-cadence-burst"
-                  << " context=" << activeContextId
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " instantaneous_base_fps=" << instantaneousBaseFps
-                  << " threshold_fps=" << thresholdFps
-                  << " ignored_frames=" << ignoredFrames
-                  << " total_ignored_frames=" << totalIgnoredFrames
-                  << " duration_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << "adaptive-fast-cadence-burst"
+               << " context=" << activeContextId
+               << " baseline_base_fps=" << baselineBaseFps
+               << " instantaneous_base_fps=" << instantaneousBaseFps
+               << " threshold_fps=" << thresholdFps
+               << " ignored_frames=" << ignoredFrames
+               << " total_ignored_frames=" << totalIgnoredFrames
+               << " duration_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          duration
                      ).count()
                   << '\n';
@@ -370,12 +408,13 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << "adaptive-fast-cadence-burst-complete"
-                  << " context=" << activeContextId
-                  << " total_ignored_frames=" << totalIgnoredFrames
-                  << " duration_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << "adaptive-fast-cadence-burst-complete"
+               << " context=" << activeContextId
+               << " total_ignored_frames=" << totalIgnoredFrames
+               << " duration_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          duration
                      ).count()
                   << '\n';
@@ -387,13 +426,14 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=adaptive-ramp-backoff"
-                  << " context=" << activeContextId
-                  << " tested_generated_limit=" << testedLimit
-                  << " consecutive_failures=" << failures
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " retry_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=adaptive-ramp-backoff"
+               << " context=" << activeContextId
+               << " tested_generated_limit=" << testedLimit
+               << " consecutive_failures=" << failures
+               << " baseline_base_fps=" << baselineBaseFps
+               << " retry_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          delay
                      ).count()
                   << '\n';
@@ -405,12 +445,13 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << "adaptive-recovery-resume-scheduled"
-                  << " context=" << activeContextId
-                  << " generated_limit=" << generationLimit
-                  << " higher_probe_delay_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << "adaptive-recovery-resume-scheduled"
+               << " context=" << activeContextId
+               << " generated_limit=" << generationLimit
+               << " higher_probe_delay_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          higherProbeDelay
                      ).count()
                   << " reason=" << reason << '\n';
@@ -422,16 +463,17 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=" << operation
-                  << " context=" << activeContextId
-                  << " generated_limit=" << generatedLimit
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " current_base_fps=" << currentBaseFps
-                  << " projected_output_fps="
-                  << currentBaseFps * static_cast<double>(generatedLimit + 1);
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=" << operation
+               << " context=" << activeContextId
+               << " generated_limit=" << generatedLimit
+               << " baseline_base_fps=" << baselineBaseFps
+               << " current_base_fps=" << currentBaseFps
+               << " projected_output_fps="
+               << currentBaseFps * static_cast<double>(generatedLimit + 1);
         if (!reason.empty())
-            std::cerr << " reason=" << reason;
-        std::cerr << '\n';
+            record << " reason=" << reason;
+        record << '\n';
     }
 
     void logAdaptiveRescueStart(const size_t generatedLimit,
@@ -440,15 +482,16 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=adaptive-rescue-start"
-                  << " context=" << activeContextId
-                  << " generated_limit=" << generatedLimit
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " current_base_fps=" << currentBaseFps
-                  << " projected_output_fps=" << projectedOutputFps
-                  << " reason=" << reason
-                  << " measurement_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=adaptive-rescue-start"
+               << " context=" << activeContextId
+               << " generated_limit=" << generatedLimit
+               << " baseline_base_fps=" << baselineBaseFps
+               << " current_base_fps=" << currentBaseFps
+               << " projected_output_fps=" << projectedOutputFps
+               << " reason=" << reason
+               << " measurement_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          AdaptiveScheduler::rescueMeasurementDuration()
                      ).count()
                   << '\n';
@@ -461,17 +504,18 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation=adaptive-rescue-complete"
-                  << " context=" << activeContextId
-                  << " previous_generated_limit=" << previousLimit
-                  << " resumed_generated_limit=" << resumedLimit
-                  << " requested_generated_limit=" << requestedLimit
-                  << " configured_generated_limit=" << configuredLimit
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " measured_base_fps=" << measuredBaseFps
-                  << " decision=" << decision
-                  << " cooldown_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation=adaptive-rescue-complete"
+               << " context=" << activeContextId
+               << " previous_generated_limit=" << previousLimit
+               << " resumed_generated_limit=" << resumedLimit
+               << " requested_generated_limit=" << requestedLimit
+               << " configured_generated_limit=" << configuredLimit
+               << " baseline_base_fps=" << baselineBaseFps
+               << " measured_base_fps=" << measuredBaseFps
+               << " decision=" << decision
+               << " cooldown_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          AdaptiveScheduler::rescueCooldown()
                      ).count()
                   << '\n';
@@ -483,15 +527,16 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
                      "adaptive-auto-base-cap-suppressed"
-                  << " context=" << activeContextId
-                  << " generated_limit=" << generationLimit
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " current_base_fps=" << currentBaseFps
-                  << " reason=" << reason
-                  << " action=release-half-target-pacer-for-bounded-rescue"
-                  << '\n';
+               << " context=" << activeContextId
+               << " generated_limit=" << generationLimit
+               << " baseline_base_fps=" << baselineBaseFps
+               << " current_base_fps=" << currentBaseFps
+               << " reason=" << reason
+               << " action=release-half-target-pacer-for-bounded-rescue"
+               << '\n';
     }
 
     void logAdaptiveDiscontinuityRecoveryStart(
@@ -501,14 +546,15 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << "adaptive-discontinuity-recovery-start"
-                  << " context=" << activeContextId
-                  << " generated_limit=" << generationLimit
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " reason=" << reason
-                  << " maximum_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << "adaptive-discontinuity-recovery-start"
+               << " context=" << activeContextId
+               << " generated_limit=" << generationLimit
+               << " baseline_base_fps=" << baselineBaseFps
+               << " reason=" << reason
+               << " maximum_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          maximumDuration
                      ).count()
                   << '\n';
@@ -520,13 +566,14 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << "adaptive-discontinuity-recovery-complete"
-                  << " context=" << activeContextId
-                  << " generated_limit=" << generationLimit
-                  << " baseline_base_fps=" << baselineBaseFps
-                  << " measured_base_fps=" << measuredBaseFps
-                  << " decision=" << decision << '\n';
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << "adaptive-discontinuity-recovery-complete"
+               << " context=" << activeContextId
+               << " generated_limit=" << generationLimit
+               << " baseline_base_fps=" << baselineBaseFps
+               << " measured_base_fps=" << measuredBaseFps
+               << " decision=" << decision << '\n';
     }
 
     void logAdaptiveCadenceRefresh(const std::string_view reason,
@@ -534,13 +581,14 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << "adaptive-cadence-refresh"
-                  << " context=" << activeContextId
-                  << " reason=" << reason
-                  << " retained_generated_limit=" << retainedGenerationLimit
-                  << " history_warmup_frames=" << historyFrames
-                  << " policy=sdr-fast-resume\n";
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << "adaptive-cadence-refresh"
+               << " context=" << activeContextId
+               << " reason=" << reason
+               << " retained_generated_limit=" << retainedGenerationLimit
+               << " history_warmup_frames=" << historyFrames
+               << " policy=sdr-fast-resume\n";
     }
 
     void logDynamicCadenceRecovery(
@@ -582,17 +630,18 @@ namespace {
         if (!enabled())
             return;
 
-        std::cerr << "MAKO Renderer: present diagnostics: operation="
-                  << operation
-                  << " context=" << activeContextId
-                  << " target_fps=" << targetFps
-                  << " base_fps=" << baseFps
-                  << " predicted_native_interval_rms_ms="
-                  << nativeIntervalRmsMilliseconds
-                  << " predicted_fractional_interval_rms_ms="
-                  << fractionalIntervalRmsMilliseconds
-                  << " hold_ms="
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+        RecordLine record;
+        record << "MAKO Renderer: present diagnostics: operation="
+               << operation
+               << " context=" << activeContextId
+               << " target_fps=" << targetFps
+               << " base_fps=" << baseFps
+               << " predicted_native_interval_rms_ms="
+               << nativeIntervalRmsMilliseconds
+               << " predicted_fractional_interval_rms_ms="
+               << fractionalIntervalRmsMilliseconds
+               << " hold_ms="
+               << std::chrono::duration_cast<std::chrono::milliseconds>(
                          holdDuration
                      ).count()
                   << " reason=" << reason
@@ -753,7 +802,8 @@ namespace {
                 const double projectedOutputFps) override {
             if (!present_diagnostics::enabled())
                 return;
-            std::cerr
+            RecordLine record;
+            record
                 << "MAKO Renderer: present diagnostics: "
                 << "operation=adaptive-target-constrained"
                 << " context=" << activeContextId
@@ -818,14 +868,15 @@ namespace {
                 const std::string_view reason) override {
             if (!enabled())
                 return;
-            std::cerr << "MAKO Renderer: present diagnostics: operation="
+            RecordLine record;
+            record << "MAKO Renderer: present diagnostics: operation="
                          "adaptive-auto-base-cap-restored"
-                      << " context=" << activeContextId
-                      << " generated_limit=" << generationLimit
-                      << " baseline_base_fps=" << baselineBaseFps
-                      << " measured_base_fps=" << measuredBaseFps
-                      << " reason=" << reason
-                      << " action=restore-half-target-pacer\n";
+                   << " context=" << activeContextId
+                   << " generated_limit=" << generationLimit
+                   << " baseline_base_fps=" << baselineBaseFps
+                   << " measured_base_fps=" << measuredBaseFps
+                   << " reason=" << reason
+                   << " action=restore-half-target-pacer\n";
         }
 
         void discontinuityRecoveryStart(const size_t generationLimit,
@@ -961,16 +1012,17 @@ void logPresentFallback(const size_t frameIndex,
     if (!enabled())
         return;
 
-    std::cerr << "MAKO Renderer: present diagnostics: operation=skip-generated-frames"
-              << " context=" << activeContextId
-              << " frame=" << frameIndex
-              << " sequence=" << sequenceIndex
-              << " pass=" << passIndex
-              << " skipped=" << skippedFrames
-              << " wait_timeline=" << timelineValue
-              << " acquire_mode=" << acquireMode
-              << " backend_work=" << backendWork
-              << '\n';
+    RecordLine record;
+    record << "MAKO Renderer: present diagnostics: operation=skip-generated-frames"
+           << " context=" << activeContextId
+           << " frame=" << frameIndex
+           << " sequence=" << sequenceIndex
+           << " pass=" << passIndex
+           << " skipped=" << skippedFrames
+           << " wait_timeline=" << timelineValue
+           << " acquire_mode=" << acquireMode
+           << " backend_work=" << backendWork
+           << '\n';
 }
 
 void logHistoryWarmup(const size_t frameIndex,
@@ -980,15 +1032,16 @@ void logHistoryWarmup(const size_t frameIndex,
     if (!enabled())
         return;
 
-    std::cerr << "MAKO Renderer: present diagnostics: operation=history-warmup"
-              << " context=" << activeContextId
-              << " frame=" << frameIndex
-              << " sequence=" << sequenceIndex
-              << " reason=" << (recovery ? "recovery" : "startup")
-              << " remaining_frames=" << remainingFrames;
+    RecordLine record;
+    record << "MAKO Renderer: present diagnostics: operation=history-warmup"
+           << " context=" << activeContextId
+           << " frame=" << frameIndex
+           << " sequence=" << sequenceIndex
+           << " reason=" << (recovery ? "recovery" : "startup")
+           << " remaining_frames=" << remainingFrames;
     if (acquiredImage)
-        std::cerr << " released_image=" << *acquiredImage;
-    std::cerr << '\n';
+        record << " released_image=" << *acquiredImage;
+    record << '\n';
 }
 
 AdaptiveSchedulerDiagnostics& adaptiveScheduler() {

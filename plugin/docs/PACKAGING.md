@@ -45,12 +45,12 @@ scripts/package-local.sh --local-engine-repo /path/to/MAKO/engine
 pnpm run package:local -- /path/to/MAKO-Decky.zip
 ```
 
-To package already-downloaded assets, both filenames and checksums must match the pin in `package.json`:
+To package already-downloaded assets, replace `X.Y.Z` with the Renderer version pinned in `package.json`. The filenames and checksums must match that pin.
 
 ```bash
 scripts/package-local.sh \
-  --engine-archive /path/to/MAKO-Renderer-v<version>-linux.tar.xz \
-  --flatpak-archive /path/to/MAKO-Renderer-v<version>-flatpaks.tar.xz \
+  --engine-archive /path/to/MAKO-Renderer-vX.Y.Z-linux.tar.xz \
+  --flatpak-archive /path/to/MAKO-Renderer-vX.Y.Z-flatpaks.tar.xz \
   /path/to/MAKO-Decky-local-test.zip
 ```
 
@@ -89,7 +89,7 @@ Run native development builds on the SteamOS host with CMake, Ninja, a C++ compi
 
 To deploy the separately selected [forced-FP16 native experiment](../../engine/docs/BUILDING-FROM-SOURCE.md#experimental-forced-lsfg-fp16), use `MAKO_BUILD_DIR=build/lsfg-fp16-experimental pnpm run dev:all --reload --experimental-lsfg-fp16`. The deployment script forwards that build option to the Renderer owner; reusing an experimental build directory alone does not enable conversion. This retains the normal 64-bit scope and existing FP16 toggle. Use the same flag with `dev:host` only when both architectures are requested. The option rejects frontend/backend-only and Flatpak scopes, and image quality remains unqualified.
 
-Flatpak development commands place verified bundles in the installed plugin; use **Flatpak Setup > Update** to install one into an application. The [shared Flatpak catalogue](../../engine/docs/BUILDING-FROM-SOURCE.md#flatpak-extension-builds) generates the Renderer matrix and Decky's `shared_flatpak_runtimes.py`, which is shipped beside `shared_config.py` in ZIPs and backend deployments. Regenerate with `just generate-flatpak-runtimes` after adding or retiring a branch; the same list drives UI rows, RPC status fields, bundle validation, and installed-extension refresh.
+Flatpak development commands place verified bundles in the installed plugin. In **Flatpak Setup**, use **Update** on the matching runtime extension, then restart its apps. The [shared Flatpak catalogue](../../engine/docs/BUILDING-FROM-SOURCE.md#flatpak-extension-builds) generates the Renderer matrix and Decky's `shared_flatpak_runtimes.py`, which is shipped beside `shared_config.py` in ZIPs and backend deployments. Regenerate with `just generate-flatpak-runtimes` after adding or retiring a branch; the same list drives UI rows, RPC status fields, bundle validation, and installed-extension refresh.
 
 Complete direct SteamOS host builds require `lib32-glibc`. Direct Flatpak deployment requires host `flatpak-builder`; `deploy-dev.sh` checks for it before invoking the packager. For archive builds with automatic Docker/Podman fallback, use the [Renderer packager](../../engine/docs/BUILDING-FROM-SOURCE.md#flatpak-extension-builds).
 
@@ -120,4 +120,4 @@ The resumable workflow publishes Renderer first, records immutable checksums, th
 
 ### Native model and Qt iteration
 
-From `plugin/`, `pnpm run dev:host --ui --reload` includes the Qt app alongside Decky and both native Renderer architectures. `--ui` is opt-in; ordinary `dev:all` remains a 64-bit Renderer and Decky deployment. It installs the active MAKO FG release from `engine/models/mako-fg` as a separate program beside the 64-bit Renderer, and every requested native Frame Generation layer is checked to contain none of its weights before installation; [the MAKO FG guide](../../engine/docs/MAKO-FG.md) covers optional local model overrides. No Flatpak extensions are changed by this command.
+From `plugin/`, `pnpm run dev:host --ui --reload` includes the Qt app alongside Decky and both native Renderer architectures. `--ui` is opt-in; ordinary `dev:all` remains a 64-bit Renderer and Decky deployment. The Qt app goes to `~/.local/bin/mako-ui` and prefers the tools in the same folder. When MAKO Decky owns the active Renderer, `--ui` links `mako-cli`, `mako-shader-tool` and `mako-vrr-lease` there to the active copies, so `mako-cli` finds `mako-fg-host` and the links follow later Renderer updates. It copies `mako-launch` from source. It installs the active MAKO FG release from `engine/models/mako-fg` as a separate program beside the 64-bit Renderer, and every requested native Frame Generation layer is checked to contain none of its weights before installation; [the MAKO FG guide](../../engine/docs/MAKO-FG.md) covers optional local model overrides. No Flatpak extensions are changed by this command.

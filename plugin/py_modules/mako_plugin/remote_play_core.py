@@ -31,6 +31,7 @@ class RemotePlayResponse(TypedDict):
     profile_name: str
     frame_generation_active: bool
     conflict: bool
+    steam_updated: bool
 
 
 class RuntimeContextState(TypedDict):
@@ -39,6 +40,55 @@ class RuntimeContextState(TypedDict):
     frame_generation_active: bool
 
 MARKER = b"# MAKO_NATIVE_REMOTE_PLAY_OVERRIDE_V3"
+
+# Current Steam clients start Remote Play from steamrt64 inside the Steam
+# Runtime container, which has no Python. Older clients still use the native
+# ubuntu12_64 entry point, so it remains the fallback.
+CLIENT_DIRECTORIES = ("steamrt64", "ubuntu12_64")
+CONTAINER_CLIENT_DIRECTORY = "steamrt64"
+
+# The container entry point runs the host's Python through the host's x86-64
+# loader and libraries (SteamOS/Arch, Debian multiarch and lib64 layouts),
+# which pressure-vessel exposes under /run/host. Activation checks the same
+# route on the host.
+HOST_LOADER = "/lib64/ld-linux-x86-64.so.2"
+HOST_LIBRARIES = ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib")
+HOST_PYTHON = "/usr/bin/python3"
+INTERPRETER_CHECK = "import fcntl, hashlib, tomllib; assert hasattr(hashlib, 'file_digest')"
+
+# POSIX sh prologue for the containerized client. Python reads it as a string
+# literal. sh starts the host Python only after it proves it can run, and
+# otherwise launches the checksum-verified original without MAKO, matching the
+# Python entry point's passthrough. Every branch ends in exec or exit, so sh
+# never reaches the Python body.
+CONTAINER_LAUNCH_PROLOGUE = """#!/bin/sh
+# MAKO_NATIVE_REMOTE_PLAY_OVERRIDE_V3
+''':'
+check="import fcntl, hashlib, tomllib; assert hasattr(hashlib, 'file_digest')"
+loader=/run/host/lib64/ld-linux-x86-64.so.2
+libraries=/run/host/usr/lib/x86_64-linux-gnu:/run/host/usr/lib64:/run/host/usr/lib
+python=/run/host/usr/bin/python3
+if [ -x "$loader" ] && [ -x "$python" ] &&
+        "$loader" --library-path "$libraries" "$python" -I -c "$check" >/dev/null 2>&1; then
+    exec "$loader" --library-path "$libraries" "$python" -I "$0" "$@"
+fi
+if [ -x /usr/bin/python3 ] && /usr/bin/python3 -I -c "$check" >/dev/null 2>&1; then
+    exec /usr/bin/python3 -I "$0" "$@"
+fi
+original="${0%/*}/streaming_client.mako-original"
+expected=
+if [ -f "$original.sha256" ]; then
+    IFS= read -r expected < "$original.sha256"
+fi
+actual=$(sha256sum "$original" 2>/dev/null) || actual=
+if [ -n "$expected" ] && [ "${actual%% *}" = "$expected" ]; then
+    echo "MAKO Renderer: Remote Play passthrough: host Python unavailable" >&2
+    exec "$original" "$@"
+fi
+echo "MAKO Renderer: Remote Play original validation failed: checksum mismatch" >&2
+exit 126
+'''
+"""
 
 
 class RemotePlayOverrideState(TypedDict):
@@ -58,12 +108,42 @@ class RemotePlayOverride:
         self._requested_runner = self.mako_script_path
         self._requested_configuration = self.config_file_path
         self.log = logger or logging.getLogger('MAKO Renderer')
-        self.client = self.user_home / ".local/share/Steam/ubuntu12_64/streaming_client"
-        self.backup = self.client.with_name("streaming_client.mako-original")
-        self.checksum = self.client.with_name("streaming_client.mako-original.sha256")
+        self._use_client(self._select_client())
         self.state = self.config_dir / "native-remote-play.json"
         self.lock_path = self.config_dir / "native-remote-play.lock"
         self.proc_root = Path("/proc")
+        self._digests: dict[str, tuple[tuple[int, ...], str]] = {}
+
+    def _use_client(self, client: Path) -> None:
+        self.client = client
+        self.backup = client.with_name("streaming_client.mako-original")
+        self.checksum = client.with_name("streaming_client.mako-original.sha256")
+
+    def _clients(self) -> list[Path]:
+        steam = self.user_home / ".local/share/Steam"
+        return [steam / directory / "streaming_client" for directory in CLIENT_DIRECTORIES]
+
+    def _preferred_client(self) -> Path:
+        """The client Steam launches: steamrt64 when Steam ships one there.
+
+        An override installed there replaced Steam's client, so it counts too.
+        """
+        candidates = self._clients()
+        return next((client for client in candidates
+                     if self._native_client(client) or self._has_marker(client)), candidates[-1])
+
+    def _select_client(self) -> Path:
+        """Keep managing an existing override; otherwise prefer the client Steam launches."""
+        for client in self._clients():
+            if any(path.exists() or path.is_symlink() for path in (
+                    client.with_name("streaming_client.mako-original"),
+                    client.with_name("streaming_client.mako-original.sha256"))):
+                return client
+        return self._preferred_client()
+
+    @property
+    def containerized(self) -> bool:
+        return self.client.parent.name == CONTAINER_CLIENT_DIRECTORY
 
     @staticmethod
     def _digest(path: Path, expected_uid: int | None = None) -> str:
@@ -73,6 +153,21 @@ class RemotePlayOverride:
             if not stat.S_ISREG(identity.st_mode) or (expected_uid is not None and identity.st_uid != expected_uid):
                 raise ValueError("Remote Play file identity changed")
             return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    def _cached_digest(self, path: Path) -> str:
+        """Hash a large client once per file identity; status polls only stat it."""
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+            identity = os.fstat(stream.fileno())
+            if not stat.S_ISREG(identity.st_mode):
+                raise ValueError("Remote Play file identity changed")
+            key = (identity.st_dev, identity.st_ino, identity.st_size, identity.st_mtime_ns, identity.st_ctime_ns)
+            cached = self._digests.get(str(path))
+            if cached is not None and cached[0] == key:
+                return cached[1]
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        self._digests[str(path)] = (key, digest)
+        return digest
 
     @staticmethod
     def _native_client(path: Path) -> bool:
@@ -86,10 +181,47 @@ class RemotePlayOverride:
         return len(header) >= 20 and header[:6] == b"\x7fELF\x02\x01" and header[18:20] == b"\x3e\0"
 
     def _installed(self) -> bool:
-        if self.client.is_symlink():
+        return self._has_marker(self.client)
+
+    def _steam_updated(self) -> bool:
+        """Steam replaced an enabled override's entry point with a newer client.
+
+        The override can then be reapplied without manual recovery: MAKO's
+        state, checksum and saved original are intact, and the new client is a
+        user-owned native executable that differs from that original. A copy of
+        the saved original, such as a manual restore, does not qualify.
+        """
+        try:
+            if self._installed() or not self._native_client(self.client) or not self._native_client(self.backup):
+                return False
+            owner = self.user_home.stat().st_uid
+            for path in (self.client, self.backup):
+                identity = path.stat()
+                if identity.st_uid != owner or identity.st_mode & (stat.S_ISUID | stat.S_ISGID):
+                    return False
+            self._read_state(update_paths=False)
+            recorded = self._read_record(self.checksum).strip()
+            return self._cached_digest(self.backup) == recorded != self._cached_digest(self.client)
+        except (OSError, ValueError, UnicodeError):
+            return False
+
+    def _check_client_installable(self) -> None:
+        """Refuse a Steam entry point that the override must not replace."""
+        experiment = self.user_home / ".local/share/vulkan/implicit_layer.d/VkLayer_MAKO_native_remote_play.json"
+        if experiment.exists() or experiment.is_symlink():
+            raise ValueError("Remove the experimental Remote Play Vulkan manifest first")
+        if not self._native_client(self.client):
+            raise ValueError("Native x86_64 Steam streaming client is unavailable")
+        identity = self.client.stat()
+        if identity.st_uid != self.user_home.stat().st_uid or identity.st_mode & (stat.S_ISUID | stat.S_ISGID):
+            raise ValueError("Steam streaming client has unexpected ownership or privileges")
+
+    @staticmethod
+    def _has_marker(client: Path) -> bool:
+        if client.is_symlink():
             return False
         try:
-            descriptor = os.open(self.client, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            descriptor = os.open(client, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(descriptor, "rb") as stream:
                 header = stream.read(256) if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) else b''
                 return MARKER in header
@@ -103,7 +235,13 @@ class RemotePlayOverride:
         for proc in self.proc_root.glob("[0-9]*"):
             try:
                 executable = os.readlink(proc / "exe").removesuffix(" (deleted)")
-                arguments = (proc / "cmdline").read_bytes().split(b"\0") if Path(executable).name.startswith("python") else []
+                name = Path(executable).name
+                arguments = (proc / "cmdline").read_bytes().split(b"\0") if name.startswith(("python", "ld-linux")) else []
+                if name.startswith("ld-linux"):
+                    # Container entry point: LOADER --library-path DIRS PYTHON -I SCRIPT ...
+                    arguments = arguments[3:]
+                if len(arguments) > 2 and arguments[1] == b"-I":
+                    del arguments[1]
                 script = None
                 if len(arguments) > 1 and not arguments[1].startswith(b"-"):
                     script = Path(os.fsdecode(arguments[1]))
@@ -142,24 +280,30 @@ class RemotePlayOverride:
                     except (OSError, ValueError, UnicodeError):
                         continue
             conflict = not installed and (self.backup.exists() or self.checksum.exists())
+            steam_updated = conflict and self._steam_updated()
+            message = ""
+            if steam_updated:
+                message = ("Steam updated its streaming client. Close any streams, "
+                           "then refresh Remote Play to reapply the override.")
+            elif conflict:
+                message = ("Steam client changed or an earlier override backup exists. "
+                           "Close any streams, remove the Remote Play override, then enable it again.")
             return RemotePlayResponse(
-                success=True, error=None,
-                message=("Steam client changed or an earlier override backup exists. "
-                         "Close any streams, remove the Remote Play override, then enable it again.") if conflict else "",
+                success=True, error=None, message=message,
                 installed=installed, managed=managed,
                 available=installed or self._native_client(self.client),
                 running=bool(pids), pids=pids, profile_name=profile_name,
                 frame_generation_active=installed and any(
                     context["pid"] in pids and context["phase"] == "active" and
                     context["frame_generation_active"] for context in contexts
-                ), conflict=conflict,
+                ), conflict=conflict, steam_updated=steam_updated,
             )
         except (OSError, ValueError) as error:
             return RemotePlayResponse(
                 success=False, error=str(error), message=str(error),
                 installed=False, managed=False, available=False, running=False,
                 pids=[], profile_name="",
-                frame_generation_active=False, conflict=False,
+                frame_generation_active=False, conflict=False, steam_updated=False,
             )
 
     @contextmanager
@@ -243,7 +387,10 @@ class RemotePlayOverride:
             raise
 
     def _payload(self) -> str:
-        return Path(__file__).with_name("remote_play_launch.py").read_text().replace(
+        template = Path(__file__).with_name("remote_play_launch.py").read_text()
+        if self.containerized:
+            template = CONTAINER_LAUNCH_PROLOGUE + template
+        return template.replace(
             "home = Path('__MAKO_USER_HOME__')", f"home = Path({str(self.user_home)!r})",
         ).replace("runner=Path('__MAKO_RUNNER_PATH__')", f"runner=Path({str(self.mako_script_path)!r})").replace(
             "config=Path('__MAKO_CONFIG_PATH__')", f"config=Path({str(self.config_file_path)!r})").replace(
@@ -269,22 +416,33 @@ class RemotePlayOverride:
         with managed_install_transaction(paths, self.log, rollback_guard=owned):
             yield
 
-    @staticmethod
-    def _check_interpreter() -> None:
+    def _check_interpreter(self) -> None:
+        command = [HOST_PYTHON, "-I", "-c", INTERPRETER_CHECK]
+        if self.containerized:
+            # The container entry point starts this Python through the host loader.
+            command = [HOST_LOADER, "--library-path", ":".join(HOST_LIBRARIES), *command]
         try:
-            result = subprocess.run(
-                ["/usr/bin/python3", "-I", "-c", "import fcntl, hashlib, tomllib; assert hasattr(hashlib, 'file_digest')"],
-                capture_output=True, timeout=5, check=False,
-            )
+            result = subprocess.run(command, capture_output=True, timeout=5, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise ValueError("Remote Play requires a working system Python 3.11 or newer") from error
         if result.returncode:
             raise ValueError("Remote Play requires a working system Python 3.11 or newer")
 
-    def install_locked(self) -> None:
-        """Called under mutation(), after the canonical profile is prepared."""
+    def install_locked(self, *, keep_paths: bool = False) -> None:
+        """Called under mutation(), after the canonical profile is prepared.
+
+        keep_paths installs at the current client with the current launcher
+        and configuration, for moving an existing override.
+        """
         installed = self._installed()
-        if not installed:
+        if not installed and not keep_paths:
+            # A long-lived service may have selected the client before a
+            # restore or a Steam update; choose again for a fresh install.
+            self._use_client(self._select_client())
+            if self._steam_updated():
+                # Enabling again after a Steam update reapplies the override.
+                self._reapply_locked(self._preferred_client())
+                return
             self.mako_script_path = self._requested_runner
             self.config_file_path = self._requested_configuration
         if not self.mako_script_path.is_absolute() or self.mako_script_path.name not in ('mako-run', 'mako-launch'):
@@ -306,14 +464,8 @@ class RemotePlayOverride:
         for path in (self.backup, self.checksum, self.state):
             if path.exists() or path.is_symlink():
                 raise ValueError("Existing Remote Play override files; remove or recover them first")
-        experiment = self.user_home / ".local/share/vulkan/implicit_layer.d/VkLayer_MAKO_native_remote_play.json"
-        if experiment.exists() or experiment.is_symlink():
-            raise ValueError("Remove the experimental Remote Play Vulkan manifest first")
-        if not self._native_client(self.client):
-            raise ValueError("Native x86_64 Steam streaming client is unavailable")
+        self._check_client_installable()
         original_stat = self.client.stat()
-        if original_stat.st_uid != self.user_home.stat().st_uid or original_stat.st_mode & (stat.S_ISUID | stat.S_ISGID):
-            raise ValueError("Steam streaming client has unexpected ownership or privileges")
         self._check_launcher()
         self._check_interpreter()
         payload = self._payload()
@@ -390,48 +542,103 @@ class RemotePlayOverride:
 
     def remove(self) -> None:
         with self.mutation():
-            if not self.backup.exists() and not self.backup.is_symlink() and self._native_client(self.client):
-                # Restoration already moved the original, or Steam replaced it.
-                # Never replace that working native client just to clear state.
-                self._read_state()
-                with self.transaction():
-                    self.checksum.unlink(missing_ok=True)
-                    sync_managed_directory(self.client.parent)
-                    self.state.unlink()
-                    sync_managed_directory(self.config_dir)
-                return
-            state = self._validate_backup(for_removal=True)
-            installed = self._installed()
-            if self.client.is_symlink() or not self.client.is_file():
-                raise ValueError("Steam client entry is missing or a symlink; manual recovery required")
-            if installed and self._digest(self.client) != state["wrapper_sha256"]:
-                raise ValueError("Steam client wrapper changed; refusing to overwrite it")
-            if not installed and not self._native_client(self.client):
-                raise ValueError("Steam client entry changed unexpectedly; manual recovery required")
+            self._remove_locked()
+
+    def _remove_locked(self) -> None:
+        if not self.backup.exists() and not self.backup.is_symlink() and self._native_client(self.client):
+            # Restoration already moved the original, or Steam replaced it.
+            # Never replace that working native client just to clear state.
+            self._read_state()
             with self.transaction():
-                if installed and self._digest(self.client) == state["wrapper_sha256"]:
-                    os.replace(self.backup, self.client)
-                elif self._native_client(self.client):
-                    # Steam already replaced the entry point. Retire our stale
-                    # backup; never restore it over the updated Steam binary.
-                    self.backup.unlink()
-                else:
-                    raise ValueError("Steam client changed during restoration")
+                self.checksum.unlink(missing_ok=True)
                 sync_managed_directory(self.client.parent)
-                self.checksum.unlink()
-                sync_managed_directory(self.client.parent)
-                self.state.unlink(missing_ok=True)
+                self.state.unlink()
                 sync_managed_directory(self.config_dir)
+            return
+        state = self._validate_backup(for_removal=True)
+        installed = self._installed()
+        if self.client.is_symlink() or not self.client.is_file():
+            raise ValueError("Steam client entry is missing or a symlink; manual recovery required")
+        if installed and self._digest(self.client) != state["wrapper_sha256"]:
+            raise ValueError("Steam client wrapper changed; refusing to overwrite it")
+        if not installed and not self._native_client(self.client):
+            raise ValueError("Steam client entry changed unexpectedly; manual recovery required")
+        with self.transaction():
+            if installed and self._digest(self.client) == state["wrapper_sha256"]:
+                os.replace(self.backup, self.client)
+            elif self._native_client(self.client):
+                # Steam already replaced the entry point. Retire our stale
+                # backup; never restore it over the updated Steam binary.
+                self.backup.unlink()
+            else:
+                raise ValueError("Steam client changed during restoration")
+            sync_managed_directory(self.client.parent)
+            self.checksum.unlink()
+            sync_managed_directory(self.client.parent)
+            self.state.unlink(missing_ok=True)
+            sync_managed_directory(self.config_dir)
 
     def refresh_installed_payload(self) -> bool:
-        """Upgrade only an already enabled, intact override; never install implicitly."""
+        """Keep an enabled override applied; never enable one implicitly.
+
+        Upgrades the payload, follows Steam to the client it launches, and
+        reapplies the override after a Steam update replaced its entry point.
+        """
         if not self._installed():
-            return False
+            self._use_client(self._select_client())
+            if not self._steam_updated():
+                return False
+            with self.mutation():
+                # Decky and Qt can both refresh; only one reapplies.
+                if not self._steam_updated():
+                    return False
+                self._reapply_locked(self._preferred_client())
+            return True
         self._read_state()
+        preferred = self._preferred_client()
+        if preferred != self.client:
+            with self.mutation():
+                if not self._installed() or self._preferred_client() == self.client:
+                    return False
+                self._reapply_locked(preferred)
+            return True
         if self._digest(self.client) == hashlib.sha256(self._payload().encode()).hexdigest():
             return False
         self.install()
         return True
+
+    def _reapply_locked(self, target: Path) -> None:
+        """Reinstall an enabled override at target with its launcher and configuration.
+
+        Steam can stop launching the client the override wraps (ubuntu12_64
+        after it moved to steamrt64) or replace the wrapper with a newer client
+        during an update. Every check that can refuse runs before the current
+        entry point changes; then the old entry point is restored or its stale
+        backup retired, and the override is installed at target.
+        """
+        source = self.client
+        state = self._validate_backup()
+        if self._installed() and self._digest(self.client) != state["wrapper_sha256"]:
+            raise ValueError("Steam client wrapper changed; refusing replacement")
+        self._use_client(target)
+        try:
+            if target != source and any(path.exists() or path.is_symlink() for path in (self.backup, self.checksum)):
+                raise ValueError("Existing Remote Play override files; remove or recover them first")
+            self._check_client_installable()
+            if self.running_pids():
+                raise ValueError("Close native Remote Play before changing its override")
+            self._check_launcher()
+            self._check_interpreter()
+        finally:
+            self._use_client(source)
+        self._remove_locked()
+        self._use_client(target)
+        try:
+            self.install_locked(keep_paths=True)
+        except (OSError, ValueError) as error:
+            raise ValueError(
+                f"Remote Play override was removed but could not be reapplied in {target.parent.name}: {error}"
+            ) from error
 
     def restore_before_uninstall(self) -> None:
         if self._installed() or self.state.exists():

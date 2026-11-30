@@ -109,13 +109,22 @@ namespace mako::layer {
         /// without a query or wait; nullopt means no owned output clock.
         /// sourceDeadline bounds submission waits to an existing source-cap
         /// interval without changing compositor display targets.
+        /// generatedLeadReady reports whether a generated batch scheduled now
+        /// would already have its full readiness lead; nullopt means no owned
+        /// output clock. followLimiterCycle marks a generated plan the
+        /// scheduler never changes (Fixed without Dynamic Cadence Recovery),
+        /// which follows Gamescope's limiter-inclusive refresh cycle on
+        /// either timing protocol; Adaptive generated output keeps refresh
+        /// spacing, and native output follows protocol two's cycle.
         [[nodiscard]] VkResult preparePresent(
             VkSurfaceKHR surface, VkSwapchainKHR swapchain,
             double outputFps = 0.0, uint32_t refreshHz = 0,
             size_t outputBatchSize = 1, bool generationEnabled = false,
             std::optional<uint64_t> sourceFrameSerial = std::nullopt,
             std::optional<std::chrono::steady_clock::time_point>* scheduledDeadline = nullptr,
-            std::optional<std::chrono::steady_clock::time_point> sourceDeadline = std::nullopt);
+            std::optional<std::chrono::steady_clock::time_point> sourceDeadline = std::nullopt,
+            std::optional<bool>* generatedLeadReady = nullptr,
+            bool followLimiterCycle = false);
         [[nodiscard]] bool owns(VkSurfaceKHR surface) const;
         [[nodiscard]] bool hdrEnabled() const;
 

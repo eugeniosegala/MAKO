@@ -25,6 +25,9 @@
 #include "spatial_command_recording.hpp"
 #include "present_timing.hpp"
 #include "frame_recorder.hpp"
+#include "layer_role.hpp"
+#include "performance_overlay.hpp"
+#include "x11_presentation_target.hpp"
 
 #include <array>
 #include <chrono>
@@ -58,8 +61,12 @@ namespace mako::layer {
         // Any Gamescope signal at creation. Without one, a desktop compositor
         // may need MAKO to space generated outputs itself.
         bool gamescopeSession{false};
+        // The application's X11 connection and window for an Xcb or Xlib
+        // surface; empty for other surfaces. Both outlive the swapchain.
+        X11PresentationTarget x11PresentationTarget{};
         VkFormat format;
         VkColorSpaceKHR colorSpace;
+        ZinkWaylandSdr zinkWaylandSdr{ZinkWaylandSdr::Unidentified};
         // Final usage of the lower images; test recordings need transfer reads.
         VkImageUsageFlags imageUsage{0};
         // Preserve the application's requested minimum separately from the
@@ -129,20 +136,27 @@ namespace mako::layer {
         // worker-thread presents also read private acquire waits as FIFO
         // backlog evidence; every other engine keeps ordinary pacing.
         bool applicationAcquireWindow{false};
+
+        [[nodiscard]] SwapchainColorPipeline classifyColor(bool gamescopeHdrActive) const {
+            return classifySwapchainColor(format, colorSpace, gamescopeHdrActive, zinkWaylandSdr);
+        }
     };
 
     /// modify the swapchain create info based on the profile pre-swapchain creation
     /// @param profile active game profile
     /// @param maxImages maximum number of images supported by the surface
     /// @param createInfo swapchain create info to modify
+    /// @param supportedUsage the surface's supported image usage; the MAKO
+    ///        Overlay adds transfer usage only when the surface allows it
     [[nodiscard]] bool context_ModifySwapchainCreateInfo(
         const ls::GameConf& profile, uint32_t maxImages,
-        VkSwapchainCreateInfoKHR& createInfo, bool gamescopeHdrActive,
+        VkSwapchainCreateInfoKHR& createInfo, const SwapchainColorPipeline& colorPipeline,
         bool gamescopeDetected,
         const PresentationEnvironmentPolicy& presentationEnvironment,
         bool frameGenerationInteropEnabled,
         bool spatialScalingActive,
-        bool directSpatialOutput = false);
+        bool directSpatialOutput = false,
+        VkImageUsageFlags supportedUsage = ~VkImageUsageFlags{0});
 
     /// swapchain context for a layer instance
     class Swapchain {
@@ -162,7 +176,8 @@ namespace mako::layer {
             std::optional<uint32_t> gamescopeRefreshHz,
             GamescopePresentationFeedback gamescopePresentationFeedback,
             uint64_t runtimeStateRevision,
-            bool swapchainMaintenance1Enabled);
+            bool swapchainMaintenance1Enabled,
+            std::optional<std::string> backendInitializationError);
 
         [[nodiscard]] bool needsGpuLoadMonitor() const {
             return this->profile.gpu_headroom_percent > 0 &&
@@ -173,6 +188,18 @@ namespace mako::layer {
             this->gpuLoadMonitor = std::move(monitor);
             // An unavailable device or failed setup must not retry every frame.
             this->gpuLoadMonitorInitialized = true;
+        }
+        /// Resolve the exact DRM device only when the MAKO Overlay first needs it.
+        [[nodiscard]] bool needsOverlayTelemetryPaths() const {
+            return frameGenerationLayer && this->profile.overlay &&
+                !this->overlayTelemetryPaths;
+        }
+        void setOverlayTelemetryPaths(present_diagnostics::RuntimeHealthPaths paths) {
+            this->overlayTelemetryPaths = std::move(paths);
+        }
+        /// The saved model that could not start in this process, if any.
+        void setFrameGenerationModelFallback(std::optional<ls::FrameGenerationModel> savedModel) {
+            this->frameGenerationModelFallbackFrom = savedModel;
         }
 
         /// present a frame
@@ -190,6 +217,11 @@ namespace mako::layer {
         /// MAKO's acquire and present calls, or unknown when not observed.
         void observeApplicationLayerShare(std::optional<double> share) {
             this->applicationLayerShare = share;
+        }
+        /// Time the last present held the application for self-paced
+        /// source-interval spacing, which its layer share leaves out.
+        [[nodiscard]] std::chrono::steady_clock::duration takeSpacingHold() {
+            return std::exchange(this->lastSpacingHold, {});
         }
         /// stable identifier used to correlate this context's diagnostics
         [[nodiscard]] uint64_t diagnosticsId() const {
@@ -267,7 +299,7 @@ namespace mako::layer {
         }
 
         /// Stop generation in place when the active profile disappears.
-        void disableFrameGeneration();
+        void disableFrameGeneration(uint64_t runtimeStateRevision);
     private:
         /// present one real frame after any test-recording copy
         VkResult presentFrame(const vk::Vulkan& vk,
@@ -287,9 +319,9 @@ namespace mako::layer {
             const vk::Vulkan& vk, VkFormat format,
             SpatialFramePipelinePlacement placement, bool spatialScalingActive);
         [[nodiscard]] static SwapchainColorPipeline initialColorPipeline(
-            VkFormat format, VkColorSpaceKHR colorSpace,
+            const SwapchainInfo& info,
             std::optional<bool> gamescopeHdrActive, bool gamescopeDetected,
-            bool hdrExposureDisabled, bool frameGenerationSurfaceUnavailable);
+            bool hdrExposureDisabled);
         /// Apply this surface's own frame-generation limit to a classified pipeline.
         [[nodiscard]] static SwapchainColorPipeline surfaceColorPipeline(
             SwapchainColorPipeline pipeline, bool frameGenerationSurfaceUnavailable);
@@ -308,9 +340,17 @@ namespace mako::layer {
             mutable std::chrono::steady_clock::time_point started;
             // Fractional may spend the existing cap wait preparing generated
             // outputs. Every real-frame/fallback path retains this deadline.
-            std::optional<std::chrono::steady_clock::time_point>
+            // Mutable: the displayed time of the first spaced output may
+            // re-anchor the remaining deadlines (displayRefreshPeriod).
+            mutable std::optional<std::chrono::steady_clock::time_point>
                 originalPresentDeadline;
-            std::optional<RealFramePacer::OutputBatch> pacedOutputs;
+            mutable std::optional<RealFramePacer::OutputBatch> pacedOutputs;
+            std::optional<std::chrono::steady_clock::duration> displayRefreshPeriod;
+            // Self-paced spacing holds the present call in place of the
+            // game's own idle time; the application layer share leaves the
+            // time it waits for its outputs out (applicationLayerShare).
+            bool spacingHoldReplacesIdle{false};
+            mutable std::chrono::steady_clock::duration spacingHold{};
 
             void waitForOutput(std::chrono::steady_clock::time_point deadline) const;
         };
@@ -352,8 +392,7 @@ namespace mako::layer {
         struct FrameState {
             size_t sequenceIndex{1};
             // The backend timeline is reset only when MAKO commits a new
-            // private context. Diagnostics and binary-semaphore ring indices
-            // remain monotonic across that transition.
+            // private context. The diagnostic sequence remains monotonic.
             size_t backendTimelineIndex{1};
             size_t realFrameIndex{0};
             size_t backendFrameIndex{0};
@@ -449,6 +488,7 @@ namespace mako::layer {
             bool swapchainRecreationPending{false};
             bool processRestartPending{false};
             std::optional<std::string> error;
+            std::optional<std::string> backendInitializationError;
         };
 
         bool frameGenerationHdrReducedPrecision{false};
@@ -461,9 +501,11 @@ namespace mako::layer {
         struct RenderPass {
             vk::CommandBuffer commandBuffer;
             vk::Semaphore acquireSemaphore;
+            vk::Semaphore copyComplete;
         };
         std::vector<RenderPass> passes;
-        std::vector<std::pair<vk::Semaphore, vk::Semaphore>> postCopySemaphores;
+        // Reuse is ordered by the acquire dependency for the same lower WSI image.
+        std::vector<vk::Semaphore> presentReadyByImage;
 
         struct SpatialScalingPass {
             vk::CommandBuffer commandBuffer;
@@ -475,6 +517,20 @@ namespace mako::layer {
         std::optional<SpatialScaler> spatialScaler;
         // Test recordings of real frames (frame-generation layer only).
         std::unique_ptr<FrameRecorder> frameRecorder;
+        // Opt-in MAKO Overlay (frame-generation layer only). Created on first
+        // enabled present and kept until this context ends; Off stops its work.
+        std::unique_ptr<PerformanceOverlay> performanceOverlay;
+        std::optional<present_diagnostics::RuntimeHealthPaths> overlayTelemetryPaths;
+        std::chrono::steady_clock::time_point nextOverlayStatus{};
+        bool performanceOverlayUnavailable{false};
+        // An overlay error stopped the panel until the overlay is toggled.
+        bool performanceOverlayFailed{false};
+        // Marks the lower present issued for a generated image.
+        bool overlayGeneratedPresent{false};
+        // Real-frame cap handed to the pacer for the latest game frame.
+        double overlayLiveCapFps{0.0};
+        OverlayCapSource overlayLiveCapSource{OverlayCapSource::None};
+        std::optional<ls::FrameGenerationModel> frameGenerationModelFallbackFrom;
         std::optional<bool> shaderHdrReducedPrecision;
         std::vector<SpatialScalingPass> spatialScalingPasses;
         SpatialFramePipelinePlacement spatialFramePipelinePlacement{
@@ -537,11 +593,20 @@ namespace mako::layer {
         // Last deadline scheduled by an owned output timeline. Recovery may
         // sample native cadence only after this earlier queue has cleared.
         std::optional<std::chrono::steady_clock::time_point> orderedPresentationDeadline;
+        // Whether the owned timeline's queue would give a generated batch its
+        // full readiness lead now; nullopt without an owned output clock.
+        std::optional<bool> generatedLeadReady;
         std::optional<double> applicationLayerShare;
+        std::chrono::steady_clock::duration lastSpacingHold{};
         OrderedPresentTimeline wsiPresentTimeline;
         OwnedPresentTiming presentTiming;
         bool presentTimingInitialized{false};
         PFN_vkGetPastPresentationTimingGOOGLE wsiPresentTimingQuery{nullptr};
+        // X Present completion times for ordered Gamescope FIFO on X11.
+        std::unique_ptr<X11PresentCompletionClock> displayCompletionClock;
+        uint64_t displayAnchors{0};
+        uint64_t displayAnchorMisses{0};
+        uint32_t displayAnchorConsecutiveMisses{0};
         uint32_t wsiTimingPresentsSinceDrain{0};
         bool wsiPresentTimingLogged{false};
         SmoothCadenceBaseCap smoothCadenceBaseCap;
@@ -549,6 +614,9 @@ namespace mako::layer {
         // Private generated-image acquire wait of the last generated present,
         // consumed by the next present. Read only with an acquire window.
         std::optional<std::chrono::steady_clock::duration> lastGeneratedAcquireWait;
+        // Wait on MAKO's prior GPU work at the last generated present. A
+        // saturated GPU, not MAKO's queue, then limits the source.
+        std::optional<std::chrono::steady_clock::duration> lastRenderFenceWait;
         CappedFifoBacklogDrain cappedFifoBacklogDrain;
         // The implicit Zink cap at the last present, for its change record.
         double zinkRefreshLimitedCap{};
@@ -586,6 +654,28 @@ namespace mako::layer {
             const vk::Vulkan& vk, SpatialScaler& scaler,
             std::string_view reason) noexcept;
         void publishRuntimeStatus(std::string_view reason) noexcept;
+        /// Facts shared by Decky Live Status and the MAKO Overlay.
+        struct LiveStatusFacts {
+            bool generationStopped{false};
+            bool frameGenerationActive{false};
+            double effectiveSpatialFactor{1.0};
+            std::optional<double> nonSupersamplingFactorCeiling;
+            const char* spatialInactiveReason{nullptr};
+            bool supersamplingActive{false};
+            bool displayCeilingOwnsConstraint{false};
+            bool memoryConstraintApplies{false};
+        };
+        [[nodiscard]] LiveStatusFacts liveStatusFacts() const;
+        [[nodiscard]] PerformanceOverlayStatus performanceOverlayStatus() const;
+        /// Count generated frames a plan requested but did not present, for
+        /// present diagnostics' Fixed windows and the MAKO Overlay.
+        void recordSkippedGeneratedFrames(size_t count) noexcept {
+            this->diagnosticsState.fixedSkippedFrames += count;
+            if (this->performanceOverlay)
+                this->performanceOverlay->observeSkippedGeneratedFrames(count);
+        }
+        /// Never throws: an overlay failure must not fail the game's present.
+        void updatePerformanceOverlay(const vk::Vulkan& vk) noexcept;
         [[nodiscard]] static std::optional<uint64_t>
             generatedImageAcquireTimeoutNs();
         void ensureFrameGenerationExecutionResources(const vk::Vulkan& vk);
@@ -614,9 +704,11 @@ namespace mako::layer {
         [[nodiscard]] VkResult presentSpatiallyScaledFrame(
             const PresentInvocation& invocation);
         [[nodiscard]] VkResult presentOriginalImage(
-            const PresentInvocation& invocation, VkSemaphore waitSemaphore,
-            const void* nextChain,
+            const PresentInvocation& invocation, const void* nextChain,
             std::chrono::steady_clock::duration* duration = nullptr);
+        void finishOriginalFrameCopy(const PresentInvocation& invocation,
+            const vk::CommandBuffer& commandBuffer, uint64_t timelineValue,
+            VkSemaphore previousCopy = VK_NULL_HANDLE);
         void submitSourceCopy(const PresentInvocation& invocation,
             VkImage swapchainImage, const vk::Image& sourceImage);
         [[nodiscard]] VkResult presentHistoryOnly(
@@ -630,7 +722,12 @@ namespace mako::layer {
         [[nodiscard]] PresentationFramePlan prepareFramePlan(
             std::chrono::steady_clock::time_point presentNow,
             bool orderedAcquireRecoveryProbe,
-            std::optional<size_t> integerBaseCapGenerationLimit);
+            std::optional<size_t> integerBaseCapGenerationLimit,
+            std::optional<std::chrono::steady_clock::duration>
+                outputQueueWait,
+            std::chrono::steady_clock::duration integerCapWait,
+            std::optional<std::chrono::steady_clock::duration>
+                renderFenceWait);
         void reportAdaptiveDelivery(const PresentationFramePlan& plan,
             size_t acceptedForPresentation);
         [[nodiscard]] bool generationPipelineReady(
@@ -659,6 +756,10 @@ namespace mako::layer {
             size_t requiredStableBatches = 1);
 
         // Generated delivery and lower-swapchain retirement.
+        /// Re-anchors the remaining spaced outputs to the displayed time of
+        /// the first, presented at `submittedAt`.
+        void anchorOutputsToDisplay(const PresentInvocation& invocation,
+            std::chrono::steady_clock::time_point submittedAt);
         [[nodiscard]] VkResult presentGeneratedFrames(
             const PresentInvocation& invocation,
             const PresentationFramePlan& plan,
@@ -666,12 +767,9 @@ namespace mako::layer {
         [[nodiscard]] VkResult queuePresentWithRetirementFence(
             const vk::Vulkan& vk, VkQueue queue,
             const VkPresentInfoKHR& presentInfo);
-        VkResult retireAcquiredImagesAndPresent(const vk::Vulkan& vk,
-            VkQueue queue, VkSwapchainKHR swapchain, const void* nextChain,
-            uint32_t originalImageIndex,
-            std::span<const VkSemaphore> applicationWaitSemaphores,
-            std::span<const uint32_t> acquiredImageIndices,
-            VkImage originalImage);
+        [[nodiscard]] VkResult retireAcquiredImagesAndPresent(
+            const PresentInvocation& invocation, const PresentationFramePlan& plan,
+            std::string_view reason);
     };
 
 }

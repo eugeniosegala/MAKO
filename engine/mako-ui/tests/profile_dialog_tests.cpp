@@ -36,10 +36,17 @@ ApplicationWindow {
         unavailableFromIndex: 1
         onChoiceActivated: index => { savedSelection = index; writes++ }
     }
+    FileEdit {
+        objectName: "file_edit"
+        y: 60
+        width: 400
+    }
     CenteredDialog {
         id: profile
         objectName: "profile_dialog"
         name: "Profile"
+        // Unlike any style's default, so the buttons must follow the dialog.
+        padding: 23
         acceptOnConfirm: false
         property bool saved: false
         property int attempts: 0
@@ -68,11 +75,26 @@ ApplicationWindow {
         require(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 0)), "could not select MAKO FG");
         require(picker->property("savedSelection").toInt() == 0 && picker->property("writes").toInt() == 2,
             "missing Lossless Scaling blocked the default MAKO model");
+        auto* fileEdit = engine.rootObjects().front()->findChild<QObject*>(QStringLiteral("file_edit"));
+        auto* browse = fileEdit ? fileEdit->findChild<QObject*>(QStringLiteral("file_edit_browse")) : nullptr;
+        QObject* field = nullptr;
+        for (auto* child : fileEdit ? fileEdit->findChildren<QObject*>() : QList<QObject*>{})
+            if (child->inherits("QQuickTextField")) field = child;
+        require(browse && field, "file picker row is missing");
+        require(field->property("height").toDouble() > 0 &&
+                browse->property("height").toDouble() == field->property("height").toDouble() &&
+                browse->property("width").toDouble() == browse->property("height").toDouble(),
+            "file picker button is not a square as tall as its text field");
         auto* dialog = engine.rootObjects().front()->findChild<QObject*>(QStringLiteral("profile_dialog"));
         require(dialog && dialog->property("visible").toBool(), "profile dialog did not open");
         require(dialog->property("width").toDouble() <= 560, "profile dialog exceeds the minimum window width");
         auto* buttons = dialog->findChild<QObject*>(QStringLiteral("dialog_buttons"));
         require(buttons, "profile confirmation buttons are missing");
+        // Every popup insets its buttons by the dialog's own padding.
+        for (const char* side : {"leftPadding", "rightPadding", "bottomPadding"})
+            require(dialog->property(side).toDouble() == 23 &&
+                    buttons->property(side).toDouble() == 23,
+                "dialog buttons are not inset by the dialog padding");
         require(QMetaObject::invokeMethod(buttons, "accepted"), "unable to confirm failed save");
         application.processEvents();
         require(dialog->property("visible").toBool() && dialog->property("attempts").toInt() == 1,

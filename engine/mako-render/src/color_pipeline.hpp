@@ -21,6 +21,9 @@ namespace mako::layer {
             ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : fullPrecision;
     }
 
+    enum class ZinkWaylandSdr { Unidentified, AssumeSrgb, Disabled };
+    [[nodiscard]] ZinkWaylandSdr nativeZinkWaylandSdrPolicy(const char* setting);
+
     /// Colour handling selected from the complete Vulkan surface-format pair.
     /// `hdr` describes transfer-function semantics, not component bit depth:
     /// a 10-bit UNORM/sRGB pair is still SDR, while the same packed format with
@@ -31,7 +34,7 @@ namespace mako::layer {
         VkFormat exchangeFormat{VK_FORMAT_R8G8B8A8_UNORM};
         bool generationSupported{true};
         bool hdr{false};
-        bool gamescopeColorSpaceRecovered{false};
+        std::string_view source{"application"};
         bool packedHdr10Transport{false};
         std::string_view name{"sdr-8-bit"};
         std::string_view reason{};
@@ -58,10 +61,12 @@ namespace mako::layer {
     /// Gamescope may consume the application's HDR colour space before lower
     /// layers see VkSwapchainCreateInfoKHR, so confirmed application feedback
     /// is used only to recover semantics for an HDR-capable 10/16-bit format.
-    /// It never promotes an ordinary 8-bit SDR swapchain to HDR.
+    /// Native Wayland Zink games ordinarily use the compositor's sRGB default
+    /// for 8-bit pass-through. A colour-managed client can disable that assumption.
     [[nodiscard]] SwapchainColorPipeline classifySwapchainColor(
         VkFormat format, VkColorSpaceKHR colorSpace,
-        bool gamescopeHdrActive = false
+        bool gamescopeHdrActive = false,
+        ZinkWaylandSdr zinkWaylandSdr = ZinkWaylandSdr::Unidentified
     );
 
     /// Select the compact HDR10 boundary representation only when the game

@@ -4,6 +4,7 @@ import json
 import copy
 import re
 import subprocess
+import time
 from pathlib import Path
 from threading import RLock
 from typing import Dict, Any, Optional, cast
@@ -18,6 +19,7 @@ from .config_schema import (
     PROFILE_KIND_PROCESS,
     POWER_PROFILE_FIELDS,
     POWER_MODES,
+    PROFILE_RESET_PRESERVED_FIELDS,
 )
 from .config_schema_generated import (
     ConfigurationData,
@@ -51,6 +53,8 @@ from .types import ConfigurationResponse, ProfilesResponse, ProfileResponse, Sha
 class ConfigurationService(BaseService):
     """Service for managing MAKO Renderer TOML configuration."""
 
+    # Three of the frontend's 2-second polls.
+    GAME_SIGHTING_GRACE_SECONDS = 6.0
     _WRAPPER_FORMAT_VERSION = wrapper_generation.WRAPPER_FORMAT_VERSION
     _WRAPPER_FORMAT_MARKER = wrapper_generation.WRAPPER_FORMAT_MARKER
     _HOST_COMPATIBILITY_MARKER = (
@@ -73,6 +77,10 @@ class ConfigurationService(BaseService):
             else development_build
         )
         self._configuration_write_lock = RLock()
+        # The last Steam app seen with a live game process: (app ID, selected
+        # profile, monotonic seconds). It bridges a single missed sighting.
+        self._recent_game: Optional[tuple[str, str, float]] = None
+        self._clock = time.monotonic
         self._shader_parameter_cache: dict[str, tuple[str, list[shader_parameters.ShaderEffectParameters]]] = {}
         self._shader_parameter_generation = 0
 
@@ -216,10 +224,6 @@ class ConfigurationService(BaseService):
             if not profile_storage.uses_vkbasalt(settings) and not (
                     settings["vkbasalt_manage_custom_shaders"] and
                     profile_storage.vkbasalt_config_path(profile_name, self.vkbasalt_global_config_path, self.vkbasalt_profile_config_dir, steam_app_id).is_file()):
-                self._migrate_vkbasalt_profile_config(
-                    profile_name,
-                    steam_app_id,
-                )
                 continue
             config_path = profile_storage.vkbasalt_config_path(
                 profile_name,
@@ -227,30 +231,13 @@ class ConfigurationService(BaseService):
                 self.vkbasalt_profile_config_dir,
                 steam_app_id,
             )
-            self._migrate_vkbasalt_profile_config(
-                profile_name,
-                steam_app_id,
-            )
             config_path.parent.mkdir(
                 parents=True,
                 exist_ok=True,
             )
-            legacy_default_path = (
-                self.vkbasalt_profile_config_dir /
-                profile_storage.legacy_vkbasalt_profile_config_filename(
-                    DEFAULT_PROFILE_NAME
-                )
-            )
-            source_path = config_path
-            if (
-                    profile_name == DEFAULT_PROFILE_NAME
-                    and not config_path.is_file()
-                    and legacy_default_path.is_file()
-            ):
-                source_path = legacy_default_path
             existing_content = (
-                source_path.read_text(encoding="utf-8")
-                if source_path.is_file()
+                config_path.read_text(encoding="utf-8")
+                if config_path.is_file()
                 else ""
             )
             write_managed_text_atomically(
@@ -277,37 +264,6 @@ class ConfigurationService(BaseService):
                 self.log,
             )
 
-    def _migrate_vkbasalt_profile_config(
-            self,
-            profile_name: str,
-            steam_app_id: Optional[str],
-    ) -> None:
-        """Move one retired opaque config to its compact canonical identity."""
-        if profile_name == DEFAULT_PROFILE_NAME:
-            return
-        legacy_path = (
-            self.vkbasalt_profile_config_dir /
-            profile_storage.legacy_vkbasalt_profile_config_filename(
-                profile_name
-            )
-        )
-        config_path = profile_storage.vkbasalt_config_path(
-            profile_name,
-            self.vkbasalt_global_config_path,
-            self.vkbasalt_profile_config_dir,
-            steam_app_id,
-        )
-        with self._configuration_write_lock:
-            if not legacy_path.is_file() or config_path.exists():
-                return
-            config_path.parent.mkdir(parents=True, exist_ok=True)
-            legacy_path.replace(config_path)
-        self.log.info(
-            "Migrated MAKO vkBasalt config from %s to %s",
-            legacy_path,
-            config_path,
-        )
-
     def _move_vkbasalt_profile_config_identity(
             self,
             profile_name: str,
@@ -315,10 +271,6 @@ class ConfigurationService(BaseService):
             new_steam_app_id: Optional[str],
     ) -> None:
         """Keep advanced edits when a profile gains a Steam identity."""
-        self._migrate_vkbasalt_profile_config(
-            profile_name,
-            old_steam_app_id,
-        )
         old_path = profile_storage.vkbasalt_config_path(
             profile_name,
             self.vkbasalt_global_config_path,
@@ -359,7 +311,6 @@ class ConfigurationService(BaseService):
             resolved_metadata or {},
             profile_name,
         )
-        self._migrate_vkbasalt_profile_config(profile_name, steam_app_id)
         return profile_storage.vkbasalt_config_path(
             profile_name,
             self.vkbasalt_global_config_path,
@@ -488,6 +439,72 @@ class ConfigurationService(BaseService):
                 return False
         self._write_profile_metadata(metadata)
         return True
+
+    def migrate_captured_aliases_if_needed(self) -> bool:
+        """Remove automatic process matches that capture no longer saves.
+
+        Older captures saved MAKO FG's host and renamed Wine main threads
+        (profile_storage.stale_captured_aliases). The Renderer and Decky
+        ignore both, but the user still sees them in Matched Processes and a
+        shared name such as "Main" can match another launch's command line.
+        Like recapture, this keeps every match the capture did not record,
+        except the MAKO FG host.
+        """
+        with self._configuration_write_lock:
+            profile_data = self._get_profile_data()
+            metadata = self._read_profile_metadata(profile_data)
+            changed = False
+            for profile_name, config in profile_data["profiles"].items():
+                captured = profile_storage.metadata_captured_processes(
+                    metadata, profile_name
+                )
+                stale = profile_storage.stale_captured_aliases(captured)
+                processes = self._processes_for_config(config)
+                kept = [
+                    name for name in processes if name.casefold() not in stale
+                ]
+                if kept != processes:
+                    config["active_in"] = ", ".join(kept)
+                    changed = True
+                kept_captured = [
+                    name for name in captured if name.casefold() not in stale
+                ]
+                if kept_captured != captured:
+                    profile_storage.replace_captured_processes(
+                        metadata[profile_name], kept_captured
+                    )
+                    changed = True
+            if not changed:
+                return False
+            # A failed launcher refresh restores all three files, so the next
+            # startup retries instead of keeping the old matches in the launcher.
+            refresh_launcher = self.mako_script_path.exists()
+            with managed_install_transaction([
+                    self.config_file_path,
+                    self.profile_metadata_path,
+                    self.mako_script_path,
+            ], self.log):
+                self._save_profile_data(profile_data)
+                # The rollback needs the sidecar replaced, not rewritten in place.
+                profile_storage.write_profile_metadata(
+                    self.config_dir,
+                    self.profile_metadata_path,
+                    self._PROFILE_METADATA_VERSION,
+                    metadata,
+                    lambda path, content, mode: write_managed_text_atomically(
+                        path, content, mode, self.log
+                    ),
+                )
+                if refresh_launcher:
+                    script_result = self.update_mako_script_from_profile_data(
+                        profile_data
+                    )
+                    if not script_result["success"]:
+                        raise OSError(
+                            script_result.get("error")
+                            or "could not update launch wrapper"
+                        )
+            return True
 
     def _profile_details(
             self,
@@ -802,44 +819,6 @@ class ConfigurationService(BaseService):
             return self._error_response(ConfigurationResponse, str(e), config=None)
         except ValueError as e:
             error_msg = f"Invalid configuration arguments: {str(e)}"
-            self.log.error(error_msg)
-            return self._error_response(ConfigurationResponse, str(e), config=None)
-
-    def update_mako_script(self, config: ConfigurationData) -> ConfigurationResponse:
-        """Update the isolated per-game launch script with current configuration
-
-        Args:
-            config: Configuration data to apply to the script
-
-        Returns:
-            ConfigurationResponse indicating success or failure
-        """
-        try:
-            normalized_wrapper_settings = self._normalize_wrapper_settings(config)
-            expected_profile_configs = self._write_vkbasalt_profile_configs({
-                DEFAULT_PROFILE_NAME: normalized_wrapper_settings,
-            })
-            self._remove_stale_vkbasalt_profile_configs(
-                expected_profile_configs
-            )
-            script_content = self._generate_script_content(config)
-
-            script_changed = write_managed_text_atomically(
-                self.mako_script_path,
-                script_content,
-                0o755,
-                self.log,
-            )
-
-            if script_changed:
-                self.log.info(f"Updated MAKO launch script at {self.mako_script_path}")
-
-            return self._success_response(ConfigurationResponse,
-                                        "Launch script updated successfully",
-                                        config=config)
-
-        except Exception as e:
-            error_msg = f"Error updating launch script: {str(e)}"
             self.log.error(error_msg)
             return self._error_response(ConfigurationResponse, str(e), config=None)
 
@@ -1467,6 +1446,10 @@ class ConfigurationService(BaseService):
         retain or select a game profile from the app ID alone: require at least
         one live process carrying that ID, then prefer the previously captured
         app profile and fall back to matching its configured process aliases.
+        A game seen live keeps its selection for GAME_SIGHTING_GRACE_SECONDS
+        while Steam reports the same app or none: a starting game can briefly
+        have no process, and Steam can briefly report no running app. Without
+        this, one poll would select Default and rewrite the launch files.
         An enabled native override preserves the editor selection while idle.
         Other sessions restore the default profile with no live match.
         """
@@ -1515,6 +1498,24 @@ class ConfigurationService(BaseService):
                         }
                     ), DEFAULT_PROFILE_NAME)
 
+            game_running = bool(detected_processes)
+            now = self._clock()
+            if remote_running:
+                self._recent_game = None
+            elif detected_processes:
+                self._recent_game = (normalized_app_id, target_profile, now)
+            elif self._recent_game is not None:
+                recent_app, recent_profile, seen = self._recent_game
+                if (
+                    normalized_app_id in ("", recent_app)
+                    and now - seen < self.GAME_SIGHTING_GRACE_SECONDS
+                    and recent_profile in profile_data["profiles"]
+                ):
+                    target_profile = recent_profile
+                    game_running = True
+                else:
+                    self._recent_game = None
+
             changed = profile_data["current_profile"] != target_profile
             if changed:
                 profile_data = ConfigurationManager.set_current_profile(
@@ -1546,7 +1547,7 @@ class ConfigurationService(BaseService):
                 profile_name=target_profile,
                 profile=detail,
                 changed=changed,
-                game_running=bool(detected_processes) or remote_running,
+                game_running=game_running or remote_running,
                 remote_play_running=remote_running,
                 power_source=detect_power_source(),
             )
@@ -1654,6 +1655,44 @@ class ConfigurationService(BaseService):
                     raise OSError(script_result["error"] or "could not update launch wrapper")
                 return self.get_profile_config(profile_name)
             except (OSError, ValueError, TypeError) as error:
+                return self._error_response(ConfigurationResponse, str(error), config=None)
+
+    def reset_profile_config(self, profile_name: str) -> ConfigurationResponse:
+        """Restore one profile's settings to the schema defaults.
+
+        The profile keeps its name, metadata and matched processes, and the
+        global fields stay shared. The Shaders controls reset through the usual
+        merge, so custom shaders stay registered but unticked, and every other
+        line of the shader file, shader parameters included, stays. Separate
+        power settings are removed, as on a new profile.
+        """
+        with self._configuration_write_lock:
+            try:
+                data = self._get_profile_data()
+                if profile_name not in data["profiles"]:
+                    raise ValueError(f"Profile '{profile_name}' does not exist")
+                metadata = self._read_profile_metadata(data)
+                current = self._config_for_profile(data, profile_name)
+                config = ConfigurationManager.validate_config({
+                    **ConfigurationManager.get_defaults(),
+                    **{key: current[key] for key in PROFILE_RESET_PRESERVED_FIELDS},
+                    # An explicit effect edit, so custom effects are unticked too.
+                    "vkbasalt_manage_custom_shaders": True,
+                })
+                data.get("power_profiles", {}).pop(profile_name, None)
+                paths = [self.config_file_path, self.wrapper_profile_settings_path,
+                         self.mako_script_path, self.selected_shader_config_path, *(
+                             self._vkbasalt_config_path(name, metadata)
+                             for name in data["profiles"]
+                         )]
+                with managed_install_transaction(paths, self.log):
+                    result = self._persist_profile_config(profile_name, config, data)
+                    if not result["success"]:
+                        raise ValueError(result.get("error") or "Unable to reset profile")
+                self.log.info(f"Reset profile '{profile_name}' to default settings")
+                return self.get_profile_config(profile_name)
+            except (OSError, ValueError, TypeError) as error:
+                self.log.error("Error resetting profile '%s': %s", profile_name, error)
                 return self._error_response(ConfigurationResponse, str(error), config=None)
 
     def update_profile_config_fields(

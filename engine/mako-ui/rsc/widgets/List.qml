@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
@@ -29,6 +30,7 @@ Rectangle {
             color: ListView.isCurrentItem ? palette.highlight : "transparent"
 
             Text {
+                id: entryText
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: 10
@@ -36,11 +38,16 @@ Rectangle {
                 anchors.rightMargin: 10
 
                 text: display
+                elide: Text.ElideRight
                 color: ListView.isCurrentItem ? palette.highlightedText : palette.text
             }
 
             MouseArea {
                 anchors.fill: parent
+                hoverEnabled: true
+                ToolTip.visible: containsMouse && entryText.truncated
+                ToolTip.delay: 500
+                ToolTip.text: entryText.text
                 onClicked: root.select(index)
             }
         }

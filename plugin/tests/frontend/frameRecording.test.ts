@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const { toast, status, request, listeners, removeEventListener } = vi.hoisted(
-  () => ({
-    toast: vi.fn(),
-    status: vi.fn(),
-    request: vi.fn(),
-    listeners: new Map<string, () => void>(),
-    removeEventListener: vi.fn(),
-  }),
-);
+const {
+  toast,
+  status,
+  request,
+  listeners,
+  removeEventListener,
+  controllerInput,
+} = vi.hoisted(() => ({
+  toast: vi.fn(),
+  status: vi.fn(),
+  request: vi.fn(),
+  listeners: new Map<string, () => void>(),
+  removeEventListener: vi.fn(),
+  controllerInput: vi.fn(),
+}));
 vi.mock("@decky/api", () => ({
   toaster: { toast },
   addEventListener: (event: string, listener: () => void) => {
@@ -21,9 +27,13 @@ vi.mock("../../src/api/makoApi", () => ({
   getFrameRecordingStatus: status,
   requestFrameRecording: request,
 }));
+vi.mock("../../src/utils/recordingControllerInput", () => ({
+  registerRecordingControllerInput: controllerInput,
+}));
 
 import {
   FRAME_RECORDING_SHORTCUT_EVENT,
+  FRAME_RECORDING_ARMED_EVENT,
   registerShortcutRecording,
 } from "../../src/utils/frameRecording";
 
@@ -55,6 +65,7 @@ describe("frame recordings", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     listeners.clear();
+    controllerInput.mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -73,9 +84,7 @@ describe("frame recordings", () => {
     pressSticks();
     await vi.runAllTimersAsync();
     expect(request).toHaveBeenCalledTimes(1);
-    expect(bodies()).toEqual([
-      "Saved 140 frames (2560x1440, 0 dropped): x",
-    ]);
+    expect(bodies()).toEqual(["Saved 140 frames (2560x1440, 0 dropped): x"]);
     const listener = listeners.get(FRAME_RECORDING_SHORTCUT_EVENT);
     stop();
     expect(removeEventListener).toHaveBeenCalledWith(
@@ -149,5 +158,54 @@ describe("frame recordings", () => {
       "Still handling the previous L3 + R3 press.",
       "Saved 140 frames (2560x1440, 0 dropped): x",
     ]);
+  });
+
+  test("native presses use the same recorder and suppress duplicate evdev events", async () => {
+    let nativePress!: () => void;
+    const setArmed = vi.fn();
+    const dispose = vi.fn();
+    controllerInput.mockImplementation((press) => {
+      nativePress = press;
+      return { active: true, setArmed, dispose };
+    });
+    status
+      .mockResolvedValueOnce({ success: true, armed: [ringGame] })
+      .mockResolvedValueOnce({ success: true, armed: [ringGame] })
+      .mockResolvedValueOnce(saved);
+    request.mockResolvedValue({ success: true });
+    const stop = registerShortcutRecording();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setArmed).toHaveBeenCalledWith(true);
+    nativePress();
+    pressSticks();
+    await vi.runAllTimersAsync();
+    expect(request).toHaveBeenCalledOnce();
+    expect(bodies()).toEqual(["Saved 140 frames (2560x1440, 0 dropped): x"]);
+    stop();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("a live armed event takes precedence over an older startup reply", async () => {
+    let resolve!: (value: object) => void;
+    const setArmed = vi.fn();
+    controllerInput.mockReturnValue({
+      active: false,
+      setArmed,
+      dispose: vi.fn(),
+    });
+    status.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    const stop = registerShortcutRecording();
+    const armed = listeners.get(FRAME_RECORDING_ARMED_EVENT) as unknown as (
+      value: boolean,
+    ) => void;
+    armed(true);
+    resolve({ success: true, armed: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setArmed.mock.calls).toEqual([[true]]);
+    stop();
   });
 });

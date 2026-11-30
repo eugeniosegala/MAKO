@@ -18,4 +18,9 @@ namespace ls {
     /// CLI-only override. The layer uses the saved model choice explicitly.
     std::optional<std::filesystem::path> makoFgPackageOverride();
 
+    /// The shader cache that every mako-fg-host shares, whichever game starts it:
+    /// $XDG_CACHE_HOME/mako-render/mako-fg, else ~/.cache/mako-render/mako-fg.
+    /// Empty when neither base is an absolute path.
+    std::optional<std::filesystem::path> makoFgShaderCachePath();
+
 }

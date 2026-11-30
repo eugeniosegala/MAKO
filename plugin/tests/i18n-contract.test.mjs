@@ -183,6 +183,7 @@ test("uses localized restart markers only for process-start controls", async () 
     "pt-PT": "(Reiniciar)",
     uk: "(перезапуск)",
     zh: "（重启）",
+    "zh-TW": "（需重啟）",
   };
   const processStartKeys = [
     "CONFIG_ENABLE_HDR",
@@ -190,6 +191,7 @@ test("uses localized restart markers only for process-start controls", async () 
     "CONFIG_DISABLE_STEAMDECK_MODE",
     "CONFIG_ENABLE_ZINK",
     "CONFIG_FORCE_ALSA_AUDIO",
+    "CONFIG_ANTI_LAG",
     "CONFIG_ENABLE_MANGOHUD",
     "CONFIG_DLL_PATH",
     "CONFIG_GAMESCOPE_WSI_COMPATIBILITY",
@@ -214,6 +216,12 @@ test("uses localized restart markers only for process-start controls", async () 
   ];
 
   for (const [language, marker] of Object.entries(restartMarkers)) {
+    const catalog = translations[language];
+    assert.notEqual(
+      catalog.CONFIG_ULTRA_PERFORMANCE.replace(marker, "").trim(),
+      catalog.CONFIG_MAKO_FG_MODE_EXTRA_PERFORMANCE,
+      `${language}: Extra Performance mode and Ultra Performance preset share a name`,
+    );
     for (const key of processStartKeys) {
       assert.ok(
         translations[language][key].includes(marker),

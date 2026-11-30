@@ -150,7 +150,10 @@ void Swapchain::ensureHistoryWarmup(const bool restart) {
 Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
         const DiagnosticsClock::time_point presentNow,
         const bool orderedAcquireRecoveryProbe,
-        const std::optional<size_t> integerBaseCapGenerationLimit) {
+        const std::optional<size_t> integerBaseCapGenerationLimit,
+        const std::optional<DiagnosticsClock::duration> outputQueueWait,
+        const DiagnosticsClock::duration integerCapWait,
+        const std::optional<DiagnosticsClock::duration> renderFenceWait) {
     PresentationFramePlan plan;
     plan.orderedAcquireRecoveryProbe = orderedAcquireRecoveryProbe;
     plan.historyWarmupActive =
@@ -158,6 +161,8 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
         (this->adaptiveScheduler &&
             this->adaptiveScheduler->historyWarmupActive());
     const bool schedulerEnabled = this->adaptiveScheduler.has_value();
+    if (schedulerEnabled)
+        this->adaptiveScheduler->observeGeneratedLeadReady(this->generatedLeadReady);
     const auto adaptivePlan = schedulerEnabled &&
             !plan.historyWarmupActive
         ? this->adaptiveScheduler->planFrame(
@@ -168,7 +173,10 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
             integerBaseCapGenerationLimit,
             this->orderedPresentationDeadline,
             this->gpuHeadroomResult.capFps,
-            this->applicationLayerShare
+            this->applicationLayerShare,
+            outputQueueWait,
+            integerCapWait,
+            renderFenceWait
         )
         : AdaptiveFramePlan{};
     const bool fixedSmoothCadenceFullMultiplier = !schedulerEnabled &&
@@ -193,9 +201,8 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
     if (!schedulerEnabled &&
             fixedGeneratedFrameCount <
                 this->configuredFixedGeneratedFrames) {
-        this->diagnosticsState.fixedSkippedFrames +=
-            this->configuredFixedGeneratedFrames -
-                fixedGeneratedFrameCount;
+        this->recordSkippedGeneratedFrames(this->configuredFixedGeneratedFrames -
+                fixedGeneratedFrameCount);
     }
     plan.requestedGeneratedFrames = schedulerEnabled
         ? adaptivePlan
@@ -217,8 +224,20 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
 void Swapchain::reportAdaptiveDelivery(
         const PresentationFramePlan& plan,
         const size_t acceptedForPresentation) {
-    if (!this->adaptiveScheduler || plan.requestedGeneratedFrames.empty())
+    if (!this->adaptiveScheduler)
         return;
+    // A real frame planned alone has no generated delivery to judge, but it
+    // is still a one-output batch for held-source evidence.
+    if (plan.requestedGeneratedFrames.empty()) {
+        this->adaptiveScheduler->reportNativeFramePresented();
+        return;
+    }
+    // Adaptive frames stay out of diagnostics' Fixed windows; only the
+    // MAKO Overlay counts the shortfall against the scheduler's request.
+    if (this->performanceOverlay &&
+            acceptedForPresentation < plan.requestedGeneratedFrames.size())
+        this->performanceOverlay->observeSkippedGeneratedFrames(
+            plan.requestedGeneratedFrames.size() - acceptedForPresentation);
     // Ordered acquire recovery owns the cadence boundary until its one-frame
     // probe completes. Its synthetic delivery must not advance an unrelated
     // Adaptive ramp or stable-cadence evaluation.
@@ -264,8 +283,7 @@ bool Swapchain::generationPipelineReady(const vk::Vulkan& vk,
     if (gamescopeHdrTransport && !pipelineReady) {
         this->reportAdaptiveDelivery(plan, 0);
         if (!this->adaptiveScheduler)
-            this->diagnosticsState.fixedSkippedFrames +=
-                plan.requestedGeneratedFrames.size();
+            this->recordSkippedGeneratedFrames(plan.requestedGeneratedFrames.size());
         const auto busy = this->recoveryState.pipelineBusyRecovery.reportBusy(presentNow);
         if (busy.requestHistoryWarmup) {
             this->ensureHistoryWarmup();
@@ -334,8 +352,7 @@ void Swapchain::handleRenderFenceBudgetMiss(
     } else if (!plan.historyWarmupActive) {
         // Fixed history warmup was already recorded as skipped when the plan
         // was built, so count only a delivery that was still intended.
-        this->diagnosticsState.fixedSkippedFrames +=
-            plan.requestedGeneratedFrames.size();
+        this->recordSkippedGeneratedFrames(plan.requestedGeneratedFrames.size());
     }
     this->recoveryState.backendPending = true;
     this->recoveryState.historyWarmupRemaining = 0;
@@ -418,9 +435,8 @@ void Swapchain::handleGeneratedImageAdmissionPressure(
         ));
     }
     if (!this->adaptiveScheduler) {
-        this->diagnosticsState.fixedSkippedFrames +=
-            plan.requestedGeneratedFrames.size() -
-                admittedGeneratedFrames;
+        this->recordSkippedGeneratedFrames(plan.requestedGeneratedFrames.size() -
+                admittedGeneratedFrames);
     }
     if (logPressure && presentDiagnosticsEnabled()) {
         std::cerr << "MAKO Renderer: present diagnostics: "
@@ -467,14 +483,16 @@ void Swapchain::preacquireGeneratedImages(
     VkResult lastAcquireResult = VK_SUCCESS;
     for (size_t i = 0; i < plan.requestedGeneratedFrames.size(); ++i) {
         uint32_t acquiredImage{};
-        const auto acquireStarted = startPresentDiagnostic();
+        // The next present reads this wait as held-source evidence, with or
+        // without diagnostics, so it cannot use the opt-in timer.
+        const auto acquireStarted = DiagnosticsClock::now();
         lastAcquireResult = invocation.vk.df().AcquireNextImageKHR(
             invocation.vk.dev(), invocation.swapchain,
             acquireTimeout,
             this->passes.at(i).acquireSemaphore.handle(), VK_NULL_HANDLE,
             &acquiredImage
         );
-        plan.preacquireDuration += finishPresentDiagnostic(acquireStarted);
+        plan.preacquireDuration += DiagnosticsClock::now() - acquireStarted;
         if (lastAcquireResult == VK_SUCCESS ||
                 lastAcquireResult == VK_SUBOPTIMAL_KHR) {
             plan.preacquiredGeneratedImages.at(
@@ -495,6 +513,21 @@ void Swapchain::preacquireGeneratedImages(
                 );
             }
             break;
+        }
+        if (queuedPresentRejectionPriority(lastAcquireResult)) {
+            // No backend work has been submitted. Return any acquired prefix
+            // and forward the application's original waits and present fence.
+            VkResult drain;
+            try {
+                drain = this->retireAcquiredImagesAndPresent(
+                    invocation, plan, "generated-acquire-rejected");
+            } catch (const ls::vulkan_error& error) {
+                // The native path propagates a rejected original present by exception.
+                if (!queuedPresentRejectionPriority(error.error()))
+                    throw;
+                drain = error.error();
+            }
+            lastAcquireResult = resultAfterPresentRejection(lastAcquireResult, drain);
         }
         throw ls::vulkan_error(
             lastAcquireResult, "vkAcquireNextImageKHR() failed"

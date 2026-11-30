@@ -16,11 +16,13 @@
 #include <QJsonValue>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 
 #include "backend.hpp"
 #include "utils.hpp"
+#include "mako-common/configuration/profile_metadata.hpp"
 #include "mako-common/helpers/errors.hpp"
 #include "mako-common/helpers/paths.hpp"
 #include "mako-common/configuration/config.hpp"
@@ -194,6 +196,15 @@ QString ui::launcherCommandForUiDirectory(const QString& directory) {
     return path.isEmpty() ? QStringLiteral("~/.local/bin/mako-launch") : shellQuote(path);
 }
 
+bool Backend::supportExpanded() const {
+    return QSettings().value(QStringLiteral("ui/supportExpanded"), true).toBool();
+}
+
+void Backend::setSupportExpanded(bool expanded) {
+    QSettings().setValue(QStringLiteral("ui/supportExpanded"), expanded);
+    emit supportExpandedChanged();
+}
+
 Backend::Backend(std::filesystem::path procRoot, QString remotePlayHelper, QString shaderHelper, QString launcherHelper)
         : m_proc_root(std::move(procRoot)), m_launcher_helper(std::move(launcherHelper)), m_remote_play_helper(std::move(remotePlayHelper)), m_shader_helper(std::move(shaderHelper)) {
     // load configuration
@@ -232,7 +243,7 @@ Backend::Backend(std::filesystem::path procRoot, QString remotePlayHelper, QStri
     const auto configDirectory = path.parent_path();
     this->m_vkbasalt_profile_settings_path =
         configDirectory / "profile-wrapper-settings.json";
-    this->m_profile_metadata_path = configDirectory / "profile-metadata.json";
+    this->m_profile_metadata_path = configDirectory / ls::profileMetadataFileName;
     this->m_vkbasalt_profile_config_directory = configDirectory / "vkbasalt";
     this->m_vkbasalt_global_config_path = ls::findVkBasaltConfigurationFile();
     this->m_vkbasalt_shader_source_directory =
@@ -245,11 +256,7 @@ Backend::Backend(std::filesystem::path procRoot, QString remotePlayHelper, QStri
     this->m_gpu_list = ui::getAvailableGPUs();
 
     // create profile list model
-    QStringList profiles;
-    for (const auto& profile : this->m_profiles)
-        profiles.append(QString::fromStdString(profile.name));
-
-    this->m_profile_list_model = new QStringListModel(profiles, this);
+    this->m_profile_list_model = new QStringListModel(this->profileLabels(), this);
 
     // create active_in list models
     this->m_active_in_list_models.reserve(this->m_profiles.size());
@@ -300,29 +307,24 @@ Backend::Backend(std::filesystem::path procRoot, QString remotePlayHelper, QStri
     initializeMangoHud();
     refreshLosslessScaling();
     initializeModelInspection();
+    initializeMakoFgShaders();
 }
 
 bool Backend::selectAvailableModels() {
     if (!isValidProfileIndex()) return false;
     updateModelInspectionKeys();
     auto& profile = editingProfile();
-    const bool lsfgSelected = profile.frame_generation_model == ls::FrameGenerationModel::LosslessScaling;
-    const bool ls1Selected = ls::licensedScalingModelRequested(profile.scaling_method);
     // A missing file can return, as an unmounted SD card does, so the saved choice stays and the Renderer uses MAKO until then.
-    if (m_lossless_scaling_missing) {
-        if (lsfgSelected || ls1Selected) m_lossless_scaling_fallback = true;
-        return false;
-    }
+    if (m_lossless_scaling_missing) return false;
     bool changed = false;
-    if (lsfgSelected && isLsfgUnavailable()) {
+    if (losslessFrameGenerationShown() && isLsfgUnavailable()) {
         profile.frame_generation_model = ls::FrameGenerationModel::MakoFg;
         changed = true;
     }
-    if (ls1Selected && isLs1Unavailable()) {
+    if (losslessScalingShown() && isLs1Unavailable()) {
         profile.scaling_method = ls::ScalingMethod::Mako;
         changed = true;
     }
-    if (changed) m_lossless_scaling_fallback = true;
     return changed;
 }
 
@@ -343,15 +345,16 @@ void Backend::refreshLosslessScaling() {
         missing = true;
     }
     const bool changed = missing != m_lossless_scaling_missing;
-    const bool previousFallback = m_lossless_scaling_fallback;
+    const auto previousLsfgState = m_lsfg_inspection.state;
+    const auto previousLs1State = m_ls1_inspection.state;
     m_lossless_scaling_missing = missing;
-    if (changed) m_lossless_scaling_fallback = false;
     const bool selected = selectAvailableModels();
     if (selected) {
         m_config_dirty = true;
         m_save_timer.start();
     }
-    if (changed || selected || previousFallback != m_lossless_scaling_fallback)
+    if (changed || selected || previousLsfgState != m_lsfg_inspection.state ||
+        previousLs1State != m_ls1_inspection.state)
         emit refreshUI();
     m_model_inspection_timer.start();
 }
@@ -465,6 +468,24 @@ void Backend::loadVkBasaltProfiles() {
         }
         this->m_vkbasalt_profiles.push_back(std::move(settings));
     }
+}
+
+QStringList Backend::profileLabels() const {
+    const auto metadata = this->m_profile_metadata_root.value(QStringLiteral("profiles")).toObject();
+    ls::ProfileDisplayNames displayNames;
+    std::vector<std::string> profileNames;
+    profileNames.reserve(this->m_profiles.size());
+    for (const auto& profile : this->m_profiles) {
+        profileNames.push_back(profile.name);
+        const auto display = metadata.value(QString::fromStdString(profile.name)).toObject()
+            .value(QStringLiteral("display_name"));
+        if (display.isString() && !display.toString().isEmpty())
+            displayNames.emplace(profile.name, display.toString().toStdString());
+    }
+    QStringList labels;
+    for (const auto& label : ls::profileListLabels(profileNames, displayNames))
+        labels.append(QString::fromStdString(label));
+    return labels;
 }
 
 void Backend::writeProfileMetadata() const {
@@ -1106,16 +1127,14 @@ bool Backend::validateProfileName(const QString& name, const bool renaming) {
 }
 
 void Backend::rebuildProfileModels() {
-    QStringList names;
     for (auto* model : m_active_in_list_models) delete model;
     m_active_in_list_models.clear();
     for (const auto& profile : m_profiles) {
-        names.append(QString::fromStdString(profile.name));
         QStringList matches;
         for (const auto& match : profile.active_in) matches.append(QString::fromStdString(match));
         m_active_in_list_models.push_back(new QStringListModel(matches, this));
     }
-    m_profile_list_model->setStringList(names);
+    m_profile_list_model->setStringList(profileLabels());
     m_active_in_index = -1;
 }
 
@@ -1134,8 +1153,6 @@ bool Backend::applyProfileChange(const std::function<void()>& change,
     const auto selected = m_profile_index;
     const auto power = m_power_mode;
     const auto activeIn = m_active_in_index;
-    const auto selectedName = isValidProfileIndex() ? m_profiles.at(static_cast<size_t>(selected)).name : std::string{};
-    const bool fallback = m_lossless_scaling_fallback;
     std::vector<ProfileFileSnapshot> files;
     bool changed = false;
     try {
@@ -1153,8 +1170,6 @@ bool Backend::applyProfileChange(const std::function<void()>& change,
         for (const auto& path : paths) files.emplace_back(path);
         changed = true;
         change();
-        if (!isValidProfileIndex() || selectedName != m_profiles.at(static_cast<size_t>(m_profile_index)).name || power != m_power_mode)
-            m_lossless_scaling_fallback = false;
         selectAvailableModels();
         m_config_dirty = true;
         if (!savePendingChanges(false))
@@ -1173,7 +1188,6 @@ bool Backend::applyProfileChange(const std::function<void()>& change,
         m_profile_index = selected;
         m_power_mode = power;
         m_active_in_index = activeIn;
-        m_lossless_scaling_fallback = fallback;
         m_config_dirty = m_vkbasalt_dirty = m_profile_metadata_dirty = false;
         std::cerr << "MAKO Renderer: profile operation failed: " << error.what() << '\n';
         for (auto iterator = files.rbegin(); changed && iterator != files.rend(); ++iterator) {
@@ -1255,6 +1269,38 @@ bool Backend::renameProfile(const QString& input) {
         profile.name = name.toStdString();
         for (auto& powerProfile : profile.power_profiles) powerProfile.name = profile.name;
     }, {newPath});
+}
+
+bool Backend::resetProfile() {
+    if (!isValidProfileIndex()) return false;
+    return applyProfileChange([this] {
+        const auto index = static_cast<size_t>(m_profile_index);
+        auto& profile = m_profiles.at(index);
+        ls::GameConf defaults;
+        defaults.name = profile.name;
+        defaults.active_in = profile.active_in;
+        profile = std::move(defaults);
+
+        // The Shaders controls reset through the usual merge, an explicit
+        // effect edit: custom shaders stay registered but unticked, and every
+        // other line of the shader file, shader parameters included, stays.
+        ls::VkBasaltConf shaders;
+        shaders.manage_custom_shaders = true;
+        m_vkbasalt_profiles.at(index) = shaders;
+        const auto key = QString::fromStdString(profile.name);
+        auto wrapperProfiles = m_wrapper_settings_root.value(QStringLiteral("profiles")).toObject();
+        const auto previous = wrapperProfiles.value(key).toObject()
+            .value(QStringLiteral("vkbasalt_shader")).toString(QStringLiteral("none")).toStdString();
+        const auto shaderPath = vkBasaltConfigPath(index);
+        if (std::filesystem::is_regular_file(shaderPath))
+            ls::writeVkBasaltConfiguration(shaderPath, shaders, m_vkbasalt_shader_directory, previous);
+        // MAKO Decky reads every missing launcher field, MangoHud included, as
+        // its default; the shader fields are rewritten from the reset settings.
+        wrapperProfiles.remove(key);
+        m_wrapper_settings_root.insert(QStringLiteral("profiles"), wrapperProfiles);
+        m_power_mode = 0;
+        m_vkbasalt_dirty = true;
+    });
 }
 
 bool Backend::deleteProfile() {
@@ -1349,7 +1395,8 @@ bool Backend::captureRunningGame(const int index, const bool create) {
     if (create) {
         QString name = game.name;
         int suffix = 2;
-        const auto names = m_profile_list_model->stringList();
+        QStringList names;
+        for (const auto& profile : m_profiles) names.append(QString::fromStdString(profile.name));
         name.replace(forbiddenProfileNameCharacters(), QStringLiteral("-"));
         if (name.isEmpty() || name == QStringLiteral("mako") ||
                 name.compare(QStringLiteral("global"), Qt::CaseInsensitive) == 0 ||

@@ -83,6 +83,45 @@ describe("profile runtime session", () => {
     expect(result.current.editingProfile).toBe("offline-profile");
   });
 
+  test("keeps the running game while Steam briefly reports no app", async () => {
+    const loadProfileConfig = vi.fn(async () => undefined);
+    decky.router.MainRunningApp = { appid: 123, display_name: "Test Game" };
+    const syncCurrentProfile = vi.fn().mockResolvedValue({
+      success: true,
+      game_running: true,
+      profile_name: "game-123",
+    });
+    const { result } = renderHook(() =>
+      useProfileSession({
+        isInstalled: true,
+        loadProfileConfig,
+        syncCurrentProfile,
+      }),
+    );
+    await act(async () => Promise.resolve());
+    expect(result.current.mainRunningApp?.display_name).toBe("Test Game");
+
+    // The backend still sees the game, so Steam's blank report is bridged.
+    decky.router.MainRunningApp = undefined;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(syncCurrentProfile).toHaveBeenLastCalledWith(undefined);
+    expect(result.current.mainRunningApp?.display_name).toBe("Test Game");
+    expect(result.current.editingProfile).toBe("game-123");
+
+    syncCurrentProfile.mockResolvedValue({
+      success: true,
+      game_running: false,
+      profile_name: "mako",
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(result.current.mainRunningApp).toBeUndefined();
+    expect(result.current.editingProfile).toBe("mako");
+  });
+
   test("prevents overlapping profile synchronisation polls", async () => {
     let finishFirstSync!: (value: {
       success: boolean;

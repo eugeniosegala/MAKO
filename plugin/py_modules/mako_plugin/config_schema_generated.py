@@ -38,6 +38,12 @@ ULTRA_PERFORMANCE = "ultra_performance"
 FLOW_SCALE = "flow_scale"
 PERFORMANCE_MODE = "performance_mode"
 PACING = "pacing"
+OVERLAY = "overlay"
+OVERLAY_STYLE = "overlay_style"
+OVERLAY_BAR_POSITION = "overlay_bar_position"
+OVERLAY_POSITION = "overlay_position"
+OVERLAY_SIZE = "overlay_size"
+OVERLAY_OPACITY = "overlay_opacity"
 ACTIVE_IN = "active_in"
 GPU = "gpu"
 DISABLE_MAKO = "disable_mako"
@@ -57,7 +63,9 @@ VKBASALT_MANAGE_CUSTOM_SHADERS = "vkbasalt_manage_custom_shaders"
 DISABLE_STEAMDECK_MODE = "disable_steamdeck_mode"
 DISABLE_STEAM_OVERLAY = "disable_steam_overlay"
 ENABLE_ZINK = "enable_zink"
+ZINK_GAMESCOPE_COMPOSITION = "zink_gamescope_composition"
 FORCE_ALSA_AUDIO = "force_alsa_audio"
+ANTI_LAG = "anti_lag"
 
 
 class ConfigurationData(TypedDict):
@@ -91,6 +99,12 @@ class ConfigurationData(TypedDict):
     flow_scale: float
     performance_mode: bool
     pacing: str
+    overlay: bool
+    overlay_style: str
+    overlay_bar_position: str
+    overlay_position: str
+    overlay_size: str
+    overlay_opacity: int
     active_in: str
     gpu: str
     disable_mako: bool
@@ -110,7 +124,9 @@ class ConfigurationData(TypedDict):
     disable_steamdeck_mode: bool
     disable_steam_overlay: bool
     enable_zink: bool
+    zink_gamescope_composition: bool
     force_alsa_audio: bool
+    anti_lag: bool
 
 
 class ConfigurationPatch(TypedDict, total=False):
@@ -144,6 +160,12 @@ class ConfigurationPatch(TypedDict, total=False):
     flow_scale: float
     performance_mode: bool
     pacing: str
+    overlay: bool
+    overlay_style: str
+    overlay_bar_position: str
+    overlay_position: str
+    overlay_size: str
+    overlay_opacity: int
     active_in: str
     gpu: str
     disable_mako: bool
@@ -163,7 +185,9 @@ class ConfigurationPatch(TypedDict, total=False):
     disable_steamdeck_mode: bool
     disable_steam_overlay: bool
     enable_zink: bool
+    zink_gamescope_composition: bool
     force_alsa_audio: bool
+    anti_lag: bool
 
 
 class WrapperSettingsData(TypedDict):
@@ -182,6 +206,7 @@ class WrapperSettingsData(TypedDict):
     disable_steamdeck_mode: bool
     disable_steam_overlay: bool
     enable_zink: bool
+    zink_gamescope_composition: bool
     force_alsa_audio: bool
 
 
@@ -210,8 +235,11 @@ def get_script_generation_logic():
                 '    *",nodisplaydcc,"*) ;;',
                 '    *) export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}nodisplaydcc" ;;',
                 "esac",
-                "export MAKO_GAMESCOPE_COMPOSITE_FORCE=1",
             ])
+            if config.get("zink_gamescope_composition", True):
+                lines.append("export MAKO_GAMESCOPE_COMPOSITE_FORCE=1")
+            else:
+                lines.append("unset MAKO_GAMESCOPE_COMPOSITE_FORCE")
         if config.get("force_alsa_audio", False):
             lines.extend([
                 "export SDL_AUDIODRIVER=alsa",
@@ -228,4 +256,4 @@ def get_script_generation_logic():
     return generate_script_lines
 
 
-ALL_FIELDS = ['frame_generation_model', 'mako_fg_mode', 'dll', 'allow_fp16', 'scaling_enabled', 'scaling_method', 'scaling_factor', 'scaling_supersampling', 'scaling_sharpness', 'frame_generation_provisioned', 'frame_generation_enabled', 'frame_generation_refresh_threshold', 'gpu_headroom_percent', 'base_fps_cap', 'multiplier', 'adaptive', 'adaptive_auto_base_fps_cap', 'adaptive_fractional_real_frame_priority', 'target_fps', 'adaptive_target_refresh_rate', 'adaptive_max_multiplier', 'adaptive_stable_cadence', 'gamescope_vrr_mode', 'dynamic_cadence_recovery', 'dynamic_cadence_probe_interval_seconds', 'ultra_performance', 'flow_scale', 'performance_mode', 'pacing', 'active_in', 'gpu', 'disable_mako', 'hdr_quality', 'disable_hdr_exposure', 'gamescope_wsi_compatibility', 'swapchain_image_count_compatibility', 'mailbox_presentation_compatibility', 'external_vulkan_layer', 'mangohud_count_real_frames', 'vkbasalt_sharpening', 'vkbasalt_sharpness', 'vkbasalt_dls_denoise', 'vkbasalt_antialiasing', 'vkbasalt_shader', 'vkbasalt_manage_custom_shaders', 'disable_steamdeck_mode', 'disable_steam_overlay', 'enable_zink', 'force_alsa_audio']
+ALL_FIELDS = ['frame_generation_model', 'mako_fg_mode', 'dll', 'allow_fp16', 'scaling_enabled', 'scaling_method', 'scaling_factor', 'scaling_supersampling', 'scaling_sharpness', 'frame_generation_provisioned', 'frame_generation_enabled', 'frame_generation_refresh_threshold', 'gpu_headroom_percent', 'base_fps_cap', 'multiplier', 'adaptive', 'adaptive_auto_base_fps_cap', 'adaptive_fractional_real_frame_priority', 'target_fps', 'adaptive_target_refresh_rate', 'adaptive_max_multiplier', 'adaptive_stable_cadence', 'gamescope_vrr_mode', 'dynamic_cadence_recovery', 'dynamic_cadence_probe_interval_seconds', 'ultra_performance', 'flow_scale', 'performance_mode', 'pacing', 'overlay', 'overlay_style', 'overlay_bar_position', 'overlay_position', 'overlay_size', 'overlay_opacity', 'active_in', 'gpu', 'disable_mako', 'hdr_quality', 'disable_hdr_exposure', 'gamescope_wsi_compatibility', 'swapchain_image_count_compatibility', 'mailbox_presentation_compatibility', 'external_vulkan_layer', 'mangohud_count_real_frames', 'vkbasalt_sharpening', 'vkbasalt_sharpness', 'vkbasalt_dls_denoise', 'vkbasalt_antialiasing', 'vkbasalt_shader', 'vkbasalt_manage_custom_shaders', 'disable_steamdeck_mode', 'disable_steam_overlay', 'enable_zink', 'zink_gamescope_composition', 'force_alsa_audio', 'anti_lag']

@@ -12,8 +12,6 @@
 | `MAKO/TRACES.md` | Public | Extractor behavior, safety contract, and maintainer workflow |
 | External evidence archive | Private | Controlled traces, user reports, schemas, checksum verification, history, validation, and comparison policy |
 
-The archive is never a runtime or distribution dependency; MAKO must work normally without it.
-
 ## Local setup
 
 Keep the authorized evidence archive outside the public MAKO worktree and pass it with `--trace-repo <path>`.

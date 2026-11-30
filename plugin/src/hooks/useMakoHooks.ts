@@ -170,7 +170,11 @@ export function useDllDetection(dll = "") {
   };
 }
 
-export function useRuntimeScalingStatus(profileName: string, enabled: boolean) {
+export function useRuntimeScalingStatus(
+  profileName: string,
+  enabled: boolean,
+  appId = "",
+) {
   const [runtimeState, setRuntimeState] = useState<RuntimeScalingUiState>({
     ...EMPTY_RUNTIME_SCALING_UI_STATE,
   });
@@ -185,7 +189,7 @@ export function useRuntimeScalingStatus(profileName: string, enabled: boolean) {
         return;
       }
       try {
-        const status = await getRuntimeStatus(profileName);
+        const status = await getRuntimeStatus(profileName, appId);
         if (active) {
           setRuntimeState(runtimeScalingUiState(status, profileName));
         }
@@ -202,7 +206,7 @@ export function useRuntimeScalingStatus(profileName: string, enabled: boolean) {
       active = false;
       clearInterval(interval);
     };
-  }, [enabled, profileName]);
+  }, [appId, enabled, profileName]);
 
   return runtimeState;
 }

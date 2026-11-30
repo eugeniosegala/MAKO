@@ -5,6 +5,7 @@
 #include "device_selection.hpp"
 #include "frame_generation_backend.hpp"
 #include "layer_role.hpp"
+#include "nvidia_telemetry.hpp"
 #include "pnext_chain.hpp"
 #include "present_diagnostics.hpp"
 #include "spatial_scaling_policy.hpp"
@@ -435,7 +436,7 @@ Root::Root() :
         std::getenv("DISABLE_GAMESCOPE_WSI")
     )),
     gamescopeEnvironmentDetected(gamescopeProcessEnvironmentHint()),
-    hdrFeedbackReader(this->presentationEnvironment) {
+    hdrFeedbackReader(this->presentationEnvironment, present_diagnostics::enabled()) {
     this->fp16AtStartup = this->config.get().global().allow_fp16;
     std::cerr << makoBuildIdentity << '\n';
 
@@ -523,6 +524,25 @@ Root::Root() :
         "MAKO Renderer: Gamescope presentation feedback initialized: ",
         initialHdrFeedback
     );
+    if (present_diagnostics::enabled()) {
+        // Without identity, Game Mode presentation takes desktop paths; record
+        // the evidence the check saw so a report can say why.
+        std::cerr << "MAKO Renderer: present diagnostics: operation=gamescope-identity"
+                  << " state="
+                  << (this->gamescopeSessionDetected() ? "identified" : "unidentified")
+                  << " display="
+                  << (initialHdrFeedback.display.empty()
+                        ? "(unset)" : initialHdrFeedback.display)
+                  << " resolver="
+                  << (initialHdrFeedback.resolverStatus.empty()
+                        ? initialHdrFeedback.status : initialHdrFeedback.resolverStatus)
+                  << " gamescope_pid_found=" << initialHdrFeedback.gamescopePid.has_value()
+                  << " server_id_found=" << initialHdrFeedback.xwaylandServerId.has_value()
+                  << " root_gamescope_properties="
+                  << (initialHdrFeedback.rootGamescopeProperties.empty()
+                        ? "not-listed" : initialHdrFeedback.rootGamescopeProperties)
+                  << ' ' << gamescopeEnvironmentEvidence() << '\n';
+    }
 
     // find active profile
     const auto identification = ls::identify();
@@ -929,7 +949,7 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
         // does not require destroying any in-flight Vulkan resources.
         for (auto& [swapchain, context] : this->swapchains) {
             static_cast<void>(swapchain);
-            context.disableFrameGeneration();
+            context.disableFrameGeneration(this->runtimeStateRevision);
             result.liveContextsUpdated++;
         }
     }
@@ -1056,6 +1076,8 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
         const bool spatialSurfaceScalingSupported,
         const bool gamescopeScalingSurface,
         const bool offscreenX11Surface,
+        const ZinkWaylandSdr zinkWaylandSdr,
+        const std::function<bool(bool)>& resolveScalingColor,
         const std::function<void(
             const FixedSurfaceScalingContract&)>& publishSpatialCreate,
         const std::function<void(void)>& finish) const {
@@ -1119,7 +1141,7 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
     const auto colorPipeline = classifySwapchainColor(
         createInfo.imageFormat, createInfo.imageColorSpace,
         (!this->presentationEnvironment.gamescopeWsiDisabled &&
-            this->gamescopeHdrActive.value_or(false))
+            this->gamescopeHdrActive.value_or(false)), zinkWaylandSdr
     );
     const auto contextProfile = profileForLayerContext(*this->active_profile);
     // Generated frames cannot reach the screen through Wine's offscreen copy.
@@ -1159,12 +1181,13 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
         contextProfile,
         caps.maxImageCount,
         prospectiveCreateInfo,
-        (!this->presentationEnvironment.gamescopeWsiDisabled &&
-            this->gamescopeHdrActive.value_or(false)),
+        colorPipeline,
         this->gamescopeDetected,
         this->presentationEnvironment,
         frameGenerationAvailable,
-        displayResizePolicy.has_value()
+        displayResizePolicy.has_value(),
+        false,
+        caps.supportedUsageFlags
     ));
     auto policySnapshot = this->surfaceScalingPolicySnapshot();
     if (displayResizePolicy)
@@ -1241,9 +1264,11 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
     const bool fixedVirtualSourceRequest =
         fixedSurfaceExtent(caps.currentExtent) &&
         !sameExtent(createInfo.imageExtent, caps.currentExtent);
-    const bool supportedScalingEncoding =
+    // Gamescope can rewrite the colour space before the lower extent owner
+    // sees it. Both roles must support the encoding before it enlarges the image.
+    const bool supportedScalingEncoding = resolveScalingColor(
         spatialScalingColorSupported(colorPipeline) &&
-        !(colorPipeline.hdr && this->presentationEnvironment.hdrExposureDisabled);
+        !(colorPipeline.hdr && this->presentationEnvironment.hdrExposureDisabled));
     VkBool32 queueFamilySupportsPresentation = VK_FALSE;
     const bool queueSurfaceSupportChecked =
         scalingExtents && vk.fi().GetPhysicalDeviceSurfaceSupportKHR;
@@ -1579,13 +1604,13 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
         contextProfile,
         caps.maxImageCount,
         createInfo,
-        (!this->presentationEnvironment.gamescopeWsiDisabled &&
-            this->gamescopeHdrActive.value_or(false)),
+        colorPipeline,
         this->gamescopeDetected,
         this->presentationEnvironment,
         frameGenerationAvailable,
         modification.spatialScalingActive,
-        directSpatialOutput
+        directSpatialOutput,
+        caps.supportedUsageFlags
     );
 
     // Gamescope forwards both a MAILBOX base mode and a MAILBOX-only
@@ -1689,24 +1714,51 @@ Root::modifySurfaceCapabilities(
 namespace {
     present_diagnostics::RuntimeHealthPaths healthPathsForDevice(const vk::Vulkan& vk) {
         present_diagnostics::RuntimeHealthPaths paths;
-        if (vk.fi().GetPhysicalDeviceProperties2 && physicalDeviceSupportsExtension(
-                vk.fi(), vk.physdev(), VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME)) {
-            VkPhysicalDeviceDrmPropertiesEXT drm{
-                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT,
-            };
-            VkPhysicalDeviceProperties2 properties{
-                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
-                .pNext = &drm,
-            };
-            vk.fi().GetPhysicalDeviceProperties2(vk.physdev(), &properties);
-            if (drm.hasRender && drm.renderMajor >= 0 && drm.renderMinor >= 0 &&
-                    drm.renderMajor <= std::numeric_limits<uint32_t>::max() &&
-                    drm.renderMinor <= std::numeric_limits<uint32_t>::max()) {
-                paths.gpu = present_diagnostics::DrmRenderNode{
-                    static_cast<uint32_t>(drm.renderMajor), static_cast<uint32_t>(drm.renderMinor)};
-            }
+        if (!vk.fi().GetPhysicalDeviceProperties2)
+            return paths;
+        const bool drmSupported = physicalDeviceSupportsExtension(
+            vk.fi(), vk.physdev(), VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME);
+        const bool pciSupported = physicalDeviceSupportsExtension(
+            vk.fi(), vk.physdev(), VK_EXT_PCI_BUS_INFO_EXTENSION_NAME);
+        VkPhysicalDeviceDrmPropertiesEXT drm{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT,
+        };
+        VkPhysicalDevicePCIBusInfoPropertiesEXT pci{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT,
+        };
+        VkPhysicalDeviceProperties2 properties{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        };
+        void** next = &properties.pNext;
+        if (drmSupported) {
+            *next = &drm;
+            next = &drm.pNext;
         }
+        if (pciSupported)
+            *next = &pci;
+        if (!drmSupported && !pciSupported)
+            return paths;
+        vk.fi().GetPhysicalDeviceProperties2(vk.physdev(), &properties);
+        if (drmSupported && drm.hasRender && drm.renderMajor >= 0 && drm.renderMinor >= 0 &&
+                drm.renderMajor <= std::numeric_limits<uint32_t>::max() &&
+                drm.renderMinor <= std::numeric_limits<uint32_t>::max()) {
+            paths.gpu = present_diagnostics::DrmRenderNode{
+                static_cast<uint32_t>(drm.renderMajor), static_cast<uint32_t>(drm.renderMinor)};
+        }
+        // The proprietary NVIDIA driver exposes no load or VRAM in sysfs;
+        // the MAKO Overlay asks NVML for this exact PCI device instead.
+        if (pciSupported && properties.properties.vendorID == present_diagnostics::nvidiaVendorId)
+            paths.nvidiaPciBusId = present_diagnostics::nvmlPciBusId(
+                pci.pciDomain, pci.pciBus, pci.pciDevice, pci.pciFunction);
         return paths;
+    }
+}
+
+present_diagnostics::RuntimeHealthPaths Root::overlayTelemetryPaths(const vk::Vulkan& vk) noexcept {
+    try {
+        return healthPathsForDevice(vk);
+    } catch (...) {
+        return {};
     }
 }
 
@@ -1761,6 +1813,41 @@ void Root::startRuntimeHealth(const vk::Vulkan& vk) noexcept {
             std::cerr << "MAKO Renderer: present diagnostics: operation=runtime-health-unavailable"
                          " reason=monitor-initialization-failed\n";
         } catch (...) {}
+    }
+}
+
+std::unique_ptr<RuntimeStatusPublisher> Root::publishNativeSwapchainFailure(
+        const SwapchainInfo& info, const char* error) const noexcept {
+    if constexpr (!frameGenerationLayer)
+        return {};
+    try {
+        auto requested = profileForLayerContext(*this->active_profile);
+        requested.frame_generation_provisioned = this->frameGenerationInteropProvisionedAtStartup;
+        auto publisher = std::make_unique<RuntimeStatusPublisher>(
+            present_diagnostics::allocateContextId(), layerRoleName);
+        RuntimeStatusRecord record{
+            .phase = RuntimeApplicationPhase::Failed,
+            .reason = "swapchain-create",
+            .stateRevision = this->runtimeStateRevision,
+            .requestedProfile = requested,
+            .appliedProfile = requested,
+            .spatialScalingActivationSupported = info.spatialScalingActivationSupported,
+            .spatialSourceWidth = info.applicationExtent.width,
+            .spatialSourceHeight = info.applicationExtent.height,
+            .spatialPresentationWidth = info.extent.width,
+            .spatialPresentationHeight = info.extent.height,
+            .gamescopeTargetWidth = info.gamescopePresentationTarget ? info.gamescopePresentationTarget->width : 0,
+            .gamescopeTargetHeight = info.gamescopePresentationTarget ? info.gamescopePresentationTarget->height : 0,
+            .spatialRequestedMethod = ls::effectiveScalingMethod(requested),
+            .error = error,
+        };
+        record.clearAppliedFrameGenerationBackend();
+        record.appliedProfile.scaling_enabled = false;
+        publisher->publish(record);
+        return publisher;
+    } catch (...) {
+        // Status is observational. The game already has a usable native swapchain.
+        return {};
     }
 }
 
@@ -1880,9 +1967,9 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
                 this->active_profile->frame_generation_model = appliedModel;
             }
         } catch (const std::exception& e) {
-            backendInitializationError = e.what();
             if (frameGenerationRequested && !info.spatialScalingActive)
-                throw ls::error("failed to create backend instance", e);
+                throw;
+            backendInitializationError = frameGenerationInitializationDetail(e);
         }
     }
 
@@ -1894,13 +1981,10 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
                      "application device was created without external interop; "
                      "a game restart is required; independent spatial scaling "
                      "remains available\n";
-    } else if (frameGenerationRequested && !frameGenerationBackend &&
-            info.spatialScalingActive) {
-        std::cerr << "MAKO Renderer: frame-generation backend initialization "
-                     "failed; independent spatial scaling retained:\n"
-                  << "- "
-                  << backendInitializationError.value_or("unknown failure")
-                  << '\n';
+    } else if (backendInitializationError && !frameGenerationBackend) {
+        std::cerr << "MAKO Renderer: frame-generation backend initialization failed; "
+                  << (info.spatialScalingActive ? "independent spatial scaling retained" : "frame generation is off")
+                  << ": " << *backendInitializationError << '\n';
     } else if (!frameGenerationAvailableOnDevice &&
             !frameGenerationRequested && info.spatialScalingActive) {
         std::cerr << "MAKO Renderer: standalone spatial scaling: "
@@ -1924,7 +2008,7 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
             this->gamescopeRefreshHz,
             this->gamescopePresentationFeedback,
             this->runtimeStateRevision,
-            swapchainMaintenance1Enabled)).second;
+            swapchainMaintenance1Enabled, std::move(backendInitializationError))).second;
     const auto memoryAfter = vk.deviceMemorySnapshot();
     this->startRuntimeHealth(vk);
     const auto contextInternal = memoryDelta(
@@ -1934,6 +2018,9 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
     const auto contextImported = memoryDelta(
         memoryAfter.imported, memoryBefore.imported);
     const auto insertedContext = this->swapchains.find(swapchain);
+    if (insertedContext != this->swapchains.end())
+        insertedContext->second.setFrameGenerationModelFallback(
+            this->frameGenerationModelFallbackFrom);
     if (insertedContext != this->swapchains.end())
         insertedContext->second.updateGamescopeFocus(this->gamescopeFocus);
     const uint64_t diagnosticsContextId =

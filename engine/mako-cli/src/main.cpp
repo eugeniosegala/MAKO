@@ -5,6 +5,8 @@
 #include "tools/benchmark.hpp"
 #include "tools/debug.hpp"
 #include "tools/inspect_dll.hpp"
+#include "tools/launch_profile.hpp"
+#include "tools/prepare_mako_fg.hpp"
 #include "tools/quality.hpp"
 #include "tools/validate.hpp"
 
@@ -57,7 +59,7 @@ USAGE:
     )" << prog << R"( [GLOBAL OPTIONS] <COMMAND> [OPTIONS] [ARGS]
 
 GLOBAL OPTIONS:
-    --lang <LANG>                       Output language: en, pt-BR, pt-PT, es
+    --lang <LANG>                       Output language: )" << i18n::language_choices() << R"(
     -h, --help                          Show this help
 
 COMMANDS:
@@ -75,11 +77,19 @@ COMMANDS:
                 Record an intentional hazard to prove synchronization validation
     combined-quality-regression
                 Run spatial scaling into LSFG on one procedural scene
+    prepare-mako-fg
+                Compile MAKO FG's GPU shaders before the first game launch
+    launch-profile
+                Print launch settings for the profile a command will match
 
 SUBCOMMAND OPTIONS:
 
     validate
         -c, --config <PATH>             Optional path to the configuration file
+
+    launch-profile [OPTIONS] [--] <COMMAND> [ARGS]
+        -c, --config <PATH>             Optional path to the configuration file
+                                        Prints anti_lag=0 or anti_lag=1
 
     benchmark & debug
         -d, --dll <PATH>                Path to Lossless.dll
@@ -111,6 +121,10 @@ SUBCOMMAND OPTIONS:
     debug
         <folder>                        Path to the debug frames
 
+    prepare-mako-fg
+            --force                    Compile even when the cache is ready
+            --background               Run at idle CPU and I/O priority
+
     quality-regression
         -d, --dll <PATH>                Path to Lossless.dll
             --input-pair <DIR>          Read previous/current/reference RGB8 PPMs; reports OBSERVED
@@ -120,6 +134,8 @@ SUBCOMMAND OPTIONS:
         -o, --output <DIRECTORY>        Write generated/reference PPM artifacts
         -s, --scene <NAME>              Procedural scene name
             --sequence-plan <PLAN>     Long temporal sequence; semicolon-separated frames
+            --sequence-input <DIR>     Replay numbered RGB8 PPMs and timestamps.txt in one context
+            --mako-fg-mode <MODE>      Temporal sequence MAKO FG preset (default quality)
             --width/--height <PIXELS>   Temporal sequence extents (default 321x181)
             --hdr10                    Single-pair packed HDR10 quality probe
             --hdr-reduced-precision    Approximate PQ generation; requires --hdr10
@@ -180,6 +196,39 @@ SUBCOMMAND OPTIONS:
             --width <INT>               Exact presentation width
             --height <INT>              Exact presentation height
 )" << '\n';
+    }
+
+    /// parse the launch-profile command options; the launch command follows
+    [[noreturn]] void on_launch_profile(int argc, char** argv,
+            const std::string& program) {
+        launch_profile::Options opts{};
+
+        const std::array<option, 2> GETOPT {{
+            { "config", required_argument, nullptr, 'c' },
+            { nullptr,        no_argument, nullptr,  0  }
+        }};
+
+        // "+" stops at the launch command so its own options stay its own.
+        int c{0};
+        while ((c = getopt_long(argc, argv, "+c:", GETOPT.data(), nullptr)) != -1) {
+            switch (c) {
+                case 'c':
+                    opts.config.emplace(optarg);
+                    break;
+                case '?':
+                default:
+                    usage(program);
+                    std::exit(EXIT_FAILURE);
+            }
+        }
+
+        if (optind >= argc) {
+            usage(program);
+            std::exit(EXIT_FAILURE);
+        }
+        opts.command.assign(argv + optind, argv + argc);
+
+        std::exit(launch_profile::run(opts));
     }
 
     /// parse the validate command options
@@ -369,6 +418,35 @@ SUBCOMMAND OPTIONS:
         std::exit(benchmark::run(opts, language));
     }
 
+    /// parse the prepare-mako-fg command options
+    [[noreturn]] void on_prepare_mako_fg(int argc, char** argv, const std::string& program) {
+        prepare_mako_fg::Options opts{};
+        const std::array<option, 3> GETOPT {{
+            { "force",      no_argument, nullptr, 1000 },
+            { "background", no_argument, nullptr, 1001 },
+            { nullptr,      no_argument, nullptr,  0   }
+        }};
+        int c{0};
+        while ((c = getopt_long(argc, argv, "", GETOPT.data(), nullptr)) != -1) {
+            switch (c) {
+                case 1000:
+                    opts.force = true;
+                    break;
+                case 1001:
+                    opts.background = true;
+                    break;
+                default:
+                    usage(program);
+                    std::exit(EXIT_FAILURE);
+            }
+        }
+        if (optind < argc) {
+            usage(program);
+            std::exit(EXIT_FAILURE);
+        }
+        std::exit(prepare_mako_fg::run(opts));
+    }
+
     /// parse the debug command options
     [[noreturn]] void on_debug(int argc, char** argv,
             const i18n::Language language, const std::string& program) {
@@ -440,7 +518,9 @@ SUBCOMMAND OPTIONS:
     [[noreturn]] void on_quality_regression(int argc, char** argv,
             const std::string& program) {
         quality::Options opts{};
-        const std::array<option, 18> GETOPT {{
+        const std::array<option, 20> GETOPT {{
+            { "sequence-input", required_argument, nullptr, 1008 },
+            { "mako-fg-mode", required_argument, nullptr, 1009 },
             { "input-pair", required_argument, nullptr, 1006 },
             { "hdr-encoding", required_argument, nullptr, 1007 },
             { "hdr10", no_argument, nullptr, 1003 },
@@ -465,6 +545,8 @@ SUBCOMMAND OPTIONS:
         while ((c = getopt_long(
                 argc, argv, "d:ag:o:s:t:f:p", GETOPT.data(), nullptr)) != -1) {
             switch (c) {
+                case 1008: opts.sequence_input = optarg; break;
+                case 1009: opts.sequence_mode = optarg; break;
                 case 1006: opts.input_pair = optarg; break;
                 case 1003: opts.hdr10 = true; break;
                 case 1004: opts.hdr_reduced_precision = true; break;
@@ -855,6 +937,10 @@ int main(int argc, char** argv) {
         );
     else if (command == "combined-quality-regression")
         on_combined_quality_regression(command_argc, command_argv, program);
+    else if (command == "prepare-mako-fg")
+        on_prepare_mako_fg(command_argc, command_argv, program);
+    else if (command == "launch-profile")
+        on_launch_profile(command_argc, command_argv, program);
 
     usage(program);
     return EXIT_FAILURE;

@@ -79,6 +79,13 @@ namespace mako::layer {
         std::optional<std::string> spatialFallbackReason;
         std::optional<double> nonSupersamplingFactorCeiling;
         std::optional<std::string> error;
+
+        // The game can keep its native swapchain or an independent scaler
+        // after backend startup fails. Neither path has an applied FG GPU.
+        void clearAppliedFrameGenerationBackend() noexcept {
+            appliedProfile.gpu.reset();
+            appliedProfile.frame_generation_enabled = false;
+        }
     };
 
     /// Publish the current requested-versus-applied runtime state for Decky

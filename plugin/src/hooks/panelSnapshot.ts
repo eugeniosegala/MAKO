@@ -226,10 +226,15 @@ function readRemotePlay(value: unknown): RemotePlayResult | null {
       value.running,
       value.frame_generation_active,
       value.conflict,
-    ].every((flag) => typeof flag === "boolean")
+    ].every((flag) => typeof flag === "boolean") ||
+    !(value.steam_updated === undefined || typeof value.steam_updated === "boolean")
   )
     return null;
-  return value as unknown as RemotePlayResult;
+  // Snapshots remembered before steam_updated existed read as false.
+  return {
+    ...(value as unknown as RemotePlayResult),
+    steam_updated: value.steam_updated === true,
+  };
 }
 
 function readApp(value: unknown): AppSnapshot | null {

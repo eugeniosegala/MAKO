@@ -10,6 +10,7 @@ import stat
 from typing import Any, Optional, cast
 
 from .base_service import BaseService
+from .process_detection import process_belongs_to_steam_app
 from .types import (
     RuntimeApplicationPhase,
     RuntimeContextState,
@@ -420,7 +421,27 @@ class RuntimeStateService(BaseService):
         finally:
             os.close(descriptor)
 
-    def get_status(self, profile_name: str = "") -> RuntimeStatusResponse:
+    def _belongs_to_app(self, context: RuntimeContextState, app_id: str) -> bool:
+        """Whether a host process with this record's identity runs the app.
+
+        A Flatpak record's PID belongs to the sandbox namespace, so it is
+        never attributed to a host process here.
+        """
+        return (
+            self._process_start_ticks(context["pid"])
+            == context["process_start_ticks"]
+            and process_belongs_to_steam_app(context["pid"], app_id)
+        )
+
+    def get_status(
+            self, profile_name: str = "", app_id: str = ""
+    ) -> RuntimeStatusResponse:
+        """Return the contexts of one profile, or of the running app.
+
+        The Renderer can match a running game to another profile than the one
+        MAKO Decky selected for its Steam app. A context of that app's process
+        is returned too, so Live Status can show what is really applied.
+        """
         contexts: list[RuntimeContextState] = []
         try:
             if self.runtime_state_dir.is_dir():
@@ -431,7 +452,7 @@ class RuntimeStateService(BaseService):
                     if profile_name and profile_name not in {
                         context["requested"]["name"],
                         context["applied"]["name"],
-                    }:
+                    } and not (app_id and self._belongs_to_app(context, app_id)):
                         continue
                     contexts.append(context)
             contexts.sort(

@@ -1,0 +1,5 @@
+// Bundled by both interfaces so the QR code can be scanned offline.
+export const donationUrl = "https://ko-fi.com/eugeniosegala";
+// qrencode -l Q -s 5 -m 4 -o kofi.png "$donationUrl"
+export const qrCode =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALkAAAC5AQMAAABOYwwfAAAABlBMVEUAAAD///+l2Z/dAAAAAnRSTlP//8i138cAAAAJcEhZcwAACxIAAAsSAdLdfvwAAAFpSURBVFiF7ZY7jsMwDEQnSKHSR/BNnIsZsAFdzL6JjuBShWHujLTIf0txgSAsiFgvBcHPkLA/DF/wwWADcLKYwtLNvS38Co5gMlstylmSM08wIqx0sp6/6JyBzX0eMPb2H2A7G9Dtb8JtDFQPunxhR7wUqjVQJ26jAqJ7btHG4NdSPm317Wk424JoqkdiOCxK6Qg/wETgwmagAOwSgCkFV5ClPnzTXzgQrgCMaoQtXUylHR2B7cjAiMy8pHB00TwBm7C8KTlWZsEPUG6q8CwloO3WDB6ApTi06eiQh1tKXMCZs8+iaOFK/yx5gklhaNcyOWUWHAEDKgdGLipgxfkBrpijxjKjxucHtFwleBgYGsX3vkWbg2Iav7rp7oezPaiXJScAHIOw1t5wA5PV22KtEnS+1sMD1PsqQXr/UCgvoD2j85IStMO8waxBpAQ97sH2QPXQwh3KidP5AlwlN5qOnWR+4L19wceCH4poCX0cqlkCAAAAAElFTkSuQmCC";

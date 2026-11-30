@@ -7,6 +7,12 @@ ComboBox {
     property int unavailableFromIndex: -1
     signal choiceActivated(int index)
 
+    // Replacing a ComboBox model resets its index, even if the saved choice
+    // already updated during the same change of style or language.
+    function restoreSelection() {
+        currentIndex = Qt.binding(() => selectionIndex)
+    }
+    onModelChanged: Qt.callLater(restoreSelection)
     currentIndex: selectionIndex
     delegate: ItemDelegate {
         width: control.width
@@ -20,6 +26,6 @@ ComboBox {
             choiceActivated(index)
         // Restore the saved-value binding after keyboard or mouse activation,
         // including attempts to activate an unavailable entry.
-        currentIndex = Qt.binding(() => selectionIndex)
+        restoreSelection()
     }
 }

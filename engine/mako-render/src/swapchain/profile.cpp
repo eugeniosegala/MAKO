@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "swapchain/swapchain.hpp"
+#include "anti_lag.hpp"
 #include "swapchain/create_policy.hpp"
 #include "swapchain/retirement.hpp"
 #include "present_diagnostics.hpp"
@@ -62,11 +63,14 @@ bool Swapchain::resetGenerationScheduler(
                 (this->profile.adaptive_auto_base_fps_cap ||
                  effectiveBaseFpsCap(this->profile, this->gamescopeRefreshHz)
                     <= 0.0),
+            .fifoHeldSourceRecovery = policy->fifoHeldSourceRecovery,
+            .fractionalSourceCapFps = policy->fractionalSourceCapFps,
             .dynamicCadenceRecovery = policy->dynamicCadenceRecovery,
             .dynamicCadenceProbeInterval =
                 ls::dynamicCadenceProbeIntervalDuration(
                     policy->dynamicCadenceProbeIntervalSeconds
                 ),
+            .antiLagApplied = antiLagApplied(),
             .displayRefreshFps = this->gamescopeRefreshHz,
             .recoveryPolicy = this->privateOrderedTransport
                 ? AdaptiveRecoveryPolicy::OrderedSdr
@@ -108,6 +112,7 @@ void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
         this->smoothCadencePacerHandoff.pauseForExternalInterruption();
         this->cappedFifoBacklogDrain.reset();
         this->lastGeneratedAcquireWait.reset();
+        this->lastRenderFenceWait.reset();
         if (returned)
             this->recoveryState.orderedAcquireRecovery
                 .armTransitionRecreation();
@@ -116,6 +121,7 @@ void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
         this->smoothCadencePacerHandoff.pauseForExternalInterruption();
         this->cappedFifoBacklogDrain.reset();
         this->lastGeneratedAcquireWait.reset();
+        this->lastRenderFenceWait.reset();
         // Likewise, an incomplete generated-image guard or native drain
         // belongs to the pre-menu transport. The return must qualify any
         // renewed acquire pressure from fresh gameplay presents.
@@ -482,6 +488,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->smoothCadencePacerHandoff.reset();
         this->cappedFifoBacklogDrain.reset();
         this->lastGeneratedAcquireWait.reset();
+        this->lastRenderFenceWait.reset();
     }
 
     if (profileUpdateInvalidatesTransientGenerationRecovery(decision)) {
@@ -612,6 +619,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
                   << this->profile.dynamic_cadence_probe_interval_seconds
                   << " effective_dynamic_cadence_recovery="
                   << updatedDynamicCadenceRecoveryActive
+                  << " anti_lag_applied=" << antiLagApplied()
                   << " effective_flow_scale="
                   << ls::effectiveFlowScale(this->profile)
                   << " lighter_model="
@@ -762,6 +770,7 @@ void Swapchain::updateGamescopeRefreshRate(
     this->smoothCadencePacerHandoff.reset();
     this->cappedFifoBacklogDrain.reset();
     this->lastGeneratedAcquireWait.reset();
+    this->lastRenderFenceWait.reset();
     const bool generationIsEnabled = effectiveFrameGenerationEnabled(
         this->profile, this->gamescopeRefreshHz
     );
@@ -875,6 +884,7 @@ void Swapchain::updateGamescopePresentationFeedback(
         this->smoothCadencePacerHandoff.reset();
         this->cappedFifoBacklogDrain.reset();
         this->lastGeneratedAcquireWait.reset();
+        this->lastRenderFenceWait.reset();
     }
 
     if (present_diagnostics::enabled()) {
@@ -905,19 +915,23 @@ void Swapchain::updateGamescopePresentationFeedback(
     }
 }
 
-void Swapchain::disableFrameGeneration() {
-    if (!this->profile.frame_generation_enabled)
+void Swapchain::disableFrameGeneration(const uint64_t runtimeStateRevision) {
+    if (this->profile.frame_generation_enabled) {
+        this->profile.frame_generation_enabled = false;
+        this->realFramePacer.reset();
+        this->smoothCadenceBaseCap.reset();
+        this->smoothCadencePacerHandoff.reset();
+        this->cappedFifoBacklogDrain.reset();
+        this->lastGeneratedAcquireWait.reset();
+        this->lastRenderFenceWait.reset();
+        this->recoveryState.historyWarmupRemaining = 0;
+        this->recoveryState.orderedAcquireRecovery.reset();
+        if (this->adaptiveScheduler)
+            this->adaptiveScheduler->cancelHistoryWarmup();
+    } else if (!this->runtimeStatusState.requestedProfile.frame_generation_enabled) {
         return;
-
-    this->profile.frame_generation_enabled = false;
-    this->realFramePacer.reset();
-    this->smoothCadenceBaseCap.reset();
-    this->smoothCadencePacerHandoff.reset();
-    this->cappedFifoBacklogDrain.reset();
-    this->lastGeneratedAcquireWait.reset();
-    this->recoveryState.historyWarmupRemaining = 0;
-    this->recoveryState.orderedAcquireRecovery.reset();
-    if (this->adaptiveScheduler)
-        this->adaptiveScheduler->cancelHistoryWarmup();
+    }
+    this->runtimeStatusState.requestedProfile.frame_generation_enabled = false;
+    this->runtimeStatusState.stateRevision = runtimeStateRevision;
     this->publishRuntimeStatus("profile-unmatched");
 }

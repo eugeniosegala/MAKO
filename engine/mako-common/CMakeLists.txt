@@ -3,6 +3,7 @@ set(COMMON_SOURCES
     "src/configuration/detection.cpp"
     "src/configuration/launch.cpp"
     "src/configuration/power_source.cpp"
+    "src/configuration/profile_metadata.cpp"
     "src/configuration/vkbasalt.cpp"
     "src/helpers/errors.cpp"
     "src/helpers/paths.cpp"
@@ -57,6 +58,11 @@ if(BUILD_TESTING)
     set_tests_properties(external-fd-ownership descriptor-pool-capacity PROPERTIES
         LABELS "portable-policy")
 
+    add_executable(mako-pipeline-cache-file-tests "tests/pipeline_cache_file_tests.cpp")
+    target_link_libraries(mako-pipeline-cache-file-tests PRIVATE mako-common)
+    add_test(NAME pipeline-cache-file COMMAND mako-pipeline-cache-file-tests)
+    set_tests_properties(pipeline-cache-file PROPERTIES LABELS "portable-policy")
+
     add_executable(mako-dll-paths-tests "tests/paths_tests.cpp")
     target_link_libraries(mako-dll-paths-tests PRIVATE mako-common)
     add_test(NAME lossless-dll-discovery COMMAND mako-dll-paths-tests)
@@ -68,6 +74,11 @@ if(BUILD_TESTING)
     target_include_directories(mako-config-tests PRIVATE src)
     add_test(NAME watched-configuration
         COMMAND mako-config-tests)
+
+    add_executable(mako-profile-metadata-tests "tests/profile_metadata_tests.cpp")
+    target_link_libraries(mako-profile-metadata-tests PRIVATE mako-common)
+    add_test(NAME profile-display-names COMMAND mako-profile-metadata-tests)
+    set_tests_properties(profile-display-names PROPERTIES LABELS "portable-policy")
 
     add_executable(mako-power-source-monitor-tests
         "tests/power_source_monitor_tests.cpp")

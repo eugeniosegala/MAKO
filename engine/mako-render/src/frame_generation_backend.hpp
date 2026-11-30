@@ -5,6 +5,11 @@
 #include <exception>
 
 namespace mako::layer {
+    inline const char* frameGenerationInitializationDetail(const std::exception& error) noexcept {
+        const char* detail = error.what();
+        return *detail ? detail : "no error detail from the backend";
+    }
+
     // Startup only: an unavailable optional model must not disable MAKO FG.
     // The caller retains the saved selection and records the returned applied model.
     template<typename Initialize, typename ReportFallback>

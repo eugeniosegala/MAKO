@@ -11,7 +11,7 @@ namespace {
 
     std::string unsupported_language(const std::string_view code) {
         return "unsupported language '" + std::string{code} +
-            "'; expected en, pt-BR, pt-PT, or es";
+            "'; expected " + i18n::language_choices();
     }
 }
 
@@ -33,7 +33,7 @@ GlobalArgumentResult mako::cli::parse_global_arguments(
         }
         if (argument == "--lang") {
             if ((index + 1) >= arguments.size())
-                return std::string{"--lang requires en, pt-BR, pt-PT, or es"};
+                return "--lang requires " + i18n::language_choices();
             const std::string_view value = arguments[index + 1];
             const auto language = i18n::language_from_code(value);
             if (!language)

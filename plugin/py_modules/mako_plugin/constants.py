@@ -104,11 +104,31 @@ ZINK_DRIVER_VALUE = "zink"
 # out directly. Keep RADV's display compression off for them.
 ZINK_RADV_DEBUG_ENV = "RADV_DEBUG"
 ZINK_RADV_DEBUG_VALUE = "nodisplaydcc"
-# Gamescope's direct scan-out also tore Zink images without MAKO. The launch
-# helper asks Gamescope to composite the game while it runs.
+# Gamescope's direct scan-out also tore Zink images without MAKO. Unless the
+# profile turns Gamescope Composition off, the launch helper asks Gamescope to
+# composite the game while it runs.
 ZINK_COMPOSITE_FORCE_ENV = "MAKO_GAMESCOPE_COMPOSITE_FORCE"
 SDL_AUDIO_DRIVER_ENV = "SDL_AUDIODRIVER"
 SDL_AUDIO_DRIVER_ALSA_VALUE = "alsa"
+# Anti-Lag stops DXVK (D3D9-D3D11) and VKD3D-Proton (D3D12) games queuing
+# frames ahead of the display. Interpolation already holds each real frame
+# for one interval; a queue of several frames on top made Fixed 3x at 40 real
+# FPS feel laggy in Final Fantasy VII Remake on 25 Nov 2026. DXVK's latency
+# sleep also starts each frame just in time. Its own algorithm runs above
+# MAKO and sees only real frames, so the driver-level NV_low_latency2 path,
+# which would also see generated presents, stays off (older DXVK reads the
+# disable option, newer DXVK the enable option). Caller DXVK options follow
+# MAKO's, so DXVK applies them last; a caller VKD3D value stays.
+ANTI_LAG_DXVK_CONFIG_ENV = "DXVK_CONFIG"
+ANTI_LAG_DXVK_OPTIONS = (
+    "dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; "
+    "dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; "
+    "dxvk.enableNvLowLatency2 = False"
+)
+ANTI_LAG_VKD3D_FRAMES_ENV = "VKD3D_SWAPCHAIN_LATENCY_FRAMES"
+ANTI_LAG_VKD3D_FRAMES = "1"
+# Tells the MAKO Overlay that Anti-Lag was requested for this launch.
+ANTI_LAG_MARKER_ENV = "MAKO_ANTI_LAG"
 WINE_DLL_OVERRIDES_ENV = "WINEDLLOVERRIDES"
 # Bypass Wine's offscreen child-window copy before starting the game.
 WINE_CHILD_WINDOW_SWITCH_ENV = "WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK"
@@ -133,6 +153,8 @@ MAKO_FG_FILES = (
     MAKO_FG_HOST_FILENAME, "version.json", "model/weights.bin", "model/ops.spv",
     "model/transport.spv", "model/mixture.spv",
 )
+MAKO_FG_DOC_DIR = "share/doc/mako-render/mako-fg"
+MAKO_FG_DOCUMENTS = ("MODEL_CARD.md", "mako-fg-banner.webp", "mako-fg-logo.webp", "LICENSE", "THIRD_PARTY_NOTICES")
 SPATIAL_SCALING_LIB_FILENAME = "libmako-render-scaling.so"
 MAKO_LAYER_NAME = "VK_LAYER_MAKO_render"
 MAKO_LAYER_ENABLE_ENV = "ENABLE_MAKO"
@@ -210,6 +232,14 @@ VRR_LEASE_FILENAME = "mako-vrr-lease"
 VRR_WATCH_PARENT_ENV = "MAKO_VRR_WATCH_PARENT"
 CLI_DIR = f"{MAKO_ROOT}/bin"
 
+# The shader cache every mako-fg-host shares, which `mako-cli prepare-mako-fg`
+# fills and describes in its record. Games that Steam starts have no
+# XDG_CACHE_HOME, so their MAKO FG program resolves this path under HOME.
+MAKO_FG_SHADER_CACHE_DIR = ".cache/mako-render/mako-fg"
+MAKO_FG_SHADER_RECORD = "prepared.json"
+MAKO_FG_SHADER_LOCK = "prepare.lock"
+MAKO_FG_SHADER_RECORD_SCHEMA = 1
+
 # The standalone uninstaller mirrors this fixed list so removing MAKO Renderer
 # also removes a Decky-supplied native payload. A cross-component contract test
 # keeps the independently packaged Python and shell implementations aligned.
@@ -228,6 +258,7 @@ DECKY_NATIVE_RENDERER_RELATIVE_PATHS = (
     f"{VKBASALT_LIB_DIR}/{VKBASALT_LIB_FILENAME}",
     f"{VKBASALT_LIB32_DIR}/{VKBASALT_LIB_FILENAME}",
     *(f"{LOCAL_LIB}/{MAKO_FG_DIRECTORY}/{name}" for name in MAKO_FG_FILES),
+    *(f"{MAKO_ROOT}/{MAKO_FG_DOC_DIR}/{name}" for name in MAKO_FG_DOCUMENTS),
     f"{VULKAN_LAYER_DIR}/{JSON_FILENAME}",
     f"{VULKAN_LAYER_DIR}/{JSON32_FILENAME}",
     f"{SPATIAL_SCALING_LAYER_DIR}/{SPATIAL_SCALING_JSON_FILENAME}",

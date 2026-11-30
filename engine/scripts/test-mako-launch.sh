@@ -175,7 +175,7 @@ preload_output="$(
     "$launcher" "$test_root/preload/probe" 2> "$test_root/preload/stderr"
 )" || fail "overlay-only preload launch failed"
 [[ "$preload_output" == 'overlay=0 retained=0' ]] || fail "overlay-only hooks survived exec"
-[[ "$(cat "$test_root/preload/stderr")" == *'operation=launch-environment'*'steam_overlay_preload_removed=1 proton_log=0'* ]] ||
+[[ "$(cat "$test_root/preload/stderr")" == *'operation=launch-environment'*'steam_overlay_preload_removed=1 mangohud_position=off mangohud_fps_limit=0 proton_log=0'* ]] ||
     fail "launch diagnostics did not report removal"
 # Proton sends the game's output to its own log; the record names that file.
 PROTON_LOG=1 SteamGameId=42 PROTON_LOG_DIR="$test_root/proton logs" \
@@ -366,6 +366,57 @@ repeated_zink_output="$(RADV_DEBUG='nodisplaydcc' MAKO_LAUNCH_CONFIG="$launch_co
     "$launcher" bash -c 'printf "%s" "${RADV_DEBUG:-unset}"')"
 [[ "$repeated_zink_output" == "nodisplaydcc" ]] ||
     fail "Zink repeated the RADV display-compression switch: $repeated_zink_output"
+scanout_config="$test_config_home/mako-render/launcher-scanout.conf"
+printf '%s\n' \
+    'version=1' \
+    'enable_zink=1' \
+    'zink_gamescope_composition=0' > "$scanout_config"
+scanout_output="$(MAKO_GAMESCOPE_COMPOSITE_FORCE=1 MAKO_LAUNCH_CONFIG="$scanout_config" \
+    "$launcher" bash -c 'printf "%s %s" "${GALLIUM_DRIVER:-unset}" "${MAKO_GAMESCOPE_COMPOSITE_FORCE:-unset}"')"
+[[ "$scanout_output" == "zink unset" ]] ||
+    fail "Zink direct scanout did not drop the composition request: $scanout_output"
+
+# Anti-Lag follows the profile the Renderer's matcher predicts for the command.
+anti_lag_bin="$test_root/anti-lag-bin"
+mkdir -p "$anti_lag_bin"
+cp -- "$launcher" "$anti_lag_bin/mako-launch"
+cat > "$anti_lag_bin/mako-cli" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == launch-profile && $2 == -- ]] || exit 2
+shift 2
+printf '%s\n' "$@" > "${MAKO_TEST_ANTI_LAG_COMMAND:?}"
+[[ -z "${MAKO_TEST_ANTI_LAG_FAIL:-}" ]] || { echo anti_lag=1; exit 1; }
+case "$*" in
+    *CoolGame.exe*) printf '%s\n' anti_lag=1 ;;
+    *) printf '%s\n' anti_lag=0 ;;
+esac
+STUB
+chmod +x "$anti_lag_bin/mako-cli"
+export MAKO_TEST_ANTI_LAG_COMMAND="$test_root/anti-lag-command"
+anti_lag_options='dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; dxvk.enableNvLowLatency2 = False'
+anti_lag_report='printf "%s|%s|%s" "${DXVK_CONFIG:-unset}" "${VKD3D_SWAPCHAIN_LATENCY_FRAMES:-unset}" "${MAKO_ANTI_LAG:-unset}"'
+anti_lag_output="$(env -u DXVK_CONFIG -u VKD3D_SWAPCHAIN_LATENCY_FRAMES -u MAKO_ANTI_LAG \
+    "$anti_lag_bin/mako-launch" bash -c "$anti_lag_report" /games/CoolGame.exe -dx11)"
+[[ "$anti_lag_output" == "$anti_lag_options|1|1" ]] ||
+    fail "Anti-Lag did not export its DXVK and VKD3D-Proton settings: $anti_lag_output"
+[[ "$(cat "$MAKO_TEST_ANTI_LAG_COMMAND")" == "bash"$'\n'"-c"$'\n'"$anti_lag_report"$'\n'"/games/CoolGame.exe"$'\n'"-dx11" ]] ||
+    fail "Anti-Lag did not resolve the exact launch command"
+caller_anti_lag_output="$(DXVK_CONFIG='dxgi.maxFrameLatency = 2' VKD3D_SWAPCHAIN_LATENCY_FRAMES=2 \
+    "$anti_lag_bin/mako-launch" bash -c "$anti_lag_report" /games/CoolGame.exe)"
+[[ "$caller_anti_lag_output" == "$anti_lag_options; dxgi.maxFrameLatency = 2|2|1" ]] ||
+    fail "Anti-Lag overrode caller latency settings: $caller_anti_lag_output"
+for anti_lag_off_output in \
+        "$(env -u DXVK_CONFIG -u VKD3D_SWAPCHAIN_LATENCY_FRAMES -u MAKO_ANTI_LAG \
+            "$anti_lag_bin/mako-launch" bash -c "$anti_lag_report" /games/OtherGame.exe)" \
+        "$(env -u DXVK_CONFIG -u VKD3D_SWAPCHAIN_LATENCY_FRAMES -u MAKO_ANTI_LAG \
+            MAKO_TEST_ANTI_LAG_FAIL=1 \
+            "$anti_lag_bin/mako-launch" bash -c "$anti_lag_report" /games/CoolGame.exe)" \
+        "$(env -u DXVK_CONFIG -u VKD3D_SWAPCHAIN_LATENCY_FRAMES -u MAKO_ANTI_LAG \
+            "$launcher" bash -c "$anti_lag_report" /games/CoolGame.exe)"; do
+    [[ "$anti_lag_off_output" == "unset|unset|unset" ]] ||
+        fail "an unmatched, failed or missing profile lookup changed the game environment: $anti_lag_off_output"
+done
+unset MAKO_TEST_ANTI_LAG_COMMAND
 
 for disable_hdr in 0 1; do
     printf '%s\n' 'version=1' "disable_hdr_exposure=$disable_hdr" > "$launch_config"

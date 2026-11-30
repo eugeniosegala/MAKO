@@ -313,6 +313,15 @@ extern "C" {
         const std::lock_guard fixtureLock(fixtureMutex);
         mako_test_surface_ready_timing(0);
     }
+    void mako_test_surface_refresh_cycle(uint64_t cycle) {
+        const std::lock_guard fixtureLock(fixtureMutex);
+        auto* proxy = lastTimedProxy;
+        if (!proxy || !proxy->listener)
+            std::abort();
+        using Refresh = void (*)(void*, wl_proxy*, uint32_t, uint32_t);
+        reinterpret_cast<Refresh>(proxy->listener[1])(proxy->data, proxy,
+            static_cast<uint32_t>(cycle >> 32), static_cast<uint32_t>(cycle));
+    }
     int mako_test_surface_present_modes() {
         const std::lock_guard fixtureLock(fixtureMutex);
         return presentModes;

@@ -229,7 +229,7 @@ add_pattern "$renderer_prefix [^:]*failed:"
 # Optional model fallback explains the applied model in every focused preset.
 add_pattern "$renderer_prefix fg-model operation=fallback"
 # A lost or missing frame generation program explains why generation stopped.
-add_pattern "$renderer_prefix (temporarily bypassing frame generation|frame-generation context initialization failed|frame generation restart|mako-fg operation=host-)"
+add_pattern "$renderer_prefix (temporarily bypassing frame generation|frame-generation (context |backend )?initialization failed|frame generation restart|mako-fg operation=host-)"
 # libwayland reports compositor protocol errors without a Renderer prefix.
 # Keep its exact error shape, including older @ object IDs and destroyed
 # proxies: an EPIPE bridge failure can otherwise hide the server's cause.
@@ -251,6 +251,9 @@ add_pattern "$renderer_prefix present diagnostics: operation=adaptive-smooth-cad
 add_pattern "$renderer_prefix Gamescope presentation feedback"
 add_pattern "$renderer_prefix presentation timing (initialized|fallback);"
 add_pattern "$renderer_prefix present diagnostics: operation=gamescope-presentation-feedback"
+# The startup identity evidence explains why Game Mode presentation took a
+# desktop path, so every preset keeps it, even in long sessions.
+add_pattern "$renderer_prefix present diagnostics: operation=gamescope-identity"
 # Offscreen windows explain unavailable Frame Generation.
 add_pattern "$renderer_prefix offscreen X11 presentation window:"
 # Wrapper session admission failures are deliberately log-only. Retain this
@@ -341,6 +344,7 @@ for preset in "${presets[@]}"; do
       ;;
     errors)
       add_pattern "$renderer_prefix.*(failed|failure|error|timeout|fallback|passthrough|disabled|VK_ERROR|VK_TIMEOUT|VK_NOT_READY|device lost)"
+      add_pattern "$renderer_prefix frame recording (refused:|stopped;)"
       add_pattern '(Vulkan Loader|Gamescope WSI).*(ERROR|Error|error|WARNING|Warning|warning)'
       add_pattern "$bare_loader_problem"
       ;;
@@ -376,7 +380,7 @@ normalize_renderer_errors() {
       if ($0 ~ renderer " [^:]*failed:[[:space:]]*$" ||
           $0 ~ renderer " fg-model operation=fallback " ||
           $0 ~ renderer " temporarily bypassing frame generation " ||
-          $0 ~ renderer " frame-generation context initialization failed;") {
+          $0 ~ renderer " frame-generation (context |backend )?initialization failed;") {
         header = $0
         details = 0
       } else print
@@ -430,12 +434,14 @@ collect_context() {
         remember("identity", $0, 1)
         next
       }
-      if ($0 !~ renderer " present diagnostics: operation=(launch-environment|process-identity|swapchain-context-create|runtime-state-applied|runtime-health)") next
+      if ($0 !~ renderer " present diagnostics: operation=(launch-environment|process-identity|gamescope-identity|swapchain-context-create|runtime-state-applied|runtime-health)") next
       operation = field("operation")
       if (operation == "launch-environment")
         remember("identity", "launch:" field("pid"), 0)
       else if (operation == "process-identity")
         remember("identity", "process:" field("pid") ":" field("role"), 0)
+      else if (operation == "gamescope-identity")
+        remember("identity", $0, 1)
       else if (operation == "runtime-health-unavailable")
         remember("identity", $0, 1)
       else if (operation == "runtime-health" && field("monitor") != "") {

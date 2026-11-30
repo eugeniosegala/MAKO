@@ -11,8 +11,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <deque>
 #include <filesystem>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -30,8 +30,9 @@ namespace mako::layer {
     /// `MAKO_RECORD_FRAMES_DELAY` (default 5) seconds. `MAKO_RECORD_FRAMES=ring`
     /// keeps the last `MAKO_RECORD_FRAMES_SECONDS` (default 10, at most 60) of
     /// real frames in memory while frame generation stays on, within
-    /// `MAKO_RECORD_FRAMES_RING_GB` (default a quarter of the device's RAM, at
-    /// least 4), and a request saves them. `MAKO_RECORD_FRAMES_MAX_GB`
+    /// `MAKO_RECORD_FRAMES_RING_GB`. A 64-bit process defaults to a quarter of
+    /// device RAM with a 4 GiB floor. A 32-bit process has a 256 MiB ceiling
+    /// including its copy slots. A request saves the ring. `MAKO_RECORD_FRAMES_MAX_GB`
     /// (default 40) bounds what one launch writes and
     /// `MAKO_RECORD_FRAMES_KEEP_GB` (default 100) the saved recordings kept,
     /// oldest deleted first. Every save keeps 2 GB of the disk free.
@@ -41,7 +42,7 @@ namespace mako::layer {
         double delaySeconds{5.0};
         double durationSeconds{3.0};
         uint64_t budgetBytes{40ull << 30};
-        uint64_t ringBytes{4ull << 30};
+        uint64_t ringBytes{sizeof(void*) == 4 ? 256ull << 20 : 4ull << 30};
         uint64_t keepBytes{100ull << 30};
     };
 
@@ -109,12 +110,15 @@ namespace mako::layer {
             VkDeviceMemory memory{VK_NULL_HANDLE};
             void* mapped{nullptr};
             VkDeviceSize size{0};
+            VkDeviceSize allocationBytes{0};
             std::unique_ptr<vk::CommandBuffer> commands;
             std::unique_ptr<vk::Fence> fence;
             std::unique_ptr<vk::Semaphore> semaphore;
             std::atomic<bool> busy{false};
+            bool fenceUnconfirmed{false};  // published by the writer before clearing busy
             bool submitted{false};
             uint64_t lastUsePresent{0};
+            [[nodiscard]] bool available(uint64_t presents) const;
             ~Slot();
         };
         struct Job {
@@ -145,16 +149,18 @@ namespace mako::layer {
             uint64_t budgetBytes{0};
             std::mutex mutex;
             std::condition_variable wake;
-            std::deque<Job> jobs;
+            std::vector<Job> jobs;  // reserved for every copy slot before submission
             std::vector<Frame> frames;
             std::vector<uint64_t> dropped;
             std::vector<uint64_t> failed;
-            std::deque<Held> held;
-            std::vector<std::unique_ptr<uint8_t[]>> spare;
+            // Only the writer touches these lists, including during a save.
+            std::list<Held> held;
+            std::list<Held> spare;
             bool saveRequested{false};
             bool closing{false};
             std::atomic<uint64_t>* launchBytes{nullptr};
             std::atomic<bool> saving{false};
+            std::atomic<bool> outOfMemory{false};
             std::atomic<bool> finished{false};
             std::thread thread;
         };
@@ -168,7 +174,8 @@ namespace mako::layer {
         void releaseSlots();
         Slot* freeSlot();
         static void write(Writer& writer, const vk::Vulkan& vk);
-        static void save(Writer& writer, std::deque<Held>& frames, std::vector<uint64_t>& dropped);
+        static void keepFrame(Writer& writer, const Job& job);
+        static void save(Writer& writer);
 
         FrameRecordingSettings settings;
         std::filesystem::path marker;

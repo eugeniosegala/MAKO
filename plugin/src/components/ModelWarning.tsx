@@ -1,40 +1,42 @@
-import { DialogButton, Navigation, PanelSectionRow } from "@decky/ui";
-import { useState } from "react";
+import { PanelSectionRow } from "@decky/ui";
 import type { ModelStatusResult } from "../api/makoApi";
-import { MakoInlineTip, makoDialogButtonStyle } from "./MakoUi";
+import { MakoInlineTip } from "./MakoUi";
 import t from "../i18n/i18n";
 
 export interface ModelWarningProps {
   ls1?: ModelStatusResult | null;
   lsfg?: ModelStatusResult | null;
-  ls1RuntimeFallback?: boolean;
   dllMissing?: boolean;
+  lsfgIncompatible?: boolean;
+  ls1Incompatible?: boolean;
 }
 
-/** One compact failure warning or inspection notice, including with info hidden. */
+const dllUnavailable = (status?: ModelStatusResult | null) =>
+  status?.compatible === false && status.reason === "dll-unavailable";
+const unverified = (status?: ModelStatusResult | null) =>
+  status?.compatible == null && status?.reason === "inspection-unavailable";
+
+/** Explain unavailable Lossless Scaling choices, including with info hidden. */
 export function ModelWarning({
   ls1,
   lsfg,
-  ls1RuntimeFallback = false,
   dllMissing = false,
+  lsfgIncompatible = false,
+  ls1Incompatible = false,
 }: ModelWarningProps) {
-  const [actionFocused, setActionFocused] = useState(false);
-  const ls1Failed = ls1RuntimeFallback || ls1?.compatible === false;
-  const lsfgFailed = lsfg?.compatible === false;
-  const missingDll =
-    dllMissing ||
-    (ls1Failed && ls1?.reason === "dll-unavailable") ||
-    (lsfgFailed && lsfg?.reason === "dll-unavailable");
+  const missingDll = dllMissing || dllUnavailable(ls1) || dllUnavailable(lsfg);
+  const hasWarning = missingDll || lsfgIncompatible || ls1Incompatible;
   const inspectionUnavailable =
-    (!ls1Failed && ls1?.compatible == null && ls1?.reason === "inspection-unavailable") ||
-    (!lsfgFailed && lsfg?.compatible == null && lsfg?.reason === "inspection-unavailable");
-  const failed = missingDll || ls1Failed || lsfgFailed;
-  if (!failed && !inspectionUnavailable) return null;
+    !missingDll && (unverified(ls1) || unverified(lsfg));
+  if (!hasWarning && !inspectionUnavailable) return null;
 
   return (
     <PanelSectionRow>
-      <div role={failed ? "alert" : "status"} style={{ marginBottom: "6px" }}>
-        <MakoInlineTip tone={failed ? "warning" : "info"} alwaysVisible>
+      <div
+        role={hasWarning ? "alert" : "status"}
+        style={{ marginBottom: "6px" }}
+      >
+        <MakoInlineTip tone={hasWarning ? "warning" : "info"} alwaysVisible>
           <div style={{ fontWeight: 700 }}>
             {t("MODEL_WARNING_TITLE", "Lossless Scaling (optional)")}
           </div>
@@ -54,28 +56,23 @@ export function ModelWarning({
                 )}
               </li>
             )}
-            {!missingDll && ls1Failed && (
-              <li>
-                {ls1RuntimeFallback
-                  ? t(
-                      "MODEL_WARNING_LS1_ACTIVE",
-                      "LS1 unavailable; MAKO Scaler active.",
-                    )
-                  : t(
-                      "MODEL_WARNING_LS1",
-                      "LS1 unavailable for this model; MAKO Scaler fallback.",
-                    )}
-              </li>
-            )}
-            {!missingDll && lsfgFailed && (
+            {!missingDll && lsfgIncompatible && (
               <li>
                 {t(
-                  "MODEL_WARNING_LSFG",
-                  "Lossless Scaling Frame Generation unavailable for this model/precision. MAKO FG selected automatically; a game restart applies the model change.",
+                  "MODEL_WARNING_LSFG_INCOMPATIBLE",
+                  "LSFG failed the compatibility check. Affected selections switch to MAKO FG.",
                 )}
               </li>
             )}
-            {!missingDll && inspectionUnavailable && (
+            {!missingDll && ls1Incompatible && (
+              <li>
+                {t(
+                  "MODEL_WARNING_LS1_INCOMPATIBLE",
+                  "LS1 failed the compatibility check. Affected selections switch to MAKO Scaler.",
+                )}
+              </li>
+            )}
+            {inspectionUnavailable && (
               <li>
                 {t(
                   "MODEL_WARNING_INSPECTION_UNAVAILABLE",
@@ -85,37 +82,6 @@ export function ModelWarning({
             )}
           </ul>
         </MakoInlineTip>
-        {!missingDll && failed && (
-          <DialogButton
-            className="Mako_DialogButton"
-            aria-label={t(
-              "MODEL_WARNING_CHECK_UPDATES",
-              "Check for MAKO Decky updates",
-            )}
-            style={{
-              ...makoDialogButtonStyle(actionFocused),
-              boxSizing: "border-box",
-              minWidth: 0,
-              minHeight: "32px",
-              height: "auto",
-              width: "100%",
-              marginTop: "8px",
-              padding: "6px 12px",
-              fontSize: "12px",
-              lineHeight: "18px",
-              whiteSpace: "normal",
-            }}
-            onGamepadFocus={() => setActionFocused(true)}
-            onGamepadBlur={() => setActionFocused(false)}
-            onClick={() =>
-              Navigation.NavigateToExternalWeb(
-                "https://github.com/eugeniosegala/MAKO/releases/latest",
-              )
-            }
-          >
-            {t("MODEL_WARNING_UPDATES_ACTION", "Updates")}
-          </DialogButton>
-        )}
       </div>
     </PanelSectionRow>
   );

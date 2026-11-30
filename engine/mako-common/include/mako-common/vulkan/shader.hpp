@@ -36,7 +36,7 @@ namespace vk {
         /// constructing a process-startup byte vector
         Shader(const vk::Vulkan& vk, std::span<const uint32_t> code,
             size_t sampledImages, size_t storageImages,
-            size_t buffers, size_t samplers);
+            size_t buffers, size_t samplers, uint32_t pushConstantBytes = 0);
 
         /// get the descriptor set layout
         /// @returns the descriptor set layout

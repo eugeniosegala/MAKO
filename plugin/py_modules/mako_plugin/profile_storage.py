@@ -57,6 +57,7 @@ from .config_schema_generated import (
     ConfigurationData,
     WrapperSettingsData,
 )
+from .constants import MAKO_FG_HOST_FILENAME
 from .types import CustomShaderEffect, ProfileDetails
 
 
@@ -120,6 +121,31 @@ def replace_captured_processes(
     entry["captured_processes"] = list(processes)
 
 
+_KERNEL_PROCESS_NAME_LENGTH = 15
+
+
+def stale_captured_aliases(captured: list[str]) -> set[str]:
+    """Casefolded automatic aliases that older captures saved by mistake.
+
+    MAKO FG's host inherits the game's environment but is never the game.
+    Wine names a process after its executable: the whole name, ".exe"
+    included, while it fits the kernel's 15 characters, otherwise its first
+    15. In a capture that names a Windows executable, a shorter alias without
+    ".exe" therefore cannot be Wine's name for it: it is a renamed main thread
+    such as "Main", or a native helper. A 15-character alias is kept, because
+    older captures can hold a long executable only as its Wine name or cut at
+    a space ("Hollow Knight.e" beside "Knight.exe").
+    """
+    stale = {MAKO_FG_HOST_FILENAME}
+    if any(name.casefold().endswith(".exe") for name in captured):
+        stale.update(
+            name.casefold() for name in captured
+            if not name.casefold().endswith(".exe")
+            and len(name) < _KERNEL_PROCESS_NAME_LENGTH
+        )
+    return stale
+
+
 def rename_profile_metadata(
         metadata: ProfileMetadata,
         old_name: str,
@@ -168,12 +194,6 @@ def normalize_wrapper_settings(
         field_name: validated[field_name]
         for field_name in SCRIPT_ONLY_FIELDS
     })
-
-
-def legacy_vkbasalt_profile_config_filename(profile_name: str) -> str:
-    """Return the retired opaque filename used before app-aware identities."""
-    digest = hashlib.sha256(profile_name.encode("utf-8")).hexdigest()[:24]
-    return f"{digest}.conf"
 
 
 def vkbasalt_profile_config_filename(

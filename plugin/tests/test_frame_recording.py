@@ -116,6 +116,27 @@ class FrameRecordingShortcutTests(unittest.TestCase):
         self.assertFalse(frame_recording.sticks_pressed(pressed(frame_recording.BTN_THUMBL)))
         self.assertFalse(frame_recording.sticks_pressed(pressed(frame_recording.BTN_THUMBR, 0x130)))
 
+    def test_armed_changes_reach_steam_input_without_an_evdev_gamepad(self):
+        states = iter([False, True, True, False])
+        emitted = []
+
+        def games(_root):
+            try:
+                return [{}] if next(states) else []
+            except StopIteration:
+                raise _Done from None
+
+        async def changed(armed):
+            emitted.append(armed)
+
+        with patch.object(frame_recording, "SHORTCUT_IDLE_SECONDS", 0), \
+                patch.object(frame_recording, "armed_games", games), \
+                patch.object(frame_recording, "gamepad_devices", return_value=[]):
+            with self.assertRaises(_Done):
+                asyncio.run(frame_recording.watch_shortcut(
+                    self.home, Mock(), armed_changed=changed))
+        self.assertEqual(emitted, [False, True, False])
+
     def watch(self, states, **patches):
         """Run the watcher over successive pressed-key reads; return how often it saved."""
         presses = []

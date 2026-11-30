@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -168,6 +169,8 @@ namespace mako::layer {
             bool spatialSurfaceScalingSupported,
             bool gamescopeScalingSurface,
             bool offscreenX11Surface,
+            ZinkWaylandSdr zinkWaylandSdr,
+            const std::function<bool(bool)>& resolveScalingColor,
             const std::function<void(
                 const FixedSurfaceScalingContract&)>& publishSpatialCreate,
             const std::function<void(void)>& finish) const;
@@ -184,6 +187,8 @@ namespace mako::layer {
         void createSwapchainContext(const vk::Vulkan& vk, VkSwapchainKHR swapchain,
             const SwapchainInfo& info,
             bool swapchainMaintenance1Enabled);
+        [[nodiscard]] std::unique_ptr<RuntimeStatusPublisher> publishNativeSwapchainFailure(
+            const SwapchainInfo& info, const char* error) const noexcept;
         /// get swapchain context
         /// @param swapchain swapchain handle
         /// @return swapchain context
@@ -199,6 +204,8 @@ namespace mako::layer {
             // device query, while a live toggle can use this same context.
             if (it->second.needsGpuLoadMonitor())
                 it->second.setGpuLoadMonitor(this->gpuLoadForDevice(vk));
+            if (it->second.needsOverlayTelemetryPaths())
+                it->second.setOverlayTelemetryPaths(overlayTelemetryPaths(vk));
             return it->second;
         }
         /// Remove a context from live configuration updates while preserving
@@ -211,6 +218,8 @@ namespace mako::layer {
     private:
         void startRuntimeHealth(const vk::Vulkan& vk) noexcept;
         std::shared_ptr<present_diagnostics::GpuLoadMonitor> gpuLoadForDevice(const vk::Vulkan& vk) noexcept;
+        [[nodiscard]] static present_diagnostics::RuntimeHealthPaths overlayTelemetryPaths(
+            const vk::Vulkan& vk) noexcept;
         void publishSurfaceScalingPolicy() noexcept;
         [[nodiscard]] SpatialScalingPolicySnapshot
         surfaceScalingPolicySnapshot() const noexcept;

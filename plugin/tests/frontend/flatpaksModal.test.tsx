@@ -85,6 +85,7 @@ vi.mock("../../src/components/MakoUi", () => ({
     <div>{children}</div>
   ),
   makoPanelDivider: "1px solid",
+  makoModalListFocusCss: "",
   makoPanelItemStyle: {},
   makoPanelSectionHeaderStyle: {},
   makoPanelStyle: {},

@@ -5,6 +5,7 @@ import {
   type FrameRecordingStatusResult,
 } from "../api/makoApi";
 import t from "../i18n/i18n";
+import { registerRecordingControllerInput } from "./recordingControllerInput";
 
 // A request is followed once a second. The game must take it within 30 s, when
 // the Renderer would refuse it as stale, and finish within three minutes.
@@ -38,6 +39,7 @@ export function frameRecordingResult(
 
 /** Backend event: both sticks went down together in a game armed for recording. */
 export const FRAME_RECORDING_SHORTCUT_EVENT = "frame_recording_shortcut";
+export const FRAME_RECORDING_ARMED_EVENT = "frame_recording_armed";
 
 const notify = (body: string) =>
   toaster.toast({
@@ -93,14 +95,12 @@ export function registerShortcutRecording(): () => void {
   const record = async () => {
     if (recording) {
       notify(
-        t(
-          "FRAME_RECORDING_BUSY",
-          "Still handling the previous L3 + R3 press.",
-        ),
+        t("FRAME_RECORDING_BUSY", "Still handling the previous L3 + R3 press."),
       );
       return;
     }
     recording = true;
+    console.info("MAKO Decky: L3 + R3 requested a test recording");
     try {
       notify(await recordOnce());
     } catch (error) {
@@ -110,8 +110,31 @@ export function registerShortcutRecording(): () => void {
       recording = false;
     }
   };
+  const controller = registerRecordingControllerInput(() => void record());
+  let disposed = false;
+  let armedEventReceived = false;
+  const armedListener = addEventListener(
+    FRAME_RECORDING_ARMED_EVENT,
+    (armed: boolean) => {
+      armedEventReceived = true;
+      controller?.setArmed(armed);
+    },
+  );
+  if (controller) {
+    void getFrameRecordingStatus()
+      .then((status) => {
+        if (!disposed && !armedEventReceived)
+          controller.setArmed(status.success && !!status.armed?.length);
+      })
+      .catch(console.error);
+  }
   const listener = addEventListener(FRAME_RECORDING_SHORTCUT_EVENT, () => {
-    void record();
+    if (!controller?.active) void record();
   });
-  return () => removeEventListener(FRAME_RECORDING_SHORTCUT_EVENT, listener);
+  return () => {
+    disposed = true;
+    controller?.dispose();
+    removeEventListener(FRAME_RECORDING_ARMED_EVENT, armedListener);
+    removeEventListener(FRAME_RECORDING_SHORTCUT_EVENT, listener);
+  };
 }

@@ -38,6 +38,8 @@ MAKO Renderer: present diagnostics: operation=launch-environment pid=4242 steam_
 MAKO Renderer: present diagnostics: operation=process-identity pid=4242 executable=game.exe wine_executable=game.exe process_name=GameThread profile=mako identification=fallback build=1.0.0 fingerprint=abc123.dirty.12345678 steam_overlay_hook_loaded=0 steam_overlay_vulkan_loaded=0
 MAKO Renderer: present diagnostics: operation=instance-engine engine=mesa zink instances=2
 MAKO Renderer: swapchain colour pipeline: format=64; color-space=1000104008; mode=hdr10-pq; source=gamescope-normalized; transport=packed-hdr10-32-bit; frame-generation=supported
+MAKO Renderer: swapchain colour pipeline: format=44; color-space=1000104013; mode=sdr-8-bit; source=zink-wayland-sdr; transport=rgba8-32-bit; frame-generation=supported
+MAKO Renderer: swapchain colour pipeline: format=44; color-space=1000104013; mode=unclassified-pass-through; source=zink-wayland-opt-out; transport=rgba8-32-bit; frame-generation=passthrough
 MAKO Renderer: HDR generation precision: reduced_requested=1; model_space=pq-code-values; pq_conversion=0; requested_flow_scale=0.8; motion_flow_scale=0.4; motion_width=1024; motion_height=576
 MAKO Renderer: HDR scaling precision: input_format=64; output_format=97; compact_input=1
 MAKO Renderer: HDR shader precision: reduced=1; request_accepted=1
@@ -45,6 +47,7 @@ MAKO Renderer: HDR shader source footprint: source=2560x1440; output=3840x2160; 
 MAKO Renderer: HDR10 transport: mode=packed-10-bit; nominal_bytes=16384000; nominal_bytes_saved=16384000; application_device_supported=1; backend_device_supported=1
 MAKO Renderer: Gamescope application HDR feedback stabilized: active=1; contexts_pending_recreation=1
 MAKO Renderer: Gamescope presentation feedback initialized: vrr_enabled=1; vrr_capable=1; vrr_active=1; allow_tearing=0
+MAKO Renderer: present diagnostics: operation=gamescope-identity state=unidentified display=:0 resolver=current-display-selected gamescope_pid_found=0 server_id_found=0 root_gamescope_properties=2:GAMESCOPE_FOCUSED_APP,GAMESCOPE_VRR_ENABLED env_gamescope_wayland_display=0 env_enable_gamescope_wsi=0 env_steam_gamescope_hdr_supported=0 env_steam_gamepad_ui=1 env_steam_deck=1 xdg_current_desktop=gamescope
 MAKO Renderer: offscreen X11 presentation window: window=2560x1440; top_level=1x1
 MAKO Renderer: present diagnostics: operation=swapchain-context-create context=1 pid=4242 swapchain=1234 width=1280 height=800 application_width=854 application_height=532 frame_generation_width=1280 frame_generation_height=800 spatial_pipeline=pre-frame-generation images=3 format=64 color_space=1000104008 present_mode=2 ordered_transport=1 active_contexts=1 inserted=1 live_profile_recreation=guarded-maintenance1-one-shot
 MAKO Renderer: present diagnostics: operation=application-acquire-budget swapchain=1234 engine=zink requested_images=3 provisioned_images=6 surface_min_images=3 window=1
@@ -191,6 +194,34 @@ class DiagnosticsHelperTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(), expected)
                     self.assertIn("matched_trace_lines=1", result.stderr)
 
+    def test_rolling_recorder_reports_memory_refusals_and_stops(self):
+        start = "MAKO Renderer: frame recording ring started; seconds=10 frames=24 width=1920 height=1080 format=44 slots=8"
+        refused = "MAKO Renderer: frame recording refused: the copy buffers exceed the rolling recording budget"
+        stopped = "MAKO Renderer: frame recording stopped; reason=out-of-memory"
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "capture.log"
+            path.write_text("\n".join((start, refused, stopped)) + "\n", encoding="utf-8")
+            result = self._run("--log", str(path), "errors")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [refused, stopped])
+            result = self._run("--log", str(path), "all")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [start, refused, stopped])
+
+    def test_frame_generation_startup_cause_survives_every_preset(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "gpu.log"
+            cause = "MAKO FG requires the game's GPU. Clear the GPU override or select the GPU running the game."
+            native = "MAKO Renderer: frame-generation context initialization failed; native presentation retained: " + cause
+            scaled = "MAKO Renderer: frame-generation backend initialization failed; independent spatial scaling retained:"
+            dormant = "MAKO Renderer: frame-generation backend initialization failed; frame generation is off: " + cause
+            path.write_text(f"{native}\n{scaled}\n- {cause}\n{dormant}\n", encoding="utf-8")
+            for preset in self._run("--list").stdout.splitlines():
+                with self.subTest(preset=preset):
+                    result = self._run("--log", str(path), preset)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), [native, f"{scaled} - {cause}", dormant])
+
     def test_legacy_renderer_exception_details_are_preserved(self):
         records = [
             "mako: swapchain creation failed:",
@@ -293,6 +324,7 @@ class DiagnosticsHelperTests(unittest.TestCase):
             "MAKO Renderer: present diagnostics: operation=launch-environment pid=42 steam_overlay_preload_filter_requested=1 steam_overlay_preload_removed=2",
             "MAKO Renderer: render layer active; identity=VK_LAYER_MAKO_render; build=4.0.0; fingerprint=long-session",
             "MAKO Renderer: present diagnostics: operation=process-identity pid=42 profile=test",
+            "MAKO Renderer: present diagnostics: operation=gamescope-identity state=unidentified display=:0 root_gamescope_properties=0:(none)",
             "MAKO Renderer: backend GPU selection: following game device=1002:1435",
             "MAKO Renderer: present diagnostics: operation=swapchain-context-create context=91 width=1280 height=800",
             "MAKO Renderer: present diagnostics: operation=runtime-state-applied context=91 effective_frame_generation_enabled=1",
@@ -312,7 +344,7 @@ class DiagnosticsHelperTests(unittest.TestCase):
                         self.assertEqual(result.stdout.count(record + "\n"), 1)
                     self.assertEqual(result.stdout.splitlines()[-3:], trace[-3:])
                     self.assertIn("omitted_trace_lines=", result.stderr)
-                    self.assertIn("earlier_context_records=9", result.stderr)
+                    self.assertIn("earlier_context_records=10", result.stderr)
                     self.assertNotIn("unrelated application output", result.stdout)
 
     def test_context_limits_do_not_lose_identity_to_swapchain_or_monitor_churn(self):
@@ -445,6 +477,10 @@ class DiagnosticsHelperTests(unittest.TestCase):
             # Proton took the game's output: name its file.
             ([launch + "proton_log=1 proton_log_file=/home/deck/my logs/steam-4206942.log"],
              "/home/deck/my logs/steam-4206942.log"),
+            # Current launchers record MangoHud's side before proton_log.
+            ([launch + "mangohud_position=above-renderer mangohud_fps_limit=1 "
+              "proton_log=1 proton_log_file=/home/deck/steam-8.log"],
+             "/home/deck/steam-8.log"),
             # The Renderer still reached this file, so its trace is here.
             ([launch + "proton_log=1 proton_log_file=/home/deck/steam-7.log", layer], None),
             ([launch + "proton_log=0"], None),
@@ -731,6 +767,8 @@ class DiagnosticsHelperTests(unittest.TestCase):
                     self.assertIn("operation=zink-refresh-limited-cap context=2 cap_fps=0", result.stdout)
                     self.assertIn("reason=zink-refresh-limited-cap", result.stdout)
                     self.assertIn("Gamescope presentation feedback initialized", result.stdout)
+                    self.assertIn("operation=gamescope-identity state=unidentified", result.stdout)
+                    self.assertIn("root_gamescope_properties=2:GAMESCOPE_FOCUSED_APP", result.stdout)
                     self.assertIn("offscreen X11 presentation window: window=2560x1440; top_level=1x1", result.stdout)
                     self.assertIn("operation=gamescope-presentation-feedback", result.stdout)
                     self.assertIn("pacing_owner=mako-target-clock", result.stdout)
@@ -866,6 +904,8 @@ class DiagnosticsHelperTests(unittest.TestCase):
         self.assertIn("Gamescope WSI", result.stdout)
         self.assertIn("swapchain-context-create", result.stdout)
         self.assertIn("mode=hdr10-pq", result.stdout)
+        self.assertIn("mode=sdr-8-bit; source=zink-wayland-sdr", result.stdout)
+        self.assertIn("mode=unclassified-pass-through; source=zink-wayland-opt-out", result.stdout)
         self.assertIn("HDR10 transport: mode=packed-10-bit", result.stdout)
         self.assertIn("HDR scaling precision: input_format=64", result.stdout)
         self.assertIn("HDR shader precision: reduced=1", result.stdout)

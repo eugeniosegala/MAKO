@@ -103,7 +103,7 @@ QString Localization::language_for_locale(const QLocale& locale) {
         return QStringLiteral("uk");
     }
     if (locale.language() == QLocale::Chinese) {
-        return QStringLiteral("zh");
+        return locale.script() == QLocale::TraditionalHanScript ? QStringLiteral("zh-TW") : QStringLiteral("zh");
     }
     if (locale.language() == QLocale::German) {
         return QStringLiteral("de");

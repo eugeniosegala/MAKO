@@ -152,7 +152,7 @@ h1 em, h2 em { position: relative; top: 4px; display: inline-block; font-style: 
 .hero::after { content: ''; position: absolute; z-index: 2; inset: 0; pointer-events: none; background: linear-gradient(90deg, #020508be 0%, #020508cc 32%, #02050899 42%, transparent 68%); }
 .shark-art {
   --tail-joint: 31%;
-  --glyph-tile: clamp(56px, 5.5vw, 104px);
+  --glyph-tile-height: calc(var(--glyph-tile) / 2);
   position: absolute;
   top: 48%;
   right: .5%;
@@ -173,32 +173,33 @@ h1 em, h2 em { position: relative; top: 4px; display: inline-block; font-style: 
   animation: shark-tail-beat .95s ease-in-out infinite alternate;
   animation-play-state: var(--motion);
 }
-:is(.shark-body, .shark-tail) > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.shark-glyphs {
+:is(.shark-body, .shark-tail) > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: .84; }
+.shark-backing, .shark-rain {
   position: absolute;
   inset: 0;
-  background: #051420;
   clip-path: polygon(52% 8%, 55% 9%, 65% 27.5%, 81% 27%, 90% 29%, 97% 32%, 98% 35%, 97% 39%, 89% 49%, 84% 58%, 72% 68%, 73.5% 85%, 72.5% 87%, 63% 73%, 53% 73%, 39% 89%, 37.5% 89%, 43.5% 72%, 32% 65%, 27% 65.5%, 27% 62%, 23% 62%, 19% 73%, 10% 84.5%, 15.5% 56%, 13.5% 44%, 8.5% 27%, 12% 28%, 19% 38%, 22.5% 47%, 26% 47.5%, 27% 44%, 31% 44%, 36% 40%, 50.5% 32%, 52% 21%);
 }
-/* The glyph strip moves beneath a stationary fade toward the snout. */
-.shark-glyphs::before {
-  content: '';
-  position: absolute;
-  inset: 0 calc(-1 * var(--glyph-tile)) 0 0;
-  background: url('/assets/shark-glyphs.svg') left top / var(--glyph-tile) auto repeat;
-  animation: shark-glyph-flow 2.8s linear infinite;
+.shark-backing { background: #051420b8; }
+.shark-rain {
+  display: flex;
+  overflow: hidden;
+  mask: linear-gradient(90deg, #000 46%, #000c 66%, #0006 84%, #0002 98%) no-repeat,
+    url('/assets/shark-glyphs.svg') left top / var(--glyph-tile) var(--glyph-tile-height) repeat;
+  mask-composite: intersect;
+}
+/* Each column scans through the stationary glyph mask on its own cycle. */
+.shark-rain > span {
+  --scan-height: calc(var(--glyph-tile-height) * var(--scan-spacing));
+  flex: 0 0 calc(var(--glyph-tile) / 12);
+  background: linear-gradient(#438c8000, #67b9a34a 33%, #a9e4c99e 48%, #57a58f00 56%)
+    left top / 100% var(--scan-height) repeat-y;
+  background-position-y: calc(var(--scan-height) * var(--scan-phase));
+  animation: shark-code-scan var(--scan-period) steps(16) var(--scan-delay) infinite;
   animation-play-state: var(--motion);
 }
-.shark-glyphs::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg,
-    #05142000 20%, #05142016 35%, #05142052 50%,
-    #051420a3 65%, #051420e3 80%, #051420 95%);
-}
-@keyframes shark-glyph-flow {
-  to { transform: translateX(calc(-1 * var(--glyph-tile))); }
+@keyframes shark-code-scan {
+  from { background-position-y: 0px; }
+  to { background-position-y: var(--scan-height); }
 }
 @keyframes shark-swim {
   0%, 100% { transform: perspective(1400px) translate(-2.8%, 1.1%) rotateY(-6deg) rotate(.9deg); }
@@ -653,7 +654,6 @@ code { padding: 2px 5px; border: 1px solid rgba(0, 217, 255, .13); border-radius
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   *, *::before, *::after { transition-duration: 0s !important; }
-  .shark-art, .shark-tail { animation: none; }
-  .shark-glyphs::before, .shark-glyphs::after { content: none; }
+  .shark-art, .shark-tail, .shark-rain > span { animation: none; }
   .shark-display button { display: none; }
 }

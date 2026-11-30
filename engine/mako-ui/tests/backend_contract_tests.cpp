@@ -16,6 +16,7 @@
 #include <QMetaProperty>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QString>
 #include <QTemporaryDir>
 
@@ -298,6 +299,16 @@ void test_scaling_properties() {
     require_property(
         "mailbox_presentation_compatibility", "bool", true, false
     );
+    require_property("anti_lag", "bool", true, false);
+    require_property("overlay", "bool", true, false);
+    require_property("overlay_position", "QString", true, false);
+    require_property("overlay_style", "QString", true, false);
+    require_property("overlay_bar_position", "QString", true, false);
+    require_property("overlay_size", "QString", true, false);
+    require_property("overlay_opacity", "uint", true, false);
+    require_property("minimum_overlay_opacity", "uint", false, true);
+    require_property("maximum_overlay_opacity", "uint", false, true);
+    require_property("profile_name", "QString", false, false);
     require_property("scaling_method", "QString", true, false);
     require_property("scaling_factor", "float", true, false);
     require_property("scaling_supersampling", "bool", true, false);
@@ -311,6 +322,8 @@ void test_scaling_properties() {
 void test_lossless_model_inspection() {
     require_property("lsfg_unavailable", "bool", false, false);
     require_property("ls1_unavailable", "bool", false, false);
+    require_property("lsfg_incompatible", "bool", false, false);
+    require_property("ls1_incompatible", "bool", false, false);
     require_property("model_inspection_unavailable", "bool", false, false);
     QTemporaryDir directory;
     require(directory.isValid(), "model inspection fixture failed");
@@ -359,15 +372,30 @@ void test_lossless_model_inspection() {
         "printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
     {
         mako::ui::Backend backend;
-        require(!backend.isLosslessScalingMissing() && !backend.isModelInspectionUnavailable(),
+        require(!backend.isLosslessScalingMissing() && !backend.isModelInspectionUnavailable() &&
+                !backend.isLsfgIncompatible() && !backend.isLs1Incompatible(),
             "a pending inspection was presented as a failure");
+        backend.frameGenerationEnabledUpdated(false);
         wait([&] { return backend.getFrameGenerationModel() == QStringLiteral("mako-fg"); });
-        require(backend.losslessScalingFallback() && backend.isLsfgUnavailable() && !backend.isLs1Unavailable() &&
+        require(!backend.losslessScalingFallback() && !backend.isModelInspectionUnavailable() &&
+                backend.isLsfgUnavailable() && !backend.isLs1Unavailable() &&
+                backend.isLsfgIncompatible() && !backend.isLs1Incompatible() &&
                 backend.getScalingMethod() == QStringLiteral("ls1"),
-            "an LSFG failure must warn and repair only Frame Generation");
+            "an LSFG failure must repair only Frame Generation and explain the disabled LSFG choices");
+        backend.frameGenerationProvisionedUpdated(false);
+        require(!backend.isLsfgIncompatible() && backend.isLsfgUnavailable(),
+            "a hidden Frame Generation picker showed an incompatibility warning");
+        backend.frameGenerationProvisionedUpdated(true);
         backend.powerModeSelected(1);
-        require(backend.getFrameGenerationModel() == QStringLiteral("mako-fg"),
+        require(!backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
+                backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
+            "a previous power mode's inspection affected a fresh editor scope");
+        wait([&] { return backend.getFrameGenerationModel() == QStringLiteral("mako-fg"); });
+        require(backend.isLsfgIncompatible(),
             "a confirmed unavailable model remained selected in the edited power mode");
+        backend.powerModeSelected(0);
+        require(!backend.isLsfgIncompatible(),
+            "a MAKO-only scope retained an old compatibility warning after reentering it");
     }
     const auto saved = ls::ConfigFile(directory.filePath("conf.toml").toStdString()).profiles().front();
     require(saved.frame_generation_model == ls::FrameGenerationModel::MakoFg &&
@@ -382,12 +410,21 @@ void test_lossless_model_inspection() {
     {
         mako::ui::Backend backend;
         wait([&] { return backend.getScalingMethod() == QStringLiteral("mako"); });
-        require(backend.losslessScalingFallback() && backend.isLs1Unavailable() && !backend.isLsfgUnavailable() &&
+        require(!backend.losslessScalingFallback() && !backend.isModelInspectionUnavailable() &&
+                backend.isLs1Unavailable() && !backend.isLsfgUnavailable() &&
+                backend.isLs1Incompatible() && !backend.isLsfgIncompatible() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
-            "an LS1 failure must preserve working LSFG");
+            "an LS1 failure must preserve working LSFG and explain the disabled LS1 choices");
+        backend.scalingEnabledUpdated(false);
+        require(!backend.isLs1Incompatible() && backend.isLs1Unavailable(),
+            "a hidden Scaling picker showed an incompatibility warning");
+        backend.scalingEnabledUpdated(true);
+        bool pickerRefreshed = false;
+        QObject::connect(&backend, &mako::ui::Backend::refreshUI, &backend,
+            [&] { pickerRefreshed = !backend.isLs1Incompatible(); });
         writeCommand("printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
         backend.refreshLosslessScaling();
-        require(!backend.isLs1Unavailable() && !backend.losslessScalingFallback(),
+        require(!backend.isLs1Unavailable() && !backend.losslessScalingFallback() && pickerRefreshed,
             "inspector replacement did not invalidate the failed cached result");
     }
 
@@ -404,6 +441,7 @@ void test_lossless_model_inspection() {
         mako::ui::Backend backend;
         wait([&] { return backend.isModelInspectionUnavailable(); });
         require(!backend.losslessScalingFallback() && !backend.isLsfgUnavailable() && !backend.isLs1Unavailable() &&
+                !backend.isLsfgIncompatible() && !backend.isLs1Incompatible() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
                 backend.getScalingMethod() == QStringLiteral("ls1"),
             "an inconclusive inspection changed or disabled a saved model");
@@ -473,6 +511,15 @@ void test_lossless_model_inspection() {
         timer.restart();
         while (timer.elapsed() < 400) { QCoreApplication::processEvents(); QThread::msleep(5); }
         require(!QFileInfo::exists(started), "MAKO-only settings started licensed-model inspection");
+        backend.frameGenerationProvisionedUpdated(false);
+        backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
+        backend.scalingMethodUpdated(QStringLiteral("ls1"));
+        backend.ultraPerformanceUpdated(true);
+        timer.restart();
+        while (timer.elapsed() < 400) { QCoreApplication::processEvents(); QThread::msleep(5); }
+        require(!QFileInfo::exists(started) && !backend.isModelInspectionUnavailable() &&
+                !backend.isLsfgIncompatible() && !backend.isLs1Incompatible(),
+            "an LSFG picker hidden by provisioning or LS1 overridden by Ultra Performance started inspection");
     }
     for (const auto& entry : {std::pair{"MAKO_CONFIG", previousConfig}, std::pair{"MAKO_LAUNCH_CONFIG", previousLaunch},
             std::pair{"XDG_CONFIG_HOME", previousConfigHome}, std::pair{"PATH", previousPath}}) {
@@ -516,6 +563,20 @@ void test_lossless_scaling_is_optional() {
         require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
                 backend.getScalingMethod() == QStringLiteral("ls1") && backend.losslessScalingFallback(),
             "a missing DLL replaced a saved model in an edited power profile");
+        // The warning follows the visible pickers, not saved fields hidden behind other settings.
+        backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+        require(backend.getScalingMethod() == QStringLiteral("ls1") && !backend.losslessScalingFallback(),
+            "MAKO FG kept the missing-DLL warning for LS1 hidden behind disabled scaling");
+        backend.scalingEnabledUpdated(true);
+        require(backend.losslessScalingFallback(), "a visible LS1 selection hid the missing-DLL warning");
+        backend.ultraPerformanceUpdated(true);
+        require(!backend.losslessScalingFallback(), "Ultra Performance's MAKO Scaler kept the LS1 missing-DLL warning");
+        backend.ultraPerformanceUpdated(false);
+        backend.scalingEnabledUpdated(false);
+        backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
+        backend.frameGenerationProvisionedUpdated(false);
+        require(!backend.losslessScalingFallback(), "LSFG hidden behind disabled Frame Generation kept the warning");
+        backend.frameGenerationProvisionedUpdated(true);
         backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
         backend.powerModeSelected(0);
         backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
@@ -539,8 +600,11 @@ void test_lossless_scaling_is_optional() {
             "an available Lossless Scaling selection must remain valid");
         backend.dllUpdated(dll + QStringLiteral(".missing"));
         require(backend.isLosslessScalingMissing(), "a missing saved DLL path was not authoritative");
-        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && backend.losslessScalingFallback(),
-            "a missing DLL replaced the saved model or hid the warning, and it may only be an unmounted SD card");
+        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && !backend.losslessScalingFallback(),
+            "a missing DLL replaced the saved model, which may only be on an unmounted SD card, or warned while FG is off");
+        backend.frameGenerationProvisionedUpdated(true);
+        require(backend.losslessScalingFallback(), "a missing DLL hid the warning for a visible LSFG selection");
+        backend.frameGenerationProvisionedUpdated(false);
         backend.dllUpdated(dll);
         require(!backend.isLosslessScalingMissing(), "DLL path edit did not refresh availability");
         require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && !backend.losslessScalingFallback(),
@@ -559,8 +623,10 @@ void test_lossless_scaling_is_optional() {
         "a model edit did not persist exactly the edited power profile");
     {
         mako::ui::Backend reopened;
-        require(!reopened.losslessScalingFallback(),
-            "a profile already using MAKO must not get a new fallback warning");
+        require(reopened.isLsfgUnavailable() && reopened.isLs1Unavailable() &&
+                !reopened.losslessScalingFallback() && !reopened.isModelInspectionUnavailable() &&
+                !reopened.isLsfgIncompatible() && !reopened.isLs1Incompatible(),
+            "missing optional choices on a MAKO-only profile must be disabled without a banner");
         require(reopened.getEnableVkBasalt() && reopened.getVkBasaltShader() == QStringLiteral("vibrance"),
             "shader settings did not persist without Lossless Scaling");
     }
@@ -826,6 +892,14 @@ void test_feature_group_order_and_ownership() {
     );
     require(frame_generation_group_start >= 0,
         "Frame Generation group is missing");
+    const qsizetype profile_matching_group_start = qml.indexOf(
+        QStringLiteral("name: t.profileMatching"));
+    const qsizetype lossless_warning_group_start = qml.indexOf(
+        QStringLiteral("name: t.losslessWarningTitle"));
+    require(profile_matching_group_start >= 0 &&
+            profile_matching_group_start < lossless_warning_group_start &&
+            lossless_warning_group_start < frame_generation_group_start,
+        "Lossless Scaling warning must appear between Profile Matching and Frame Generation");
     const qsizetype performance_group_start = qml.indexOf(
         QStringLiteral("name: t.performanceSettings")
     );
@@ -839,10 +913,17 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 15 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 16 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 14,
+                "visible: backend.frame_generation_provisioned")) == 15,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
+    // The shared shader cache status follows the MAKO FG selection and hides where MAKO FG is unavailable.
+    const qsizetype shader_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"mako_fg_shaders\""));
+    require(shader_entry > frame_generation_group.indexOf(QStringLiteral("title: t.makoFgMode")) &&
+            frame_generation_group.indexOf(QStringLiteral(
+                "backend.frame_generation_model === \"mako-fg\"\n"
+                "                            && backend.mako_fg_shader_state !== \"unavailable\""), shader_entry) > shader_entry,
+        "MAKO FG shader status must follow MAKO FG Mode and hide when MAKO FG is unavailable");
     require(frame_generation_group.contains(QStringLiteral(
                 "title: t.gamescopeVrrMode")),
         "Frame Generation must expose its Gamescope VRR choice");
@@ -973,6 +1054,40 @@ void test_feature_group_order_and_ownership() {
             compatibility_group.contains(QStringLiteral(
                 "onToggled: backend.mailbox_presentation_compatibility = checked")),
         "Compatibility Settings does not expose the restart-bound Mailbox presentation policy");
+    // The per-profile MAKO Overlay sits in Advanced Settings with HDR Quality,
+    // above the note that introduces the global launcher-only controls.
+    // External Tools follows Advanced Settings.
+    const auto launch_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
+    require(launch_group_start > compatibility_group_start, "Advanced Settings must follow Compatibility Settings");
+    const auto external_tools_start = qml.indexOf(QStringLiteral("name: t.externalTools"));
+    const auto remote_play_start = qml.indexOf(QStringLiteral("name: t.remotePlay"));
+    require(external_tools_start > launch_group_start && external_tools_start < remote_play_start,
+        "External Tools must follow Advanced Settings");
+    const auto global_note = qml.indexOf(QStringLiteral("text: t.standaloneLaunchDesc"), launch_group_start);
+    require(global_note > launch_group_start && global_note < external_tools_start,
+        "Advanced Settings global note is missing");
+    const QString profile_launch_controls = qml.mid(launch_group_start, global_note - launch_group_start);
+    require(profile_launch_controls.contains(QStringLiteral("checked: backend.overlay")) &&
+            profile_launch_controls.contains(QStringLiteral("onToggled: backend.overlay = checked")),
+        "Advanced Settings does not expose the MAKO Overlay above its global controls");
+    require(profile_launch_controls.contains(QStringLiteral("visible: backend.overlay")) &&
+            profile_launch_controls.contains(QStringLiteral(
+                "[\"top-left\", \"top-center\", \"top-right\", \"center\", \"bottom-left\", "
+                "\"bottom-center\", \"bottom-right\"]")) &&
+            profile_launch_controls.contains(QStringLiteral(
+                "backend.overlay_position = values[index]")),
+        "The overlay position must appear only while the overlay is enabled");
+    require(profile_launch_controls.contains(QStringLiteral("[\"small\", \"medium\", \"large\"]")) &&
+            profile_launch_controls.contains(QStringLiteral(
+                "onChoiceActivated: index => backend.overlay_size = values[index]")),
+        "The overlay size must appear only while the overlay is enabled");
+    require(profile_launch_controls.contains(QStringLiteral(
+                "value: backend.overlay_opacity / 100")) &&
+            profile_launch_controls.contains(QStringLiteral(
+                "onUpdate: value => backend.overlay_opacity = Math.round(value * 100)")),
+        "The overlay opacity must appear only while the overlay is enabled");
+    require(qml.count(QStringLiteral("checked: backend.overlay")) == 1,
+        "The MAKO Overlay must have exactly one Qt control");
 }
 
 void test_shader_controls() {
@@ -1021,7 +1136,7 @@ void test_compact_restart_markers() {
     QFile ui_file(QString::fromUtf8(MAKO_UI_QML_FILE));
     require(ui_file.open(QIODevice::ReadOnly), "MAKO UI QML could not be opened");
     const QString ui_qml = QString::fromUtf8(ui_file.readAll());
-    require(ui_qml.count(QStringLiteral("compactRestartMarker: true")) == 16,
+    require(ui_qml.count(QStringLiteral("compactRestartMarker: true")) == 18,
         "Every restart-bound Renderer control must opt into the compact marker");
 
     QFile entry_file(QString::fromUtf8(MAKO_UI_GROUP_ENTRY_QML_FILE));
@@ -1078,8 +1193,15 @@ void test_save_lifetime() {
         require(!backend.getEnableHdr(), "HDR must remain disabled by default");
         require(backend.setProperty("enable_hdr", true), "Enable HDR property must be writable");
         require(backend.getEnableHdr(), "Enable HDR On must opt in to HDR");
+        require(!backend.getAntiLag(), "Anti-Lag must default to off for a profile");
         backend.disableSteamOverlayUpdated(false);
         backend.enableZinkUpdated(true);
+        require(backend.getZinkGamescopeComposition(),
+            "Zink must keep Gamescope composition by default");
+        require(backend.setProperty("zink_gamescope_composition", false),
+            "Zink composition property must be writable");
+        require(backend.setProperty("anti_lag", true), "Anti-Lag property must be writable");
+        require(backend.getAntiLag(), "Anti-Lag must follow the selected profile");
         backend.enableVkBasaltUpdated(true);
         backend.vkBasaltSharpeningUpdated(QStringLiteral("dls"));
         backend.vkBasaltSharpnessUpdated(0.75F);
@@ -1103,6 +1225,10 @@ void test_save_lifetime() {
             "UI timer did not persist an explicit overlay opt-out");
         require(ls::LaunchConfigFile(launchPath).settings().enable_zink,
             "UI timer did not save launcher settings");
+        require(!ls::LaunchConfigFile(launchPath).settings().zink_gamescope_composition,
+            "UI timer did not save the Zink direct-scanout choice");
+        require(ls::ConfigFile(configPath).profiles().front().anti_lag,
+            "UI timer did not save the profile's Anti-Lag setting");
         const auto vkBasaltPath = directory.filePath(
             "vkbasalt/profile-"
         ).toStdString();
@@ -1133,8 +1259,7 @@ void test_save_lifetime() {
         require(generatedShaderContent.contains(
                     "effects = fxaa:makoHDRLook:makoClarity:makoVibrance:makoLevelsPlus:dls"),
             "UI did not preserve the ordered multi-effect chain in vkBasalt");
-        const auto selectedProfile = backend.calculateProfileListModel()
-            ->data(backend.calculateProfileListModel()->index(0, 0)).toString();
+        const auto selectedProfile = backend.getProfileName();
         require(backend.getLaunchOption().contains(
                     QStringLiteral("ENABLE_VKBASALT=1")) &&
                 backend.getLaunchOption().contains(
@@ -1298,6 +1423,34 @@ void test_save_lifetime() {
         backend.hdrQualityUpdated(QStringLiteral("balanced"));
         backend.hdrQualityUpdated(QStringLiteral("invalid"));
         require(backend.getHdrQuality() == QStringLiteral("balanced"), "Invalid HDR quality must preserve the selection");
+        require(!backend.getOverlay() && backend.getOverlayPosition() == QStringLiteral("top-left") &&
+                backend.getOverlaySize() == QStringLiteral("medium") && backend.getOverlayOpacity() == 100,
+            "The MAKO Overlay must default Off, Medium and opaque in the top-left corner");
+        require(backend.getOverlayStyle() == QStringLiteral("rectangle") &&
+                backend.getOverlayBarPosition() == QStringLiteral("top"), "Qt overlay style defaults");
+        backend.overlayUpdated(true);
+        backend.overlayStyleUpdated(QStringLiteral("bar"));
+        backend.overlayBarPositionUpdated(QStringLiteral("bottom"));
+        backend.overlayStyleUpdated(QStringLiteral("invalid"));
+        backend.overlayBarPositionUpdated(QStringLiteral("center"));
+        for (const auto* position : {"top-center", "center", "bottom-center"}) {
+            backend.overlayPositionUpdated(QString::fromLatin1(position));
+            require(backend.getOverlayPosition() == QString::fromLatin1(position),
+                "Qt must accept the centred overlay positions");
+        }
+        backend.overlayPositionUpdated(QStringLiteral("bottom-right"));
+        backend.overlayPositionUpdated(QStringLiteral("centre"));
+        require(backend.getOverlay() && backend.getOverlayPosition() == QStringLiteral("bottom-right"),
+            "An invalid overlay position must preserve the selection");
+        backend.overlaySizeUpdated(QStringLiteral("small"));
+        backend.overlaySizeUpdated(QStringLiteral("huge"));
+        require(backend.getOverlaySize() == QStringLiteral("small"),
+            "An invalid overlay size must preserve the selection");
+        backend.overlayOpacityUpdated(5);
+        require(backend.getOverlayOpacity() == 10, "Overlay opacity must clamp to its 10% minimum");
+        backend.overlayOpacityUpdated(250);
+        require(backend.getOverlayOpacity() == 100, "Overlay opacity must clamp to 100%");
+        backend.overlayOpacityUpdated(65);
         require(backend.setProperty("enable_hdr", false), "Enable HDR property must accept Off");
         backend.disableSteamOverlayUpdated(true);
         backend.forceAlsaAudioUpdated(true);
@@ -1309,6 +1462,12 @@ void test_save_lifetime() {
             "A saved disable_hdr_exposure=true must appear as Enable HDR Off");
         require(reopened.getHdrQuality() == QStringLiteral("balanced"),
             "Qt must preserve the saved Balanced HDR choice");
+        require(reopened.getOverlayStyle() == QStringLiteral("bar") &&
+                reopened.getOverlayBarPosition() == QStringLiteral("bottom"),
+            "Qt must preserve the bar and its edge independently of the rectangle position");
+        require(reopened.getOverlay() && reopened.getOverlayPosition() == QStringLiteral("bottom-right") &&
+                reopened.getOverlaySize() == QStringLiteral("small") && reopened.getOverlayOpacity() == 65,
+            "Qt must preserve the MAKO Overlay, its position, size and opacity");
         require(reopened.getVkBasaltShader() == QStringLiteral("custom/Customcustomtone:vibrance") &&
                 reopened.getCustomShaderEffects().size() == 1,
             "Qt custom selection and catalog did not survive reopening");
@@ -1367,6 +1526,10 @@ void test_decky_shader_profile_round_trip_and_owned_deletion() {
     ls::GameConf unrelatedProfile;
     unrelatedProfile.name = "other-game";
     config.profiles().push_back(unrelatedProfile);
+    // A second profile with the same friendly name, as two non-Steam
+    // shortcuts with one title produce.
+    unrelatedProfile.name = "twin-game";
+    config.profiles().push_back(unrelatedProfile);
     config.write(configPath);
 
     QFile sidecar(directory.filePath("profile-wrapper-settings.json"));
@@ -1404,7 +1567,8 @@ void test_decky_shader_profile_round_trip_and_owned_deletion() {
   "version": 1,
   "profiles": {
     "decky-game": {"display_name": "Decky Game", "kind": "steam", "steam_app_id": "111", "captured_processes": []},
-    "other-game": {"display_name": "Other Game", "kind": "steam", "steam_app_id": "222", "captured_processes": []}
+    "other-game": {"display_name": "Other Game", "kind": "steam", "steam_app_id": "222", "captured_processes": []},
+    "twin-game": {"display_name": "Other Game", "kind": "steam", "steam_app_id": "333", "captured_processes": []}
   }
 })JSON");
     metadata.close();
@@ -1443,6 +1607,13 @@ void test_decky_shader_profile_round_trip_and_owned_deletion() {
         require(backend.getVkBasaltConfigPath().endsWith(
                     QStringLiteral("/steam-111.conf")),
             "Qt did not reuse Decky's Steam-aware shader config identity");
+        const auto labels = backend.calculateProfileListModel()->stringList();
+        require(labels.contains(QStringLiteral("Decky Game")) &&
+                labels.contains(QStringLiteral("Other Game (other-game)")) &&
+                labels.contains(QStringLiteral("Other Game (twin-game)")) &&
+                !labels.contains(QStringLiteral("decky-game")) && !labels.contains(QStringLiteral("Other Game")) &&
+                backend.getProfileName() == QStringLiteral("decky-game"),
+            "Qt must list MAKO Decky's friendly profile names and keep the TOML name for edits");
         backend.deleteProfile();
         QEventLoop events;
         QTimer::singleShot(700, &events, &QEventLoop::quit);
@@ -1482,7 +1653,7 @@ void test_decky_shader_profile_round_trip_and_owned_deletion() {
     else qputenv("MAKO_VKBASALT_SHADER_DIR", previousShaderDirectory);
 }
 
-void test_saved_editor_selection() {
+void test_saved_editor_preferences() {
     QTemporaryDir directory;
     require(directory.isValid(), "editor selection fixture failed");
     const auto previousConfig = qgetenv("MAKO_CONFIG");
@@ -1492,6 +1663,19 @@ void test_saved_editor_selection() {
     qputenv("MAKO_CONFIG", config.toUtf8());
     qputenv("MAKO_LAUNCH_CONFIG", directory.filePath("launcher.conf").toUtf8());
     qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
+    require_property("support_expanded", "bool", true, false);
+    {
+        mako::ui::Backend backend;
+        require(backend.supportExpanded(), "support should start expanded");
+        backend.setSupportExpanded(false);
+    }
+    {
+        mako::ui::Backend reopened;
+        require(!reopened.supportExpanded(), "the support section reopened after being collapsed");
+        reopened.setSupportExpanded(true);
+    }
+    require(mako::ui::Backend().supportExpanded(), "expanding support did not persist");
+
     for (const auto& [selection, expected] : {
             std::pair{"", "mako"},
             std::pair{"# decky-current-profile = \"stream-quality\"\n", "stream-quality"},
@@ -1504,8 +1688,11 @@ void test_saved_editor_selection() {
         file.close();
         {
             mako::ui::Backend backend;
-            require(backend.calculateProfileListModel()->stringList().at(backend.getProfileIndex()) ==
-                    QString::fromUtf8(expected), "Qt selection differs from the native stream selection");
+            require(backend.getProfileName() == QString::fromUtf8(expected),
+                "Qt selection differs from the native stream selection");
+            require(backend.calculateProfileListModel()->stringList().contains(QStringLiteral("Default")) &&
+                    !backend.calculateProfileListModel()->stringList().contains(QStringLiteral("mako")),
+                "Qt must list the built-in profile as Default");
             backend.profileSelected(backend.getProfileIndex());
         }
         require(ls::ConfigFile(config.toStdString()).current_profile == expected,
@@ -1646,6 +1833,127 @@ void test_remote_play_shared_command_and_profile_preservation() {
     }
 }
 
+void test_profile_reset() {
+    QTemporaryDir directory;
+    require(directory.isValid(), "profile reset fixture failed");
+    const auto previousConfig = qgetenv("MAKO_CONFIG");
+    const auto previousLaunch = qgetenv("MAKO_LAUNCH_CONFIG");
+    const auto previousConfigHome = qgetenv("XDG_CONFIG_HOME");
+    qputenv("MAKO_CONFIG", directory.filePath("conf.toml").toUtf8());
+    qputenv("MAKO_LAUNCH_CONFIG", directory.filePath("launcher.conf").toUtf8());
+    qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
+    const auto write = [](const QString& path, const QByteArray& content) {
+        QFile file(path);
+        require(file.open(QIODevice::WriteOnly), "cannot write reset fixture");
+        require(file.write(content) == content.size(), "incomplete reset fixture");
+    };
+    const auto read = [](const QString& path) {
+        QFile file(path);
+        require(file.open(QIODevice::ReadOnly), "cannot read reset fixture");
+        return file.readAll();
+    };
+    const auto configPath = directory.filePath("conf.toml");
+    const auto wrapperPath = directory.filePath("profile-wrapper-settings.json");
+    const auto metadataPath = directory.filePath("profile-metadata.json");
+    const auto shaderPath = directory.filePath("vkbasalt/steam-111.conf");
+    require(QDir().mkpath(directory.filePath("vkbasalt")), "cannot prepare reset shaders");
+    ls::ConfigFile config;
+    config.global().allow_fp16 = false;
+    ls::GameConf game;
+    game.name = "game";
+    game.active_in = {"Game.exe", "ManualAlias"};
+    game.target_fps = 144;
+    game.multiplier = 4;
+    game.overlay = true;
+    game.gpu = "GPU A";
+    auto handheld = game;
+    handheld.target_fps = 60;
+    game.power_profiles = {handheld, game};
+    ls::GameConf defaults;
+    defaults.name = "mako";
+    defaults.target_fps = 100;
+    config.profiles() = {game, defaults};
+    config.current_profile = "game";
+    config.write(configPath.toStdString());
+    write(wrapperPath, R"JSON({"version":1,"profiles":{"game":{"external_vulkan_layer":"vkbasalt","vkbasalt_shader":"custom/Tone","vkbasalt_manage_custom_shaders":true,"vkbasalt_sharpness":0.9,"force_alsa_audio":true,"mangohud_count_real_frames":true},"mako":{"external_vulkan_layer":"mangohud","mangohud_count_real_frames":true}}})JSON");
+    const QByteArray metadata = R"JSON({"version":1,"profiles":{"game":{"display_name":"Game","kind":"game","steam_app_id":"111","captured_processes":["Game.exe"]}}})JSON";
+    write(metadataPath, metadata);
+    const QByteArray shaderContent = "effects = Tone\nTone = /shaders/Tone.fx\nmakoShader_00_00_0 = 0.25\n# advanced settings\n";
+    write(shaderPath, shaderContent);
+    {
+        mako::ui::Backend backend;
+        backend.enableZinkUpdated(true);
+        backend.powerModeSelected(1);
+        require(backend.getSeparatePowerModes() && backend.getTargetFPS() == 60 &&
+                backend.getEnableVkBasalt(), "reset fixture did not load");
+
+        const auto beforeConfig = read(configPath);
+        const auto beforeWrapper = read(wrapperPath);
+        const auto beforeShader = read(shaderPath);
+        require(QFile::setPermissions(configPath, QFileDevice::ReadOwner), "cannot block reset writes");
+        require(!backend.resetProfile() && backend.profileOperationError() == "save_failed" &&
+                read(configPath) == beforeConfig && read(wrapperPath) == beforeWrapper &&
+                read(shaderPath) == beforeShader && backend.getTargetFPS() == 60,
+            "failed reset changed settings or left partial profile files");
+        require(QFile::setPermissions(configPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner),
+            "cannot unblock reset writes");
+
+        require(backend.resetProfile(), "profile reset failed");
+        require(backend.getProfileIndex() == 0 && backend.getPowerMode() == 0 &&
+                !backend.getSeparatePowerModes() &&
+                backend.getTargetFPS() == ls::GameConfDefaults::targetFps &&
+                backend.getMultiplier() == ls::GameConfDefaults::multiplier &&
+                !backend.getOverlay() && backend.getGPU() == 0 &&
+                !backend.getMangoHudCountRealFrames(),
+            "reset did not restore the profile defaults");
+        require(!backend.getEnableVkBasalt() &&
+                backend.getVkBasaltShader() == QStringLiteral("none") &&
+                backend.getVkBasaltSharpness() == ls::VkBasaltConf{}.sharpness &&
+                backend.getCustomShaderEffects().size() == 1,
+            "reset did not restore the basic Shaders controls or lost the custom shader");
+        require(!backend.getAllowFP16() && backend.getEnableZink(),
+            "reset changed settings shared by every profile");
+    }
+    const ls::ConfigFile saved(configPath.toStdString());
+    const auto& reset = saved.profiles().front();
+    require(reset.name == "game" && reset.active_in == game.active_in &&
+            reset.power_profiles.empty() && !reset.gpu &&
+            reset.target_fps == ls::GameConfDefaults::targetFps &&
+            saved.profiles().back().target_fps == 100 && !saved.global().allow_fp16,
+        "reset lost the profile identity or changed another profile");
+    const auto wrapper = QJsonDocument::fromJson(read(wrapperPath)).object()
+        .value("profiles").toObject().value("game").toObject();
+    require(wrapper.value("external_vulkan_layer").toString().isEmpty() &&
+            wrapper.value("vkbasalt_shader").toString() == "none" &&
+            wrapper.value("vkbasalt_manage_custom_shaders").toBool() &&
+            !wrapper.value("force_alsa_audio").toBool() &&
+            !wrapper.value("mangohud_count_real_frames").toBool(),
+        "reset kept launcher or basic Shaders settings");
+    require(read(metadataPath) == metadata, "reset changed Decky profile metadata");
+    const auto shader = read(shaderPath);
+    require(!shader.contains("effects = Tone") && shader.contains("Tone = /shaders/Tone.fx\n") &&
+            shader.contains("makoShader_00_00_0 = 0.25\n") && shader.contains("# advanced settings\n"),
+        "reset kept the custom effect ticked or lost the custom shader or advanced options");
+    {
+        mako::ui::Backend backend;
+        require(backend.getProfileName() == "game" &&
+                backend.getVkBasaltShader() == QStringLiteral("none") &&
+                backend.getTargetFPS() == ls::GameConfDefaults::targetFps,
+            "reset settings did not survive reopening Qt");
+        backend.profileSelected(1);
+        require(backend.getEnableMangoHud(), "Default MangoHud fixture did not load");
+        require(!backend.canManageProfile() && backend.resetProfile() &&
+                backend.getTargetFPS() == ls::GameConfDefaults::targetFps &&
+                !backend.getEnableMangoHud() && !backend.getMangoHudCountRealFrames(),
+            "Default could not be reset, or MangoHud survived as a shader setting");
+    }
+    for (const auto& entry : {std::pair{"MAKO_CONFIG", previousConfig},
+            std::pair{"MAKO_LAUNCH_CONFIG", previousLaunch}, std::pair{"XDG_CONFIG_HOME", previousConfigHome}}) {
+        if (entry.second.isNull()) qunsetenv(entry.first);
+        else qputenv(entry.first, entry.second);
+    }
+}
+
 void test_profile_management_alignment() {
     QTemporaryDir directory;
     require(directory.isValid(), "profile management fixture failed");
@@ -1778,7 +2086,8 @@ void test_profile_management_alignment() {
     }
     {
         mako::ui::Backend backend;
-        require(backend.calculateProfileListModel()->stringList().at(backend.getProfileIndex()) == "After pending save",
+        require(backend.getProfileName() == "After pending save" &&
+                backend.calculateProfileListModel()->stringList().at(backend.getProfileIndex()) == "After pending save",
             "new offline profile selection did not survive reopening Qt");
     }
     for (const auto& entry : {std::pair{"MAKO_CONFIG", previousConfig},
@@ -1901,6 +2210,10 @@ JSON
 int main(int argc, char* argv[]) {
     const QCoreApplication application(argc, argv);
     try {
+        QTemporaryDir preferences;
+        require(preferences.isValid(), "cannot isolate Qt preferences");
+        QCoreApplication::setOrganizationName("MAKO-UI-Tests");
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, preferences.path());
         test_installed_launcher_selection();
         test_installed_launcher_wine_environment();
         test_mangohud_profile_and_availability();
@@ -1916,9 +2229,10 @@ int main(int argc, char* argv[]) {
         test_compact_restart_markers();
         test_save_lifetime();
         test_decky_shader_profile_round_trip_and_owned_deletion();
-        test_saved_editor_selection();
+        test_saved_editor_preferences();
         test_remote_play_shared_command_and_profile_preservation();
         test_profile_management_alignment();
+        test_profile_reset();
     } catch (const std::exception& error) {
         std::cerr << "mako-ui backend contract test failed: "
                   << error.what() << '\n';

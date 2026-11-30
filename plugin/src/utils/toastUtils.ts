@@ -6,11 +6,6 @@
 import { toaster } from "@decky/api";
 import t from "../i18n/i18n";
 
-export interface ToastOptions {
-  title: string;
-  body: string;
-}
-
 /**
  * Show a success toast notification
  */
@@ -65,12 +60,6 @@ export const ToastMessages = {
       ),
     };
   },
-  get CLIPBOARD_SUCCESS() {
-    return {
-      title: t("TOAST_CLIPBOARD_SUCCESS", "Copied to Clipboard!"),
-      body: t("TOAST_CLIPBOARD_SUCCESS_DESC", "Launch option ready to paste"),
-    };
-  },
   get CLIPBOARD_ERROR() {
     return {
       title: t("TOAST_CLIPBOARD_FAILED", "Copy Failed"),
@@ -78,14 +67,6 @@ export const ToastMessages = {
     };
   },
 };
-
-/**
- * Show a toast with dynamic error message
- */
-export function showErrorToastWithMessage(title: string, error: unknown): void {
-  const errorMessage = error instanceof Error ? error.message : String(error);
-  showErrorToast(title, errorMessage);
-}
 
 /**
  * Show installation error toast
@@ -114,16 +95,6 @@ export function showUninstallErrorToast(error?: string | null): void {
   showErrorToast(
     ToastMessages.UNINSTALL_ERROR.title,
     error || ToastMessages.UNINSTALL_ERROR.body,
-  );
-}
-
-/**
- * Show clipboard success toast
- */
-export function showClipboardSuccessToast(): void {
-  showSuccessToast(
-    ToastMessages.CLIPBOARD_SUCCESS.title,
-    ToastMessages.CLIPBOARD_SUCCESS.body,
   );
 }
 

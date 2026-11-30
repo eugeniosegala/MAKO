@@ -1,13 +1,24 @@
 import { MakoInfo } from "./MakoInfo";
 import { useEffect, useState } from "react";
-import { PanelSectionRow } from "@decky/ui";
+import { ButtonItem, PanelSectionRow, showModal } from "@decky/ui";
 import { DEFAULT_STEAM_LAUNCH_OPTION, getLaunchOption } from "../api/makoApi";
 import t from "../i18n/i18n";
 import { MakoSectionHeader } from "./MakoUi";
 import { SmartClipboardButton } from "./SmartClipboardButton";
+import { LaunchOptionGamesModal } from "./LaunchOptionGamesModal";
+import { isSteamLaunchOptionApiAvailable } from "../api/steamLaunchOptions";
+import { FaPlusCircle } from "react-icons/fa";
 
-export function UsageInstructions() {
+interface UsageInstructionsProps {
+  rendererInstalled?: boolean;
+}
+
+export function UsageInstructions({
+  rendererInstalled = false,
+}: UsageInstructionsProps = {}) {
   const [launchOption, setLaunchOption] = useState(DEFAULT_STEAM_LAUNCH_OPTION);
+  // Offered without an installed Renderer too, so games can still be turned off.
+  const [canEditGames] = useState(isSteamLaunchOptionApiAvailable);
 
   useEffect(() => {
     getLaunchOption()
@@ -34,10 +45,15 @@ export function UsageInstructions() {
             whiteSpace: "pre-wrap",
           }}
         >
-          {t(
-            "USAGE_DESC",
-            "Add this Steam launch option to enable MAKO Frame Generation, Scaling, or both.",
-          )}
+          {canEditGames
+            ? t(
+                "USAGE_DESC_WITH_GAMES",
+                'To enable MAKO, select "Add Launch Option to Games", or copy the command below into the game\'s Steam Properties > Launch Options.',
+              )
+            : t(
+                "USAGE_DESC",
+                "To enable MAKO, copy the command below into the game's Steam Properties > Launch Options.",
+              )}
         </div>
       </MakoInfo>
 
@@ -98,7 +114,41 @@ export function UsageInstructions() {
         </div>
       </MakoInfo>
 
-      <SmartClipboardButton />
+      {canEditGames && (
+        <PanelSectionRow>
+          <div
+            className="Mako_BrandButton Mako_BrandButton--compact"
+            style={{ marginTop: "16px" }}
+          >
+            <ButtonItem
+              layout="below"
+              bottomSeparator="none"
+              onClick={() =>
+                showModal(
+                  <LaunchOptionGamesModal
+                    rendererInstalled={rendererInstalled}
+                  />,
+                )
+              }
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  textAlign: "left",
+                }}
+              >
+                <FaPlusCircle aria-hidden="true" style={{ flexShrink: 0 }} />
+                {t("LAUNCH_GAMES_OPEN", "Add Launch Option to Games")}
+              </div>
+            </ButtonItem>
+          </div>
+        </PanelSectionRow>
+      )}
+
+      {/* Follows the dialog button as DeckyFG follows it: no extra gap between them. */}
+      <SmartClipboardButton marginTop={canEditGames ? "0" : "16px"} />
     </>
   );
 }

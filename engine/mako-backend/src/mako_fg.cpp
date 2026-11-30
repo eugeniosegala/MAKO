@@ -9,7 +9,11 @@
 #include "mako_fg_protocol.hpp"
 #include "mako-backend/device_identity.hpp"
 #include "mako-common/helpers/paths.hpp"
+#include "extraction/content_hash.hpp"
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <iterator>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -80,7 +84,7 @@ struct HostLink {
 };
 namespace {
 // glibc places the process's static thread-local storage inside each new thread's stack and refuses a stack that
-// cannot hold it. Some games carry over a megabyte of it (Savage Wind: 1.14 MiB).
+// cannot hold it. Some games carry over a megabyte of it (1.14 MiB observed).
 size_t staticThreadStorage() {
     size_t total=0;
     dl_iterate_phdr([](dl_phdr_info* module,size_t,void* sum) {
@@ -261,11 +265,65 @@ std::filesystem::path hostProgram() {
         if(std::filesystem::is_regular_file(candidate,problem))return candidate;
     throw error("MAKO FG is not installed: mako-fg-host is missing");
 }
+// Mesa variables that choose where and how a process caches compiled shaders. Steam sets them per game.
+constexpr std::array<std::string_view,8> shaderCacheVariables{"MESA_GLSL_CACHE_DIR=","MESA_SHADER_CACHE_DIR=",
+    "MESA_DISK_CACHE_SINGLE_FILE=","MESA_DISK_CACHE_MULTI_FILE=","MESA_DISK_CACHE_DATABASE=","MESA_DISK_CACHE_READ_ONLY_FOZ_DBS=",
+    "MESA_DISK_CACHE_READ_ONLY_FOZ_DBS_DYNAMIC_LIST=","MESA_DISK_CACHE_COMBINE_RW_WITH_RO_FOZ="};
+// NVIDIA's proprietary driver reads these instead. Steam points them at a folder of each game and names the game's
+// partition of that cache, plus a read-only partition of its downloaded shaders; the driver files entries by that name.
+constexpr std::array<std::string_view,3> nvidiaCacheVariables{"__GL_SHADER_DISK_CACHE_PATH=","__GL_SHADER_DISK_CACHE_APP_NAME=",
+    "__GL_SHADER_DISK_CACHE_READ_ONLY_APP_NAME="};
+std::string lowercase(std::string text) {
+    for(auto& c:text)c=char(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+// A folder for the program's shaders, created because drivers create only its last component; empty when it cannot be.
+std::optional<std::filesystem::path> cacheFolder(const std::optional<std::filesystem::path>& folder) {
+    std::error_code problem;
+    if(!folder||(std::filesystem::create_directories(*folder,problem),!std::filesystem::is_directory(*folder,problem)))return std::nullopt;
+    return folder;
+}
+// Steam gives each game a shader cache of its own, so a program that serves every game would compile its shaders again
+// for each new game. The program shares one cache instead, which mako-cli prepare-mako-fg can fill before any game
+// starts: Mesa's in the folder itself and NVIDIA's in its nvidia/ subfolder under one partition name, which every game
+// and mako-cli give the program alike. Drivers key every entry by driver build,
+// GPU and shader, so an update compiles new entries and never reuses stale ones. A disabled cache stays disabled, and a
+// folder that cannot be created leaves the game's setting in place.
+std::optional<std::filesystem::path> sharedMesaCache() {
+    if(const char* value=std::getenv("MESA_SHADER_CACHE_DISABLE");value) {
+        const auto setting=lowercase(value);
+        if(setting=="1"||setting=="y"||setting=="yes"||setting=="t"||setting=="true")return std::nullopt;
+    }
+    return cacheFolder(ls::makoFgShaderCachePath());
+}
+std::optional<std::filesystem::path> sharedNvidiaCache() {
+    if(const char* value=std::getenv("__GL_SHADER_DISK_CACHE");value&&(std::string_view(value)=="0"||lowercase(value)=="false"))return std::nullopt;
+    const auto folder=ls::makoFgShaderCachePath();
+    return cacheFolder(folder?std::optional(*folder/"nvidia"):std::nullopt);
+}
 // The host's environment, taken while the caller's layer-disabling overrides apply so a later restart keeps them.
 std::vector<std::string> hostEnvironment() {
     std::vector<std::string> variables{"DISABLE_VK_LAYER_VALVE_steam_overlay_1=1","DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1"};
-    for(char** entry=environ;entry&&*entry;entry++)if(std::string_view(*entry).rfind("LD_PRELOAD=",0)!=0)variables.emplace_back(*entry);
+    const auto mesa=sharedMesaCache(),nvidia=sharedNvidiaCache();
+    for(char** entry=environ;entry&&*entry;entry++) {
+        const std::string_view variable(*entry);
+        if(variable.starts_with("LD_PRELOAD="))continue;
+        if(mesa&&std::ranges::any_of(shaderCacheVariables,[&](std::string_view name){return variable.starts_with(name);}))continue;
+        if(nvidia&&std::ranges::any_of(nvidiaCacheVariables,[&](std::string_view name){return variable.starts_with(name);}))continue;
+        variables.emplace_back(variable);
+    }
+    if(mesa)variables.push_back("MESA_SHADER_CACHE_DIR="+mesa->string());
+    if(nvidia) {
+        variables.push_back("__GL_SHADER_DISK_CACHE_PATH="+nvidia->string());
+        variables.push_back("__GL_SHADER_DISK_CACHE_APP_NAME=mako-fg-host");
+    }
     return variables;
+}
+std::string fileSha256(const std::filesystem::path& path) {
+    std::ifstream file(path,std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)),std::istreambuf_iterator<char>());
+    if(!file.good()&&!file.eof())throw error("Unable to read "+path.string());
+    return detail::sha256Hex(bytes);
 }
 // The file mapped at a base address, as the kernel names it.
 std::string mappedFile(uintptr_t base) {
@@ -375,7 +433,9 @@ MakoFG::MakoFG(const DevicePicker& picker,const std::filesystem::path& path,bool
             const auto& gpu=gpus[i];auto vendor=deviceIdText(gpu.vendor),device=deviceIdText(gpu.id);
             if(!picker(gpu.name,{vendor,device},pciAddressFromHexText(gpu.pci)))continue;
             // The program is 64-bit whatever the game is, and a 32-bit driver can be a different build from the 64-bit one.
-            if(gameDriver&&(std::memcmp(gameDriver->driver.data(),gpu.driverUuid,16)!=0||std::memcmp(gameDriver->device.data(),gpu.deviceUuid,16)!=0))
+            if (gameDriver && std::memcmp(gameDriver->device.data(), gpu.deviceUuid, 16) != 0)
+                throw error("MAKO FG requires the game's GPU. Clear the GPU override or select the GPU running the game.");
+            if (gameDriver && std::memcmp(gameDriver->driver.data(), gpu.driverUuid, 16) != 0)
                 throw error("mako-fg-host and the game are using different graphics drivers");
             deviceIndex=gpu.index;break;
         }
@@ -421,5 +481,24 @@ std::unique_ptr<ContextImpl> MakoFG::open(ls::FileDescriptorScope& a,ls::FileDes
     std::clog<<"MAKO Renderer: mako-fg operation=context-open width="<<w<<" height="<<h<<" outputs="<<outputs<<" encoding="<<encodingName(encoding)<<" precision="<<(halfStorage?"fp16-storage-fp32-arithmetic":"fp32")<<" model="<<label<<" motion_period="<<motionPeriod<<" flow_scale="<<1.0f/flow<<" analysis_width="<<context->width()<<" analysis_height="<<context->height()<<" memory_accounting=unavailable\n";
     return context;
 }
+// The program and the package it loads: MAKO_FG_PACKAGE, as in MakoFG, else the release's model/ beside the program's
+// resolved file, where the program itself looks.
+std::string makoFgInstallIdentity() {
+    std::error_code problem;
+    const auto given=hostProgram();
+    const auto program=std::filesystem::canonical(given,problem);
+    if(problem)throw error("MAKO FG is not installed: "+given.string()+" is missing");
+    const auto package=ls::makoFgPackageOverride().value_or(program.parent_path()/"model");
+    std::vector<std::filesystem::path> files;
+    for(const auto& entry:std::filesystem::directory_iterator(package))if(entry.is_regular_file())files.push_back(entry.path());
+    std::ranges::sort(files);
+    std::string text="program "+fileSha256(program)+"\n";
+    for(const auto& file:files)text+="file "+file.filename().string()+" "+fileSha256(file)+"\n";
+    return detail::sha256Hex({reinterpret_cast<const uint8_t*>(text.data()),text.size()});
+}
+}
+#else
+namespace mako::backend {
+std::string makoFgInstallIdentity() {throw error("This MAKO Renderer build has no MAKO FG support");}
 }
 #endif

@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace mako::layer::present_diagnostics {
 
@@ -29,6 +30,8 @@ struct RuntimeHealthPaths {
     std::filesystem::path sys{"/sys"};
     // The actual Vulkan physical device's render node, never a guessed card0.
     std::optional<DrmRenderNode> gpu;
+    // NVML address of an NVIDIA device; only the MAKO Overlay reads it.
+    std::optional<std::string> nvidiaPciBusId;
 };
 
 struct RuntimeHealthSample {
@@ -57,10 +60,34 @@ struct RuntimeHealthSample {
     std::optional<vk::DeviceMemorySnapshot> applicationMemory, backendMemory;
 };
 
+struct GpuTelemetry {
+    std::optional<uint64_t> busyPercent, vramUsedBytes, vramTotalBytes;
+    std::optional<uint64_t> gttUsedBytes, gttTotalBytes, frequencyHz, memoryFrequencyHz;
+    RuntimeHealthSample::ClockSource clockSource{RuntimeHealthSample::ClockSource::Unknown};
+    std::optional<int64_t> temperatureMc, criticalTemperatureMc;
+    std::optional<uint64_t> powerUw, powerCapUw;
+};
+
+/// Cumulative CPU ticks from /proc/stat; busy excludes idle and iowait.
+struct SystemCpuTicks {
+    uint64_t busy{};
+    uint64_t total{};
+};
+
+/// The aggregate and each online core, so one saturated game thread is
+/// visible even when the all-core average is low.
+struct CpuTicks {
+    SystemCpuTicks total;
+    std::vector<SystemCpuTicks> cores;
+};
+
 // Files are allowlisted and size bounded; missing, denied, malformed, and
 // unsupported readings remain unknown. No Vulkan calls or GPU query pools.
 RuntimeHealthSample readRuntimeHealth(const RuntimeHealthPaths& paths);
 std::optional<uint64_t> readGpuBusyPercent(const RuntimeHealthPaths& paths);
+// The exact-device subset shared by diagnostics and the MAKO Overlay.
+GpuTelemetry readGpuTelemetry(const RuntimeHealthPaths& paths);
+std::optional<CpuTicks> readCpuTicks(const RuntimeHealthPaths& paths);
 
 // Explicitly opted-in control telemetry, independent of diagnostic logging.
 // Root shares one monitor per actual Vulkan device. The default-off path has

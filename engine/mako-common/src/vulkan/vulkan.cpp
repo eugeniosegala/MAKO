@@ -2,6 +2,7 @@
 
 #include "mako-common/vulkan/vulkan.hpp"
 #include "mako-common/vulkan/device_features.hpp"
+#include "mako-common/vulkan/pipeline_cache_file.hpp"
 #include "mako-common/helpers/errors.hpp"
 #include "mako-common/helpers/pointers.hpp"
 
@@ -10,15 +11,18 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <ios>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <dlfcn.h>
+#include <unistd.h>
 #include <vulkan/vk_layer.h>
 #include <vulkan/vulkan_core.h>
 
@@ -314,10 +318,10 @@ namespace {
     /// get a queue from the logical device
     VkQueue getQueue(const VulkanDeviceFuncs& fd, VkDevice device,
             std::optional<PFN_vkSetDeviceLoaderData> setLoaderData,
-            uint32_t cfi) {
-        VkQueue queue{};
-
-        fd.GetDeviceQueue(device, cfi, 0, &queue);
+            uint32_t cfi, VkDeviceQueueCreateFlags flags = 0) {
+        const VkQueue queue = vk::getDeviceQueue(fd, device, cfi, 0, flags);
+        if (queue == VK_NULL_HANDLE)
+            throw ls::vulkan_error("failed to retrieve the device queue");
 
         if (setLoaderData) { // optionally set loader data
             auto res = (*setLoaderData)(device, queue);
@@ -350,17 +354,22 @@ namespace {
     }
 
     /// try to read the pipeline cache from file
+    /// The driver data of a saved pipeline cache; nothing when the file is missing, damaged or of another format.
     void readCacheFile(const std::filesystem::path& cachefile, std::vector<uint8_t>& data) {
         std::ifstream file(cachefile, std::ios::binary | std::ios::ate);
         if (!file.is_open())
             return;
 
         const std::streamsize size = static_cast<std::streamsize>(file.tellg());
-        data = std::vector<uint8_t>(static_cast<size_t>(size));
+        if (size <= 0)
+            return;
+        std::vector<uint8_t> saved(static_cast<size_t>(size));
 
         file.seekg(0, std::ios::beg);
-        if (!file.read(reinterpret_cast<char*>(data.data()), size))
+        if (!file.read(reinterpret_cast<char*>(saved.data()), size))
             return;
+        if (auto payload = pipeline_cache_file::decode(saved))
+            data = std::move(*payload);
     }
 
     /// create a pipeline cache
@@ -400,6 +409,40 @@ VkResult VKAPI_CALL vk::enumerateLoaderInstanceExtensionProperties(
     } catch (const std::exception&) {
         return VK_ERROR_INITIALIZATION_FAILED;
     }
+}
+
+std::vector<vk::PhysicalDeviceIdentity> vk::listPhysicalDevices() {
+    const auto instance = createInstance("mako-gpu-list", version{1, 0, 0}, "mako", version{1, 0, 0});
+    const auto enumerate = ipa<PFN_vkEnumeratePhysicalDevices>(get_mpa(), *instance,
+        "vkEnumeratePhysicalDevices");
+    const auto properties = ipa<PFN_vkGetPhysicalDeviceProperties>(get_mpa(), *instance,
+        "vkGetPhysicalDeviceProperties");
+    uint32_t count{};
+    auto result = enumerate(*instance, &count, nullptr);
+    if (result != VK_SUCCESS)
+        throw ls::vulkan_error(result, "vkEnumeratePhysicalDevices() failed");
+    std::vector<VkPhysicalDevice> devices(count);
+    result = enumerate(*instance, &count, devices.data());
+    if (result != VK_SUCCESS && result != VK_INCOMPLETE)
+        throw ls::vulkan_error(result, "vkEnumeratePhysicalDevices() failed");
+    devices.resize(count);
+    std::vector<PhysicalDeviceIdentity> identities;
+    identities.reserve(devices.size());
+    for (const VkPhysicalDevice device : devices) {
+        VkPhysicalDeviceProperties value{};
+        properties(device, &value);
+        PhysicalDeviceIdentity identity{
+            .name = std::string(value.deviceName,
+                strnlen(value.deviceName, VK_MAX_PHYSICAL_DEVICE_NAME_SIZE)),
+            .vendorId = value.vendorID,
+            .deviceId = value.deviceID,
+            .driverVersion = value.driverVersion,
+            .type = value.deviceType
+        };
+        std::copy_n(value.pipelineCacheUUID, VK_UUID_SIZE, identity.pipelineCacheUuid.begin());
+        identities.push_back(std::move(identity));
+    }
+    return identities;
 }
 
 /// initialize vulkan instance function pointers
@@ -470,6 +513,26 @@ VulkanInstanceFuncs vk::initVulkanInstanceFuncs(VkInstance i, PFN_vkGetInstanceP
     };
 }
 
+VkQueue vk::getDeviceQueue(const VulkanDeviceFuncs& fd, VkDevice device,
+        const uint32_t queueFamilyIndex, const uint32_t queueIndex,
+        const VkDeviceQueueCreateFlags flags) {
+    VkQueue queue{VK_NULL_HANDLE};
+    if (flags == 0) {
+        fd.GetDeviceQueue(device, queueFamilyIndex, queueIndex, &queue);
+        return queue;
+    }
+    if (!fd.GetDeviceQueue2)
+        return VK_NULL_HANDLE;
+    const VkDeviceQueueInfo2 info{
+        .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2,
+        .flags = flags,
+        .queueFamilyIndex = queueFamilyIndex,
+        .queueIndex = queueIndex,
+    };
+    fd.GetDeviceQueue2(device, &info, &queue);
+    return queue;
+}
+
 /// initialize vulkan device function pointers
 VulkanDeviceFuncs vk::initVulkanDeviceFuncs(const VulkanInstanceFuncs& f, VkDevice d,
         bool graphical, const bool frameGenerationInteropEnabled) {
@@ -478,6 +541,8 @@ VulkanDeviceFuncs vk::initVulkanDeviceFuncs(const VulkanInstanceFuncs& f, VkDevi
     };
     return {
         .GetDeviceQueue = dpa<PFN_vkGetDeviceQueue>(f, d, "vkGetDeviceQueue"),
+        .GetDeviceQueue2 = reinterpret_cast<PFN_vkGetDeviceQueue2>(
+            optionalDeviceProc("vkGetDeviceQueue2")),
         .DeviceWaitIdle = dpa<PFN_vkDeviceWaitIdle>(f, d, "vkDeviceWaitIdle"),
         .CreateCommandPool = dpa<PFN_vkCreateCommandPool>(f, d, "vkCreateCommandPool"),
         .DestroyCommandPool = dpa<PFN_vkDestroyCommandPool>(f, d, "vkDestroyCommandPool"),
@@ -499,9 +564,11 @@ VulkanDeviceFuncs vk::initVulkanDeviceFuncs(const VulkanInstanceFuncs& f, VkDevi
         .EndCommandBuffer = dpa<PFN_vkEndCommandBuffer>(f, d, "vkEndCommandBuffer"),
         .CmdPipelineBarrier = dpa<PFN_vkCmdPipelineBarrier>(f, d, "vkCmdPipelineBarrier"),
         .CmdBlitImage = dpa<PFN_vkCmdBlitImage>(f, d, "vkCmdBlitImage"),
+        .CmdCopyImage = dpa<PFN_vkCmdCopyImage>(f, d, "vkCmdCopyImage"),
         .CmdClearColorImage = dpa<PFN_vkCmdClearColorImage>(f, d, "vkCmdClearColorImage"),
         .CmdBindPipeline = dpa<PFN_vkCmdBindPipeline>(f, d, "vkCmdBindPipeline"),
         .CmdBindDescriptorSets = dpa<PFN_vkCmdBindDescriptorSets>(f, d, "vkCmdBindDescriptorSets"),
+        .CmdPushConstants = dpa<PFN_vkCmdPushConstants>(f, d, "vkCmdPushConstants"),
         .CmdDispatch = dpa<PFN_vkCmdDispatch>(f, d, "vkCmdDispatch"),
         .CmdCopyBufferToImage = dpa<PFN_vkCmdCopyBufferToImage>(f, d, "vkCmdCopyBufferToImage"),
         .CmdCopyImageToBuffer = dpa<PFN_vkCmdCopyImageToBuffer>(f, d, "vkCmdCopyImageToBuffer"),
@@ -639,7 +706,8 @@ Vulkan::Vulkan(VkInstance instance, VkDevice device,
         std::optional<PFN_vkSetDeviceLoaderData> setLoaderData,
         const std::optional<std::filesystem::path>& cachefile,
         const bool shaderFloat16Enabled,
-        const bool storageImageWriteWithoutFormatEnabled) :
+        const bool storageImageWriteWithoutFormatEnabled,
+        const VkDeviceQueueCreateFlags queueCreateFlags) :
     instance(new VkInstance(instance)),
     instance_funcs(instanceFuncs),
     phys_dev(physdev),
@@ -656,7 +724,7 @@ Vulkan::Vulkan(VkInstance instance, VkDevice device,
     device_funcs(deviceFuncs),
     computeQueue(getQueue(this->device_funcs, *this->device,
         this->setLoaderData,
-        this->queueFamilyIdx)),
+        this->queueFamilyIdx, queueCreateFlags)),
     cmdPool(createCommandPool(this->device_funcs,
         *this->device,
         this->queueFamilyIdx
@@ -799,12 +867,30 @@ void Vulkan::persistPipelineCache() const noexcept {
     if (res != VK_SUCCESS)
         return;
 
-    std::ofstream file(*this->cachefile, std::ios::binary | std::ios::trunc);
-    if (!file.is_open())
-        return;
-
-    file.write(reinterpret_cast<const char*>(cacheData.data()),
-        static_cast<std::streamsize>(cacheData.size()));
-    if (!file.good())
-        return;
+    // Write beside the file and rename over it, so another game reading or saving the cache meanwhile, or a save cut
+    // short, never leaves a partial file behind.
+    try {
+        const auto encoded = pipeline_cache_file::encode(cacheData);
+        auto temporary = *this->cachefile;
+        temporary += ".tmp-" + std::to_string(::getpid());
+        {
+            std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+            if (!file.is_open())
+                return;
+            file.write(reinterpret_cast<const char*>(encoded.data()),
+                static_cast<std::streamsize>(encoded.size()));
+            if (!file.good()) {
+                file.close();
+                std::error_code ignored;
+                std::filesystem::remove(temporary, ignored);
+                return;
+            }
+        }
+        std::error_code problem;
+        std::filesystem::rename(temporary, *this->cachefile, problem);
+        if (problem)
+            std::filesystem::remove(temporary, problem);
+    } catch (const std::exception&) {
+        // Saving the cache is best effort; the next start compiles again.
+    }
 }

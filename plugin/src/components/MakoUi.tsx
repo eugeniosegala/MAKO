@@ -4,6 +4,7 @@ import {
   PanelSectionRow,
   Spinner,
   type GamepadButton,
+  type NavEntryPositionPreferences,
 } from "@decky/ui";
 import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import { FiAlertTriangle, FiInfo, FiLink } from "react-icons/fi";
@@ -17,7 +18,6 @@ interface MakoSectionHeaderProps {
 interface MakoReleaseIdentityProps {
   version: string;
   codename: string;
-  bottomMargin?: CSSProperties["marginBottom"];
 }
 
 interface MakoSectionTailProps {
@@ -56,7 +56,20 @@ type MakoFocusableProps = Omit<
   fnScrollIntoViewHandler?: (focused: {
     Element?: HTMLElement | null;
   }) => boolean;
+  // Which child Steam focuses when navigation enters this group. FIRST, or no
+  // preference, re-enters at the child that was focused last.
+  navEntryPreferPosition?: NavEntryPositionPreferences;
+  // Forget the last focused child when navigation enters this group, so FIRST
+  // or no preference starts at the first available child.
+  resetNavOnEntry?: boolean;
 };
+
+/**
+ * Steam's NavEntryPositionPreferences.MAINTAIN_Y: moving up or down into a
+ * column focuses its nearest end, and moving sideways keeps the row focus came
+ * from. Decky declares the enum in its types only.
+ */
+export const makoNavEntryMaintainY = 3 as NavEntryPositionPreferences;
 
 /** Type Steam's focus, navigation, and scroll options omitted by Decky. */
 export function MakoFocusable(props: MakoFocusableProps) {
@@ -106,6 +119,21 @@ export const makoPanelItemStyle: CSSProperties = {
   padding: "12px 14px",
   borderTop: makoPanelDivider,
 };
+
+/** Used only by interactive list rows in the launch-option and Flatpak dialogs. */
+export const makoModalListFocusCss = `
+  .Mako_ModalListRow:hover {
+    background-color: rgba(131, 191, 240, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(131, 191, 240, 0.4);
+  }
+
+  .Mako_ModalListRow:focus-within,
+  .Mako_ModalListRow:has(.gpfocus),
+  .Mako_ModalListRow:has(.gpfocuswithin) {
+    background-color: rgba(131, 191, 240, 0.24);
+    box-shadow: inset 0 0 0 2px #83bff0;
+  }
+`;
 
 const trailingParentheticalPattern = /(\s*)(\([^()]+\)|（[^（）]+）)\s*$/u;
 
@@ -284,7 +312,6 @@ export function MakoSettingRelationship({ children }: { children: ReactNode }) {
 export function MakoReleaseIdentity({
   version,
   codename,
-  bottomMargin = "2px",
 }: MakoReleaseIdentityProps) {
   const codenameSlug = codename
     .trim()
@@ -302,8 +329,7 @@ export function MakoReleaseIdentity({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          margin: "-2px 0 0",
-          marginBottom: bottomMargin,
+          margin: "-2px 0 8px",
           padding: "2px 4px 4px",
           opacity: 0.5,
           color: "#a8bdc2",
@@ -469,6 +495,10 @@ export function MakoButtonTheme() {
 
       .Mako_BrandButton button:disabled {
         filter: saturate(0.4) brightness(0.68);
+      }
+
+      .Mako_BrandButton--compact button {
+        font-size: 13px !important;
       }
 
       .Mako_BrandButton--danger button {

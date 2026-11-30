@@ -51,6 +51,14 @@ namespace mako::layer {
         bool qualifyTargetNativeCadence{false};
         // Derived by the presentation owner; never a persisted setting.
         bool validateIntegerPacing{false};
+        // Adaptive target-clock planning only; Fixed recovery never sets it.
+        // Smooth Cadence keeps its own probes once a constant cadence exists,
+        // except that Fractional may probe native cadence from a held 2x
+        // without Dynamic Cadence Recovery.
+        bool fifoHeldSourceRecovery{false};
+        // Fractional's explicit Real Frame Priority or manual Base FPS Cap;
+        // 0 without one. Derived by the presentation owner.
+        double fractionalSourceCapFps{0.0};
         bool dynamicCadenceRecovery{
             ls::GameConfDefaults::dynamicCadenceRecovery
         };
@@ -59,6 +67,11 @@ namespace mako::layer {
                 ls::GameConfDefaults::dynamicCadenceProbeIntervalSeconds
             )
         };
+        // The launch applied Anti-Lag to a DXVK or VKD3D-Proton game: its
+        // queue is capped and DXVK sleeps before each frame, so a game MAKO
+        // holds can wait outside MAKO's calls. Derived by the presentation
+        // owner; never a persisted setting.
+        bool antiLagApplied{false};
         std::optional<uint32_t> displayRefreshFps;
         AdaptiveRecoveryPolicy recoveryPolicy{
             AdaptiveRecoveryPolicy::ConservativeHdr
@@ -97,11 +110,17 @@ namespace mako::layer {
         bool discontinuityRecoveryActive{false};
         bool nativeCadenceProbeActive{false};
         bool nearTargetNativePreference{false};
+        // Leaving native preference waits while real frames rebuild the
+        // presentation lead that generated output needs.
+        bool nearTargetNativeExitPending{false};
         bool automaticBaseCapSuppressed{false};
         bool targetOutputClockActive{false};
         double targetOutputBudgetCreditOutputs{0.0};
         double targetOutputPhaseErrorOutputs{0.0};
         bool targetOutputDeferredBudgetOutput{false};
+        // Fractional places generated output by each measured source
+        // interval rather than by its smoothed budget.
+        bool intervalPlacementActive{false};
     };
 
     struct AdaptivePlanDiagnostic {
@@ -222,14 +241,20 @@ namespace mako::layer {
         // zero leaves ordinary workload qualification unchanged. The layer
         // share is the previous source interval's fraction spent inside
         // MAKO's application acquire and present calls; unknown retains the
-        // configured native-probe timer.
+        // configured native-probe timer. The output-queue wait is the
+        // previous present's wait for MAKO's own ordered output images, and
+        // the integer-cap wait is this frame's sleep in Steady's automatic
+        // target/N cap. Both separate a source held by MAKO from a slow one.
         [[nodiscard]] AdaptiveFramePlan planFrame(TimePoint now,
             bool generatedImageAcquireBackoff,
             std::optional<size_t> orderedFifoGenerationLimit = std::nullopt,
             std::optional<size_t> integerBaseCapGenerationLimit = std::nullopt,
             std::optional<TimePoint> queuedPresentationDeadline = std::nullopt,
             double headroomSourceCapFps = 0.0,
-            std::optional<double> applicationLayerShare = std::nullopt);
+            std::optional<double> applicationLayerShare = std::nullopt,
+            std::optional<Clock::duration> outputQueueWait = std::nullopt,
+            Clock::duration integerCapWait = Clock::duration::zero(),
+            std::optional<Clock::duration> renderFenceWait = std::nullopt);
 
         void resetTiming(TimePoint now);
         // A released Headroom cap is fresh evidence that the old paced source
@@ -275,6 +300,15 @@ namespace mako::layer {
         // never a clock sampled after history scheduling or GPU waits.
         void consumeHistoryWarmupFrame(TimePoint frameStarted);
         void reportGeneratedFrameDelivery(GeneratedFrameDelivery delivery);
+        /// A real frame planned without generated output was presented
+        /// alone: the next interval is compared with that one-output batch.
+        void reportNativeFramePresented();
+        /// Whether presentation's owned queue already gives a generated batch
+        /// its full readiness lead; nullopt means presentation has no owned
+        /// output clock, so nothing needs rebuilding.
+        void observeGeneratedLeadReady(std::optional<bool> ready) {
+            this->state.generatedLeadReady = ready;
+        }
 
         [[nodiscard]] bool discontinuityRecoveryActive() const {
             return this->state.discontinuityRecovery.deadline.has_value();
@@ -306,9 +340,6 @@ namespace mako::layer {
         }
         [[nodiscard]] bool discontinuitySoftRecoveryAttempted() const {
             return this->state.discontinuityRecovery.softRecoveryAttempted;
-        }
-        void markDiscontinuitySoftRecoveryAttempted() {
-            this->state.discontinuityRecovery.softRecoveryAttempted = true;
         }
 
         static size_t historyWarmupFrameCount();
@@ -347,11 +378,29 @@ namespace mako::layer {
         void restoreRescueAutomaticBaseCap(std::string_view reason);
         void cancelRescueMeasurement(std::string_view reason);
         [[nodiscard]] inline PlanningStageResult advanceStableCadence(
-            TimePoint now, double baseFps,
+            TimePoint now, double baseFps, double rawIntervalSeconds,
+            double desiredOutputsPerRealFrame,
+            size_t maximumGeneratedFrameCount);
+        // One real interval's held-source observation: whether it completed
+        // an evidence window, and whether the source arrived after the
+        // previous batch had already been displayed.
+        struct FifoHeldObservation {
+            bool windowCompleted{false};
+            bool shortfall{false};
+            double rawIntervalSeconds{0.0};
+        };
+        [[nodiscard]] inline FifoHeldObservation observeFifoHeldSource(
+            double rawIntervalSeconds,
+            std::optional<Clock::duration> outputQueueWait,
+            Clock::duration integerCapWait,
+            std::optional<Clock::duration> renderFenceWait,
+            std::optional<double> applicationLayerShare,
+            bool orderedFifoHandoff,
             double desiredOutputsPerRealFrame,
             size_t maximumGeneratedFrameCount);
         inline void advanceEfficiencyProbe(TimePoint now, double baseFps,
-            double rawIntervalSeconds, double headroomSourceCapFps);
+            double rawIntervalSeconds, double headroomSourceCapFps,
+            std::optional<size_t> heldHandoffLimit);
         [[nodiscard]] inline size_t selectGeneratedFrameCount(
             double desiredOutputsPerRealFrame,
             double rawIntervalSeconds,
@@ -362,7 +411,43 @@ namespace mako::layer {
             size_t maximumGeneratedFrameCount,
             size_t& generatedFrameCount,
             std::optional<TimePoint> queuedPresentationDeadline,
-            std::optional<double> applicationLayerShare);
+            std::optional<double> applicationLayerShare,
+            double headroomSourceCapFps);
+        [[nodiscard]] PlanningStageResult advanceSettledRungCheck(
+            TimePoint now, double instantaneousBaseFps,
+            size_t& generatedFrameCount);
+        [[nodiscard]] bool fractionalHeldSourceProbeEnabled() const;
+        [[nodiscard]] double fractionalHeldSourceConfirmFps(
+            double baselineBaseFps) const;
+        // The stricter threshold of a probe started only on a window whose
+        // mean interval matches its single batch: native output must also
+        // beat the held trade of real frames for output.
+        [[nodiscard]] double fractionalHeldAverageConfirmFps(
+            double baselineBaseFps, double outputsPerRealFrame) const;
+        // Batch-timing locks of the last complete held-source window: the
+        // MAKO prior-GPU-work gate, the previous-batch lock, the lock on a
+        // batch two to four frames back, and the larger of the two shares.
+        struct HeldBatchLocks {
+            bool gpuIdle{false};
+            bool previousBatch{false};
+            bool laggedBatch{false};
+            double share{0.0};
+        };
+        [[nodiscard]] HeldBatchLocks heldBatchLocks() const;
+        [[nodiscard]] inline bool advanceFractionalHeldSourceTrigger(
+            TimePoint now, double headroomSourceCapFps);
+        inline void advanceFractionalHeldLift(TimePoint now,
+            FifoHeldObservation observation, double headroomSourceCapFps);
+        inline void advanceSettledRungCost(TimePoint now,
+            double rawIntervalSeconds);
+        [[nodiscard]] double settledRungNativeConfirmFps(
+            double settledBaseFps) const;
+        [[nodiscard]] double fractionalHeldLiftOutputsPerRealFrame(
+            double desiredOutputsPerRealFrame) const;
+        void endFractionalHeldLift(TimePoint now, std::string_view operation,
+            double measuredBaseFps, std::string_view reason);
+        void setFractionalIntervalPlacement(bool active,
+            std::string_view reason);
         void reportNativeCadenceProbe(TimePoint now,
             std::string_view operation, double measuredBaseFps);
         [[nodiscard]] inline bool advanceNearTargetNativePreference(
@@ -406,6 +491,96 @@ namespace mako::layer {
                 bool sdrStallBypass{false};
                 size_t sdrResumeFrames{0};
             } cadence;
+
+            // Without a qualified constant cadence, the target clock can fill
+            // ordered FIFO exactly at refresh, and Steady's automatic target/N
+            // cap holds a source at its rung. A recovered source then waits on
+            // MAKO, and its held rate keeps the higher rung. Whole windows of
+            // measured queue and cap waits expose that hold. Fractional's
+            // accepted 2x, with or without its VRR FIFO handoff, can hold the
+            // source the same way.
+            struct FifoHeldSource {
+                double windowSeconds{0.0};
+                double waitSeconds{0.0};
+                double capWaitSeconds{0.0};
+                double outputsPerRealFrame{0.0};
+                size_t frames{0};
+                bool handoffObserved{false};
+                // Gamescope's ordered presents block each output until its
+                // refresh, so a held source's interval equals the previous
+                // batch's display time. Frames with a known previous batch,
+                // and those whose interval matched it.
+                size_t batchFrames{0};
+                size_t batchLockedFrames{0};
+                double renderFenceWaitSeconds{0.0};
+                // Frames by the previous batch's output count (one to five
+                // outputs).
+                std::array<size_t, 5> batchSizeFrames{};
+                // Frames whose interval lay within the lock tolerance of a
+                // whole number of refresh periods.
+                size_t quantizedFrames{0};
+                // Frames whose presenting thread reported its share of the
+                // interval inside MAKO's present and acquire calls, and those
+                // that spent nearly all of it there.
+                size_t layerFrames{0};
+                size_t layerHeldFrames{0};
+                double layerShareSum{0.0};
+                // Outputs presented for the previous real frame, set by its
+                // delivery report and consumed by the next observation.
+                std::optional<size_t> previousBatchOutputs;
+                // Outputs for the two, three and four real frames before this
+                // one, 0 where unknown. A game that waits for an earlier
+                // frame's display repeats the batch its lead behind; frames
+                // whose interval matched each of those batches.
+                std::array<size_t, 3> earlierBatchOutputs{};
+                std::array<size_t, 3> laggedLockedFrames{};
+                // Running sum of each interval's difference from its previous
+                // batch's display time, its range and squared differences. A
+                // display-held game's sum stays within its own frame-time
+                // jitter, while a self-paced game's drifts like a random walk.
+                double phaseSeconds{0.0};
+                double phaseMinimumSeconds{0.0};
+                double phaseMaximumSeconds{0.0};
+                double phaseSquaredSeconds{0.0};
+                // Last complete window.
+                bool complete{false};
+                bool capHeld{false};
+                // Included Fractional's accepted-cadence FIFO handoff, which
+                // only the native probe may release.
+                bool handoff{false};
+                double waitShare{0.0};
+                double heldBaseFps{0.0};
+                double unheldBaseFps{0.0};
+                double meanOutputsPerRealFrame{0.0};
+                // Share of the window's real frames paced exactly by the
+                // previous batch; 0 without known refresh.
+                double batchLockedShare{0.0};
+                // The best such share for a batch two to four real frames
+                // back; 0 without known refresh.
+                double laggedLockedShare{0.0};
+                // Share of the window spent waiting on MAKO's prior GPU
+                // work: a saturated GPU, not MAKO's batches, then paces it.
+                double renderFenceShare{0.0};
+                // At least two batch sizes each paced a tenth of the
+                // window's frames: a mixed cadence such as 80 + 40.
+                bool mixedBatches{false};
+                // Share of the window's frames that spent nearly all of their
+                // interval inside MAKO's calls; 0 when most did not report.
+                double layerHeldShare{0.0};
+                // Mean share of each interval inside MAKO's calls, known only
+                // when most of the window's frames reported it.
+                std::optional<double> meanLayerShare;
+                // Share of the window's frames on whole refresh periods; 0
+                // without known refresh.
+                double quantizedShare{0.0};
+                // The window's intervals stayed in phase with their batches:
+                // the running difference spanned at most a few times their
+                // own deviation, or the interval tolerance. False without
+                // known refresh or when most frames lacked a known batch.
+                bool phaseLocked{false};
+
+                void reset() { *this = {}; }
+            } fifoHeldSource;
 
             struct DiagnosticThrottle {
                 std::optional<TimePoint> lastPlanAt;
@@ -598,6 +773,12 @@ namespace mako::layer {
                 bool targetClockActive{false};
                 size_t targetClockEpoch{0};
                 size_t generationLimit{0};
+                // A Gaming Mode source whose intervals land on whole refresh
+                // periods, without MAKO holding it, takes one output per
+                // refresh it spans: each generated frame then fills a long
+                // interval instead of a short one. Set by the held-source
+                // stage; a target-clock reset keeps it.
+                bool intervalPlacement{false};
 
                 void resetTargetClock() {
                     if (this->budgetCreditOutputs != 0.0 ||
@@ -623,9 +804,35 @@ namespace mako::layer {
                 std::optional<TimePoint> startedAt;
                 bool active{false};
                 bool qualifyingNearTarget{false};
+                // Started by Fractional held-source evidence, not by Dynamic
+                // Cadence Recovery; a rejection backs off that trigger.
+                bool fifoHeldSource{false};
                 double baselineBaseFps{0.0};
                 double minimumMeasuredBaseFps{0.0};
                 size_t confirmedSamples{0};
+                // Held probes: source time of the confirmations after the
+                // first three, which a game's queued frames can supply.
+                double confirmedTailSeconds{0.0};
+                // Held probes without a known queued deadline: intervals that
+                // may still fall short while outputs queued before the probe
+                // pace a display-paced source.
+                size_t unmeasuredDrainFrames{0};
+                // Started on display-paced evidence, with or without a queued
+                // deadline: such a source waits for display itself, so a
+                // limiter that fell behind can confirm at the display rate.
+                // Confirmations on one refresh period, and the source time of
+                // all of them.
+                bool displayPaced{false};
+                size_t refreshPinnedConfirmations{0};
+                double confirmedSeconds{0.0};
+                // A held probe started only on a window's mean batch timing
+                // confirms this stricter rate instead; zero otherwise.
+                double averageConfirmFps{0.0};
+                // Started by the settled first-rung cost check: native output
+                // is judged on its mean rate over the check's frames, leaving
+                // out its longest interval, after a short drain.
+                bool settledCost{false};
+                double settledLongestSeconds{0.0};
                 size_t nativeFrames{0};
                 std::string_view reason;
                 std::optional<double> reasonLayerShare;
@@ -647,19 +854,35 @@ namespace mako::layer {
                     this->layerShareUnknown = false;
                 }
 
-                void reset() {
-                    this->nextAt.reset();
-                    this->drainUntil.reset();
+                // Clears one probe's measurement, keeping its schedule,
+                // trigger and near-target state. A rejected or confirmed
+                // probe and a new one all start from here.
+                void resetMeasurement() {
                     this->startedAt.reset();
-                    this->active = false;
-                    this->qualifyingNearTarget = false;
                     this->baselineBaseFps = 0.0;
                     this->minimumMeasuredBaseFps = 0.0;
                     this->confirmedSamples = 0;
+                    this->confirmedTailSeconds = 0.0;
+                    this->unmeasuredDrainFrames = 0;
+                    this->displayPaced = false;
+                    this->refreshPinnedConfirmations = 0;
+                    this->confirmedSeconds = 0.0;
+                    this->averageConfirmFps = 0.0;
+                    this->settledCost = false;
+                    this->settledLongestSeconds = 0.0;
                     this->nativeFrames = 0;
+                    this->resetLayerShareWindow();
+                }
+
+                void reset() {
+                    this->nextAt.reset();
+                    this->drainUntil.reset();
+                    this->active = false;
+                    this->qualifyingNearTarget = false;
+                    this->fifoHeldSource = false;
+                    this->resetMeasurement();
                     this->reason = {};
                     this->reasonLayerShare.reset();
-                    this->resetLayerShareWindow();
                     this->cappedFrames = 0;
                     this->heldFrames = 0;
                     this->heldTriggerArmed = false;
@@ -669,11 +892,139 @@ namespace mako::layer {
                 }
             } nativeCadenceProbe;
 
+            // Fractional's 2x or lighter plan can fill ordered FIFO exactly
+            // at refresh, and Smooth Cadence can accept that 2x. A source
+            // that recovers then stays at its old rate. Sustained held
+            // windows start the native cadence probe without Dynamic Cadence
+            // Recovery's timer; a rejected probe keeps its retry deadline and
+            // consecutive rejections through timing resets.
+            struct FractionalHeldProbe {
+                std::optional<TimePoint> heldSince;
+                // Sustained windows without any hold clear old rejections:
+                // the scene changed since they were measured.
+                std::optional<TimePoint> freeSince;
+                std::optional<TimePoint> retryAt;
+                size_t consecutiveRejections{0};
+                // Held rate of the last rejected batch-locked probe. A free
+                // scene within 15% of it and below that probe's threshold,
+                // such as a game at its cap, has not changed what a probe
+                // would measure.
+                double rejectedBaseFps{0.0};
+                // The window that started the probe followed MAKO's batches,
+                // rather than only waiting in its queue.
+                bool batchLocked{false};
+                // The window that started the probe followed MAKO's batches
+                // while its presenting thread barely entered MAKO: the game
+                // waits for display itself, so outputs MAKO queued before the
+                // probe can still pace its next intervals.
+                bool displayPaced{false};
+                // Only the window's mean interval matched its single batch,
+                // whose output count is kept for the stricter confirmation.
+                // Those probes back off separately, so one rejected in a
+                // heavy scene never delays a probe on interval evidence.
+                bool averageLocked{false};
+                double averageOutputsPerRealFrame{0.0};
+                std::optional<TimePoint> averageRetryAt;
+                size_t averageRejections{0};
+                // Highest native rate a first generated rung started from.
+                // Mean batch timing counts only for a game that has shown it
+                // can render faster than its probe's stricter confirmation.
+                double provenNativeBaseFps{0.0};
+                // When the last held probe recovered native output, and
+                // recoveries that Smooth Cadence locked again soon after.
+                std::optional<TimePoint> recoveredAt;
+                size_t relocks{0};
+            } fractionalHeldProbe;
+
+            // While MAKO's own presents hold a mixed Fractional cadence, its
+            // batches set the source's frame times, so generated frames land
+            // in the shorter intervals. Each held window raises the planned
+            // real rate one step until the source stops following; the mix
+            // then comes from the game's own rate. A step the source cannot
+            // follow ends the lift and delays the next one.
+            struct SettledRungCost {
+                // Native rate Fractional Automatic's first generated rung was
+                // accepted against, or that a held-source probe last proved;
+                // zero when no watch is armed.
+                double nativeBaseFps{0.0};
+                std::optional<TimePoint> settlesAt;
+                double windowSeconds{0.0};
+                size_t windowFrames{0};
+                size_t unpaidWindows{0};
+                // Paid time since the last unpaid window and the settled
+                // fallbacks since, which lengthen each native cooldown.
+                double paidSeconds{0.0};
+                size_t fallbacks{0};
+                // An unpaid settled rung asks the native probe to measure
+                // native output before it falls back: a heavier scene, not
+                // the rung, may have cost the real frames.
+                bool checkRequested{false};
+                double settledBaseFps{0.0};
+                // Checks this armed comparison kept the rung; each doubles the
+                // wait before the next one.
+                size_t retainedChecks{0};
+
+                void arm(const double native, const TimePoint settles) {
+                    this->retainedChecks = 0;
+                    this->retain(native, settles);
+                }
+                void retain(const double native, const TimePoint settles) {
+                    this->nativeBaseFps = native;
+                    this->settlesAt = settles;
+                    this->windowSeconds = 0.0;
+                    this->windowFrames = 0;
+                    this->unpaidWindows = 0;
+                    this->checkRequested = false;
+                    this->settledBaseFps = 0.0;
+                }
+                void disarm() {
+                    this->arm(0.0, {});
+                    this->settlesAt.reset();
+                }
+            } settledRungCost;
+
+            struct FractionalHeldLift {
+                // Planned real rate; zero when no lift is active.
+                double offerFps{0.0};
+                // Measured rate when the current step began.
+                double baselineFps{0.0};
+                // Batch-locked steps judge each interval against its batch;
+                // other steps judge the rate the game reaches after a
+                // queued burst.
+                bool batchLockedStep{false};
+                // Started on a lag lock: the game follows an earlier batch,
+                // so each step it follows offers the next even once its own
+                // frame time loosens that lock.
+                bool laggedChain{false};
+                size_t shortfalls{0};
+                size_t stepFrames{0};
+                size_t rateFrames{0};
+                double rateSeconds{0.0};
+                std::optional<TimePoint> retryAt;
+                size_t consecutiveFailures{0};
+                // Sustained unheld windows clear the back-off: the source
+                // reached its own rate, so a later hold is a new scene.
+                std::optional<TimePoint> freeSince;
+
+                void clearOffer() {
+                    this->offerFps = 0.0;
+                    this->baselineFps = 0.0;
+                    this->batchLockedStep = false;
+                    this->laggedChain = false;
+                    this->shortfalls = 0;
+                    this->stepFrames = 0;
+                    this->rateFrames = 0;
+                    this->rateSeconds = 0.0;
+                }
+            } fractionalHeldLift;
+
             struct NearTargetNativePreference {
                 bool active{false};
                 std::optional<bool> candidateActive;
                 Clock::duration candidateEvidence{};
                 std::optional<TimePoint> lastEvaluationAt;
+                // A qualified exit that waits for presentation's lead.
+                std::optional<TimePoint> exitHeldSince;
                 // Only confirmed Dynamic Cadence Recovery owns this native
                 // measurement. Count every source interval, including bursts,
                 // so queue turnover cannot bias it toward the slower frames.
@@ -691,6 +1042,7 @@ namespace mako::layer {
                     this->candidateActive.reset();
                     this->candidateEvidence = Clock::duration{};
                     this->lastEvaluationAt.reset();
+                    this->exitHeldSince.reset();
                 }
 
                 void reset() {
@@ -800,6 +1152,8 @@ namespace mako::layer {
                 struct Candidate {
                     std::optional<size_t> limit;
                     std::optional<TimePoint> since;
+                    // Start of the current dip below this candidate's floor.
+                    std::optional<TimePoint> mismatchSince;
                     double minimumBaseFps{0.0};
                     double maximumBaseFps{0.0};
                     bool convergenceProbe{false};
@@ -807,6 +1161,7 @@ namespace mako::layer {
                     void reset() {
                         this->limit.reset();
                         this->since.reset();
+                        this->mismatchSince.reset();
                         this->minimumBaseFps = 0.0;
                         this->maximumBaseFps = 0.0;
                         this->convergenceProbe = false;
@@ -818,6 +1173,11 @@ namespace mako::layer {
                 std::optional<TimePoint> outsideRangeSince;
                 std::optional<TimePoint> retryAt;
                 double baselineBaseFps{0.0};
+                // Raw source intervals measured during the evaluation, and
+                // the longest, which may be one hitch left out of the rate.
+                double evaluationSeconds{0.0};
+                size_t evaluationFrames{0};
+                double evaluationLongestSeconds{0.0};
                 GeneratedDeliveryWindow delivery;
                 bool convergenceProbe{false};
                 bool convergedTwoX{false};
@@ -827,11 +1187,16 @@ namespace mako::layer {
                 std::optional<TimePoint> headroomRequestUntil;
                 size_t headroomTestLimit{};
                 std::optional<TimePoint> eligibleSince;
+                // Start of the current shortfall below the trial's entry floor.
+                std::optional<TimePoint> belowTargetSince;
                 std::optional<TimePoint> evaluationAt;
                 // A rejected lower load remains rejected through cadence
                 // interruptions, independently of experiments at other rungs.
                 std::array<std::optional<TimePoint>,
                     GeneratedFramePlan::capacity> retryAt{};
+                // Start of the latest held-source trial at each tested rung.
+                std::array<std::optional<TimePoint>,
+                    GeneratedFramePlan::capacity> heldTrialAt{};
                 GeneratedDeliveryWindow delivery;
                 size_t testedLimit{0};
                 double baselineBaseFps{0.0};
@@ -843,25 +1208,42 @@ namespace mako::layer {
                 bool deliveryObserved{false};
                 double sampleSeconds{0.0};
                 size_t sampleFrames{0};
+                // The sample's final half-second, where a workload that only
+                // looked fast while queued work drained settles.
+                double finalSampleSeconds{0.0};
+                size_t finalSampleFrames{0};
+                // Longest sampled intervals, each possibly one hitch.
+                double sampleLongestSeconds{0.0};
+                double finalSampleLongestSeconds{0.0};
+                // A held target-clock trial remeasures the source. It never
+                // qualifies a constant cadence; Smooth Cadence may do so later.
+                bool fifoHeldSource{false};
 
                 void resetEvaluation() {
                     this->eligibleSince.reset();
+                    this->belowTargetSince.reset();
                     this->evaluationAt.reset();
                     this->delivery.reset();
                     this->testedLimit = 0;
                     this->baselineBaseFps = 0.0;
                     this->settlingGraceUsed = false;
+                    this->fifoHeldSource = false;
                     this->sampling = false;
                     this->sampleComplete = true;
                     this->deliveryObserved = false;
                     this->sampleSeconds = 0.0;
                     this->sampleFrames = 0;
+                    this->finalSampleSeconds = 0.0;
+                    this->finalSampleFrames = 0;
+                    this->sampleLongestSeconds = 0.0;
+                    this->finalSampleLongestSeconds = 0.0;
                 }
 
                 void reset() {
                     this->resetEvaluation();
                     this->headroomRequestUntil.reset();
                     this->retryAt.fill(std::nullopt);
+                    this->heldTrialAt.fill(std::nullopt);
                 }
             } efficiencyProbe;
 
@@ -956,6 +1338,10 @@ namespace mako::layer {
                     this->baselineBaseFps = 0.0;
                 }
             } menuReturnLoadGuard;
+
+            // Reported by presentation before each plan; see
+            // observeGeneratedLeadReady().
+            std::optional<bool> generatedLeadReady;
         };
 
         AdaptiveSchedulerConfig config;

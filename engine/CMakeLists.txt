@@ -224,6 +224,13 @@ if(BUILD_TESTING AND UNIX)
             --check)
     set_tests_properties(embedded-spatial-scaling-spirv-freshness PROPERTIES
         LABELS "portable-policy")
+
+    add_test(NAME embedded-overlay-blend-spirv-freshness
+        COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-overlay-blend-spirv.py"
+            --check)
+    set_tests_properties(embedded-overlay-blend-spirv-freshness PROPERTIES
+        LABELS "portable-policy")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)

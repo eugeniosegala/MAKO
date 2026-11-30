@@ -312,17 +312,20 @@ namespace {
         };
     }
 
-    /// find the cache file path
+    /// find the cache file path. A 32-bit game's driver is another build, whose cache would replace the 64-bit
+    /// one each time, so it keeps a file of its own.
     std::filesystem::path findCacheFilePath() {
+        constexpr const char* name = sizeof(void*) == 4
+            ? "mako_pipeline_cache-32.bin" : "mako_pipeline_cache.bin";
         const char* xdgCacheHome = std::getenv("XDG_CACHE_HOME");
         if (xdgCacheHome && *xdgCacheHome != '\0')
-            return std::filesystem::path(xdgCacheHome) / "mako_pipeline_cache.bin";
+            return std::filesystem::path(xdgCacheHome) / name;
 
         const char* home = std::getenv("HOME");
         if (home && *home != '\0')
-            return std::filesystem::path(home) / ".cache" / "mako_pipeline_cache.bin";
+            return std::filesystem::path(home) / ".cache" / name;
 
-        return{"/tmp/mako_pipeline_cache.bin"};
+        return std::filesystem::path("/tmp") / name;
     }
     /// create a Vulkan instance
     vk::Vulkan createVulkanInstance(vk::PhysicalDeviceSelector selectPhysicalDevice) {

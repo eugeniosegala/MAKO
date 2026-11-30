@@ -8,7 +8,11 @@
   "koreana": "ko",
   "japanese": "ja",
   "schinese": "zh",
-  "tchinese": "zh",
+  "tchinese": "zh-TW",
+  "zh-tw": "zh-TW",
+  "zh-hant": "zh-TW",
+  "zh-hk": "zh-TW",
+  "zh-mo": "zh-TW",
   "ukrainian": "uk",
   "german": "de",
   "russian": "ru"

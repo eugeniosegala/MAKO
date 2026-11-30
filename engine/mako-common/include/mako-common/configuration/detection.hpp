@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -56,4 +57,18 @@ namespace ls {
     std::optional<std::pair<IdentType, GameConf>> findProfile(
         const ConfigFile& config, const Identification& id,
         bool allowEnvironmentProfile = true);
+
+    /// Predict the profile a game started by this command will match, for
+    /// launch settings the game reads before MAKO loads. Applies findProfile's
+    /// order to each argument as a possible executable, last argument first,
+    /// skipping options that start with '-', then the environment's fallback. A launcher stub that starts another
+    /// executable can match a different profile later; callers must treat
+    /// the result as a prediction. Ignores MAKO_ENV.
+    /// @param config configuration to search in
+    /// @param environment override, fallback and selection-following state;
+    /// its executable identities are ignored
+    /// @param arguments the launch command and its arguments
+    std::optional<GameConf> findLaunchProfile(
+        const ConfigFile& config, const Identification& environment,
+        std::span<const std::string> arguments);
 }

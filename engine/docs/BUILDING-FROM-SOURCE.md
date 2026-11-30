@@ -45,7 +45,10 @@ sudo apt-get install -y \
     mesa-common-dev \
     qt6-base-dev qt6-base-dev-tools \
     qt6-tools-dev qt6-tools-dev-tools \
-    qt6-declarative-dev qt6-declarative-dev-tools
+    qt6-declarative-dev qt6-declarative-dev-tools \
+    qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+    qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+    qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window
 
 # On writable Arch Linux, use (SteamOS users should run the installer above):
 sudo pacman -S --needed \
@@ -95,7 +98,7 @@ To update vkBasalt, merge the intended upstream baseline into the maintained for
 
 ### MAKO FG
 
-MAKO FG is the default frame generation model and a separate program: the Renderer starts `mako-fg-host` and links no MAKO FG code, so source builds need nothing from MAKO FG. Packages carry one 64-bit program, which serves the 64-bit and 32-bit native layers and both architectures in every Flatpak runtime extension. MAKO FG's release command writes the active open-weight release to the ignored `engine/models/mako-fg`: its version folder holds the model files (`model/`), the x64 program (`runtime/x64/bin`), `LICENSE`, `MODEL_CARD.md` and `MANIFEST.json`, and `versions.json` marks the active version. `mako-backend/CMakeLists.txt` verifies the active version's model files and program against its `MANIFEST.json`, and the 64-bit build installs them in `mako-fg/` beside the 64-bit Renderer library, printing `MAKO FG: installing release VERSION`. The program was built on the Ubuntu 22.04 baseline, so it needs glibc 2.35, the same floor as the portable Renderer. Packagers and the SteamOS development builder configure CMake with `MAKO_REQUIRE_FG=ON`, which rejects a missing or altered active release and one whose `MANIFEST.json` does not set `public_release_cleared`. [MAKO FG](MAKO-FG.md#installed-release) describes the installed release.
+MAKO FG is the default frame generation model and a separate program: the Renderer starts `mako-fg-host` and links no MAKO FG code, so source builds need nothing from MAKO FG. Packages carry one 64-bit program, which serves the 64-bit and 32-bit native layers and both architectures in every Flatpak runtime extension. MAKO FG's release command writes the active open-weight release to the ignored `engine/models/mako-fg`: its version folder holds the model files (`model/`), the x64 program (`runtime/x64/bin`), `LICENSE`, `MODEL_CARD.md` and `MANIFEST.json`, and `versions.json` marks the active version. `mako-backend/CMakeLists.txt` verifies the active version's model files and program against its `MANIFEST.json`, and the 64-bit build installs them in `mako-fg/` beside the 64-bit Renderer library, printing `MAKO FG: installing release VERSION`. The program was built on the Ubuntu 22.04 baseline, so it needs glibc 2.35, the same floor as the portable Renderer. Packagers set `MAKO_REQUIRE_FG=ON`, which rejects a missing or altered active release or a `MANIFEST.json` without `public_release_cleared`. The SteamOS development builder enables the same check when it finds the local `versions.json`. [MAKO FG](MAKO-FG.md#installed-release) describes the installed release.
 
 After building, the SteamOS development builder and each packager check that no frame generation layer (`libmako-render.so`, 64-bit and 32-bit, before and after Flatpak deployment) contains any release's weights. Packagers also check that each layer can find the active release's unmodified program and model files, and that the program's protocol matches the Renderer's. Each native or Flatpak archive also gets an adjacent `.mako-fg.json` verification receipt containing its SHA-256 and the active release version and model hash. Decky's local-source packager reuses an archive only when that receipt matches both the archive and the current active release; missing or stale receipts trigger a rebuild. Keep receipts with cached archives. Without the program, profiles that select MAKO FG report an error and keep presenting real frames.
 
@@ -109,7 +112,7 @@ This fallback applies only to `scripts/package-local.sh`. Manual CMake builds st
 
 Local native Linux packaging can use the host SDK when it passes the Vulkan header check and Qt ABI guard. The package check rejects a UI that needs symbols newer than Qt 6.4. If either check fails, set `MAKO_PORTABLE_PACKAGE=1` to use the portable baseline with Docker or Podman. Non-Linux packaging and all public native releases require one of those runtimes.
 
-The Ubuntu 22.04 portable builder installs the Qt QML runtime modules required by offscreen UI tests alongside the Qt development packages. Its system Python 3.10 exercises disabled Remote Play status and refusal to activate on an unsupported interpreter; stream activation still requires system Python 3.11 or newer.
+The Ubuntu 22.04 portable builder installs the Qt QML runtime modules required by offscreen UI tests alongside the Qt development packages. Debian and Ubuntu ship each module separately, and `ui-main-window` loads the production main window to prove the set is complete on the oldest supported Qt. Qt 6.2's offscreen platform returns no image from a window grab, so `ui-shader-window` checks pixels only where a grab works and checks the same geometry everywhere. Its system Python 3.10 exercises disabled Remote Play status and refusal to activate on an unsupported interpreter; stream activation still requires system Python 3.11 or newer.
 
 ## Fast SteamOS development build
 
@@ -119,7 +122,7 @@ For native Steam-game iteration, use the persistent incremental build instead of
 ./scripts/build-steamos-dev.sh
 ```
 
-This native host build uses the shared Vulkan-Headers pin and package presentation check while retaining its incremental CMake tree. It carries [MAKO FG](#mako-fg) like the packages, and every requested Frame Generation layer is verified against the active release before it is reported ready. Its first run needs network access to cache the pinned headers; later runs reuse a pinned release tag offline. It still needs the host C++ toolchain and X11/XCB development headers. Use the portable package builder when the output itself must match the release toolchain and packaging checks.
+This native host build uses the shared Vulkan-Headers pin and package presentation check while retaining its incremental CMake tree. When a local [MAKO FG](#mako-fg) release is present, the build verifies it and checks that every requested Frame Generation layer is free of its weights. Its first run needs network access to cache the pinned headers; later runs reuse a pinned release tag offline. It still needs the host C++ toolchain and X11/XCB development headers. Use the portable package builder when the output itself must match the release toolchain and packaging checks.
 
 It builds both 64-bit Renderer roles and the CLI, retaining `build/steamos-dev` between runs. For real AMD validation with a sibling MAKO Gym checkout, run `./scripts/run-mako-gym.sh --suite quality --cli build/steamos-dev/mako-cli/mako-cli`. To retain a second tree for genuine 32-bit games, run:
 
@@ -127,7 +130,7 @@ It builds both 64-bit Renderer roles and the CLI, retaining `build/steamos-dev` 
 ./scripts/build-steamos-dev.sh --with-32-bit
 ```
 
-The 32-bit tree defaults to `build/steamos-dev-32`. This development path skips the UI, Flatpak extensions, tests, archives, Decky ZIP, and hardware QA. It uses `ccache` under `build/cache/ccache` when available.
+The 32-bit tree defaults to `build/steamos-dev-32`. Add `--with-ui` to build the native 64-bit Qt app. This development path skips Flatpak extensions, the general test suite, archives, Decky ZIP, and hardware QA. It uses `ccache` under `build/cache/ccache` when available.
 
 ### Experimental forced LSFG FP16
 
@@ -272,7 +275,8 @@ User installation, updates and removal are in the [Arch guide](../dist/arch/READ
 
 The package installs:
 
-- `mako-cli`, `mako-launch`, `mako-ui`, and `mako-diagnostics` into `/usr/bin`.
+- `mako-cli`, `mako-launch`, `mako-ui`, `mako-diagnostics`, `mako-shader-tool`, `mako-remote-play`, and `mako-vrr-lease` into `/usr/bin`.
+- the separate MAKO FG host and model into `/usr/lib/mako-fg`, and the native Remote Play modules and SDR helper into `/usr/share/mako-render/mako_remote_play`.
 - the 64-bit Vulkan layers into `/usr/lib` and the 32-bit layers into `/usr/lib32`.
 - the public implicit-layer manifests into `/usr/share/vulkan/implicit_layer.d`, gated by `ENABLE_MAKO` and `ENABLE_MAKO_SPATIAL_SCALING`.
 - the private manifests used by `mako-launch` into `/usr/share/mako-render/vulkan/implicit_layer.d` and `/usr/share/mako-render/vulkan/spatial_scaling.d`.
@@ -294,6 +298,8 @@ Two details differ from the archive layout: the archived `share/doc/mako-render/
 The publisher pins the verified host archive in `plugin/package.json`, runs `sync-release-pin.py` (resetting `pkgrel` to 1 for a new version), and checks it with `check-release-pin.sh`. `verify-release-package.sh` packages that exact local archive and retains the verified `.pkg.tar.zst` for publication and checksum recording. The archive manifest owns payload membership; do not maintain a second list.
 
 The verifier checks every ELF's architecture and direct `DT_NEEDED` dependencies against `.PKGINFO`; a new shared-library dependency requires a reviewed package dependency and soname mapping. The separate 64-bit MAKO FG host uses `libmvec.so.1`, provided by the already-required `glibc` package; this mapping is not admitted for 32-bit payloads. Dynamically opened libraries still need Arch launch testing.
+
+`mako-remote-play` and `mako-vrr-lease` are Python 3 scripts. The verifier audits only ELF files, so their interpreter is the reviewed optional `python` dependency rather than a required one: without it, native Remote Play and the per-game Gamescope VRR and Zink composition overrides are unavailable, and games still launch.
 
 For a packaging-only fix, leave `pkgver` and `sha256sums` unchanged and increment `pkgrel`. Run `just check-arch-package` from the repository root before committing. `check-release-pin.sh` also runs in portable Renderer CTest and fails when `pkgver`, the source URL, or `sha256sums` drifts from `plugin/package.json`.
 

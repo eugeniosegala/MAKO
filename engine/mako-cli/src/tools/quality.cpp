@@ -380,7 +380,7 @@ namespace {
     }
     int runTemporal(const Options& opts) {
         const auto plan = parseSequence(*opts.sequence_plan);
-        if (plan.size() < 12)
+        if (!opts.sequence_input && plan.size() < 12)
             throw ls::error("temporal quality requires at least 12 planned source frames");
         size_t capacity = 0;
         for (const auto& frame : plan)
@@ -390,8 +390,31 @@ namespace {
         const auto kind = sceneKind(opts.scene);
         if (opts.width.has_value() != opts.height.has_value())
             throw ls::error("temporal quality extents must be provided together");
-        const auto initial = mako::quality::makeImageQualityRegressionScene(
-            kind, opts.width.value_or(321), opts.height.value_or(181), 0, 1, 0.5F);
+        const auto mode = ls::makoFgModeFromName(opts.sequence_mode);
+        if (!mode) throw ls::error("unknown MAKO FG sequence mode");
+        std::vector<int64_t> times;
+        if (opts.sequence_input) {
+            if (!opts.output || opts.width || opts.height || opts.scene != "motion-boundary")
+                throw ls::error("sequence input requires an output directory and uses the source extent");
+            const auto clock = *opts.sequence_input / "timestamps.txt";
+            if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(clock)) ||
+                    std::filesystem::file_size(clock) > 8192)
+                throw ls::error("expected a bounded source timestamp file");
+            std::ifstream stream(clock);
+            times = readSequenceTimes(stream, plan.size() + 1);
+        }
+        const auto sourceFrame = [&](size_t frame) -> QualityInput {
+            if (opts.sequence_input)
+                return readQualityInput(*opts.sequence_input / (std::to_string(frame) + ".ppm"));
+            const float before = sequenceSceneTime(frame == 0 ? 0 : frame - 1);
+            auto scene = mako::quality::makeImageQualityRegressionScene(kind,
+                opts.width.value_or(321), opts.height.value_or(181), before, frame == 0 ? 1.0F : sequenceSceneTime(frame), 0.5F);
+            return {scene.width, scene.height, frame == 0 ? std::move(scene.previous) : std::move(scene.current)};
+        };
+        const auto interval = [&](size_t frame) {
+            return std::chrono::nanoseconds(times.empty() ? 0 : times[frame] - times[frame-1]);
+        };
+        const auto initial = sourceFrame(0);
         const VkExtent2D extent{initial.width, initial.height};
         const vk::Vulkan vk = makeVulkan(opts.gpu, "mako-temporal-quality");
         const auto gpu = selectedDeviceName(vk);
@@ -417,18 +440,19 @@ namespace {
         int syncFd{-1};
         ls::FileDescriptorScope syncScope{{&syncFd, 1}};
         const vk::TimelineSemaphore sync{vk, 0, std::nullopt, &syncFd};
-        const auto dll = configuredDll(opts.dll, true);
+        const auto package = ls::makoFgPackageOverride();
+        const auto dll = configuredDll(opts.dll, !package);
         mako::backend::Instance backend{
             [&gpu](const std::string& name,
                     std::pair<const std::string&, const std::string&>,
                     const std::optional<std::string>&) { return name == gpu; },
-            *dll, opts.allow_fp16, ls::makoFgPackageOverride()};
+            dll.value_or(std::filesystem::path{}), opts.allow_fp16, package};
         auto& context = backend.openContext(
             (sourceScope.release(), std::pair{sourceFds[0], sourceFds[1]}),
             (destinationScope.release(), destinationFds),
             (syncScope.release(), syncFd), extent.width, extent.height,
             mako::backend::FrameEncoding::Sdr8,
-            1.0F / opts.flow_scale, opts.performance_mode, false, 1);
+            1.0F / opts.flow_scale, opts.performance_mode, false, ls::makoFgMotionPeriod(*mode));
         const auto awaitContext = [&] {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (!backend.contextReady(context)) {
@@ -437,55 +461,72 @@ namespace {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         };
-        uploadImage(vk, sources[0], initial.previous);
-        uploadImage(vk, sources[1], initial.previous);
+        uploadImage(vk, sources[0], initial.rgba);
+        uploadImage(vk, sources[1], initial.rgba);
         uint64_t timeline = 1;
         sync.signal(vk, timeline++);
-        backend.scheduleFrameHistory(context);
+        backend.scheduleFrameHistory(context, interval(1));
         awaitContext();
         std::ofstream rows;
         if (opts.output) {
-            std::filesystem::create_directories(*opts.output);
+            if (opts.sequence_input) {
+                if (!std::filesystem::create_directory(*opts.output))
+                    throw ls::error("sequence replay requires a new output directory");
+            } else {
+                std::filesystem::create_directories(*opts.output);
+            }
             rows.open(*opts.output / "sequence.tsv");
             if (!rows) throw ls::error("cannot write temporal quality summary");
-            std::filesystem::create_directories(*opts.output / "sources");
-            writePpm(*opts.output / "sources" / "0.ppm", extent.width, extent.height, initial.previous);
-            rows << "frame\toutput\tinterpolation\tprevious_time\tcurrent_time\tmae\tfocus_mae\tsevere_fraction\tdetail_mae\tresult\n";
+            rows << "frame\toutput\tinterpolation\tprevious_time\tcurrent_time";
+            if (!opts.sequence_input) {
+                std::filesystem::create_directories(*opts.output / "sources");
+                writePpm(*opts.output / "sources" / "0.ppm", extent.width, extent.height, initial.rgba);
+                rows << "\tmae\tfocus_mae\tsevere_fraction\tdetail_mae\tresult";
+            }
+            rows << '\n';
         }
         bool passed = true;
         size_t generatedCount = 0;
         size_t historyCount = 1;
         for (size_t index = 0; index < plan.size(); ++index) {
             const size_t frame = index + 1;
-            const auto previousTime = sequenceSceneTime(frame - 1);
-            const auto currentTime = sequenceSceneTime(frame);
-            auto scene = mako::quality::makeImageQualityRegressionScene(
-                kind, extent.width, extent.height, previousTime, currentTime, 0.5F);
-            uploadImage(vk, sources.at(frame % 2), scene.current);
-            if (opts.output)
+            const double previousTime = times.empty() ? sequenceSceneTime(frame-1) : (times[frame-1]-times.front()) * 1e-9;
+            const double currentTime = times.empty() ? sequenceSceneTime(frame) : (times[frame]-times.front()) * 1e-9;
+            const auto source = sourceFrame(frame);
+            if (source.width != extent.width || source.height != extent.height)
+                throw ls::error("source sequence extent changed");
+            uploadImage(vk, sources.at(frame % 2), source.rgba);
+            if (opts.output && !opts.sequence_input)
                 writePpm(*opts.output / "sources" / (std::to_string(frame) + ".ppm"),
-                    extent.width, extent.height, scene.current);
+                    extent.width, extent.height, source.rgba);
             sync.signal(vk, timeline++);
             const auto& timestamps = plan.at(index);
             if (timestamps.empty()) {
-                backend.scheduleFrameHistory(context);
+                backend.scheduleFrameHistory(context, interval(frame));
                 awaitContext();
                 ++historyCount;
                 if (rows) rows << frame << "\t-1\t0\t" << previousTime << '\t'
-                    << currentTime << "\t0\t0\t0\t0\tHISTORY\n";
+                    << currentTime << (opts.sequence_input ? "\n" : "\t0\t0\t0\t0\tHISTORY\n");
                 continue;
             }
-            backend.scheduleFrames(context, timestamps);
+            backend.scheduleFrames(context, timestamps, interval(frame));
             timeline += timestamps.size();
             awaitContext();
             for (size_t output = 0; output < timestamps.size(); ++output) {
-                scene = mako::quality::makeImageQualityRegressionScene(
-                    kind, extent.width, extent.height, previousTime, currentTime,
-                    timestamps.at(output));
                 const auto generated = downloadImage(vk, destinations.at(output),
                     VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     sync.handle(), timeline - timestamps.size() + output, true);
+                if (opts.sequence_input) {
+                    writePpm(*opts.output / (std::to_string(frame) + "-" + std::to_string(output) + ".ppm"),
+                        extent.width, extent.height, generated);
+                    rows << std::setprecision(12) << frame << '\t' << output << '\t' << timestamps[output]
+                        << '\t' << previousTime << '\t' << currentTime << '\n';
+                    ++generatedCount;
+                    continue;
+                }
+                const auto scene = mako::quality::makeImageQualityRegressionScene(
+                    kind, extent.width, extent.height, previousTime, currentTime, timestamps[output]);
                 const auto metrics = mako::quality::evaluateImageQuality(scene, generated);
                 const bool good = mako::quality::passesImageQualityRegression(
                     metrics, mako::quality::imageQualityThresholds(kind));
@@ -507,10 +548,11 @@ namespace {
             rows.flush();
             if (!rows) throw ls::error("temporal quality summary write failed");
         }
-        std::cout << "MAKO_TEMPORAL_QUALITY recipe=1 result=" << (passed ? "PASS" : "FAIL")
+        std::cout << "MAKO_TEMPORAL_QUALITY recipe=1 result=" << (opts.sequence_input ? "OBSERVED" : passed ? "PASS" : "FAIL")
                   << " source_frames=" << plan.size() + 1 << " generated_frames=" << generatedCount
                   << " history_frames=" << historyCount << " capacity=" << capacity
-                  << " scene=" << opts.scene << " scene_clock=triangle24-v1\n";
+                  << (opts.sequence_input ? " scene=input scene_clock=recorded-ns" :
+                      " scene=" + opts.scene + " scene_clock=triangle24-v1") << '\n';
         backend.closeContext(context);
         return passed ? EXIT_SUCCESS : EXIT_FAILURE;
     }
@@ -532,6 +574,8 @@ int quality::run(const Options& opts) {
         if (opts.input_pair && (!std::isfinite(opts.interpolation) ||
                 opts.interpolation <= 0 || opts.interpolation >= 1))
             throw ls::error("input pair interpolation must be strictly between zero and one");
+        if ((opts.sequence_input || opts.sequence_mode != "quality") && !opts.sequence_plan)
+            throw ls::error("sequence input and MAKO FG sequence mode require --sequence-plan");
         if (opts.sequence_plan) return runTemporal(opts);
         if (opts.width || opts.height)
             throw ls::error("quality extents require --sequence-plan");

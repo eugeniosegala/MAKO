@@ -45,6 +45,7 @@ LaunchConfigFile::LaunchConfigFile(const std::filesystem::path& path) {
     bool versionSeen = false;
     bool disableHdrExposureSeen = false;
     bool enableZinkSeen = false;
+    bool zinkGamescopeCompositionSeen = false;
     bool forceAlsaAudioSeen = false;
     bool disableSteamOverlaySeen = false;
     std::string line;
@@ -80,6 +81,11 @@ LaunchConfigFile::LaunchConfigFile(const std::filesystem::path& path) {
                 throw ls::error("duplicate enable_zink launcher setting");
             this->launchConf.enable_zink = parseBoolean(key, value);
             enableZinkSeen = true;
+        } else if (key == "zink_gamescope_composition") {
+            if (zinkGamescopeCompositionSeen)
+                throw ls::error("duplicate zink_gamescope_composition launcher setting");
+            this->launchConf.zink_gamescope_composition = parseBoolean(key, value);
+            zinkGamescopeCompositionSeen = true;
         } else if (key == "force_alsa_audio") {
             if (forceAlsaAudioSeen)
                 throw ls::error("duplicate force_alsa_audio launcher setting");
@@ -105,6 +111,8 @@ void LaunchConfigFile::write(const std::filesystem::path& path) const {
             << static_cast<int>(this->launchConf.disable_steam_overlay) << '\n'
             << "enable_zink="
             << static_cast<int>(this->launchConf.enable_zink) << '\n'
+            << "zink_gamescope_composition="
+            << static_cast<int>(this->launchConf.zink_gamescope_composition) << '\n'
             << "force_alsa_audio="
             << static_cast<int>(this->launchConf.force_alsa_audio) << '\n';
         detail::writeConfigurationAtomically(path, output.str());

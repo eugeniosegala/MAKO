@@ -4,6 +4,7 @@ from itertools import product
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,7 @@ from py_modules.mako_plugin.config_schema_generated import (  # noqa: E402
 from shared_config import VKBASALT_SHADER_VALUES  # noqa: E402
 from py_modules.mako_plugin.wrapper_generation import (  # noqa: E402
     generate_profile_script_content,
+    mangohud_fps_limit_policy_lines,
     steam_overlay_preload_policy_lines,
 )
 
@@ -61,6 +63,7 @@ class WrapperEnvironmentTests(unittest.TestCase):
         self.addCleanup(config_directory.cleanup)
         self.service.config_dir = Path(config_directory.name)
         self.service.config_file_path = self.service.config_dir / "conf.toml"
+        self.system_mangohud_config = self.service.config_dir / "system MangoHud.conf"
         self.gamescope_environment = {
             "GAMESCOPE_WAYLAND_DISPLAY": "gamescope-0",
         }
@@ -70,7 +73,8 @@ class WrapperEnvironmentTests(unittest.TestCase):
         lines = []
         if config is not None:
             lines.extend(self.service._script_configuration_lines(config))
-        lines.extend(self.service._generate_layer_environment_lines())
+        lines.extend(line.replace("/etc/MangoHud.conf", shlex.quote(str(self.system_mangohud_config)))
+                     for line in self.service._generate_layer_environment_lines())
         script = "\n".join(lines + [
             'printf "ADD=%s\\n" "${VK_ADD_IMPLICIT_LAYER_PATH:-}"',
             'printf "IMPLICIT=%s\\n" "${VK_IMPLICIT_LAYER_PATH:-}"',
@@ -751,6 +755,170 @@ class WrapperEnvironmentTests(unittest.TestCase):
         self.assertEqual(real["ENABLE"], "1")
         self.assertEqual(real["INSTANCE"], f"{both}:VK_LAYER_MAKO_render")
         self.assertEqual(real["IMPLICIT"], f"{system_dir}:/private/mako/implicit_layer.d")
+
+    def _mangohud_layer_dir_with_both_manifests(self, system_dir):
+        self.service.mangohud_layer_dir = Path(system_dir)
+        for filename in (
+            configuration_module.MANGOHUD_MANIFEST_FILENAME_64,
+            configuration_module.MANGOHUD_MANIFEST_FILENAME_32,
+        ):
+            (self.service.mangohud_layer_dir / filename).write_text(
+                "{}", encoding="utf-8"
+            )
+
+    def test_mangohud_fps_limit_always_caps_real_frames(self):
+        both = "VK_LAYER_MANGOHUD_overlay_x86_64:VK_LAYER_MANGOHUD_overlay_x86"
+        notice = "MAKO Decky: MangoHud fps_limit is set; MangoHud runs before Frame Generation so the limit caps real frames."
+        with tempfile.TemporaryDirectory() as system_dir, \
+                tempfile.TemporaryDirectory() as files:
+            self._mangohud_layer_dir_with_both_manifests(system_dir)
+            files_dir = Path(files)
+            limited = files_dir / "limited.conf"
+            limited.write_text("no_display\n  fps_limit = 30\r\n", encoding="utf-8")
+            toggled = files_dir / "toggled.conf"
+            toggled.write_text("fps_limit=0,30", encoding="utf-8")
+            unlimited = files_dir / "unlimited.conf"
+            unlimited.write_text(
+                "# fps_limit=30\nfps_limit=0 # was 30\nfps_limit_method=late\n",
+                encoding="utf-8",
+            )
+            default_file = files_dir / "xdg/MangoHud/MangoHud.conf"
+            default_file.parent.mkdir(parents=True)
+            default_file.write_text("fps_limit=45\n", encoding="utf-8")
+            cases = (
+                ({"MANGOHUD_CONFIG": "fps_limit_method=early,fps_limit=30"}, True),
+                ({"MANGOHUD_CONFIG": "no_display:fps_limit=0+30"}, True),
+                ({"MANGOHUD_CONFIG": "fps_limit=0,fps_limit_method=early"}, False),
+                ({"MANGOHUD_FPS_LIMIT": "30"}, True),
+                ({"MANGOHUD_FPS_LIMIT": "0"}, False),
+                ({"MANGOHUD_CONFIG": "fps;fps_limit=30"}, True),
+                ({"MANGOHUD_CONFIG": "fps_limit=30;fps_limit=0"}, False),
+                ({"MANGOHUD_CONFIG": r"custom_text=x\,fps_limit=30"}, False),
+                ({"MANGOHUD_CONFIG": "fps,position=top-left"}, False),
+                ({"MANGOHUD_CONFIGFILE": str(limited)}, True),
+                ({"MANGOHUD_CONFIGFILE": str(toggled)}, True),
+                ({"MANGOHUD_CONFIGFILE": str(unlimited)}, False),
+                ({"MANGOHUD_CONFIGFILE": str(files_dir / "missing.conf")}, False),
+                ({"MANGOHUD_CONFIGFILE": str(files_dir)}, False),
+                # Without read_cfg, MANGOHUD_CONFIG replaces the file.
+                ({"MANGOHUD_CONFIGFILE": str(limited),
+                  "MANGOHUD_CONFIG": "no_display"}, False),
+                ({"MANGOHUD_CONFIGFILE": str(limited),
+                  "MANGOHUD_CONFIG": "read_cfg,no_display"}, True),
+                ({"MANGOHUD_CONFIGFILE": str(limited),
+                  "MANGOHUD_CONFIG": "read_cfg,fps_limit=0"}, False),
+                ({"MANGOHUD_CONFIGFILE": str(limited), "MANGOHUD_CONFIG": "read_cfg=0"}, False),
+                ({"MANGOHUD_CONFIGFILE": str(limited), "MANGOHUD_CONFIG": ""}, False),
+                ({"XDG_CONFIG_HOME": str(files_dir / "xdg")}, True),
+            )
+            for environment, limit in cases:
+                with self.subTest(environment=environment):
+                    config = ConfigurationManager.get_defaults()
+                    config["external_vulkan_layer"] = "mangohud"
+                    values = self._evaluate(
+                        {**self.gamescope_environment, **environment}, config
+                    )
+                    if limit:
+                        self.assertEqual(values["MANGOHUD"], "1")
+                        self.assertEqual(values["ENABLE"], "1")
+                        self.assertEqual(values["INSTANCE"], f"{both}:VK_LAYER_MAKO_render")
+                        self.assertEqual(
+                            values["IMPLICIT"],
+                            f"{system_dir}:/private/mako/implicit_layer.d",
+                        )
+                        self.assertIn(notice, self.last_stderr.splitlines())
+                    else:
+                        self._assert_mangohud_below_renderer(values, both)
+                        self.assertNotIn("fps_limit", self.last_stderr)
+
+            # The setting already selects this side, so only the order is checked.
+            config = ConfigurationManager.get_defaults()
+            config["external_vulkan_layer"] = "mangohud"
+            config["mangohud_count_real_frames"] = True
+            values = self._evaluate(
+                {"MANGOHUD_CONFIG": "fps_limit=30"}, config
+            )
+            self.assertEqual(values["INSTANCE"], f"{both}:VK_LAYER_MAKO_render")
+            self.assertNotIn("fps_limit", self.last_stderr)
+
+    def test_system_mangohud_limit_precedes_user_file_and_yields_to_shared_layout(self):
+        shared = self._prepare_mangohud_config()
+        shared.unlink()
+        user = self.service.config_dir / "MangoHud/MangoHud.conf"
+        user.parent.mkdir()
+        user.write_text("fps_limit=0\n")
+        self.system_mangohud_config.write_text("fps_limit=30\n")
+        environment = {"XDG_CONFIG_HOME": str(self.service.config_dir)}
+        config = {**ConfigurationManager.get_defaults(), "external_vulkan_layer": "mangohud"}
+        values = self._evaluate(environment, config)
+        self.assertEqual(values["INSTANCE"], "VK_LAYER_MANGOHUD_overlay_x86_64:VK_LAYER_MAKO_render")
+        shared.write_text("fps_limit=0\n")
+        self._assert_mangohud_below_renderer(self._evaluate(environment, config))
+
+    def test_shared_mangohud_config_fps_limit_caps_real_frames(self):
+        path = self._prepare_mangohud_config()
+        path.write_text("fps\nfps_limit=30\n", encoding="utf-8")
+        config = ConfigurationManager.get_defaults()
+        config["external_vulkan_layer"] = "mangohud"
+        values = self._evaluate(
+            {"MANGOHUD_CONFIGFILE": "/inherited/without-limit.conf"}, config
+        )
+
+        self.assertEqual(values["MANGOHUD_CONFIGFILE"], str(path))
+        self.assertEqual(
+            values["INSTANCE"],
+            "VK_LAYER_MANGOHUD_overlay_x86_64:VK_LAYER_MAKO_render",
+        )
+
+    def test_mangohud_fps_limit_without_renderer_keeps_implicit_order(self):
+        with tempfile.TemporaryDirectory() as system_dir:
+            self._mangohud_layer_dir_with_both_manifests(system_dir)
+            config = ConfigurationManager.get_defaults()
+            config["external_vulkan_layer"] = "mangohud"
+            config["frame_generation_provisioned"] = False
+            config["scaling_enabled"] = False
+            values = self._evaluate({"MANGOHUD_CONFIG": "fps_limit=30"}, config)
+
+        self.assertEqual(values["MANGOHUD"], "1")
+        self.assertEqual(values["INSTANCE"], "")
+        self.assertNotIn("fps_limit", self.last_stderr)
+
+    def test_launch_environment_records_mangohud_position_and_limit(self):
+        log_path = self.service.config_dir / "records.log"
+        cases = (
+            ({}, False, "below-renderer", "0"),
+            ({"MANGOHUD_CONFIG": "fps_limit=30"}, False, "above-renderer", "1"),
+            ({}, True, "above-renderer", "0"),
+        )
+        with tempfile.TemporaryDirectory() as system_dir:
+            self._mangohud_layer_dir_with_both_manifests(system_dir)
+            for environment, real_frames, position, limit in cases:
+                with self.subTest(environment=environment, real_frames=real_frames):
+                    log_path.unlink(missing_ok=True)
+                    config = ConfigurationManager.get_defaults()
+                    config["external_vulkan_layer"] = "mangohud"
+                    config["mangohud_count_real_frames"] = real_frames
+                    self._evaluate({
+                        **environment,
+                        "MAKO_PRESENT_DIAGNOSTICS": "1",
+                        "MAKO_PRESENT_DIAGNOSTICS_LOG": str(log_path),
+                    }, config)
+                    record = next(
+                        line for line in log_path.read_text(encoding="utf-8").splitlines()
+                        if "operation=launch-environment" in line
+                    )
+                    self.assertIn(
+                        f" mangohud_position={position} mangohud_fps_limit={limit} proton_log=0",
+                        record,
+                    )
+                    self.assertTrue(record.endswith(" proton_log=0"))
+
+    def test_mangohud_fps_limit_policy_matches_independent_native_launcher(self):
+        launcher = Path(__file__).resolve().parents[2] / "engine/scripts/mako-launch"
+        policy = launcher.read_text(encoding="utf-8").split(
+            "# BEGIN MAKO_MANGOHUD_FPS_LIMIT_POLICY\n", 1
+        )[1].split("# END MAKO_MANGOHUD_FPS_LIMIT_POLICY", 1)[0]
+        self.assertEqual(policy.splitlines(), mangohud_fps_limit_policy_lines())
 
     def test_mangohud_without_renderer_keeps_its_activation_gate(self):
         with tempfile.TemporaryDirectory() as system_dir:
@@ -2119,7 +2287,7 @@ class WrapperEnvironmentTests(unittest.TestCase):
                 suffix = f".{index}" if index else ""
                 records = Path(f"{log_path}{suffix}").read_text(encoding="utf-8").splitlines()
                 self.assertEqual(len(records), 2)
-                self.assertRegex(records[0], r"^MAKO Renderer: present diagnostics: operation=launch-environment pid=\d+ steam_overlay_preload_filter_requested=1 steam_overlay_preload_removed=0 proton_log=0$")
+                self.assertRegex(records[0], r"^MAKO Renderer: present diagnostics: operation=launch-environment pid=\d+ steam_overlay_preload_filter_requested=1 steam_overlay_preload_removed=0 mangohud_position=off mangohud_fps_limit=0 proton_log=0$")
                 self.assertEqual(records[1], f"run-{session}")
             self.assertEqual(
                 sorted(path.name for path in log_path.parent.iterdir()),

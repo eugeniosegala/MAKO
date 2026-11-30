@@ -3,6 +3,7 @@
 #include "swapchain/swapchain.hpp"
 #include "swapchain/create_policy.hpp"
 #include "swapchain/retirement.hpp"
+#include "anti_lag.hpp"
 #include "layer_role.hpp"
 #include "present_diagnostics.hpp"
 #include "mako-common/helpers/errors.hpp"
@@ -66,16 +67,13 @@ std::optional<uint64_t> Swapchain::generatedImageAcquireTimeoutNs() {
 
 bool layer::context_ModifySwapchainCreateInfo(const ls::GameConf& profile,
         uint32_t maxImages,
-        VkSwapchainCreateInfoKHR& createInfo, const bool gamescopeHdrActive,
+        VkSwapchainCreateInfoKHR& createInfo, const SwapchainColorPipeline& colorPipeline,
         const bool gamescopeDetected,
         const PresentationEnvironmentPolicy& presentationEnvironment,
         const bool frameGenerationInteropEnabled,
         const bool spatialScalingActive,
-        const bool directSpatialOutput) {
-    const auto colorPipeline = classifySwapchainColor(
-        createInfo.imageFormat, createInfo.imageColorSpace,
-        gamescopeHdrActive
-    );
+        const bool directSpatialOutput,
+        const VkImageUsageFlags supportedUsage) {
     const bool frameGenerationSupported =
         colorPipeline.generationSupported &&
         !(presentationEnvironment.hdrExposureDisabled && colorPipeline.hdr);
@@ -92,6 +90,16 @@ bool layer::context_ModifySwapchainCreateInfo(const ls::GameConf& profile,
             presentationEnvironment
         ) == PresentationTransport::OrderedSdr;
 
+    // The MAKO Overlay copies its panel into each presented image, and a
+    // translucent panel first copies the game pixels beneath it.
+    // Only an enabled overlay adds transfer usage, so Off leaves the
+    // swapchain as it was, and a surface without transfer support keeps the
+    // game's request. Opacity applies live, so the read usage does not
+    // depend on it.
+    if (frameGenerationLayer && profile.overlay) {
+        createInfo.imageUsage |= supportedUsage &
+            (VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    }
     return applySwapchainCreateProvisioning(
         profile, maxImages, createInfo,
         frameGenerationProvisioned, spatialScalingActive,
@@ -111,7 +119,8 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             const std::optional<uint32_t> gamescopeRefreshHz,
             GamescopePresentationFeedback gamescopePresentationFeedback,
             const uint64_t runtimeStateRevision,
-            const bool swapchainMaintenance1Enabled) :
+            const bool swapchainMaintenance1Enabled,
+            std::optional<std::string> backendInitializationError) :
         instance(backend),
         gamescopeDetected(gamescopeDetected),
         privateOrderedTransport(info.privateOrderedTransport),
@@ -119,8 +128,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
         gamescopePresentationFeedback(
             std::move(gamescopePresentationFeedback)),
         colorPipeline(initialColorPipeline(
-            info.format, info.colorSpace, gamescopeHdrActive, gamescopeDetected,
-            hdrExposureDisabled, info.frameGenerationSurfaceUnavailable
+            info, gamescopeHdrActive, gamescopeDetected, hdrExposureDisabled
         )),
         hdrExposureDisabled(hdrExposureDisabled),
         scalingShaderDll(scalingShaderDll),
@@ -131,11 +139,23 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             PFN_vkGetPastPresentationTimingGOOGLE>(vk.fi().GetDeviceProcAddr(
                 vk.dev(), "vkGetPastPresentationTimingGOOGLE"));
     }
+    // Ordered Gamescope FIFO gives no output clock; the window's X Present
+    // completions let self-paced spacing step outputs by whole refreshes.
+    if (frameGenerationLayer && this->privateOrderedTransport &&
+            this->info.gamescopeSession && !this->info.gamescopeScalingSurface &&
+            this->info.presentMode == VK_PRESENT_MODE_FIFO_KHR &&
+            this->info.x11PresentationTarget.connection) {
+        this->displayCompletionClock = X11PresentCompletionClock::create(
+            this->info.x11PresentationTarget);
+        std::clog << "MAKO Renderer: display completion clock: source=x-present; active="
+                  << static_cast<bool>(this->displayCompletionClock) << '\n';
+    }
     this->diagnosticsState.contextId = allocateDiagnosticsContextId();
     this->runtimeStatusPublisher = RuntimeStatusPublisher(
         this->diagnosticsState.contextId, layerRoleName
     );
     this->runtimeStatusState.requestedProfile = this->profile;
+    this->runtimeStatusState.backendInitializationError = std::move(backendInitializationError);
     this->profile.target_fps = adaptiveTargetFpsForDisplay(
         this->profile.target_fps, this->profile.adaptive,
         this->profile.adaptive_target_refresh_rate, this->gamescopeRefreshHz
@@ -329,8 +349,13 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                   << this->profile.dynamic_cadence_recovery
                   << " effective_dynamic_cadence_recovery="
                   << initialDynamicCadenceRecoveryActive
+                  << " anti_lag_applied=" << antiLagApplied()
                   << " effective_flow_scale="
                   << ls::effectiveFlowScale(this->profile)
+                  << " applied_flow_scale="
+                  << ls::appliedFlowScale(this->profile,
+                         this->frameGenerationResourceExtent().width,
+                         this->frameGenerationResourceExtent().height)
                   << " effective_mako_fg_mode="
                   << ls::makoFgModeName(ls::effectiveMakoFgMode(this->profile))
                   << " lighter_model="
@@ -355,8 +380,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
               << "; color-space=" << static_cast<int>(this->info.colorSpace)
               << "; mode=" << this->colorPipeline.name
               << "; source="
-              << (this->colorPipeline.gamescopeColorSpaceRecovered
-                    ? "gamescope-normalized" : "application")
+              << this->colorPipeline.source
               << "; transport="
               << (this->colorPipeline.packedHdr10Transport
                     ? "packed-hdr10-32-bit"
@@ -436,7 +460,8 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
         ls::FileDescriptorScope syncScope{{&syncFd, 1}};
         this->syncSemaphore.emplace(vk, 0, std::nullopt, &syncFd);
 
-        const auto contextSettings = frameGenerationContextSettings(this->profile);
+        const auto contextSettings = frameGenerationContextSettings(
+            this->profile, generationExtent.width, generationExtent.height);
         try {
             this->ctx = ls::owned_ptr<ls::R<backend::Context>>(
                 new ls::R<backend::Context>(backend->openContext(
@@ -597,7 +622,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
         this->sourceImages.clear();
         this->destinationImages.clear();
         this->passes.clear();
-        this->postCopySemaphores.clear();
+        this->presentReadyByImage.clear();
         this->adaptiveScheduler.reset();
         this->colorPipeline.generationSupported = false;
         this->colorPipeline.name = "initialization-fallback";

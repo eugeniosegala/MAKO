@@ -96,6 +96,23 @@ int main() {
         sample.temperatureMc == 65000 && sample.criticalTemperatureMc == 95000 &&
         sample.powerUw == 15000000 && sample.powerCapUw == 20000000,
         "actual render node and documented AMD telemetry units");
+    const auto telemetry = readGpuTelemetry(fixture.paths);
+    expect(telemetry.busyPercent == 0 && telemetry.vramUsedBytes == 123456 &&
+        telemetry.vramTotalBytes == 999999 && telemetry.frequencyHz == 1200000000 &&
+        telemetry.temperatureMc == 65000 && telemetry.powerUw == 15000000 &&
+        telemetry.clockSource == RuntimeHealthSample::ClockSource::Dpm,
+        "the overlay telemetry subset matches the diagnostic reader");
+    fixture.put(fixture.paths.proc / "stat",
+        "cpu  100 20 30 400 50 6 4 0 9 9\ncpu0 90 0 0 10 0 0 0 0 0 0\n"
+        "cpu1 10 20 30 390 50 6 4 0 9 9\nintr 1 2 3\ncpu9 1 1 1 1\n");
+    const auto cpu = readCpuTicks(fixture.paths);
+    expect(cpu && cpu->total.total == 610 && cpu->total.busy == 160,
+        "system CPU ticks exclude idle, iowait and double-counted guest time");
+    expect(cpu && cpu->cores.size() == 2 && cpu->cores[0].busy == 90 && cpu->cores[0].total == 100 &&
+            cpu->cores[1].total == 510,
+        "per-core ticks follow the aggregate and stop at the first non-CPU line");
+    fixture.put(fixture.paths.proc / "stat", "cpu  1 junk 3 4\n");
+    expect(!readCpuTicks(fixture.paths), "malformed system CPU ticks stay unknown");
     fixture.put(sensor / "freq1_input", "1300000000\n");
     expect(readRuntimeHealth(fixture.paths).gpuFrequencyHz == 1300000000,
         "hwmon measured clock precedes the active DPM level");

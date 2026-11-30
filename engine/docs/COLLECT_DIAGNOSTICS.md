@@ -42,38 +42,43 @@ In Desktop Mode, open Konsole and run:
 mako-diagnostics --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
 ```
 
-If the command is not found, try `~/.local/bin/mako-diagnostics` instead. For the terminal capture above, add `--log "$HOME/Desktop/MAKO-renderer-session.log"` before `--lines`.
+Open `MAKO-diagnostics.txt` on your Desktop and check the `MAKO Renderer diagnostics source:` line. If Konsole cannot find the helper, use `~/.local/bin/mako-diagnostics`.
 
-The file appears on your Desktop; Konsole normally prints nothing. If no log is found, check the temporary launch settings and repeat the test.
+If the source belongs to another session, or you launched outside Steam, use `--log` with the log for this run. For the terminal example, run:
 
-Check the report's `MAKO Renderer diagnostics source:` path. Automatic selection prefers an existing MAKO Decky diagnostics log, even for a standalone run. If it selected an older Decky session, use `--log "$HOME/.steam/steam/logs/console-linux.txt"` for native Steam, or pass the path to your terminal capture. Heroic and Lutris users should save the launcher's game output and pass that file with `--log`.
+```bash
+mako-diagnostics --log "$HOME/Desktop/MAKO-renderer-session.log" --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
+```
 
-For a slowdown after a long session, replace `--lines 5000` with `--lines 200000`. Collect before starting another game.
+| Launch method | Source to pass with `--log` |
+| --- | --- |
+| Native Steam | `"$HOME/.steam/steam/logs/console-linux.txt"` |
+| Flatpak Steam | `"$HOME/.var/app/com.valvesoftware.Steam/.steam/steam/logs/console-linux.txt"` |
+| Terminal example above | `"$HOME/Desktop/MAKO-renderer-session.log"` |
+| Heroic or Lutris | Save the launcher's game output and pass its path. |
 
-Collect from the original session log, not an older filtered report, which may have omitted error details. The report does not include the separate Gamescope system journal; support may request it if the game log is insufficient.
+If the report shows `proton log:`, Proton redirected the game output. Use `--log` with the named `steam-<game ID>.log`, or remove `PROTON_LOG` and reproduce the issue. Proton saves this log in your home directory unless you set `PROTON_LOG_DIR`.
 
-With `PROTON_LOG=1` in Launch Options, Proton writes the game's output, including MAKO Renderer records, to its own `steam-<game ID>.log` in your home directory or `PROTON_LOG_DIR` instead. The report then shows a `proton log:` line naming that file; send that file as well, or remove `PROTON_LOG` and collect again.
-
-If support asks for Vulkan loader details, also put `VK_LOADER_DEBUG=error,warn,layer` at the front of Launch Options. The report then includes the loader's layer search and load errors, including from loaders bundled in AppImages. Use `--lines 200000`, because the loader prints these lines at startup.
-
-For comparisons, collect a separate report after each run and note which settings changed. Use the same scene and game settings where possible. For HDR sharpening comparisons, also note the game resolution and display resolution. For VRR comparisons, record the VRR setting, display refresh rate, desktop or Gaming Mode session, and Gamescope version if used.
-
-For timing-field meanings and the limits of log-based comparisons, see [Interpreting presentation records](WSI-ISOLATION.md#interpreting-presentation-records).
-
-For Zink pacing comparisons, also note Fixed or Fractional Adaptive mode, Smooth Cadence, Real Frame Priority and any FPS caps. The report retains automatic-cap changes and FIFO handoff/drain records; see [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for their meaning.
-
-If the optional Lossless Scaling model cannot initialize, MAKO tries MAKO FG. See [model selection and fallback](MAKO-FG.md) for details.
+For a slowdown after a long session, change `--lines 5000` to `--lines 200000`. If there are still no game records, check the launch settings and repeat the test.
 
 ## 4. Restore your settings
 
-Restore the original launch settings and remove the two temporary diagnostics variables.
+Restore the launch settings you saved in step 1, including any environment variables you changed.
 
 ## 5. Send the report
 
-Review `MAKO-diagnostics.txt` and remove personal information. Upload it through the [diagnostic form](https://docs.google.com/forms/d/e/1FAIpQLScSd9qgkYCq3Kbbc3_52k4_82iTmEqt3_FxOqGuxQ6FsjutgA/viewform), choosing **MAKO Renderer (standalone/direct installation)**. Answer **Unknown** when unsure. Do not post the log publicly or attach `Lossless.dll`.
+Review the report and any attachments for personal information. Choose **MAKO Renderer (standalone/direct installation)** on the private form and answer **Unknown** when unsure. Keep the log private and exclude `Lossless.dll`. [Diagnostic form](https://docs.google.com/forms/d/e/1FAIpQLScSd9qgkYCq3Kbbc3_52k4_82iTmEqt3_FxOqGuxQ6FsjutgA/viewform)
 
-The report alone is enough for most problems. For a visual problem, a short video or photo of the screen can also help. Support can reproduce Frame Generation artifacts offline from [recorded test frames](MAKO-FG.md#record-test-frames), which hold the game's own frames before MAKO processes them; record them only if support asks.
+A short video or photo can show a visual problem. Record raw game frames only if support requests them. [Record test frames](MAKO-FG.md#record-test-frames)
+
+## Extra evidence for specific problems
+
+- **Comparing settings.** Use the same scene and game settings. Save one report per run and note what changed. For HDR sharpening, include the game and display resolutions. For VRR, include its setting, display refresh rate, Desktop or Gaming Mode, and Gamescope version when applicable.
+- **Zink colour or pacing.** Include the original launch log so support can see the startup colour record. For pacing, also note Fixed or Fractional Adaptive mode, Smooth Cadence, Real Frame Priority and any FPS caps. [Presentation records](WSI-ISOLATION.md#interpreting-presentation-records) and [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing)
+- **Model startup.** If MAKO FG asks for the game’s GPU, clear the profile’s **GPU** override and restart. Include the original startup log if the selected Lossless Scaling model falls back to MAKO FG. [Model selection and fallback](MAKO-FG.md)
+- **Rolling recording.** Include the Decky notification if a save was refused. The `errors` preset picks up recorder startup failures and out-of-memory stops. Use `all` and include the start of the run for the ring’s memory budget and frame capacity.
+- **Loader or compositor.** If support requests Vulkan loader details, prepend `VK_LOADER_DEBUG=error,warn,layer` to the launch options and use `--lines 200000` to include startup. Support may also request the separate Gamescope system journal.
 
 ## GPU Headroom evidence
 
-Compare the same scene with GPU Headroom Off and On. Collect a report after each run and note the reserve, Fixed/Adaptive mode, multiplier ceiling and any game FPS cap. Brief utilization spikes can still reach 100%; the readings cover the whole GPU and do not measure per-game GPU time or power. See [presentation records](WSI-ISOLATION.md#interpreting-presentation-records) for the retained fields and controller states.
+Collect the same scene with GPU Headroom Off and On. Include the reserve, Fixed or Adaptive mode, multiplier ceiling and any game FPS cap. Utilization covers the whole GPU, so brief readings can still reach 100%. [GPU Headroom fields and controller states](WSI-ISOLATION.md#interpreting-presentation-records)

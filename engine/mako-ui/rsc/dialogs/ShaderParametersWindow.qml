@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import QtQuick.Window
 import "ShaderControlHelpers.js" as Controls
@@ -8,7 +9,7 @@ Window {
     id: editor
     property var strings
     property string profileName: ""
-    property var owner
+    required property ApplicationWindow owner
     property var effects: []
     property var values: ({})
     property var pending: ({})
@@ -19,8 +20,9 @@ Window {
     onPreviewChanged: {
         if (preview) {
             commitFocusedValue()
-            expandedHeight = height; minimumHeight = 150
-            height = Qt.binding(function() { return Math.max(150, content.implicitHeight + 28) })
+            expandedHeight = height
+            minimumHeight = Qt.binding(function() { return content.fittedHeight })
+            height = Qt.binding(function() { return content.fittedHeight })
         }
         else { minimumHeight = 260; height = expandedHeight }
     }
@@ -34,7 +36,9 @@ Window {
     height: Math.min(650, Screen.desktopAvailableHeight - 48)
     minimumWidth: 280
     minimumHeight: 260
-    color: "#18212b"
+    palette: owner.palette
+    color: owner.color
+    readonly property color secondaryText: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.75)
     x: Screen.virtualX + 16
     y: Screen.virtualY + 16
 
@@ -101,17 +105,19 @@ Window {
     }
     ColumnLayout {
         id: content
+        readonly property int outerMargin: 14
+        readonly property int fittedHeight: Math.ceil(implicitHeight + 2 * outerMargin)
         anchors.fill: parent
-        anchors.margins: 14
+        anchors.margins: outerMargin
         spacing: 10
-        Label { textFormat: Text.PlainText; text: strings.shaderEditorTitle; font.pixelSize: 20; color: "white"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        Label { textFormat: Text.PlainText; text: (editor.profileName ? editor.profileName + " · " : "") + strings.shaderEditorLive; color: "#bac8d6"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Label { textFormat: Text.PlainText; text: strings.shaderEditorTitle; font.pixelSize: 20; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Label { textFormat: Text.PlainText; text: (editor.profileName ? editor.profileName + " · " : "") + strings.shaderEditorLive; color: editor.secondaryText; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         RowLayout {
             Layout.fillWidth: true
             Button { text: editor.preview ? strings.shaderEditorShow : strings.shaderEditorHide; onClicked: editor.preview = !editor.preview; Layout.fillWidth: true }
             Button { text: strings.shaderEditorClose; onClicked: editor.close(); Layout.fillWidth: true }
         }
-        Label { textFormat: Text.PlainText; visible: backend.shader_parameters_loading; text: strings.shaderEditorLoading; color: "white"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Label { textFormat: Text.PlainText; visible: backend.shader_parameters_loading; text: strings.shaderEditorLoading; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         ComboBox {
             visible: !editor.preview && editor.effects.length > 0
             Layout.fillWidth: true
@@ -124,26 +130,39 @@ Window {
             id: controlsView
             objectName: "shader-editor-scroll"
             readonly property int frameInset: 12
-            readonly property int scrollbarGap: 8
+            readonly property int scrollbarInset: 8
+            readonly property bool needsScrollbar: verticalBar.size < 1
+            readonly property real trailingInset: needsScrollbar ? verticalBar.width + 2 * scrollbarInset : frameInset
             visible: !editor.preview
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             topPadding: frameInset
             bottomPadding: frameInset
-            leftPadding: frameInset + (mirrored ? ScrollBar.vertical.width + scrollbarGap : 0)
-            rightPadding: frameInset + (mirrored ? 0 : ScrollBar.vertical.width + scrollbarGap)
-            // Reserve a separate lane without Breeze's permanent separator frame.
-            ScrollBar.vertical.policy: ScrollBar.AsNeeded
-            ScrollBar.vertical.active: ScrollBar.vertical.size < 1
-            ScrollBar.vertical.objectName: "shader-editor-scrollbar"
-            ScrollBar.vertical.x: mirrored ? frameInset : width - ScrollBar.vertical.width - frameInset
-            ScrollBar.vertical.y: topPadding
-            ScrollBar.vertical.height: availableHeight
+            leftPadding: mirrored ? trailingInset : frameInset
+            rightPadding: mirrored ? frameInset : trailingInset
+            // The Basic scrollbar keeps the thumb visible without Breeze's separator.
+            ScrollBar.vertical: Basic.ScrollBar {
+                id: verticalBar
+                objectName: "shader-editor-scrollbar"
+                parent: controlsView
+                palette: controlsView.palette
+                policy: controlsView.needsScrollbar ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                x: controlsView.mirrored ? controlsView.scrollbarInset : controlsView.width - width - controlsView.scrollbarInset
+                y: controlsView.topPadding
+                height: controlsView.availableHeight
+                contentItem: Rectangle {
+                    implicitWidth: 8
+                    implicitHeight: 8
+                    radius: width / 2
+                    color: verticalBar.palette.text
+                    opacity: verticalBar.pressed || verticalBar.hovered ? 0.8 : 0.58
+                }
+            }
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             background: Rectangle {
-                color: "#131c26"
-                border.color: "#53677c"
+                color: controlsView.palette.alternateBase
+                border.color: controlsView.palette.light
                 border.width: 1
                 radius: 6
             }
@@ -153,13 +172,13 @@ Window {
                 width: controlsView.availableWidth
                 spacing: 12
                 Label { textFormat: Text.PlainText;
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#ffbdad"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
                     visible: !!editor.effect && !!editor.effect.error
                     text: editor.effect ? (editor.effect.error || "") : ""
                 }
                 Label { textFormat: Text.PlainText;
                     objectName: "shader-editor-empty"
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#bac8d6"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: editor.secondaryText
                     visible: !backend.shader_parameters_loading && !backend.shader_parameter_error && (!editor.effect || !editor.effect.parameters.length) && (!editor.effect || !editor.effect.error)
                     text: strings.shaderEditorEmpty
                 }
@@ -177,7 +196,7 @@ Window {
                             selectedColor = index
                         }
                         Layout.fillWidth: true
-                        Label { textFormat: Text.PlainText; visible: group.g.category.length > 0 && (group.index === 0 || editor.controlSections[group.index - 1][0].category !== group.g.category); text: group.g.category; font.bold: true; color: "#bac8d6"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        Label { textFormat: Text.PlainText; visible: group.g.category.length > 0 && (group.index === 0 || editor.controlSections[group.index - 1][0].category !== group.g.category); text: group.g.category; font.bold: true; color: editor.secondaryText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         GridLayout {
                             visible: group.modelData.length > 1
                             columns: 4
@@ -201,10 +220,11 @@ Window {
                                     padding: 4
                                     onClicked: group.selectColor(index)
                                     background: Rectangle {
-                                        color: "#18212b"
+                                        color: swatch.palette.button
                                         radius: 4
                                         border.width: 2
-                                        border.color: swatch.activeFocus ? "#edf8fb" : swatch.checked ? "#83bff0" : "#444c56"
+                                        border.color: swatch.activeFocus ? swatch.palette.windowText :
+                                            swatch.checked ? swatch.palette.highlight : swatch.palette.light
                                     }
                                     contentItem: ColumnLayout {
                                         spacing: 4
@@ -222,7 +242,7 @@ Window {
                                             Layout.fillWidth: true
                                             textFormat: Text.PlainText
                                             text: swatch.modelData.label
-                                            color: "#edf8fb"
+                                            color: swatch.palette.buttonText
                                             font.pixelSize: 11
                                             wrapMode: Text.Wrap
                                             horizontalAlignment: Text.AlignHCenter
@@ -231,8 +251,8 @@ Window {
                                 }
                             }
                         }
-                        Label { textFormat: Text.PlainText; visible: group.g.parameters.length > 1; text: group.g.label; font.bold: true; color: "white"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                        Label { textFormat: Text.PlainText; visible: group.g.description.length > 0; text: group.g.description; color: "#bac8d6"; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Label { textFormat: Text.PlainText; visible: group.g.parameters.length > 1; text: group.g.label; font.bold: true; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Label { textFormat: Text.PlainText; visible: group.g.description.length > 0; text: group.g.description; color: editor.secondaryText; font.pixelSize: 11; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                         Rectangle {
                             visible: group.g.color
                             objectName: "shader-color-preview-" + group.g.key
@@ -242,7 +262,7 @@ Window {
                             Rectangle { anchors.fill: parent; border.color: "#8393a5"; color: group.g.color ? Qt.rgba(parent.channel(0), parent.channel(1), parent.channel(2), group.g.parameters.length === 4 ? parent.channel(3) : 1) : "transparent" }
                         }
                         Label {
-                            textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#bac8d6"; font.pixelSize: 11
+                            textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: editor.secondaryText; font.pixelSize: 11
                             visible: group.g.color && group.g.parameters.some(function(p) { var value = editor.valueFor(p); return value < 0 || value > 1; })
                             text: strings.shaderEditorColorRange
                         }
@@ -268,9 +288,8 @@ Window {
                 }
             }
         }
-        Label { textFormat: Text.PlainText; visible: backend.shader_parameter_error.length > 0; text: backend.shader_parameter_error; color: "#ffbdad"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Label { textFormat: Text.PlainText; visible: backend.shader_parameter_error.length > 0; text: backend.shader_parameter_error; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         Button { visible: backend.shader_parameter_error.length > 0 && Object.keys(editor.pending).length > 0; text: strings.shaderEditorRetry; onClicked: editor.flush() }
         Button { visible: backend.shader_parameter_error.length > 0 && Object.keys(editor.pending).length > 0; text: strings.shaderEditorDiscard; onClicked: editor.discardAndClose() }
-        Item { visible: editor.preview; Layout.fillHeight: true }
     }
 }

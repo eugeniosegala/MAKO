@@ -658,6 +658,63 @@ namespace {
     }
 }
 
+void testNativeLatchPlacement() {
+    using Clock = OrderedPresentTimeline::Clock;
+    using TimePoint = Clock::time_point;
+    const auto vblank0 = TimePoint{20s};
+    // Headless Gamescope wakes about 5 ms before each vblank and shows a
+    // frame at the first vblank whose wake-up it beats, held while its
+    // requested time is later than that vblank. At 240 Hz the wake-up lies
+    // more than a refresh early.
+    constexpr auto latch = 5ms;
+    for (const double refresh : {120., 240.}) {
+        const auto period = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / refresh));
+        const auto shownAt = [&](const TimePoint arrived, const TimePoint desired) {
+            auto vblank = vblank0 + period * ((arrived + latch - vblank0) / period);
+            while (vblank - latch < arrived)
+                vblank += period;
+            while (desired > vblank)
+                vblank += period;
+            return vblank;
+        };
+        const auto frameInterval = period * static_cast<int64_t>(refresh / 60);
+        for (const bool enabled : {false, true}) {
+            OrderedPresentTimeline timeline;
+            if (enabled)
+                timeline.enableNativeLatchPlacement();
+            // A 60 FPS game arriving on the wake-up, 0.2 ms either side.
+            std::optional<TimePoint> previousShown;
+            int uneven = 0;
+            bool waited = false;
+            for (uint32_t frame = 0; frame < 120; ++frame) {
+                const auto arrival = vblank0 + frameInterval * (frame + 1) - latch +
+                    (frame % 2 == 0 ? -200us : 200us);
+                // The bridge announces each source frame before scheduling it.
+                timeline.observeSourceBatch(arrival, frame + 1);
+                const auto slot = timeline.schedule(arrival, refresh, refresh, 1, false);
+                waited = waited || !slot || slot->submitAt != arrival;
+                timeline.submitted(frame + 1, slot->presentAt, arrival);
+                const auto shown = shownAt(arrival, slot->presentAt);
+                timeline.feedback(frame + 1, slot->presentAt, {}, {}, shown);
+                if (frame >= 16 && previousShown && shown - *previousShown != frameInterval)
+                    ++uneven;
+                previousShown = shown;
+            }
+            expect(!waited, "native latch placement held the application's present");
+            expect(enabled ? uneven == 0 : uneven > 0, enabled
+                ? "a native output on Gamescope's latch edge still alternated vblanks"
+                : "the latch-edge model did not reproduce alternating vblanks");
+        }
+    }
+    // Off by default: the owned-timing timeline requests every native output
+    // for its arrival.
+    OrderedPresentTimeline plain;
+    const auto first = plain.schedule(vblank0, 120, 120, 1, false);
+    expect(first && first->presentAt == vblank0 && first->submitAt == vblank0,
+        "native latch placement changed a timeline that did not enable it");
+}
+
 void testOrderedPresentationTimeline() {
     using Clock = OrderedPresentTimeline::Clock;
     const auto start = Clock::time_point{10s};
@@ -674,14 +731,15 @@ void testOrderedPresentationTimeline() {
                 "disabled generation delayed a completion-limited application");
             completed += period;
         }
-        // Explicit policy changes must retain queued deadlines. An active
-        // Fractional one-output turn still needs its original readiness lead.
+        // Explicit policy changes must retain queued deadlines without a
+        // stall. An active Fractional one-output turn still needs its
+        // original readiness lead.
         OrderedPresentTimeline transition;
         const auto generated = transition.schedule(start, refresh, refresh, 3);
         const auto disabled = transition.schedule(start, refresh, refresh, 1, false);
         expect(disabled->presentAt == generated->presentAt + period &&
-                disabled->presentAt - disabled->submitAt == period,
-            "live generation-off overtook queued output or retained batch lead");
+                disabled->submitAt == start,
+            "live generation-off overtook queued output or stalled on its lead");
         const auto resumed = transition.schedule(disabled->presentAt, refresh, refresh, 1, true);
         expect(resumed->presentAt == disabled->presentAt + 2 * period,
             "active one-output turn lost its generated readiness lead");
@@ -1048,8 +1106,8 @@ void testBridgeCompositorReadiness() {
     const auto queuedBeforeOff = transitions.schedule(start + 100ms, 120, 120, 2);
     const auto off = transitions.schedule(start + 101ms, 120, 120, 1, false);
     expect(off->presentAt > queuedBeforeOff->presentAt &&
-            off->presentAt - off->submitAt == tick,
-        "FG off discarded queued order or retained generated readiness");
+            off->submitAt == start + 101ms,
+        "FG off discarded queued order or stalled on generated readiness");
     transitions.observeSourceBatch(start + 300ms, 3);
     expect(transitions.schedule(start + 300ms, 120, 120, 2)->presentAt ==
             start + 300ms + 4 * tick,
@@ -1152,6 +1210,231 @@ void testBridgeCompletionReturnDoesNotDrift() {
     }
 }
 
+void testNativeReleaseDrainsQueuedLead() {
+    // Near-target native output, or Frame Generation turned off live, releases
+    // the bridge's generated readiness lead. Its queued outputs stay ahead, so
+    // a single wait to the next deadline stalled the game for the whole lead
+    // (28-33 ms on hardware). Each output may now shorten the queue by at most
+    // 1/32 refresh: a game paced at refresh stays above 96% of it, a slower
+    // game never waits, and native spacing resumes once the queue is gone.
+    using Timeline = OrderedPresentTimeline;
+    using Clock = Timeline::Clock;
+    const auto start = Clock::time_point{10s};
+    for (const double refresh : {60., 90., 120., 144., 240.}) {
+        const auto period = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / refresh));
+        const auto step = period / 32;
+        for (const double frameScale : {0.9, 1.0, 1.04}) {
+            const auto frame = std::chrono::duration_cast<Clock::duration>(
+                period * frameScale);
+            Timeline timeline;
+            auto now = start;
+            auto previous = Clock::time_point{};
+            uint32_t id = 0;
+            // Two-output batches with no readiness feedback keep the
+            // four-refresh startup lead, as the bridge does before learning.
+            for (uint64_t batch = 1; batch <= 20; ++batch) {
+                timeline.observeSourceBatch(now, batch);
+                auto submit = now;
+                for (size_t output = 0; output < 2; ++output) {
+                    const auto slot = timeline.schedule(submit, refresh, refresh, 2);
+                    submit = slot->submitAt;
+                    timeline.submitted(++id, slot->presentAt, submit);
+                    previous = slot->presentAt;
+                }
+                now = submit + 2 * frame;
+            }
+            // The next native deadline follows the last queued output; only
+            // the part beyond native's one refresh of reserve was a stall.
+            const auto queued = previous - now;
+            expect(queued >= 2 * period,
+                "native release test did not start behind a generated queue");
+            const auto maximumFrames = static_cast<size_t>(queued / step) + 4;
+            const auto releaseStart = now;
+            size_t frames = 0;
+            bool released = false;
+            auto submitted = now;
+            for (; frames < maximumFrames + 64; ++frames) {
+                const auto slot = timeline.schedule(now, refresh, refresh, 1, false);
+                submitted = slot->submitAt;
+                expect(slot && slot->presentAt > previous,
+                    "native release overtook a queued generated output");
+                const auto wait = slot->submitAt - now;
+                const auto refreshWait = std::max(Clock::duration::zero(), period - frame);
+                expect(wait <= refreshWait + step,
+                    "native release stalled the game for the queued lead");
+                if (frameScale > 1.0)
+                    expect(slot->submitAt == now,
+                        "a game slower than refresh waited while its queue drained");
+                previous = slot->presentAt;
+                if (slot->presentAt - slot->submitAt <= period) {
+                    released = true;
+                    break;
+                }
+                now = slot->submitAt + frame;
+            }
+            expect(released && frames <= maximumFrames,
+                "native release kept the generated lead too long");
+            if (frameScale == 1.0) {
+                const auto rate = static_cast<double>(frames) /
+                    std::chrono::duration<double>(now - releaseStart).count();
+                expect(frames == 0 || rate >= refresh * 0.96,
+                    "native release pushed a refresh-paced game below the retention floor");
+            }
+            // Native spacing then follows refresh with one refresh of reserve.
+            for (size_t output = 0; output < 16; ++output) {
+                now = submitted + frame;
+                const auto slot = timeline.schedule(now, refresh, refresh, 1, false);
+                expect(slot->presentAt - slot->submitAt <= period,
+                    "released native output rebuilt a queued lead");
+                submitted = slot->submitAt;
+            }
+        }
+        // A stall that empties the queue ends the release: a faster game
+        // afterwards cannot rebuild the queue with the leftover allowance.
+        Timeline stalled;
+        auto now = start;
+        for (uint64_t batch = 1; batch <= 4; ++batch) {
+            stalled.observeSourceBatch(now, batch);
+            const auto slot = stalled.schedule(now, refresh, refresh, 2);
+            stalled.submitted(static_cast<uint32_t>(batch), slot->presentAt, slot->submitAt);
+            now = slot->submitAt + 2 * period;
+        }
+        const auto first = stalled.schedule(now, refresh, refresh, 1, false);
+        expect(first->submitAt == now, "native release stalled its first output");
+        now += 500ms;
+        const auto resumed = stalled.schedule(now, refresh, refresh, 1, false);
+        expect(resumed->presentAt == now && resumed->submitAt == now,
+            "native output kept queue debt after a stall");
+        for (size_t output = 0; output < 16; ++output) {
+            now += period / 2;
+            const auto slot = stalled.schedule(now, refresh, refresh, 1, false);
+            expect(slot->presentAt - slot->submitAt <= period,
+                "a stall left native release allowance to rebuild a queue");
+            now = slot->submitAt;
+        }
+    }
+}
+
+void testGeneratedLeadRebuildAfterNative() {
+    // Resuming generated output after native output used to re-prime its
+    // four-refresh readiness lead in one step: the screen held one image for
+    // 41-51 ms on hardware. Real frames alone now rebuild that lead, each at
+    // most 1/4 refresh beyond its own frame time, and report when a generated
+    // batch would need no later first deadline. A generated batch never gets
+    // less than its full unknown-work lead, even if it arrives mid-rebuild.
+    using Timeline = OrderedPresentTimeline;
+    using Clock = Timeline::Clock;
+    const auto start = Clock::time_point{10s};
+    for (const double refresh : {60., 90., 120., 144., 240.}) {
+        const auto period = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / refresh));
+        const auto prime = std::min(4 * period, Clock::duration(100ms));
+        const auto step = period / 4;
+        for (const double frameScale : {0.9, 1.0, 1.25, 1.5}) {
+            const auto frame = std::chrono::duration_cast<Clock::duration>(
+                period * frameScale);
+            for (const bool interrupt : {false, true}) {
+                Timeline timeline;
+                auto now = start;
+                uint64_t serial = 0;
+                uint32_t id = 0;
+                auto previous = Clock::time_point{};
+                const auto present = [&](const size_t outputs, const bool generated) {
+                    timeline.observeSourceBatch(now, ++serial);
+                    auto submit = now;
+                    Timeline::Slot first{};
+                    for (size_t output = 0; output < outputs; ++output) {
+                        const auto slot = timeline.schedule(
+                            submit, refresh, refresh, outputs, generated);
+                        expect(slot && slot->presentAt > previous,
+                            "lead rebuild reordered presentation");
+                        if (output == 0)
+                            first = *slot;
+                        submit = slot->submitAt;
+                        timeline.submitted(++id, slot->presentAt, submit);
+                        previous = slot->presentAt;
+                    }
+                    const auto arrived = now;
+                    now = submit + (generated && outputs > 1 ? 2 * frame : frame);
+                    return std::pair{first, arrived};
+                };
+                for (size_t batch = 0; batch < 20; ++batch)
+                    present(2, true);
+                // Native output at refresh releases the generated lead.
+                const auto nativeFrame = frame;
+                for (size_t native = 0; native < 400; ++native) {
+                    timeline.observeSourceBatch(now, ++serial);
+                    const auto slot = timeline.schedule(now, refresh, refresh, 1, false);
+                    previous = slot->presentAt;
+                    now = slot->submitAt + std::max(nativeFrame, period);
+                }
+                expect(previous - now < prime,
+                    "precondition failed: native output kept the generated lead");
+                size_t rebuildFrames = 0;
+                bool ready = false;
+                for (; rebuildFrames < 24 && !ready; ++rebuildFrames) {
+                    const auto before = previous;
+                    if (interrupt && rebuildFrames == 3) {
+                        const auto [slot, arrived] = present(2, true);
+                        expect(slot.presentAt - arrived >= prime,
+                            "a generated batch during the rebuild lost readiness lead");
+                        break;
+                    }
+                    const auto [slot, arrived] = present(1, true);
+                    expect(slot.presentAt - before <= std::max(frame, period) + step,
+                        "a real frame rebuilding the lead held the previous image");
+                    ready = slot.generatedLeadReady;
+                    expect(ready == (slot.presentAt - arrived >= prime),
+                        "lead readiness disagreed with the queued lead");
+                }
+                if (interrupt)
+                    continue;
+                expect(ready && rebuildFrames <= 18,
+                    "real frames did not rebuild the generated lead");
+                // The first generated batch has its full lead without a held image.
+                const auto before = previous;
+                const auto [first, arrived] = present(2, true);
+                expect(first.presentAt - arrived >= prime &&
+                        first.presentAt - before <= std::max(frame, period) + step,
+                    "generated output resumed with a held image or short readiness lead");
+            }
+        }
+        // A pause leaves the display idle, so resuming takes the lead at once.
+        Timeline paused;
+        auto now = start;
+        paused.observeSourceBatch(now, 1);
+        auto slot = paused.schedule(now, refresh, refresh, 1, false);
+        now = slot->presentAt + 200ms;
+        paused.observeSourceBatch(now, 2);
+        slot = paused.schedule(now, refresh, refresh, 1, true);
+        expect(slot->presentAt - now >= prime && slot->generatedLeadReady,
+            "an idle display rebuilt the lead instead of resuming with it");
+
+        // A generated timeline that never released its lead, as with Steady or
+        // explicit priorities while the scheduler prefers native, owes nothing.
+        Timeline kept;
+        now = start;
+        uint32_t keptId = 0;
+        for (uint64_t batch = 1; batch <= 40; ++batch) {
+            kept.observeSourceBatch(now, batch);
+            const auto first = kept.schedule(now, refresh, refresh, 2);
+            kept.submitted(++keptId, first->presentAt, first->submitAt);
+            kept.feedback(keptId, first->presentAt, first->submitAt + period / 2);
+            const auto second = kept.schedule(now, refresh, refresh, 2);
+            kept.submitted(++keptId, second->presentAt, second->submitAt);
+            now = std::max(now, second->submitAt) + 2 * period;
+        }
+        for (uint64_t frame = 41; frame <= 60; ++frame) {
+            kept.observeSourceBatch(now, frame);
+            const auto real = kept.schedule(now, refresh, refresh, 1);
+            expect(real->generatedLeadReady,
+                "a generated timeline that kept its lead reported a rebuild");
+            now = std::max(now, real->submitAt) + period;
+        }
+    }
+}
+
 void testLongSessionDeadlineBounds() {
     const auto start = RealFramePacer::TimePoint{std::chrono::hours(2400)};
     for (const double fps : {45., 60., 90., 120.}) {
@@ -1230,6 +1513,39 @@ void testFixedUsesExistingSourceDeadline() {
             expect(!pacer.scheduleOutputs(late + 1ms, next, outputFps, 1, false),
                 "native Fixed recovery acquired a generated-output deadline");
         }
+    }
+
+    // A batch anchored to Gamescope's displayed time retimes the output
+    // clock: the next batch follows that vblank phase when it is earlier
+    // than the cap clock, and the cap deadline still bounds a later one.
+    {
+        RealFramePacer pacer;
+        const auto sourceInterval = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1. / 30.));
+        const auto outputInterval = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1. / 60.));
+        static_cast<void>(pacer.schedule(start, 30.));
+        const auto real = pacer.schedule(start + 1ms, 30.);
+        const auto batch = pacer.scheduleOutputs(start + 2ms, real, 60., 2, false);
+        expect(batch && batch->at(1) == real, "the cap batch did not end at its source deadline");
+        const auto anchored = real - 3ms;
+        pacer.retimeOutputClock(anchored);
+        const auto nextReal = pacer.schedule(real + 1ms, 30.);
+        const auto next = pacer.scheduleOutputs(real + 2ms, nextReal, 60., 2, false);
+        expect(next && next->first == anchored + outputInterval,
+            "a cap output clock ignored the displayed vblank phase");
+        pacer.retimeOutputClock(next->at(1) + 6ms);
+        const auto thirdReal = pacer.schedule(nextReal + 1ms, 30.);
+        const auto third = pacer.scheduleOutputs(nextReal + 2ms, thirdReal, 60., 2, false);
+        expect(third && third->at(1) == thirdReal && thirdReal - nextReal == sourceInterval,
+            "a later displayed phase held a capped batch past its source deadline");
+        RealFramePacer idle;
+        idle.retimeOutputClock(start);
+        static_cast<void>(idle.schedule(start, 30.));
+        const auto idleReal = idle.schedule(start + 1ms, 30.);
+        const auto idleBatch = idle.scheduleOutputs(start + 2ms, idleReal, 60., 2, false);
+        expect(idleBatch && idleBatch->at(1) == idleReal,
+            "retiming a stopped output clock changed its first batch");
     }
 }
 
@@ -1313,26 +1629,60 @@ void testSourceIntervalSpacing() {
             "a released heavy scene retained a spacing delay");
     }
 
-    // Probe at the 20 FPS boundary, but keep slower sources uninterrupted.
+    // Every steady baseline, below 20 FPS included, leaves one frame unspaced
+    // per probe interval and keeps spacing when its own cadence holds.
     for (const auto period : {50ms, 51ms, 200ms}) {
         Run run{.arrival = start, .due = start};
         run.until(start + 60s, {.period = period, .work = 1ms});
         expect(run.transitions.size() == 1 &&
                 run.transitions[0].transition == Transition::Engaged &&
                 run.transitions[0].sourceInterval == period,
-            "a steady source released its spacing at the probe-rate boundary");
-        const size_t expectedProbes = period == 50ms ? 5 : 0;
-        expect(run.unspaced == expectedProbes &&
-                run.held == run.frames - Spacing::windowSize - expectedProbes,
-            "recovery probes disturbed a source below 20 FPS or skipped the boundary");
+            "a steady source released its spacing after a recovery probe");
+        expect(run.unspaced == 5 &&
+                run.held == run.frames - Spacing::windowSize - 5,
+            "recovery probes skipped a steady source or disturbed it more than once per interval");
+    }
+
+    // A game that qualifies on a 15 FPS timer-driven loading screen and then
+    // needs 28 ms per frame returns within the hold. Its spaced cadence
+    // (2 + 33.3 + 28 ms) stays inside the slowdown guard, so only the probe
+    // shows the game is faster; it must not stay near half its frame rate.
+    {
+        Run run{.arrival = start, .due = start};
+        run.until(start + 3s, {.period = 66667us, .work = 1ms, .timerSlots = true});
+        expect(run.spacing.engaged() && run.transitions.size() == 1,
+            "the loading screen did not engage spacing");
+        const Source game{.work = 28ms, .throughputBound = true};
+        const auto gameplay = run.arrival;
+        while (run.transitions.back().transition != Transition::Faster &&
+                run.arrival < gameplay + Spacing::probeInterval + 1s)
+            run.until(run.arrival + 1ms, game);
+        expect(run.transitions.back().transition == Transition::Faster &&
+                run.transitions.back().sourceInterval > 50ms,
+            "a work-bound game stayed held at a loading-screen baseline below 20 FPS");
+        // Requalifying at the game's own 30 ms cadence slows it, so spacing
+        // backs off and the game keeps its unspaced frame rate.
+        const auto released = run.transitions.size();
+        run.until(run.arrival + 1s, game);
+        expect(run.transitions.size() == released + 2 &&
+                run.transitions[released].transition == Transition::Engaged &&
+                run.transitions[released].sourceInterval == prepare + 28ms &&
+                run.transitions[released + 1].transition == Transition::Slowed,
+            "the released game requalified away from its own cadence");
+        const auto framesBefore = run.frames;
+        run.until(run.arrival + 1s, game);
+        expect(!run.spacing.engaged() && run.frames - framesBefore >= 33,
+            "the released game did not return to its unspaced frame rate");
     }
 
     // A 5 FPS video at 5x: after one stable window every output, the real
-    // frame included, is 40 ms after the previous one across batches.
+    // frame included, is 40 ms after the previous one across batches, except
+    // the one ordinary batch each recovery probe leaves every 10 seconds.
     {
         Spacing spacing;
         std::optional<Clock::time_point> previous;
         int64_t engagedAt = -1;
+        size_t probes = 0;
         for (int64_t frame = 0; frame < 200; ++frame) {
             const auto arrival = start + frame * 200ms;
             const auto observed = spacing.observe(arrival, true);
@@ -1345,8 +1695,11 @@ void testSourceIntervalSpacing() {
                     "a steady video released its spacing");
             }
             const auto batch = spacing.schedule(arrival + prepare, 5);
-            expect(batch.has_value() == (engagedAt >= 0),
-                "video-rate spacing left a batch unspaced");
+            if (engagedAt >= 0 && !batch) {
+                ++probes;
+                previous.reset();
+                continue;
+            }
             if (!batch)
                 continue;
             expect(batch->at(4) < arrival + 200ms,
@@ -1360,6 +1713,318 @@ void testSourceIntervalSpacing() {
         }
         expect(engagedAt == static_cast<int64_t>(Spacing::windowSize),
             "spacing did not engage after one stable window");
+        // Engaged at 1.6 s; probes at 11.6, 21.6 and 31.6 s of a 40 s video.
+        expect(probes == 3, "video recovery probes did not run once every 10 seconds");
+    }
+
+    // With a known Gamescope refresh, only outputs that FIFO would show on
+    // consecutive refreshes wait: 30 FPS x2 at 120 or 144 Hz and 40 FPS x2
+    // at 144 Hz are spaced; 30 FPS x2 at 60 or 90 Hz and 40 FPS x3 at
+    // 120 Hz already appear as evenly as the refresh allows. Spaced outputs
+    // step by whole refreshes, the nearest to the source-interval share.
+    {
+        struct Case {
+            Clock::duration period;
+            size_t count;
+            uint32_t refreshHz;
+            bool spaced;
+        };
+        for (const auto& [period, count, refreshHz, spaced] : {
+                Case{33333us, 2, 120, true}, Case{33333us, 2, 144, true},
+                Case{25ms, 2, 144, true}, Case{33333us, 2, 90, false},
+                Case{33333us, 2, 60, false}, Case{25ms, 3, 120, false},
+                Case{25ms, 2, 120, false}}) {
+            Spacing spacing;
+            for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+                spacing.observe(start + period * frame, true);
+            const auto arrival = start + period * static_cast<int64_t>(Spacing::windowSize);
+            expect(spacing.engaged(), "a steady self-paced source did not engage spacing");
+            // Burn the recovery probe so the refresh rule alone decides.
+            (void)spacing.schedule(arrival + prepare, count);
+            spacing.observe(arrival + period, true);
+            const auto batch = spacing.schedule(arrival + period + prepare, count, refreshHz);
+            expect(batch.has_value() == spaced,
+                "the refresh rule spaced outputs FIFO already shows evenly, or skipped judder");
+            if (batch) {
+                const auto refresh = std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(1.0 / refreshHz));
+                const auto steps = std::lround(std::chrono::duration<double>(
+                    period / static_cast<int64_t>(count)).count() * refreshHz);
+                expect(batch->interval == refresh * steps &&
+                        batch->at(count - 1) - batch->at(0) ==
+                            refresh * steps * static_cast<int64_t>(count - 1),
+                    "Gamescope spacing did not step by the nearest whole refreshes");
+            }
+            expect(spacing.schedule(arrival + period + prepare, count).has_value(),
+                "the desktop rule lost a batch that only the refresh rule leaves unspaced");
+        }
+    }
+
+    // The displayed first output re-anchors the rest half a refresh before
+    // each whole-refresh step, so a source clock sitting on a vblank latch
+    // cannot pair them again; a batch that would end past the next source
+    // frame even when the first output shows a refresh late stays unspaced.
+    {
+        const auto refresh = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 120.0));
+        const Spacing::OutputBatch batch{start, refresh * 2, 3};
+        const auto shown = start + 3ms;
+        const auto anchored = Spacing::anchorToDisplay(batch, shown, refresh);
+        expect(anchored.count == 3 && anchored.interval == refresh * 2 &&
+                anchored.at(1) == shown + refresh * 2 - refresh / 2 &&
+                anchored.at(2) == shown + refresh * 4 - refresh / 2,
+            "display anchoring moved outputs off the half-refresh latch margin");
+        // A cap batch keeps its own output clock until anchored: 59 FPS
+        // output steps by two 120 Hz refreshes like 60 FPS does.
+        const Spacing::OutputBatch capped{start, std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 59.0)), 2};
+        expect(Spacing::anchorToDisplay(capped, shown, refresh).interval == refresh * 2,
+            "a cap batch was anchored off the whole-refresh steps");
+        expect(Spacing::displayStep(capped.interval, 2, 120) == refresh * 2 &&
+                !Spacing::displayStep(capped.interval, 2, 90) &&
+                !Spacing::displayStep(refresh, 2, 120),
+            "display steps applied where consecutive refreshes already show outputs evenly");
+        // 70 FPS at 120 Hz is 1.71 refreshes: a pair may round to two, but a
+        // Fractional batch of four would overrun its source share by 7 ms.
+        const auto seventy = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 70.0));
+        expect(Spacing::displayStep(seventy, 2, 120) == refresh * 2 &&
+                !Spacing::displayStep(seventy, 3, 120) && !Spacing::displayStep(seventy, 4, 120),
+            "a fractional ratio stepped a batch whose rounding moved its last output past half a refresh");
+        expect(Spacing::displayStep(std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(1.0 / 60.0)), 4, 120) == refresh * 2,
+            "an exact two-refresh batch of four lost its display steps");
+        // The cap clock takes the displayed phase but keeps its own period:
+        // 60 FPS at 144 Hz steps 13.9 ms on screen, yet the clock still
+        // advances 16.7 ms, so it cannot walk earlier on every batch.
+        const auto refresh144 = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 144.0));
+        const auto sixty = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 60.0));
+        const Spacing::OutputBatch planned144{start, sixty, 2};
+        const auto shown144 = start + 2ms;
+        expect(Spacing::capClockAfterDisplay(planned144, shown144, refresh144) ==
+                    shown144 - refresh144 / 2 + sixty &&
+                Spacing::anchorToDisplay(planned144, shown144, refresh144).at(1) ==
+                    shown144 - refresh144 / 2 + refresh144 * 2,
+            "the cap clock took the whole-refresh step as its period");
+
+        Spacing spacing;
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            spacing.observe(start + 33333us * frame, true);
+        const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        (void)spacing.schedule(arrival + prepare, 2);
+        spacing.observe(arrival + 33333us, true);
+        expect(spacing.schedule(arrival + 33333us + 7ms, 2, 120).has_value(),
+            "a batch that fits after a late first display was left unspaced");
+        expect(!spacing.schedule(arrival + 33333us + 9ms, 2, 120).has_value(),
+            "a batch that can end past the next source frame was spaced");
+    }
+
+    // The first output of a batch leaves the latch too: it is submitted half
+    // a refresh after a vblank of the displayed grid, never before it is
+    // ready, so a source clock on the latch cannot slip it a refresh.
+    {
+        const auto refresh = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 120.0));
+        const auto vblank = start + 40ms;
+        expect(Spacing::midSlotAtOrAfter(vblank + 1ms, vblank, refresh) == vblank + refresh / 2 &&
+                Spacing::midSlotAtOrAfter(vblank + refresh / 2, vblank, refresh) == vblank + refresh / 2 &&
+                Spacing::midSlotAtOrAfter(vblank + 5ms, vblank, refresh) == vblank + refresh + refresh / 2 &&
+                Spacing::midSlotAtOrAfter(vblank + 3 * refresh + 1ms, vblank, refresh) ==
+                    vblank + 3 * refresh + refresh / 2 &&
+                Spacing::midSlotAtOrAfter(vblank - 10ms, vblank, refresh) ==
+                    vblank + refresh / 2 - refresh,
+            "the first output was not placed at the next mid-refresh slot");
+        expect(Spacing::midSlotAtOrBefore(vblank + 5ms, vblank, refresh) == vblank + refresh / 2 &&
+                Spacing::midSlotAtOrBefore(vblank + refresh / 2, vblank, refresh) == vblank + refresh / 2 &&
+                Spacing::midSlotAtOrBefore(vblank + 1ms, vblank, refresh) ==
+                    vblank + refresh / 2 - refresh,
+            "a capped output was not moved to the mid-refresh slot at or before it");
+        expect(Spacing::latchSafeOutput(vblank + refresh / 2, vblank, refresh) == vblank + refresh / 2 &&
+                Spacing::latchSafeOutput(vblank + refresh / 2 - 1ns, vblank, refresh) ==
+                    vblank + refresh / 2 - 1ns &&
+                Spacing::latchSafeOutput(vblank + refresh / 2 + 1ms, vblank, refresh) ==
+                    vblank + refresh / 2 + 1ms &&
+                Spacing::latchSafeOutput(vblank + refresh - 1ms, vblank, refresh) == vblank + refresh / 2 &&
+                Spacing::latchSafeOutput(vblank + refresh + 1ms, vblank, refresh) == vblank + refresh / 2,
+            "a capped output near its slot moved, or one near the latch stayed there");
+        const auto output = [](const double fps) {
+            return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / fps));
+        };
+        expect(Spacing::onRefreshGrid(output(60.0), 120) && Spacing::onRefreshGrid(output(60.0), 240) &&
+                Spacing::onRefreshGrid(output(30.0), 120) && Spacing::onRefreshGrid(output(120.0), 120) &&
+                !Spacing::onRefreshGrid(output(70.0), 120) && !Spacing::onRefreshGrid(output(60.0), 144) &&
+                !Spacing::onRefreshGrid(output(60.0), 0),
+            "a cap clock off whole refreshes was treated as one vblank phase");
+        // 30 FPS spaced at 120 Hz holds the present call about three
+        // refreshes: without leaving that out, Dynamic Cadence Recovery read
+        // a self-capped game as held and showed a native probe every 2 s.
+        const auto interval = 33333us;
+        const auto share = applicationLayerShare(26ms, 25ms, interval);
+        expect(share && *share > 0.02 && *share < 0.04 &&
+                applicationLayerShare(26ms, 0ms, interval).value_or(0.0) > 0.75 &&
+                applicationLayerShare(5ms, 25ms, interval) == std::optional{0.0} &&
+                applicationLayerShare(5ms, -1ms, interval) ==
+                    applicationLayerShare(5ms, 0ms, interval) &&
+                !applicationLayerShare(5ms, 0ms, 0ms),
+            "the application layer share counted self-paced spacing holds");
+
+        Spacing spacing;
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            spacing.observe(start + 33333us * frame, true);
+        const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        (void)spacing.schedule(arrival + prepare, 2);
+        const auto next = arrival + 33333us;
+        spacing.observe(next, true);
+        // Ready 5 ms after a vblank: still 3.3 ms before the next one, so
+        // the first output goes at once instead of a refresh later.
+        const auto shown = next - 3ms;
+        const auto batch = spacing.schedule(next + prepare, 2, 120, std::nullopt, shown);
+        expect(batch && batch->at(0) == next + prepare && batch->interval == refresh * 2,
+            "a first output clear of the next latch did not go out at once");
+
+        // Placement: up to five eighths of a refresh after a vblank shows at
+        // the next one, waiting for its mid-slot when asked; later waits a
+        // refresh. A late decision holds until the phase is a quarter
+        // refresh earlier.
+        bool late = false;
+        auto placed = Spacing::placeFirstOutput(vblank + 1ms, vblank, refresh, true, late);
+        expect(!late && placed.submitAt == vblank + refresh / 2 && placed.shownBy == vblank + refresh,
+            "an early first output did not wait for its mid-refresh slot");
+        placed = Spacing::placeFirstOutput(vblank + 1ms, vblank, refresh, false, late);
+        expect(!late && placed.submitAt == vblank + 1ms && placed.shownBy == vblank + refresh,
+            "a Fractional first output clear of the latch was held");
+        placed = Spacing::placeFirstOutput(vblank + refresh - 1ms, vblank, refresh, false, late);
+        expect(late && placed.submitAt == vblank + refresh + refresh / 2 &&
+                placed.shownBy == vblank + 2 * refresh,
+            "a first output ready on the latch was not moved a refresh later");
+        placed = Spacing::placeFirstOutput(vblank + refresh / 2, vblank, refresh, false, late);
+        expect(late && placed.shownBy == vblank + 2 * refresh,
+            "a late decision released inside its hysteresis band");
+        placed = Spacing::placeFirstOutput(vblank + refresh / 4, vblank, refresh, false, late);
+        expect(!late && placed.submitAt == vblank + refresh / 4 && placed.shownBy == vblank + refresh,
+            "a late decision held after the phase moved a quarter refresh earlier");
+        // A 30 FPS source whose phase sits on the edge, 0.2 ms either side:
+        // one slip onto the late side, then an even 4-refresh cadence.
+        late = false;
+        std::optional<Clock::time_point> previousShown;
+        int slips = 0;
+        bool uneven = false;
+        for (int frame = 0; frame < 40; ++frame) {
+            const auto ready = vblank + refresh * (4 * frame) + refresh * 5 / 8 +
+                (frame % 2 == 0 ? -200us : 200us);
+            const auto shownBy = Spacing::placeFirstOutput(ready, vblank, refresh, false, late).shownBy;
+            if (previousShown) {
+                slips += shownBy - *previousShown == refresh * 5;
+                uneven = uneven || (shownBy - *previousShown != refresh * 4 &&
+                    shownBy - *previousShown != refresh * 5);
+            }
+            previousShown = shownBy;
+        }
+        expect(slips == 1 && !uneven,
+            "a source whose phase sits on the latch edge alternated a refresh early and late");
+        // A source drifting 0.3 ms later per frame slips one refresh per
+        // refresh of drift, never back, including across the vblank wrap.
+        late = false;
+        previousShown.reset();
+        slips = 0;
+        uneven = false;
+        for (int frame = 0; frame < 60; ++frame) {
+            const auto ready = vblank + refresh * (4 * frame) + 300us * frame;
+            const auto shownBy = Spacing::placeFirstOutput(ready, vblank, refresh, false, late).shownBy;
+            if (previousShown) {
+                slips += shownBy - *previousShown == refresh * 5;
+                uneven = uneven || (shownBy - *previousShown != refresh * 4 &&
+                    shownBy - *previousShown != refresh * 5);
+            }
+            previousShown = shownBy;
+        }
+        expect(slips == 2 && !uneven,
+            "a drifting source slipped more than once per refresh of drift");
+    }
+
+    // A capped frame the cap cannot space waits only while the game's own
+    // idle time absorbs it: 30 FPS x2 at 120 Hz holds the real frame up to
+    // 27 ms past an arrival 2 ms before readyAt, so 13.5 ms of slack before
+    // the cap deadline is needed. A game arriving within 1 ms paces itself
+    // at the cap rate and is bounded by the slowdown guard instead.
+    {
+        Spacing spacing;
+        expect(!spacing.capSpacingDeadline(start, 1ms).has_value() &&
+                !spacing.capSpacingDeadline(start, 0ms).has_value(),
+            "a game pacing itself at the cap rate was bounded by invisible slack");
+        expect(spacing.capSpacingDeadline(start, 10ms) == start + 20ms,
+            "capped spacing did not allow twice the game's idle time");
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            spacing.observe(start + 33333us * frame, true);
+        const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        (void)spacing.schedule(arrival + prepare, 2);
+        spacing.observe(arrival + 33333us, true);
+        const auto next = arrival + 33333us;
+        expect(spacing.schedule(next + prepare, 2, 120,
+                    spacing.capSpacingDeadline(next, 14ms)).has_value(),
+            "a capped game with enough idle time was left paired");
+        expect(!spacing.schedule(next + prepare, 2, 120,
+                    spacing.capSpacingDeadline(next, 11ms)).has_value(),
+            "a capped game without enough idle time was held into its next frame");
+        expect(spacing.schedule(next + prepare, 2, 120,
+                    spacing.capSpacingDeadline(next, 500us)).has_value(),
+            "a game pacing itself at the cap rate was left paired");
+    }
+
+    // A game limiting itself at the cap rate hides its idle time in its own
+    // limiter. One early return tells: a work-bound game arrives that much
+    // earlier, a self-limited one at its own time, which unbounds spacing
+    // until a slowdown disproves it. Probes wait 30 s and never stack.
+    {
+        Spacing spacing;
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            spacing.observe(start + 33333us * frame, true);
+        const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        expect(spacing.capProbe(arrival, 6ms, 4ms) == 2ms,
+            "a cap probe was not due or used more than half the time left");
+        expect(!spacing.capProbe(arrival, 6ms, 4ms),
+            "a second cap probe started while one was pending");
+        expect(spacing.observeCapSlack(6ms + 1ms) == false && !spacing.capIdleProven(),
+            "a work-bound game arriving a lead earlier was taken for idle");
+        expect(!spacing.capProbe(arrival + 29s, 6ms, 8ms) &&
+                spacing.capProbe(arrival + 30s, 6ms, 8ms) == Spacing::capProbeLead,
+            "cap probes did not wait 30 s between attempts");
+        expect(spacing.observeCapSlack(6ms + 500us) == true && spacing.capIdleProven() &&
+                !spacing.capSpacingDeadline(arrival, 6ms).has_value(),
+            "a self-limited game kept the visible-slack bound after its probe");
+        expect(!spacing.observeCapSlack(std::nullopt).has_value() &&
+                !spacing.capProbe(arrival + 120s, 6ms, 8ms),
+            "a resolved or proven game probed again");
+        Spacing missing;
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            missing.observe(start + 33333us * frame, true);
+        (void)missing.capProbe(arrival, 6ms, 8ms);
+        expect(missing.observeCapSlack(std::nullopt) == false,
+            "a probe whose next frame was not capped proved idle time");
+
+        // Eight capped frames spaced within 1 ms of the deadline prove the
+        // game limits itself: an arrival 1.3 ms early, which the visible-
+        // slack bound would decline and pair, then stays spaced. A frame
+        // that was not spaced, or a larger slack, restarts the count.
+        Spacing selfLimited;
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            selfLimited.observe(start + 33333us * frame, true);
+        bool proven = false;
+        for (size_t frame = 0; frame + 1 < Spacing::windowSize; ++frame)
+            proven = selfLimited.observeCapSpacing(frame == 3 ? 2ms : 500us, true) || proven;
+        expect(!proven && selfLimited.capSpacingDeadline(arrival, 1300us).has_value(),
+            "a larger slack did not restart the self-limited count");
+        proven = selfLimited.observeCapSpacing(500us, false);
+        for (size_t frame = 0; frame + 1 < Spacing::windowSize; ++frame)
+            proven = selfLimited.observeCapSpacing(500us, true) || proven;
+        expect(!proven, "an unspaced frame did not restart the self-limited count");
+        proven = selfLimited.observeCapSpacing(500us, true);
+        expect(proven && selfLimited.capIdleProven() &&
+                !selfLimited.capSpacingDeadline(arrival, 1300us).has_value() &&
+                !selfLimited.observeCapSpacing(500us, true),
+            "eight self-limited capped frames did not prove idle time once");
     }
 
     // A game held at 40 FPS by its own limiter keeps its cadence while
@@ -1472,6 +2137,28 @@ void testSourceIntervalSpacing() {
         const auto batch = spacing.schedule(arrival + prepare, 5);
         expect(batch && batch->interval == 40ms,
             "spacing kept a slow start-up baseline after settling");
+    }
+
+    // A 30 FPS game catching up after a late return shows a few short
+    // intervals. Lowering the baseline to that window's median ratcheted it
+    // under the game's cadence until ordinary intervals read as a slowdown;
+    // a dip shorter than a window now leaves it, and spacing, in place.
+    {
+        Spacing spacing;
+        auto arrival = start;
+        for (size_t frame = 0; frame <= Spacing::windowSize; ++frame, arrival += 33333us)
+            static_cast<void>(spacing.observe(arrival, true));
+        arrival -= 33333us;
+        bool released = false;
+        for (int frame = 0; frame < 240; ++frame) {
+            (void)spacing.schedule(arrival + prepare, 2);
+            const int beat = frame % 16;
+            arrival += beat == 0 ? 35000us : beat <= 5 ? 32500us : 33333us + (frame % 2 ? 150us : -150us);
+            released = released || spacing.observe(arrival, true).transition != Transition::None;
+        }
+        const auto batch = spacing.schedule(arrival + prepare, 2);
+        expect(!released && batch && batch->interval > 16400us,
+            "catch-up bursts ratcheted the baseline until a 30 FPS game released spacing");
     }
 
     // One hitch, even above twice the baseline, keeps spacing; a loading
@@ -1935,6 +2622,198 @@ void testBridgeQueuedRefreshRealignment() {
         expect(countRealignments(bridge, 1, 1ms) == 1,
             "a proven realignment disabled draining a later queue");
     }
+
+    // Lateness is timing phase or compositor latency plus a FIFO queue that
+    // only a realignment hold drains.
+    const auto refresh60 = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / 60.0));
+    struct Stream {
+        Timeline timeline;
+        uint32_t id{};
+        uint64_t batch{};
+        Clock::time_point arrival{10s};
+        Clock::time_point now{10s};
+        Clock::duration phase{1ms};
+        Clock::duration queue{};
+        // Source frames `interval` apart, each shown as `outputs` at 60 Hz.
+        size_t run(const size_t frames, const Clock::duration interval,
+                const size_t outputs) {
+            size_t realignments = 0;
+            for (size_t frame = 0; frame < frames; ++frame) {
+                arrival = std::max(arrival + interval, now);
+                now = arrival;
+                timeline.observeSourceBatch(arrival, ++batch);
+                for (size_t output = 0; output < outputs; ++output) {
+                    const auto slot = timeline.schedule(now, 60, 60, outputs);
+                    timeline.submitted(++id, slot->presentAt, slot->submitAt);
+                    if (slot->realignment > Clock::duration::zero()) {
+                        ++realignments;
+                        queue = std::max(Clock::duration::zero(), queue - slot->realignment);
+                    }
+                    timeline.feedback(id, slot->presentAt, {}, {},
+                        slot->presentAt + phase + queue);
+                    now = std::max(now, slot->submitAt);
+                }
+            }
+            return realignments;
+        }
+    };
+
+    // Frostpunk 2 resumed Steady from the Steam menu on 30 FPS real frames
+    // shown just over a refresh late. A 30 FPS output leaves an idle refresh
+    // that drains any queue, so that phase was never one; holding it proved
+    // so once and then stopped draining for the session, and later missed
+    // refreshes queued 53-66 ms behind 2x output.
+    {
+        Stream steady;
+        expect(steady.run(60, 2 * refresh60, 2) == 0,
+            "2x output without a queue realigned");
+        steady.phase = refresh60 + 1ms;
+        expect(steady.run(60, 2 * refresh60, 1) == 0,
+            "30 FPS output at 60 Hz held a refresh for timing phase");
+        steady.phase = 1ms;
+        expect(steady.run(30, 2 * refresh60, 2) == 0,
+            "returning 2x output without a queue realigned");
+        steady.queue = refresh60;
+        expect(steady.run(30, 2 * refresh60, 2) == 1 && steady.queue == Clock::duration::zero(),
+            "a missed refresh after 30 FPS output stayed queued behind 2x output");
+    }
+
+    // A realignment proven wrong only raises the bar to its own lateness and
+    // lasts as long as that timing phase.
+    {
+        Stream latency;
+        latency.phase = refresh60 + 1ms;
+        expect(latency.run(30, 2 * refresh60, 2) == 1,
+            "constant compositor latency did not get exactly one test hold");
+        // Jitter just below a refresh is the same phase, not a new one.
+        latency.phase = refresh60 - 1ms;
+        static_cast<void>(latency.run(1, 2 * refresh60, 2));
+        latency.phase = refresh60 + 1ms;
+        expect(latency.run(30, 2 * refresh60, 2) == 0,
+            "jitter around proven latency held a refresh again");
+        // A missed refresh on top of proven latency is still a queue.
+        latency.queue = refresh60;
+        expect(latency.run(30, 2 * refresh60, 2) == 1 &&
+                latency.queue == Clock::duration::zero(),
+            "a queued refresh behind proven compositor latency was not drained");
+        // Output shown half a refresh earlier ends the proof.
+        latency.phase = 1ms;
+        static_cast<void>(latency.run(5, 2 * refresh60, 2));
+        latency.queue = refresh60;
+        expect(latency.run(30, 2 * refresh60, 2) == 1 &&
+                latency.queue == Clock::duration::zero(),
+            "a queued refresh after the timing phase moved was not drained");
+        expect(latency.run(30, 2 * refresh60, 2) == 0,
+            "a drained queue was realigned again");
+    }
+
+    // Qualified native Automatic and FG-off keep absolute deadlines too. Their
+    // display evidence was ignored, so each missed refresh stayed queued until
+    // the swapchain filled: Brotato through Zink reached about 140 ms at 60 Hz.
+    {
+        const auto refresh = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / 60.0));
+        struct Native {
+            Timeline timeline;
+            Clock::time_point now{10s};
+            uint64_t serial{};
+            uint32_t id{};
+            // A display-paced game renders 1 ms after MAKO releases its present.
+            std::pair<Timeline::Slot, Clock::time_point> present(
+                    const Clock::duration lateness, const bool readiness = false) {
+                timeline.observeSourceBatch(now, ++serial);
+                const auto slot = timeline.schedule(now, 60, 60, 1, false);
+                timeline.submitted(++id, slot->presentAt, slot->submitAt);
+                timeline.feedback(id, slot->presentAt,
+                    readiness ? slot->submitAt + 1ms : Clock::time_point{},
+                    readiness ? 500us : Clock::duration{}, slot->presentAt + lateness);
+                const auto arrived = now;
+                now = slot->submitAt + 1ms;
+                return {*slot, arrived};
+            }
+        };
+        Native native;
+        for (size_t frame = 0; frame < 30; ++frame)
+            static_cast<void>(native.present(1ms));
+        Timeline::Slot last{};
+        for (size_t frame = 0; frame < 12; ++frame) {
+            const auto [slot, arrived] = native.present(refresh + 1ms);
+            expect(slot.realignment == Clock::duration::zero(),
+                "native output realigned before its queue evidence was complete");
+            static_cast<void>(arrived);
+            last = slot;
+        }
+        // The drain is spread over eight outputs: no single wait moves the
+        // game's next frame twice as far, and together they remove exactly
+        // the queued refresh.
+        const auto step = refresh / 8;
+        const auto [realigned, arrived] = native.present(1ms);
+        expect(realigned.realignmentStarted == refresh && realigned.realignment == step &&
+                realigned.presentAt == last.presentAt + refresh + step,
+            "a queued refresh behind native output did not start draining");
+        expect(realigned.submitAt - arrived == refresh + step - 1ms,
+            "the first native drain step held the game for more than one step");
+        auto drained = realigned.realignment;
+        auto previous = realigned;
+        size_t steps = 1;
+        while (drained < refresh && steps < 32) {
+            const auto [slot, slotArrived] = native.present(1ms);
+            expect(slot.realignmentStarted == Clock::duration::zero() &&
+                    slot.realignment > Clock::duration::zero() &&
+                    slot.realignment < 2 * step &&
+                    slot.presentAt - previous.presentAt == refresh + slot.realignment &&
+                    slot.submitAt - slotArrived == refresh + slot.realignment - 1ms,
+                "a native drain step held the game for more than about an eighth of a refresh");
+            drained += slot.realignment;
+            previous = slot;
+            ++steps;
+        }
+        expect(drained == refresh && steps == 8,
+            "the native drain did not remove exactly one refresh over eight outputs");
+        const auto [next, nextArrived] = native.present(1ms);
+        expect(next.realignment == Clock::duration::zero() &&
+                next.presentAt - previous.presentAt == refresh &&
+                next.submitAt - nextArrived == refresh - 1ms,
+            "native realignment changed later spacing or held another refresh");
+
+        // Constant compositor latency is not a queue: one test drain, then none.
+        Native latency;
+        size_t holds = 0;
+        for (size_t frame = 0; frame < 120; ++frame)
+            holds += latency.present(refresh + 1ms).first.realignmentStarted >
+                Clock::duration::zero();
+        expect(holds == 1,
+            "constant compositor latency repeatedly held native output");
+
+        // Generated output still drains in one wait (realigned[0] above for
+        // 2x). Resuming generation resets the timeline as before, which ends
+        // a native drain still in progress instead of finishing it at once.
+        Native switching;
+        for (size_t frame = 0; frame < 30; ++frame)
+            static_cast<void>(switching.present(1ms));
+        for (size_t frame = 0; frame < 12; ++frame)
+            static_cast<void>(switching.present(refresh + 1ms));
+        const auto [firstStep, firstArrived] = switching.present(1ms);
+        static_cast<void>(firstArrived);
+        expect(firstStep.realignment == step, "native drain did not start spread");
+        switching.timeline.observeSourceBatch(switching.now, ++switching.serial);
+        const auto resumedBatch = switching.timeline.schedule(switching.now, 60, 60, 2);
+        expect(resumedBatch->realignment == Clock::duration::zero() &&
+                resumedBatch->realignmentStarted == Clock::duration::zero(),
+            "resumed generation applied the rest of a native drain in one wait");
+
+        // Native evidence never teaches generated readiness: the first
+        // generated batch afterwards still primes its full unknown-work lead.
+        Native resumed;
+        for (size_t frame = 0; frame < 30; ++frame)
+            static_cast<void>(resumed.present(1ms, true));
+        resumed.timeline.observeSourceBatch(resumed.now, ++resumed.serial);
+        const auto generated = resumed.timeline.schedule(resumed.now, 60, 60, 2);
+        expect(generated->presentAt - resumed.now >=
+                std::min(4 * refresh, Clock::duration(100ms)),
+            "native display feedback shortened the resumed generated lead");
+    }
 }
 
 int main() {
@@ -1962,8 +2841,11 @@ int main() {
     testSourceIntervalSpacing();
     testSmoothCadenceCapFollowsActivePlan();
     testOrderedPresentationTimeline();
+    testNativeLatchPlacement();
     testBridgeCompositorReadiness();
     testBridgeCompletionReturnDoesNotDrift();
+    testNativeReleaseDrainsQueuedLead();
+    testGeneratedLeadRebuildAfterNative();
     testBridgeStagedReadiness();
     testBridgeQueuedRefreshRealignment();
     testBridgeSourceDeadlinePreservesDisplayClock();
@@ -2003,17 +2885,6 @@ int main() {
             PresentationTransport::OrderedSdr,
         "WSI-isolated launch selected the unavailable Gamescope HDR bridge");
 
-    // The HDR/Gamescope path must never block a real frame waiting for a
-    // synthetic image. Legacy/ordered paths keep their historical contract.
-    expect(generatedImageAcquireTimeout(true, 50'000'000) == 0,
-        "Gamescope admission must remain nonblocking");
-    expect(generatedImageAcquireTimeout(true, std::nullopt) == 0,
-        "Gamescope admission became unbounded without a configured ceiling");
-    expect(generatedImageAcquireTimeout(false, 50'000'000) == 50'000'000,
-        "legacy configured acquire ceiling was not preserved");
-    expect(generatedImageAcquireTimeout(false, std::nullopt) ==
-            std::numeric_limits<uint64_t>::max(),
-        "legacy unconfigured acquire behaviour changed");
     expect(!orderedGeneratedBatchNeedsNonblockingAdmission(3, 5, 0) &&
             !orderedGeneratedBatchNeedsNonblockingAdmission(3, 5, 1) &&
             !orderedGeneratedBatchNeedsNonblockingAdmission(3, 5, 2) &&

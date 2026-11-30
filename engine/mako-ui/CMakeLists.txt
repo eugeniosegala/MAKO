@@ -2,13 +2,17 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Quick)
 
 set(UI_SOURCES
     "src/backend.cpp"
+    "src/mako_cli.cpp"
+    "src/mako_fg_shaders.cpp"
     "src/model_inspection.cpp"
     "src/main.cpp"
     "src/process_detection.cpp"
     "src/remote_play.cpp"
-    "src/utils.cpp")
+    "src/utils.cpp"
+    "src/wheel_scroll_guard.cpp")
 
 set(UI_RESOURCES
+    "rsc/kofi.mjs"
     "rsc/dialogs/CenteredDialog.qml"
     "rsc/dialogs/LargeDialog.qml"
     "rsc/dialogs/RunningGamesDialog.qml"
@@ -64,6 +68,8 @@ if(BUILD_TESTING)
     add_executable(mako-ui-process-detection-tests
         "tests/process_detection_tests.cpp"
         "src/backend.cpp"
+        "src/mako_cli.cpp"
+        "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
         "src/backend.hpp"
         "src/process_detection.cpp"
@@ -76,6 +82,8 @@ if(BUILD_TESTING)
     add_executable(mako-ui-backend-contract-tests
         "tests/backend_contract_tests.cpp"
         "src/backend.cpp"
+        "src/mako_cli.cpp"
+        "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp"
@@ -112,6 +120,17 @@ if(BUILD_TESTING)
     add_test(NAME ui-shader-window COMMAND mako-ui-shader-window-tests)
     set_tests_properties(ui-shader-window PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+    # Some styles, KDE's among them, let value controls take the wheel; the
+    # fixture reproduces that on every Qt and style CTest runs with.
+    add_executable(mako-ui-wheel-scroll-guard-tests
+        "tests/wheel_scroll_guard_tests.cpp"
+        "src/wheel_scroll_guard.cpp")
+    target_include_directories(mako-ui-wheel-scroll-guard-tests PRIVATE "src")
+    target_link_libraries(mako-ui-wheel-scroll-guard-tests PRIVATE Qt6::Quick)
+    add_test(NAME ui-wheel-scroll-guard COMMAND mako-ui-wheel-scroll-guard-tests)
+    set_tests_properties(ui-wheel-scroll-guard PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+
     add_executable(mako-ui-profile-dialog-tests "tests/profile_dialog_tests.cpp")
     target_link_libraries(mako-ui-profile-dialog-tests PRIVATE Qt6::Quick)
     target_compile_definitions(mako-ui-profile-dialog-tests PRIVATE
@@ -120,6 +139,41 @@ if(BUILD_TESTING)
     add_test(NAME ui-profile-dialog COMMAND mako-ui-profile-dialog-tests)
     set_tests_properties(ui-profile-dialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+    # The production main window must load on every Qt that CTest runs on,
+    # including the Qt 6.2 portable package builder.
+    qt_add_executable(mako-ui-main-window-tests
+        "tests/main_window_tests.cpp"
+        "src/backend.cpp"
+        "src/mako_cli.cpp"
+        "src/mako_fg_shaders.cpp"
+        "src/model_inspection.cpp"
+        "src/process_detection.cpp"
+        "src/remote_play.cpp"
+        "src/utils.cpp"
+        "src/wheel_scroll_guard.cpp")
+    qt_add_resources(mako-ui-main-window-tests RESOURCES
+        PREFIX "/"
+        FILES ${UI_RESOURCES})
+    set_target_properties(mako-ui-main-window-tests PROPERTIES AUTOMOC ON)
+    target_compile_options(mako-ui-main-window-tests PRIVATE # QT-codegen warnings
+        -Wno-unknown-warning-option
+        -Wno-ctad-maybe-unsupported
+        -Wno-unsafe-buffer-usage-in-libc-call
+        -Wno-global-constructors
+        -Wno-unsafe-buffer-usage)
+    target_include_directories(mako-ui-main-window-tests PRIVATE "src")
+    target_link_libraries(mako-ui-main-window-tests
+        PRIVATE mako-common
+        PRIVATE mako-backend
+        PRIVATE mako-ui-localization
+        PRIVATE Qt6::Quick)
+    target_compile_definitions(mako-ui-main-window-tests PRIVATE
+        MAKO_UI_VKBASALT_SHADER_SOURCE_DIR="${MAKO_VKBASALT_SHADER_SOURCE_DIR}")
+    set(MAKO_UI_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/ui-main-window-home")
+    add_test(NAME ui-main-window COMMAND mako-ui-main-window-tests)
+    set_tests_properties(ui-main-window PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;HOME=${MAKO_UI_TEST_HOME};XDG_CONFIG_HOME=${MAKO_UI_TEST_HOME}/config;XDG_DATA_HOME=${MAKO_UI_TEST_HOME}/data;XDG_STATE_HOME=${MAKO_UI_TEST_HOME}/state;XDG_CACHE_HOME=${MAKO_UI_TEST_HOME}/cache;XDG_RUNTIME_DIR=${MAKO_UI_TEST_HOME}/runtime")
 endif()
 
 install(TARGETS mako-ui

@@ -2,6 +2,7 @@
 #include "tools/temporal_sequence.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -17,6 +18,15 @@ int main() {
         try { static_cast<void>(parseSequence(text)); }
         catch (const std::invalid_argument&) { rejected = true; }
         require(rejected);
+    }
+    std::istringstream clock("0\n8333333\n16666667\n");
+    require(readSequenceTimes(clock, 3).back() == 16666667);
+    for (const auto invalid : {"0\n0", "3\n2", "0", "-1\n0", "0\n1junk", "0\n1\n2"}) {
+        std::istringstream malformed(invalid);
+        bool failed = false;
+        try { static_cast<void>(readSequenceTimes(malformed, 2)); }
+        catch (const std::invalid_argument&) { failed = true; }
+        require(failed);
     }
     std::string huge = "0.5";
     for (size_t i = 1; i < 241; ++i) huge += ";0.5";

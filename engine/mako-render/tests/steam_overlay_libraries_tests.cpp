@@ -42,7 +42,12 @@ int main(int argc, char** argv) {
     dlclose(hooks);
     loaded = steamOverlayLibraries();
     expect(!loaded.hookLoaded && loaded.vulkanLoaded, "inspection must not keep a library loaded");
+    using mako::layer::present_diagnostics::sharedLibraryLoaded;
+    expect(sharedLibraryLoaded("steamoverlayvulkanlayer.so") && !sharedLibraryLoaded("gameoverlayrenderer.so") &&
+            !sharedLibraryLoaded("steamoverlayvulkanlayer"),
+        "the shared lookup matches exact loaded file names, as the MAKO Overlay's shader check needs");
     dlclose(vulkan);
+    expect(!sharedLibraryLoaded("steamoverlayvulkanlayer.so"), "the lookup must not keep a library loaded");
     dlclose(unrelated);
     std::filesystem::remove_all(root);
     std::cout << "Steam overlay library diagnostics: PASS\n";

@@ -14,6 +14,8 @@
 
 using namespace mako::layer;
 
+void testRollingFrameRecorder();
+
 namespace {
 void expect(const bool condition, const std::string_view message) {
     if (condition) return;
@@ -43,18 +45,26 @@ void settingsAreArmedOnlyByTheLaunchOption() {
     burst = frameRecordingSettings(lookup, 16 * gib);
     expect(burst.durationSeconds == 10.0, "burst length clamps to ten seconds");
     expect(burst.budgetBytes == 40 * gib, "malformed budget keeps its default");
-    expect(burst.ringBytes == 4 * gib && burst.keepBytes == 100 * gib, "memory and disk defaults");
+    expect(burst.keepBytes == 100 * gib, "disk retention default");
     environment["MAKO_RECORD_FRAMES"] = "ring";
     environment.erase("MAKO_RECORD_FRAMES_SECONDS");
     environment["MAKO_RECORD_FRAMES_RING_GB"] = "1";
     const auto ring = frameRecordingSettings(lookup, 16 * gib);
     expect(ring.armed && ring.ring && ring.durationSeconds == 10.0, "ring defaults to ten seconds");
-    expect(ring.ringBytes == gib, "ring memory budget override");
+    expect(ring.ringBytes == (sizeof(void*) == 4 ? gib / 4 : gib), "ring memory budget override");
 }
 
-void ringDefaultsToAQuarterOfTheRam() {
+void ringBudgetFitsTheGameProcess() {
     environment.clear();
     environment["MAKO_RECORD_FRAMES"] = "ring";
+    if constexpr (sizeof(void*) == 4) {
+        expect(frameRecordingSettings(lookup, 32 * gib).ringBytes == gib / 4, "32-bit default is 256 MiB");
+        environment["MAKO_RECORD_FRAMES_RING_GB"] = "64";
+        expect(frameRecordingSettings(lookup, 0).ringBytes == gib / 4, "an override cannot exceed the 32-bit limit");
+        environment["MAKO_RECORD_FRAMES_RING_GB"] = "0.125";
+        expect(frameRecordingSettings(lookup, 32 * gib).ringBytes == gib / 8, "a smaller 32-bit budget is honored");
+        return;
+    }
     expect(frameRecordingSettings(lookup, 0).ringBytes == 4 * gib, "unknown RAM keeps the 4 GB floor");
     expect(frameRecordingSettings(lookup, 14 * gib).ringBytes == 4 * gib, "a 16 GB handheld keeps the floor");
     expect(frameRecordingSettings(lookup, 32 * gib).ringBytes == 8 * gib, "a quarter of 32 GB");
@@ -119,10 +129,11 @@ void rotationDeletesTheOldestFinishedRecordings() {
 
 int main() {
     settingsAreArmedOnlyByTheLaunchOption();
-    ringDefaultsToAQuarterOfTheRam();
+    ringBudgetFitsTheGameProcess();
     savesFitTheBudgetAndKeepTheDiskFree();
     requestsCarryTheirTime();
     formatsHaveTheirPixelSize();
     rotationDeletesTheOldestFinishedRecordings();
+    testRollingFrameRecorder();
     std::cout << "frame recorder tests passed\n";
 }

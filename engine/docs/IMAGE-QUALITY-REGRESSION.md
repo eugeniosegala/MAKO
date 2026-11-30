@@ -110,3 +110,7 @@ ctest --test-dir build/quality-policy --output-on-failure -R '^(optional-device-
 A skipped GPU test is not image-quality evidence. Offscreen tests also do not prove WSI presentation, compositor scanout, subjective quality, latency, power, HDR, Proton translation, or another GPU and driver.
 
 For HDR10 single-pair checks, add `--hdr10`, optionally `--hdr-reduced-precision` and `--hdr-white-nits N` (default 203, maximum 10000). Fixtures convert to PQ BT.2020; readback converts to relative sRGB for existing quality guards and PPM previews. This checks bounded-scene corruption and moving edges, not physical HDR output or wide-gamut extrema. HDR temporal-sequence mode is unsupported. MAKO Gym’s quality runner owns collection.
+
+### Replay a source sequence
+
+Use `quality-regression --sequence-input DIR --sequence-plan PLAN --output NEW_DIR` for continuous native comparisons. Supply numbered canonical P6 files starting at `0.ppm` and one strictly increasing nonnegative nanosecond timestamp per source in `timestamps.txt`. The plan has one entry for each consecutive pair. The CLI warms one history frame and submits the recorded source intervals in one persistent context. `--mako-fg-mode` selects a MAKO FG preset. The generated images are `FRAME-OUTPUT.ppm` (first frame 1, first output 0). `sequence.tsv` binds them to the input clock and phases. A successful capture reports OBSERVED; the fixture owner scores it against independently held targets.

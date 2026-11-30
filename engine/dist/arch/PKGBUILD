@@ -12,7 +12,7 @@
 
 pkgname=mako-renderer-bin
 pkgver=5.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Frame generation and spatial scaling Vulkan layers for Linux games"
 arch=('x86_64')
 url="https://github.com/eugeniosegala/MAKO"
@@ -57,6 +57,7 @@ optdepends=(
     'vkd3d: LS1 scaling and DirectX LSFG models need libvkd3d-shader.so.1 (64-bit)'
     'lib32-vkd3d: LS1 scaling and DirectX LSFG models need libvkd3d-shader.so.1 (32-bit)'
     'lib32-mesa: Zink support for 32-bit OpenGL games'
+    'python: native Steam Remote Play and per-game Gamescope VRR and Zink composition overrides'
 )
 
 # Upstream binaries are already stripped and must remain byte-identical to the

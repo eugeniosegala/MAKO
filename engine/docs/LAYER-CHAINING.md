@@ -49,7 +49,7 @@ For manual native or Proton activation:
 MANGOHUD=1 ~/.local/bin/mako-launch %command%
 ```
 
-MangoHud counts every output frame, including generated ones. To count only the game's own frames, enable **Count Real Frames Only (Restart)** or add `MAKO_MANGOHUD_REAL_FRAMES=1` to a manual command; see [MangoHud frame counting](#mangohud-frame-counting).
+By default, MangoHud counts real and generated frames. To count only the game's own frames, enable **Count Real Frames Only (Restart)** or add `MAKO_MANGOHUD_REAL_FRAMES=1` to a manual command. A detected MangoHud `fps_limit` requests the same ordering. See [MangoHud frame counting](#mangohud-frame-counting) for the configuration files MAKO checks and the limitations of older loaders.
 
 MangoHud and Shaders are mutually exclusive. The UI switches the selected integration without deleting shader settings; a manual command requesting both is rejected. Host MangoHud is not enabled inside Flatpak or for a direct `flatpak run` command.
 
@@ -102,9 +102,21 @@ MangoHud's position relative to MAKO Renderer decides what it counts. **Count Re
 | Off (default) | Below MAKO | Every output frame, generated ones included | Drawn on each output frame at output resolution |
 | On | Above MAKO | The game's own frames; pair it with Steam's performance overlay or top bar, which report MAKO's output rate | Drawn into the game's frame, so it passes through Frame Generation and Scaling. Changing numbers and graphs can show Frame Generation artifacts, and Scaling upscales the HUD from the game's rendering resolution |
 
-A MangoHud `fps_limit` follows the same side: below MAKO it caps MAKO's output, above MAKO it caps the game's frames. The Qt UI adds `MAKO_MANGOHUD_REAL_FRAMES=1` to the copied launch option when the setting is on.
+A MangoHud `fps_limit` caps every frame that passes MangoHud. Below MAKO, a 30 FPS limit at 2× Frame Generation can hold the game to 15 real FPS. When either launcher finds a positive limit, it requests MangoHud above MAKO so the game can supply up to 30 real FPS and MAKO can generate on top. A list such as `0+30` counts because MangoHud's toggle key can select the later limit.
 
-Whenever the Renderer is active and a 64-bit MangoHud manifest is available, both launchers list MangoHud and MAKO explicitly in `VK_INSTANCE_LAYERS`, including the guarded 32-bit identity when installed. When MangoHud is the list's only reason, they also keep `ENABLE_MAKO=1` and `MANGOHUD=1` and put MangoHud's guarded directory on the matching side of MAKO's in `VK_IMPLICIT_LAYER_PATH`. Older Vulkan loaders, such as 1.3.239 in Steam's older runtimes or a game's bundled copy, never enable an implicit layer from the list alone; 1.4.309 and newer do. With the gates set, the Steam Linux Runtime's loader orders these layers by discovery instead of by the list, which the directory order matches. A loader that ignores `VK_IMPLICIT_LAYER_PATH`, as 1.3.239 does, keeps MangoHud below MAKO, so **Count Real Frames Only** counts every output frame there. Gamescope WSI and kept Desktop Steam overlay chains keep both gates off and need a loader that enables implicit layers from the list. A 32-bit-only MangoHud installation, Flatpak games, and launches without an active Renderer keep implicit activation. MAKO Decky Remote Play launches use the setting saved in the generated `mako-run`. Shaders (vkBasalt) stay below MAKO so effects apply to every output frame.
+Both launchers detect a cap at startup using these inputs:
+
+1. A set `MANGOHUD_CONFIG`, including an empty string, bypasses the config file unless it enables `read_cfg`. With `read_cfg` enabled, the last inline assignment wins over the file. For example, `read_cfg;fps_limit=0` clears the file cap.
+2. When a file applies, an explicit `MANGOHUD_CONFIGFILE` selects it, including MAKO's shared layout. Otherwise MAKO checks `/etc/MangoHud.conf` first and `$XDG_CONFIG_HOME/MangoHud/MangoHud.conf` second, using the first readable regular file. The default user path is `~/.config/MangoHud/MangoHud.conf`.
+3. `MANGOHUD_FPS_LIMIT` can still supply the cap if the selected list is empty or contains only one zero. Clear that variable too if you want to disable a cap set by the environment.
+
+[MangoHud option parser](https://github.com/flightlessmango/MangoHud/blob/33c2c7dd/src/overlay_params.cpp) · [MangoHud configuration-file selection](https://github.com/flightlessmango/MangoHud/blob/33c2c7dd/src/config.cpp)
+
+For a cap supplied by a MangoHud preset, a per-executable file or the game command after MAKO runs, enable **Count Real Frames Only** explicitly. The Qt UI adds `MAKO_MANGOHUD_REAL_FRAMES=1` to the copied launch option. With present diagnostics enabled, the `launch-environment` record reports the requested `mangohud_position` (`off`, `implicit`, `below-renderer` or `above-renderer`) and the detected `mangohud_fps_limit`.
+
+Whenever the Renderer is active and a 64-bit MangoHud manifest is available, both launchers list MangoHud and MAKO explicitly in `VK_INSTANCE_LAYERS`, including the guarded 32-bit identity when installed. When MangoHud is the list's only reason, they also keep `ENABLE_MAKO=1` and `MANGOHUD=1` and put MangoHud's guarded directory on the matching side of MAKO's in `VK_IMPLICIT_LAYER_PATH`. Older Vulkan loaders, such as 1.3.239 in Steam's older runtimes or a game's bundled copy, never enable an implicit layer from the list alone; 1.4.309 and newer do. With the gates set, the Steam Linux Runtime's loader orders these layers by discovery instead of by the list, which the directory order matches.
+
+A loader that ignores `VK_IMPLICIT_LAYER_PATH`, as 1.3.239 does, keeps MangoHud below MAKO. **Count Real Frames Only** cannot change that order, and `fps_limit` caps the output. Gamescope WSI and Desktop Steam overlay chains keep both gates off and need a loader that enables implicit layers from the list. A 32-bit-only MangoHud installation uses implicit order. MAKO skips host MangoHud for Flatpak and leaves layer ordering alone when the Renderer is inactive. MAKO Decky Remote Play uses the setting saved in the generated `mako-run`. Shaders (vkBasalt) stay below MAKO so effects apply to every output frame.
 
 ## Support boundaries
 

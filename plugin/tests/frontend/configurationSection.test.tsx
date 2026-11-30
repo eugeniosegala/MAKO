@@ -292,6 +292,7 @@ import {
   MAILBOX_PRESENTATION_COMPATIBILITY,
   SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY,
   VKBASALT_SHARPENING_DLS,
+  ZINK_GAMESCOPE_COMPOSITION,
   getDefaults,
 } from "../../src/config/configSchema";
 
@@ -1636,6 +1637,36 @@ describe("Configuration controls", () => {
     );
   });
 
+  test("offers Gamescope composition only while Zink is enabled", () => {
+    const onConfigChange = vi.fn(async () => undefined);
+    const section = (enableZink: boolean) => (
+      <ConfigurationSection
+        groups={["compatibility"]}
+        config={{ ...getDefaults(), enable_zink: enableZink }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />
+    );
+    const { container, rerender } = render(section(false));
+    fireEvent.click(
+      container.querySelector<HTMLButtonElement>(
+        ".MAKO_WorkaroundsCollapseButton_Container button",
+      )!,
+    );
+    expect(screen.queryByText("Gamescope Composition (Restart)")).toBeNull();
+
+    rerender(section(true));
+    const toggle = screen
+      .getByText("Gamescope Composition (Restart)")
+      .closest("button")!;
+    expect(toggle.dataset.checked).toBe("true");
+    fireEvent.click(toggle);
+    expect(onConfigChange).toHaveBeenCalledWith(
+      ZINK_GAMESCOPE_COMPOSITION,
+      false,
+    );
+  });
+
   test("enables global cadence recovery atomically from Compatibility", () => {
     const onConfigUpdate = vi.fn(async () => undefined);
     const { container } = render(
@@ -1881,5 +1912,116 @@ describe("Configuration controls", () => {
       "frame_generation_refresh_threshold",
       131,
     );
+  });
+
+  test("offers the MAKO Overlay off by default and reveals its position, size and opacity only when on", () => {
+    const onConfigChange = vi.fn(async () => undefined);
+    const { rerender } = render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={getDefaults()}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+
+    const toggle = screen.getByText("MAKO Overlay");
+    expect(toggle.getAttribute("data-checked")).toBe("false");
+    expect(screen.queryByText("Overlay Style")).toBeNull();
+    expect(screen.queryByText("Overlay Position")).toBeNull();
+    expect(screen.queryByText("Overlay Size")).toBeNull();
+    expect(screen.queryByText("Overlay Opacity (100%)")).toBeNull();
+    fireEvent.click(toggle);
+    expect(onConfigChange).toHaveBeenCalledWith("overlay", true);
+
+    rerender(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), overlay: true }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    const style = screen.getByText("Overlay Style").parentElement!.querySelector("button")!;
+    expect(style.textContent).toBe("rectangle");
+    expect(JSON.parse(style.getAttribute("data-options")!)).toEqual(["rectangle", "bar", "fps-only"]);
+    fireEvent.click(style);
+    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_style", "bar");
+
+    const position = screen.getByText("Overlay Position").parentElement;
+    const selector = position?.querySelector("button");
+    expect(selector?.textContent).toBe("top-left");
+    expect(JSON.parse(selector?.getAttribute("data-options") ?? "[]")).toEqual([
+      "top-left",
+      "top-center",
+      "top-right",
+      "center",
+      "bottom-left",
+      "bottom-center",
+      "bottom-right",
+    ]);
+    fireEvent.click(selector!);
+    expect(onConfigChange).toHaveBeenLastCalledWith(
+      "overlay_position",
+      "top-center",
+    );
+
+    const size = screen.getByText("Overlay Size").parentElement;
+    const sizeSelector = size?.querySelector("button");
+    expect(sizeSelector?.textContent).toBe("medium");
+    expect(
+      JSON.parse(sizeSelector?.getAttribute("data-options") ?? "[]"),
+    ).toEqual(["small", "medium", "large"]);
+    fireEvent.click(sizeSelector!);
+    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_size", "large");
+
+    const opacity = screen.getByText("Overlay Opacity (100%)");
+    expect(opacity.getAttribute("data-minimum")).toBe("10");
+    expect(opacity.getAttribute("data-maximum")).toBe("100");
+    expect(opacity.getAttribute("data-step")).toBe("5");
+    expect(
+      screen.getByText("Adjusts the opacity of the background, text and frame graph together."),
+    ).toBeTruthy();
+    fireEvent.click(opacity);
+    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_opacity", 101);
+
+    rerender(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{
+          ...getDefaults(),
+          overlay: true,
+          overlay_style: "bar",
+          overlay_position: "center",
+          overlay_bar_position: "bottom",
+        }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    const edge = screen.getByText("Overlay Position").parentElement!.querySelector("button")!;
+    expect(JSON.parse(edge.getAttribute("data-options")!)).toEqual(["top", "bottom"]);
+    expect(edge.textContent).toBe("bottom");
+    fireEvent.click(edge);
+    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_bar_position", "top");
+
+    fireEvent.click(style);
+    expect(onConfigChange).toHaveBeenLastCalledWith("overlay_style", "fps-only");
+    rerender(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), overlay: true, overlay_style: "fps-only", overlay_position: "top-right", overlay_opacity: 45 }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    const counterPosition = screen.getByText("Overlay Position").parentElement!.querySelector("button")!;
+    expect(counterPosition.textContent).toBe("top-right");
+    expect(JSON.parse(counterPosition.getAttribute("data-options")!)).toHaveLength(7);
+    expect(screen.getByText("Overlay Opacity (45%)")).toBeTruthy();
   });
 });

@@ -84,6 +84,40 @@ export const SCALING_METHOD_VALUES = [
   SCALING_METHOD_LS1_PERFORMANCE,
 ] as const;
 export type ScalingMethod = (typeof SCALING_METHOD_VALUES)[number];
+export const OVERLAY_STYLE_RECTANGLE = "rectangle" as const;
+export const OVERLAY_STYLE_BAR = "bar" as const;
+export const OVERLAY_STYLE_FPS_ONLY = "fps-only" as const;
+export const OVERLAY_BAR_POSITION_TOP = "top" as const;
+export const OVERLAY_BAR_POSITION_BOTTOM = "bottom" as const;
+export const OVERLAY_POSITION_TOP_LEFT = "top-left" as const;
+export const OVERLAY_POSITION_TOP_CENTER = "top-center" as const;
+export const OVERLAY_POSITION_TOP_RIGHT = "top-right" as const;
+export const OVERLAY_POSITION_CENTER = "center" as const;
+export const OVERLAY_POSITION_BOTTOM_LEFT = "bottom-left" as const;
+export const OVERLAY_POSITION_BOTTOM_CENTER = "bottom-center" as const;
+export const OVERLAY_POSITION_BOTTOM_RIGHT = "bottom-right" as const;
+export const OVERLAY_POSITION_VALUES = [
+  OVERLAY_POSITION_TOP_LEFT,
+  OVERLAY_POSITION_TOP_CENTER,
+  OVERLAY_POSITION_TOP_RIGHT,
+  OVERLAY_POSITION_CENTER,
+  OVERLAY_POSITION_BOTTOM_LEFT,
+  OVERLAY_POSITION_BOTTOM_CENTER,
+  OVERLAY_POSITION_BOTTOM_RIGHT,
+] as const;
+export type OverlayPosition = (typeof OVERLAY_POSITION_VALUES)[number];
+export const OVERLAY_SIZE_SMALL = "small" as const;
+export const OVERLAY_SIZE_MEDIUM = "medium" as const;
+export const OVERLAY_SIZE_LARGE = "large" as const;
+export const OVERLAY_SIZE_VALUES = [
+  OVERLAY_SIZE_SMALL,
+  OVERLAY_SIZE_MEDIUM,
+  OVERLAY_SIZE_LARGE,
+] as const;
+export type OverlaySize = (typeof OVERLAY_SIZE_VALUES)[number];
+export const OVERLAY_OPACITY_MIN = 10 as const;
+export const OVERLAY_OPACITY_MAX = 100 as const;
+export const OVERLAY_OPACITY_STEP = 5 as const;
 export const SCALING_SHARPNESS_MIN = 0.0 as const;
 export const SCALING_SHARPNESS_MAX = 1.0 as const;
 export const ULTRA_PERFORMANCE_FLOW_SCALE = 0.7 as const;
@@ -177,6 +211,12 @@ export const ULTRA_PERFORMANCE = "ultra_performance" as const;
 export const FLOW_SCALE = "flow_scale" as const;
 export const PERFORMANCE_MODE = "performance_mode" as const;
 export const PACING = "pacing" as const;
+export const OVERLAY = "overlay" as const;
+export const OVERLAY_STYLE = "overlay_style" as const;
+export const OVERLAY_BAR_POSITION = "overlay_bar_position" as const;
+export const OVERLAY_POSITION = "overlay_position" as const;
+export const OVERLAY_SIZE = "overlay_size" as const;
+export const OVERLAY_OPACITY = "overlay_opacity" as const;
 export const ACTIVE_IN = "active_in" as const;
 export const GPU = "gpu" as const;
 export const DISABLE_MAKO = "disable_mako" as const;
@@ -196,7 +236,9 @@ export const VKBASALT_MANAGE_CUSTOM_SHADERS = "vkbasalt_manage_custom_shaders" a
 export const DISABLE_STEAMDECK_MODE = "disable_steamdeck_mode" as const;
 export const DISABLE_STEAM_OVERLAY = "disable_steam_overlay" as const;
 export const ENABLE_ZINK = "enable_zink" as const;
+export const ZINK_GAMESCOPE_COMPOSITION = "zink_gamescope_composition" as const;
 export const FORCE_ALSA_AUDIO = "force_alsa_audio" as const;
+export const ANTI_LAG = "anti_lag" as const;
 
 // Configuration field definition
 export interface ConfigField {
@@ -382,6 +424,42 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     default: "none",
     description: "frame pacing mode (currently only 'none' supported)"
   },
+  overlay: {
+    name: "overlay",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: false,
+    description: "live MAKO Overlay with frame rates, frame times, model, scaling, shader and GPU details"
+  },
+  overlay_style: {
+    name: "overlay_style",
+    fieldType: ConfigFieldType.STRING,
+    default: "rectangle",
+    description: "live MAKO Overlay style (rectangle, bar or fps-only)"
+  },
+  overlay_bar_position: {
+    name: "overlay_bar_position",
+    fieldType: ConfigFieldType.STRING,
+    default: "top",
+    description: "screen edge for the horizontal MAKO Overlay bar (top or bottom)"
+  },
+  overlay_position: {
+    name: "overlay_position",
+    fieldType: ConfigFieldType.STRING,
+    default: "top-left",
+    description: "position of the rectangular MAKO Overlay (top-left, top-center, top-right, center, bottom-left, bottom-center or bottom-right)"
+  },
+  overlay_size: {
+    name: "overlay_size",
+    fieldType: ConfigFieldType.STRING,
+    default: "medium",
+    description: "live MAKO Overlay size: small, medium or large"
+  },
+  overlay_opacity: {
+    name: "overlay_opacity",
+    fieldType: ConfigFieldType.INTEGER,
+    default: 100,
+    description: "live opacity of the entire MAKO Overlay in percent, 10 to 100"
+  },
   active_in: {
     name: "active_in",
     fieldType: ConfigFieldType.STRING,
@@ -496,11 +574,23 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     default: false,
     description: "Enable Zink (Vulkan-based OpenGL implementation) for OpenGL games"
   },
+  zink_gamescope_composition: {
+    name: "zink_gamescope_composition",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: true,
+    description: "with Zink, ask Gamescope to composite the game instead of scanning it out directly; restart required"
+  },
   force_alsa_audio: {
     name: "force_alsa_audio",
     fieldType: ConfigFieldType.BOOLEAN,
     default: false,
     description: "may improve compatibility with modes such as Zink and reduce audio stuttering or sudden loud sounds; restart required"
+  },
+  anti_lag: {
+    name: "anti_lag",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: false,
+    description: "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead and starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart"
   },
 };
 
@@ -535,6 +625,12 @@ export interface ConfigurationData {
   flow_scale: number;
   performance_mode: boolean;
   pacing: string;
+  overlay: boolean;
+  overlay_style: string;
+  overlay_bar_position: string;
+  overlay_position: string;
+  overlay_size: string;
+  overlay_opacity: number;
   active_in: string;
   gpu: string;
   disable_mako: boolean;
@@ -554,7 +650,9 @@ export interface ConfigurationData {
   disable_steamdeck_mode: boolean;
   disable_steam_overlay: boolean;
   enable_zink: boolean;
+  zink_gamescope_composition: boolean;
   force_alsa_audio: boolean;
+  anti_lag: boolean;
 }
 
 // Validated partial profile update sent through Decky's RPC boundary
@@ -596,6 +694,12 @@ export function getDefaults(): ConfigurationData {
     flow_scale: 0.8,
     performance_mode: false,
     pacing: "none",
+    overlay: false,
+    overlay_style: "rectangle",
+    overlay_bar_position: "top",
+    overlay_position: "top-left",
+    overlay_size: "medium",
+    overlay_opacity: 100,
     active_in: "",
     gpu: "",
     disable_mako: false,
@@ -615,7 +719,9 @@ export function getDefaults(): ConfigurationData {
     disable_steamdeck_mode: false,
     disable_steam_overlay: true,
     enable_zink: false,
+    zink_gamescope_composition: true,
     force_alsa_audio: false,
+    anti_lag: false,
   };
 }
 
@@ -650,6 +756,12 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     flow_scale: ConfigFieldType.FLOAT,
     performance_mode: ConfigFieldType.BOOLEAN,
     pacing: ConfigFieldType.STRING,
+    overlay: ConfigFieldType.BOOLEAN,
+    overlay_style: ConfigFieldType.STRING,
+    overlay_bar_position: ConfigFieldType.STRING,
+    overlay_position: ConfigFieldType.STRING,
+    overlay_size: ConfigFieldType.STRING,
+    overlay_opacity: ConfigFieldType.INTEGER,
     active_in: ConfigFieldType.STRING,
     gpu: ConfigFieldType.STRING,
     disable_mako: ConfigFieldType.BOOLEAN,
@@ -669,6 +781,8 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     disable_steamdeck_mode: ConfigFieldType.BOOLEAN,
     disable_steam_overlay: ConfigFieldType.BOOLEAN,
     enable_zink: ConfigFieldType.BOOLEAN,
+    zink_gamescope_composition: ConfigFieldType.BOOLEAN,
     force_alsa_audio: ConfigFieldType.BOOLEAN,
+    anti_lag: ConfigFieldType.BOOLEAN,
   };
 }

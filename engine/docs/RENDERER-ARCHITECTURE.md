@@ -1,6 +1,6 @@
 # MAKO Renderer code map
 
-This map identifies code owners and call boundaries. The behavior contracts remain in [Adaptive validation](ADAPTIVE-VALIDATION.md), [Runtime transitions](RUNTIME-TRANSITIONS.md), [Spatial scaling](SCALING.md), [WSI isolation](WSI-ISOLATION.md), and [Memory management](MEMORY-MANAGEMENT.md).
+This map identifies code owners and call boundaries. The behavior contracts remain in [Adaptive validation](ADAPTIVE-VALIDATION.md), [Runtime transitions](RUNTIME-TRANSITIONS.md), [Spatial scaling](SCALING.md), [WSI isolation](WSI-ISOLATION.md), and [Memory management](MEMORY-MANAGEMENT.md). For where the Renderer sits among Linux, Gamescope, Proton, and Vulkan, see the [graphics stack overview](GRAPHICS-STACK.md).
 
 ## Ownership from launch to present
 
@@ -16,6 +16,7 @@ This map identifies code owners and call boundaries. The behavior contracts rema
 | Model execution | `mako-backend/` | Owns LSFG and LS1 resources and compute work behind the Renderer context; `context.hpp` defines the common context interface, and `mako_fg.cpp` is the client for the separate [MAKO FG](MAKO-FG.md) program. |
 | Qt model availability | `mako-ui/src/model_inspection.cpp` with `Backend` | Runs the canonical CLI inspector asynchronously; keeps per-family results separate, rejects stale responses, and uses the normal profile writer for confirmed unavailable choices. |
 | Shader effects | The optional vkBasalt layer selected by `mako-launch` and MAKO Decky wrappers | Runs as a separate Vulkan layer; Renderer scaling and Frame Generation do not own its effect chain. |
+| MAKO Overlay | `mako-render/src/performance_overlay.*`, `overlay_font.hpp`, and `nvidia_telemetry.*`, with snapshots and lifecycle in `swapchain/status.cpp` and `swapchain/present.cpp` | The Frame Generation layer owns the [overlay worker and copy](#mako-overlay). |
 | Native Steam Remote Play | `scripts/mako_remote_play/`, `scripts/mako-remote-play`, and `mako-ui/src/remote_play.cpp` | One Python owner handles Steam file safety. Qt invokes the packaged command asynchronously; Decky bundles byte-identical bindings. Existing launchers and Renderer configuration owners retain feature and live-update policy. |
 
 ## Presentation files
@@ -33,6 +34,24 @@ This map identifies code owners and call boundaries. The behavior contracts rema
 | `mako-render/src/swapchain/present/internal.hpp` | Shares only presentation-local diagnostics, timing, and image-barrier helpers. It owns no mutable state or policy. |
 
 Keep new policy decisions in their existing policy or scheduler owner, and let `Swapchain::present()` consume the result. Keep live resource replacement in `swapchain/resources.cpp`, profile transitions in `swapchain/profile.cpp`, and runtime status in `swapchain/status.cpp`. A change that crosses those boundaries needs its corresponding contract test and the validation described in [Testing MAKO](../../TESTING.md).
+
+## MAKO Overlay
+
+`PerformanceOverlay` starts a worker on the first eligible present. It rasterizes and encodes the panel about ten times per second. The present thread records frames, uploads a new panel to an idle staging buffer when available, and copies it before the lower present in `queuePresentWithRetirementFence`. `liveStatusFacts()` supplies the same snapshot facts to the panel and Decky Live Status. `recordSkippedGeneratedFrames()` feeds the panel and Fixed diagnostics. See [memory management](MEMORY-MANAGEMENT.md) and [runtime transitions](RUNTIME-TRANSITIONS.md#transition-matrix) for copy-object lifetimes and the transfer-usage requirement.
+
+The worker draws text and graph bars onto the panel at full opacity, including glyph antialiasing. The panel carries one opacity percentage for its background, text and graph. The worker builds the blend pipeline before publishing the first translucent panel and keeps it until the context ends.
+
+The present thread copies the swapchain pixels under the panel into a storage image and uploads the panel when it changes. It passes the opacity to each blend dispatch as a four-byte push constant. `shaders/overlay_blend.comp` composites in the output encoding, including PQ for HDR10, then the present thread copies the result back. `scripts/generate-overlay-blend-spirv.py` owns the embedded SPIR-V and shares generation and check code with the spatial-scaling generator in `scripts/embedded_spirv.py`.
+
+Blending needs transfer reads from the swapchain format, compute support on the present queue’s family, and storage plus transfer support for the panel and backdrop format. The 8-bit and packed 10-bit paths use `R32_UINT`. The RGBA16F path uses `R16G16B16A16_SFLOAT`. If a requirement fails or blending becomes unavailable, MAKO logs `MAKO Overlay draws an opaque panel` and the present thread copies the panel at full opacity. [Allocation lifetimes](MEMORY-MANAGEMENT.md#resource-owners)
+
+The FPS-only counter rounds the rate from the same one-second output-frame history as the detailed styles. Its worker skips system telemetry, shader and profile metadata, and the frame-time graph. The number sits in a padded panel with room for at least three digits and shares the rectangle's position and blend pipeline.
+
+The horizontal bar uses one text row with a frame-time graph beside FPS. The worker samples the graph once per interior pixel and caps its width at 14 glyph advances or one eighth of the available row. It fits whole readings by priority, using shorter policy and shader labels below 56 text cells and restoring full labels when they fit. The worker places the selected readings in rectangle order, keeping one glyph cell between related fields and at least two between groups. It distributes spare width between groups. Text at either end has an inset of three glyph cells or 2% of the width, whichever is larger, capped at one sixteenth of the width for small windows. It reduces the font size when the output is too narrow for FPS and the graph or too short for one row. Each published raster carries its style, so live position edits use the matching rectangle position or bar edge while a redraw is pending. The bar spans the full swapchain width, flush with the first or last row of pixels.
+
+The worker uses the device-specific sysfs reader on AMD. On NVIDIA it loads the driver's NVML library once and matches the GPU by the Vulkan device's PCI address. Each telemetry source fails independently. A failed redraw preserves the last panel, a failed copy omits the panel for that frame, and other overlay errors can stop the panel while the game continues. Disabling the overlay stops telemetry and copies.
+
+`scripts/generate-overlay-font.py` owns the embedded font. Large starts at 14 px on an 800-line output and moves through 19, 24 and 32 px faces as height increases. Medium and Small choose the face nearest 75% and 50% of Large, respectively. Corner rectangles touch both selected edges. Top Center and Bottom Center touch the selected edge and centre the rectangle horizontally. Center centres it on both axes. Placement clips each dimension to the swapchain extent before computing its offset. The compositor can scale or letterbox the resulting game image on the display. [MAKO Overlay readings](CONFIGURATION-REFERENCE.md#mako-overlay)
 
 ## Deliberate large-file boundaries
 

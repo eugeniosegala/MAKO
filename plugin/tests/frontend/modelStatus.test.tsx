@@ -28,6 +28,7 @@ afterEach(() => {
 const config = () => ({
   ...getDefaults(),
   frame_generation_model: "lossless-scaling",
+  frame_generation_provisioned: false,
   scaling_enabled: true,
   frame_generation_enabled: false,
   scaling_method: "ls1",
@@ -82,10 +83,34 @@ test("late replies cannot attach a previous profile's result to the selected mod
   expect(result.current.ls1?.compatible).toBe(true);
 });
 
+test("switching power modes starts a scoped check even with identical model settings", async () => {
+  let resolveOld!: (result: { compatible: boolean }) => void;
+  checkScalingModel.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveOld = resolve;
+    }),
+  );
+  const saved = config();
+  const { result, rerender } = renderHook(
+    (mode) => useModelStatus(saved, true, ["game", mode]),
+    { initialProps: "handheld" },
+  );
+  await settle();
+  rerender("docked");
+  expect(result.current.ls1).toBeNull();
+  await settle();
+  expect(result.current.ls1?.compatible).toBe(true);
+  await act(async () => resolveOld({ compatible: false }));
+  expect(result.current.ls1?.compatible).toBe(true);
+});
+
 test("debounces sharpness changes and skips probes for Ultra Performance's MAKO Scaler", async () => {
-  const { result, rerender } = renderHook((saved) => useModelStatus(saved, true), {
-    initialProps: config(),
-  });
+  const { result, rerender } = renderHook(
+    (saved) => useModelStatus(saved, true),
+    {
+      initialProps: config(),
+    },
+  );
   rerender({ ...config(), scaling_sharpness: 0.25 });
   rerender({ ...config(), scaling_sharpness: 0.75 });
   await settle();
@@ -156,7 +181,11 @@ test("checks enabled families sequentially and keeps their failures independent"
   const { result, rerender } = renderHook(
     (saved) => useModelStatus(saved, true),
     {
-      initialProps: { ...config(), frame_generation_enabled: true },
+      initialProps: {
+        ...config(),
+        frame_generation_provisioned: true,
+        frame_generation_enabled: true,
+      },
     },
   );
   await settle();
@@ -166,7 +195,12 @@ test("checks enabled families sequentially and keeps their failures independent"
   expect(checkFrameGenerationModel.mock.invocationCallOrder[0]).toBeLessThan(
     checkScalingModel.mock.invocationCallOrder[0],
   );
-  rerender({ ...config(), frame_generation_enabled: true, allow_fp16: false });
+  rerender({
+    ...config(),
+    frame_generation_provisioned: true,
+    frame_generation_enabled: true,
+    allow_fp16: false,
+  });
   expect(result.current.lsfg).toBeNull();
   await settle();
   expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(
@@ -175,6 +209,7 @@ test("checks enabled families sequentially and keeps their failures independent"
   );
   rerender({
     ...config(),
+    frame_generation_provisioned: true,
     frame_generation_enabled: true,
     allow_fp16: false,
     ultra_performance: true,
@@ -184,8 +219,14 @@ test("checks enabled families sequentially and keeps their failures independent"
     config().dll,
     false,
   );
-  rerender({ ...config(), frame_generation_enabled: false });
-  expect(result.current.lsfg).toBeNull();
+  rerender({
+    ...config(),
+    frame_generation_provisioned: true,
+    frame_generation_enabled: false,
+    allow_fp16: false,
+    ultra_performance: true,
+  });
+  expect(result.current.lsfg?.compatible).toBe(false);
   rerender({
     ...config(),
     frame_generation_provisioned: false,
@@ -203,6 +244,7 @@ test("a disabled Renderer and disabled features never probe or retain warnings",
       initialProps: {
         ...config(),
         disable_mako: true,
+        frame_generation_provisioned: true,
         frame_generation_enabled: true,
       },
     },

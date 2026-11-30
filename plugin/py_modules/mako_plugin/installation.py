@@ -37,7 +37,7 @@ from .constants import (
     VKBASALT_LAYER_NAME_64, VKBASALT_MANIFEST_FILENAME_64,
     VKBASALT_LAYER_NAME_32, VKBASALT_MANIFEST_FILENAME_32,
     VKBASALT_LIB_FILENAME,
-    MAKO_FG_DIRECTORY,
+    MAKO_FG_DIRECTORY, MAKO_FG_DOC_DIR, MAKO_FG_DOCUMENTS,
     MAKO_FG_FILES,
     MAKO_FG_HOST_FILENAME,
     VKBASALT_SHADER_DIR, VKBASALT_SHADER_ASSET_FILENAMES,
@@ -767,6 +767,11 @@ class InstallationService(BaseService):
                                   f"lib/{MAKO_FG_DIRECTORY}/{name}":
                                       self.lib_file.parent / MAKO_FG_DIRECTORY / name
                                   for name in MAKO_FG_FILES
+                              },
+                              **{
+                                  f"{MAKO_FG_DOC_DIR}/{name}":
+                                      self.local_lib_dir.parent / MAKO_FG_DOC_DIR / name
+                                  for name in MAKO_FG_DOCUMENTS
                               },
                               f"bin/{CLI_FILENAME}": self.cli_file,
                               f"bin/{SHADER_TOOL_FILENAME}": self.cli_file.with_name(SHADER_TOOL_FILENAME),

@@ -9,6 +9,8 @@ set(CLI_SOURCES
     "src/tools/benchmark.cpp"
     "src/tools/debug.cpp"
     "src/tools/inspect_dll.cpp"
+    "src/tools/launch_profile.cpp"
+    "src/tools/prepare_mako_fg.cpp"
     "src/tools/quality.cpp"
     "src/tools/validate.cpp"
     "src/main.cpp")
@@ -25,10 +27,19 @@ target_compile_options(mako-cli PRIVATE
     -Wno-unknown-warning-option
     -Wno-unsafe-buffer-usage) # CLI parsing
 
+# prepare-mako-fg records the Renderer that prepared the shared MAKO FG shader cache.
+target_compile_definitions(mako-cli PRIVATE
+    MAKO_BUILD_VERSION="${MAKO_VERSION}"
+    MAKO_BUILD_FINGERPRINT="${MAKO_BUILD_FINGERPRINT}")
+
 if(BUILD_TESTING)
     add_executable(mako-quality-inputs-tests "tests/quality_inputs_tests.cpp")
     target_include_directories(mako-quality-inputs-tests PRIVATE src "../mako-common/include")
     add_test(NAME cli-quality-inputs-contract COMMAND mako-quality-inputs-tests)
+    add_executable(mako-prepare-record-tests "tests/prepare_record_tests.cpp")
+    target_include_directories(mako-prepare-record-tests PRIVATE src)
+    target_compile_options(mako-prepare-record-tests PRIVATE -UNDEBUG)
+    add_test(NAME cli-prepare-mako-fg-record COMMAND mako-prepare-record-tests)
     add_executable(mako-profile-statistics-tests "tests/profile_statistics_tests.cpp")
     target_include_directories(mako-profile-statistics-tests PRIVATE src)
     target_link_libraries(mako-profile-statistics-tests PRIVATE mako-common)
@@ -63,6 +74,11 @@ if(BUILD_TESTING)
     target_link_libraries(mako-cli-precision-probe PRIVATE mako-cli-support)
     target_include_directories(mako-cli-precision-probe PRIVATE
         "../mako-backend/include")
+    add_test(NAME cli-launch-profile-contract
+        COMMAND bash
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test-launch-profile-cli.sh"
+            "$<TARGET_FILE:mako-cli>")
+
     add_test(NAME cli-precision-contract
         COMMAND bash
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test-precision-cli.sh"

@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 using namespace mako::layer;
 
@@ -67,7 +68,8 @@ namespace {
             const uint32_t targetFps, const size_t testedLimit,
             const AdaptiveLoadOutcome lower,
             const AdaptiveLoadOutcome higher,
-            const bool targetDeliveryQualified) {
+            const bool targetDeliveryQualified,
+            const bool firstRungNearTie) {
         const double outputGain = higher.outputFps - lower.outputFps;
         const double targetFloor = static_cast<double>(targetFps) *
             adaptiveTargetSatisfiedRatio;
@@ -85,9 +87,20 @@ namespace {
         const double roundingTolerance =
             std::numeric_limits<double>::epsilon() * comparisonScale * 8.0;
         constexpr double minimumNetOutputGainRatio = 0.02;
+        // The first generated rung that delivers the target is accepted on a
+        // near tie: Death Stranding fell from 97 to 74 real FPS while output
+        // rose to 120, and a 0.45 FPS deficit left it native for 26 seconds.
+        // Only Fractional Automatic presents native output in its place;
+        // Steady, explicit priorities and Fixed keep the exact comparison.
+        const bool firstRungReachesTarget = firstRungNearTie &&
+            testedLimit == 1 &&
+            targetDeliveryQualified && lower.outputFps < targetFloor &&
+            higher.outputFps >= targetFloor;
         const double margin = testedLimit > 1
             ? static_cast<double>(targetFps) * minimumNetOutputGainRatio
-            : 0.0;
+            : firstRungReachesTarget
+                ? -static_cast<double>(targetFps) * minimumNetOutputGainRatio
+                : 0.0;
         return outputGain + roundingTolerance >= realFrameCost +
             margin;
     }
@@ -105,6 +118,33 @@ namespace {
         1.02;
     constexpr double adaptiveNativeCadenceMinimumRiseRatio = 1.25;
     constexpr size_t adaptiveNativeCadenceConfirmationFrames = 3;
+    // A game that runs frames ahead of its presenting thread (DXVK's default
+    // maximum frame latency is three) has those frames queued when a held
+    // probe removes generated work, so they reach MAKO at refresh rate.
+    // A held-source probe therefore also confirms frames rendered after it.
+    constexpr size_t adaptiveFractionalHeldConfirmationFrames = 8;
+    // DXVK and VKD3D-Proton let a game run three frames ahead by default. A
+    // display-paced source that far ahead still waits on outputs MAKO queued
+    // before a held probe for its next two intervals; without a known queued
+    // deadline those intervals are drain, not the source's native rate.
+    constexpr size_t adaptiveFractionalHeldUnmeasuredDrainFrames = 2;
+    // Queued outputs pace a draining interval at the held rate, not slower.
+    constexpr double adaptiveFractionalHeldDrainMinimumBaseRatio = 0.9;
+    // An in-game limiter that fell behind while held catches up at the
+    // display rate once a display-paced probe releases it. When most
+    // confirmations sit on one refresh period, keep confirming for a second,
+    // longer than such a catch-up: a capped source then drops below the
+    // threshold, while one that can fill the display stays on the refresh.
+    constexpr double adaptiveFractionalHeldPinnedConfirmationSeconds = 1.0;
+    // A free window this far from the last rejected probe's held rate is a
+    // different scene, which may now pass the probe. Smooth Cadence's 2x
+    // convergence band reaches 14% above the held rate, so a game sitting at
+    // its own cap inside that band keeps the back-off.
+    constexpr double adaptiveFractionalHeldProbeSceneChangeRatio = 0.15;
+    // Five jittered native intervals can read a source at the near-target
+    // band edge a few percent low. Qualifying only starts the near-target
+    // hold, which then measures native output over its own window.
+    constexpr double adaptiveFractionalHeldNearTargetQualificationRatio = 0.93;
     // A source able to run 25% faster spends at least a fifth of each
     // interval waiting inside MAKO while generated FIFO work holds it. A
     // self-capped source spends almost none (about 2% in MAKO Gym's capped
@@ -133,6 +173,12 @@ namespace {
     // drop, while evenly oscillating measurements cannot accumulate enough
     // one-sided evidence to chatter the policy.
     constexpr int adaptiveNearTargetOppositeEvidenceDecay = 2;
+    // Leaving native output waits while real frames rebuild presentation's
+    // readiness lead, so generated output resumes without a held image.
+    // That takes 16 real frames; the bound keeps a stalled rebuild from
+    // delaying generation, which then takes its full lead at once.
+    constexpr auto adaptiveNearTargetNativeExitLeadHold =
+        std::chrono::milliseconds(500);
     constexpr auto adaptiveNearTargetMaximumEvidenceSample =
         std::chrono::milliseconds(100);
     // Fractional Adaptive promises to approach the requested output target.
@@ -156,6 +202,10 @@ namespace {
     constexpr auto adaptiveRampMaximumRetryDelay = std::chrono::seconds(60);
     constexpr auto adaptiveRecoveryHigherProbeDelay = std::chrono::seconds(5);
     constexpr auto adaptiveStableCadenceEvaluationDuration = std::chrono::seconds(1);
+    // A source exactly on a rung's target share sits on Smooth Cadence's 98%
+    // floor, where one late frame moves the smoothed rate below it. Smooth
+    // Cadence's release, its candidate and the lower-load trial's hold all
+    // act on such an excursion only after it lasts this long.
     constexpr auto adaptiveStableCadenceExitGraceDuration = std::chrono::milliseconds(500);
     constexpr auto adaptiveStableCadenceRetryDelay = std::chrono::seconds(15);
     constexpr auto adaptiveStableCadenceConvergenceRetryDelay =
@@ -164,6 +214,12 @@ namespace {
     constexpr auto adaptiveStableCadenceCandidateDuration = std::chrono::seconds(2);
     constexpr double adaptiveStableCadenceMaximumCandidateSpreadRatio = 1.15;
     constexpr auto adaptiveEfficiencyProbeHoldDuration = std::chrono::seconds(5);
+    constexpr auto adaptiveEfficiencyProbeFinalSampleDuration =
+        std::chrono::milliseconds(500);
+    // A one-second rate decision leaves out one interval longer than twice
+    // the rung's expected interval: a single hitch, such as a shader compile,
+    // would otherwise reject a source that sits exactly on that rung's share.
+    constexpr double adaptiveMeasuredRateHitchRatio = 2.0;
     constexpr auto adaptiveEfficiencyProbeEvaluationDuration = std::chrono::milliseconds(250);
     constexpr auto adaptiveEfficiencyProbeSampleDuration = std::chrono::seconds(1);
     constexpr auto adaptiveEfficiencyProbeSettlingGraceDuration =
@@ -175,9 +231,99 @@ namespace {
     constexpr auto adaptiveEfficiencyProbeSevereDeficitRetryDelay =
         std::chrono::seconds(300);
     constexpr double adaptiveEfficiencyProbeMinimumTargetRatio = 0.98;
+    // A held probe whose recovered source slides back into the same Smooth
+    // Cadence lock within this time did not free a held game: a GPU-bound
+    // game loses real frames to the generated ones. Ryse: Son of Rome
+    // repeated probe, mix, slide and lock about 19 times in 11 minutes on
+    // 25 Nov. Each such re-lock delays the next held probe by 60, 120, then
+    // 300 seconds; a recovery that holds clears the count.
+    constexpr auto adaptiveFractionalHeldRelockWindow = std::chrono::seconds(45);
     constexpr double adaptiveEfficiencyProbeSettlingMinimumTargetRatio = 0.90;
     constexpr double adaptiveEfficiencyProbeSevereDeficitTargetRatio = 0.75;
     constexpr double adaptiveEfficiencyProbeSettlingMinimumBaseRiseRatio = 1.20;
+    // Ordinary frame-time variation at an exactly filled refresh leaves
+    // private output waits below about 10% of source time. A held source
+    // must also project, without those waits, enough real frames for the
+    // lower rung to meet target before a trial is worth its output dip.
+    constexpr auto adaptiveFifoHeldSourceWindowDuration = std::chrono::seconds(1);
+    constexpr double adaptiveFifoHeldSourceMinimumWaitShare = 0.10;
+    // Measured held windows already exclude transient demand, so a held
+    // source need not wait the ordinary five-second lower-load hold.
+    constexpr auto adaptiveFifoHeldSourceHoldDuration = std::chrono::seconds(2);
+    // A self-paced source can catch up during a trial and fall back after
+    // it. Only the first held trial at a rung in this period is expedited,
+    // so repeats are never more frequent than ordinary lower-load probes.
+    constexpr auto adaptiveFifoHeldSourceRepeatPeriod = std::chrono::seconds(60);
+    // Gamescope blocks each ordered output until its refresh. A source that
+    // MAKO's batches hold therefore repeats the previous batch's display
+    // time almost exactly, while a source at its own limit does not.
+    constexpr double adaptiveBatchLockedIntervalTolerance = 0.08;
+    constexpr double adaptiveBatchLockedMinimumShare = 0.90;
+    // A window qualifies on its mean interval only at a single batch size:
+    // its mean outputs per real frame must sit this close to an integer.
+    constexpr double adaptiveFractionalHeldAverageOutputTolerance = 0.05;
+    // A display-held game's interval is its batch plus the change in its own
+    // frame time, so the running difference spans about 2-3 deviations; a
+    // self-paced game at the same mean drifts like a random walk, typically
+    // 7-11 deviations over a one-second window and rarely below 3.7.
+    constexpr double adaptiveHeldPhaseMaximumDeviationRatio = 3.5;
+    // Interval evidence starts its probe first: a hold that shows only mean
+    // timing must last longer, which costs nothing for a hold of minutes.
+    constexpr auto adaptiveFractionalHeldAverageHoldDuration =
+        std::chrono::seconds(10);
+    // Held windows wait on MAKO's prior GPU work for well under 1% of the
+    // interval; a GPU-bound scene waits several percent and is not held.
+    constexpr double adaptiveBatchLockedMaximumRenderFenceShare = 0.05;
+    // A held game re-enters present as soon as MAKO returns: Black Mesa at
+    // 80 + 40 spent 12.24 ms of each 12.5 ms inside it. A game behind its
+    // own limiter waits outside. Unlike the batch lock, this holds when a
+    // Fractional cap's sleep overlaps the batches; that sleep is inside
+    // MAKO, and the lift never exceeds the cap.
+    constexpr double adaptiveFractionalHeldLiftMinimumLayerShare = 0.95;
+    // During a lift, an interval that outlasts its batch shows the game did
+    // not follow the shorter batches. Under a cap it must also have spent a
+    // tenth of the interval outside MAKO; without known refresh, that share
+    // alone shows it.
+    constexpr double adaptiveFractionalHeldLiftShortfallLayerShare = 0.90;
+    // Old rejections lapse after this long without any measured hold: no
+    // queue waits and at most half of each window's intervals locked. A
+    // jittery source at a refresh divisor stays near the lock threshold.
+    constexpr auto adaptiveFractionalHeldProbeFreeResetDuration =
+        std::chrono::seconds(5);
+    constexpr double adaptiveFractionalHeldProbeFreeMaximumLockedShare = 0.50;
+    // Each held mixed window raises the planned real rate by this share of
+    // the measured rate. Three intervals that outlast their batch within one
+    // step show the source cannot follow it; each such miss can cost one
+    // repeated refresh, so the next lift waits progressively longer.
+    constexpr double adaptiveFractionalHeldLiftStepRatio = 0.06;
+    constexpr size_t adaptiveFractionalHeldLiftShortfallLimit = 3;
+    constexpr double adaptiveFractionalHeldLiftSettledRatio = 0.97;
+    constexpr std::array adaptiveFractionalHeldLiftRetryDelays{
+        std::chrono::seconds(5), std::chrono::seconds(15),
+        std::chrono::seconds(30), std::chrono::seconds(60),
+    };
+    // A step that was not batch locked is judged on the rate the game
+    // reaches: its first frames can be ones it had already queued, and
+    // through the bridge's queue its intervals need not repeat batches.
+    // Black Mesa twice followed such a step to native 120 FPS seconds after
+    // the per-interval test had undone it.
+    constexpr size_t adaptiveFractionalHeldLiftBurstFrames = 4;
+    constexpr size_t adaptiveFractionalHeldLiftRateFrames = 8;
+    constexpr double adaptiveFractionalHeldLiftMinimumRiseRatio = 1.02;
+    // A mixed window whose source intervals mostly land on whole refresh
+    // periods is paced by display completion, as through VKD3D-Proton's
+    // frame-latency wait. Death Stranding's 70 + 50 alternated between
+    // 0.3 ms and 3.9 ms of requested-interval spread for minutes at a time,
+    // depending only on whether the budget's generated frames happened to
+    // fall in its long or its short intervals.
+    constexpr double adaptiveIntervalPlacementMinimumQuantizedShare = 0.80;
+    // Once placed by intervals, Death Stranding's windows fell to 58–79% on
+    // whole refresh periods and the placement flapped every one to three
+    // seconds, although it held the spread at 0.2–0.5 ms while it lasted.
+    // Placement continues until fewer than half land on refresh periods,
+    // MAKO holds the source or the plan stops mixing.
+    constexpr double adaptiveIntervalPlacementRetainedQuantizedShare = 0.50;
+
     constexpr double adaptiveRescueBaseCollapseRatio = 0.78;
     constexpr double adaptiveRescueOutputCollapseRatio = 0.80;
     constexpr double adaptiveRescueRecoveredBaseRatio = 0.90;
@@ -188,6 +334,31 @@ namespace {
     constexpr auto adaptiveDiscontinuityStableDuration = std::chrono::seconds(1);
     constexpr auto adaptiveDiscontinuityMaximumDuration = std::chrono::seconds(5);
     constexpr auto adaptiveFailedProbeCooldown = std::chrono::seconds(15);
+    // The first-rung trial judges one second after the step, but a game that
+    // is already GPU-bound can keep losing real frames as the plan adds
+    // outputs: Ryse: Son of Rome was accepted at 98 -> 86 real FPS on 25 Nov
+    // and settled at 60 + 60, worth less than its native 98-107 FPS under
+    // the same cost rule, for 44% of a session. Fractional Automatic keeps
+    // applying that rule to the settled rung, with twice the trial's
+    // near-tie margin as hysteresis, and falls back to native output after
+    // two unpaid windows. Thirty paid seconds restore the shortest cooldown.
+    constexpr auto adaptiveSettledRungCostSettlingDuration =
+        std::chrono::seconds(2);
+    constexpr double adaptiveSettledRungCostWindowSeconds = 2.0;
+    constexpr size_t adaptiveSettledRungCostUnpaidWindows = 2;
+    constexpr double adaptiveSettledRungCostMarginRatio = 0.04;
+    constexpr double adaptiveSettledRungCostPaidResetSeconds = 30.0;
+    // Before falling back, the native probe measures native output for
+    // twelve frames after discarding three. Single frames are not enough:
+    // on 25 Nov Ryse's first native frames ran at 73-88 FPS while the GPU
+    // finished queued generated work, though its eight-frame rate was 85-107.
+    // A check whose native rate does not beat the rung was a heavier scene:
+    // the rung stays, that measured rate becomes the comparison, and the
+    // next check waits 15, 30, then 60 seconds.
+    constexpr size_t adaptiveSettledRungCostDrainFrames = 3;
+    constexpr size_t adaptiveSettledRungCostConfirmFrames = 12;
+    constexpr auto adaptiveSettledRungCostRejectedSettlingDuration =
+        std::chrono::seconds(15);
     constexpr auto adaptiveInterruptedProbeCooldown = std::chrono::seconds(2);
     constexpr auto adaptiveStableRearmDuration = std::chrono::seconds(2);
     constexpr auto adaptiveLowerLoadCadenceWindowDuration =
@@ -279,6 +450,20 @@ namespace {
         if (failures == 3)
             return adaptiveRampThirdRetryDelay;
         return adaptiveRampMaximumRetryDelay;
+    }
+
+    // Mean source rate over a short decision window, leaving out its single
+    // longest interval when that one is a hitch rather than the source's own
+    // cadence. A second slow interval counts, so an uneven source still fails.
+    [[nodiscard]] double measuredRateWithoutOneHitch(const size_t frames,
+            const double seconds, const double longestSeconds,
+            const double expectedIntervalSeconds) {
+        if (frames > 2 && longestSeconds > expectedIntervalSeconds *
+                    adaptiveMeasuredRateHitchRatio &&
+                seconds > longestSeconds)
+            return static_cast<double>(frames - 1) /
+                (seconds - longestSeconds);
+        return static_cast<double>(frames) / seconds;
     }
 }
 
@@ -393,8 +578,23 @@ void AdaptiveScheduler::consumeHistoryWarmupFrame(const TimePoint frameStarted) 
     this->resetTiming(frameStarted);
 }
 
+void AdaptiveScheduler::reportNativeFramePresented() {
+    // Every other real frame of an 80 + 40 mix is planned alone. Without
+    // its one-output batch, the batch lock could never cover a mixed window.
+    this->state.fifoHeldSource.previousBatchOutputs = 1;
+    // A frame planned alone is also a complete delivery. A Fractional 2x
+    // trial from a native rate near the target presents most real frames
+    // this way; without counting them, its target sample could never be
+    // complete and the trial lost the target-delivery tolerance.
+    if (this->state.ramp.evaluationAt)
+        this->state.ramp.targetDeliveryReports++;
+}
+
 void AdaptiveScheduler::reportGeneratedFrameDelivery(
         const GeneratedFrameDelivery delivery) {
+    // The next real frame's interval is compared with this batch.
+    this->state.fifoHeldSource.previousBatchOutputs =
+        delivery.acceptedForPresentation + 1;
     if (this->state.ramp.evaluationAt)
         this->state.ramp.targetDeliveryReports++;
     auto& efficiency = this->state.efficiencyProbe;
@@ -495,6 +695,8 @@ AdaptiveSchedulerSnapshot AdaptiveScheduler::snapshot() const {
         .nativeCadenceProbeActive = this->state.nativeCadenceProbe.active,
         .nearTargetNativePreference =
             this->state.nearTargetNativePreference.active,
+        .nearTargetNativeExitPending =
+            this->state.nearTargetNativePreference.exitHeldSince.has_value(),
         .automaticBaseCapSuppressed =
             this->state.automaticBaseCap.suppressed,
         .targetOutputClockActive =
@@ -505,6 +707,7 @@ AdaptiveSchedulerSnapshot AdaptiveScheduler::snapshot() const {
             this->state.outputPlanner.targetPhaseErrorOutputs,
         .targetOutputDeferredBudgetOutput =
             this->state.outputPlanner.deferredBudgetOutput,
+        .intervalPlacementActive = this->state.outputPlanner.intervalPlacement,
     };
 }
 
@@ -1094,6 +1297,7 @@ AdaptiveScheduler::advanceRescueMeasurement(
 MAKO_ADAPTIVE_STAGE_INLINE AdaptiveScheduler::PlanningStageResult
 AdaptiveScheduler::advanceStableCadence(
         const TimePoint now, const double baseFps,
+        const double rawIntervalSeconds,
         const double desiredOutputsPerRealFrame,
         const size_t maximumGeneratedFrameCount) {
     // A downward efficiency probe deliberately runs one cheaper constant
@@ -1259,14 +1463,35 @@ AdaptiveScheduler::advanceStableCadence(
         }
 
         if (this->state.stableCadence.limit &&
+                this->state.stableCadence.evaluationAt) {
+            this->state.stableCadence.evaluationSeconds += rawIntervalSeconds;
+            this->state.stableCadence.evaluationFrames++;
+            this->state.stableCadence.evaluationLongestSeconds = std::max(
+                this->state.stableCadence.evaluationLongestSeconds,
+                rawIntervalSeconds);
+        }
+        if (this->state.stableCadence.limit &&
                 this->state.stableCadence.evaluationAt &&
                 now >= *this->state.stableCadence.evaluationAt) {
             const size_t evaluatedGeneratedLimit =
                 *this->state.stableCadence.limit;
-            const double evaluatedProjectedOutputFps = baseFps *
+            // Judge the evaluation second on its measured source rate: one
+            // late final frame moves the smoothed endpoint below the floor
+            // of a source that sits exactly on the rung's target share, and
+            // one hitch anywhere would move the plain mean below it.
+            const double evaluatedBaseFps =
+                this->state.stableCadence.evaluationSeconds > 0.0
+                    ? measuredRateWithoutOneHitch(
+                        this->state.stableCadence.evaluationFrames,
+                        this->state.stableCadence.evaluationSeconds,
+                        this->state.stableCadence.evaluationLongestSeconds,
+                        static_cast<double>(evaluatedGeneratedLimit + 1) /
+                            targetFps)
+                    : baseFps;
+            const double evaluatedProjectedOutputFps = evaluatedBaseFps *
                 static_cast<double>(evaluatedGeneratedLimit + 1);
             const double evaluatedDemandRatio =
-                desiredOutputsPerRealFrame /
+                targetFps / evaluatedBaseFps /
                 static_cast<double>(evaluatedGeneratedLimit + 1);
             const bool deliveryHealthy =
                 this->state.stableCadence.delivery.healthy();
@@ -1283,16 +1508,37 @@ AdaptiveScheduler::advanceStableCadence(
                         adaptiveStableCadenceMinimumQualificationTargetRatio &&
                 evaluatedProjectedOutputFps <=
                     targetFps * maximumOutputRatio &&
-                baseFps >= this->state.stableCadence.baselineBaseFps *
+                evaluatedBaseFps >= this->state.stableCadence.baselineBaseFps *
                     adaptiveStableCadenceMinimumBaseRetention;
             this->diagnostics->stableCadence(
                 accepted ? "adaptive-stable-cadence-accepted"
                          : "adaptive-stable-cadence-rejected",
                 evaluatedGeneratedLimit,
                 this->state.stableCadence.baselineBaseFps,
-                baseFps,
+                evaluatedBaseFps,
                 convergenceProbe ? "ordered-2x-convergence" : ""
             );
+            auto& heldTrigger = this->state.fractionalHeldProbe;
+            if (accepted && heldTrigger.recoveredAt) {
+                if (now - *heldTrigger.recoveredAt <=
+                        adaptiveFractionalHeldRelockWindow) {
+                    heldTrigger.relocks++;
+                    const auto delay = heldTrigger.relocks == 1
+                        ? adaptiveEfficiencyProbeNearTargetRetryDelay
+                        : heldTrigger.relocks == 2
+                            ? adaptiveEfficiencyProbeModerateDeficitRetryDelay
+                            : adaptiveEfficiencyProbeSevereDeficitRetryDelay;
+                    heldTrigger.retryAt = now + delay;
+                    this->diagnostics->stableCadence(
+                        "fractional-held-probe-relocked",
+                        evaluatedGeneratedLimit, evaluatedBaseFps,
+                        std::chrono::duration<double>(delay).count(),
+                        "recovered-source-relocked");
+                } else {
+                    heldTrigger.relocks = 0;
+                }
+                heldTrigger.recoveredAt.reset();
+            }
             this->state.stableCadence.evaluationAt.reset();
             this->state.stableCadence.convergenceProbe = false;
             this->state.stableCadence.convergedTwoX =
@@ -1311,62 +1557,76 @@ AdaptiveScheduler::advanceStableCadence(
     }
 
     const bool stableCadenceProbePermitted =
-        !this->state.stableCadence.limit && stableCadenceCandidate &&
+        !this->state.stableCadence.limit &&
             !this->state.ramp.evaluationAt &&
             !this->state.rearm.required &&
             (!this->state.rescue.cooldownUntil ||
              now >= *this->state.rescue.cooldownUntil) &&
             (!this->state.stableCadence.retryAt ||
              now >= *this->state.stableCadence.retryAt);
-    bool stableCadenceCandidateQualified = false;
-    if (!stableCadenceProbePermitted) {
-        this->state.stableCadence.candidate.reset();
-    } else if (this->state.stableCadence.candidate.limit !=
-                stableCadenceCandidate->generatedFrames ||
-            this->state.stableCadence.candidate.convergenceProbe !=
-                stableCadenceCandidate->convergenceProbe) {
-        this->state.stableCadence.candidate.limit =
-            stableCadenceCandidate->generatedFrames;
-        this->state.stableCadence.candidate.convergenceProbe =
-            stableCadenceCandidate->convergenceProbe;
-        this->state.stableCadence.candidate.since = now;
-        this->state.stableCadence.candidate.minimumBaseFps = baseFps;
-        this->state.stableCadence.candidate.maximumBaseFps = baseFps;
+    auto& candidate = this->state.stableCadence.candidate;
+    const bool candidateMatches = stableCadenceCandidate &&
+        candidate.limit == stableCadenceCandidate->generatedFrames &&
+        candidate.convergenceProbe == stableCadenceCandidate->convergenceProbe;
+    // A source on a rung's target share drops below that rung's floor for a
+    // late frame or two, and the estimate then selects a higher candidate or
+    // none. Keep the window through such a dip without sampling it, and
+    // switch only when it persists. A rise or another change switches at once.
+    const bool candidateFloorDip = candidate.limit && !candidateMatches &&
+        baseFps * static_cast<double>(*candidate.limit + 1) <
+            static_cast<double>(this->config.targetFps) *
+                adaptiveStableCadenceMinimumQualificationTargetRatio;
+    if (stableCadenceProbePermitted && candidateFloorDip) {
+        if (!candidate.mismatchSince)
+            candidate.mismatchSince = now;
     } else {
-        this->state.stableCadence.candidate.minimumBaseFps = std::min(
-            this->state.stableCadence.candidate.minimumBaseFps, baseFps
-        );
-        this->state.stableCadence.candidate.maximumBaseFps = std::max(
-            this->state.stableCadence.candidate.maximumBaseFps, baseFps
-        );
+        candidate.mismatchSince.reset();
+    }
+    const bool candidateExcursion = candidate.mismatchSince &&
+        now - *candidate.mismatchSince < adaptiveStableCadenceExitGraceDuration;
+    bool stableCadenceCandidateQualified = false;
+    if (!stableCadenceProbePermitted ||
+            (!stableCadenceCandidate && !candidateExcursion)) {
+        candidate.reset();
+    } else if (candidateExcursion) {
+        // Neither sample nor qualify until the estimate returns.
+    } else if (!candidateMatches) {
+        candidate.limit = stableCadenceCandidate->generatedFrames;
+        candidate.convergenceProbe = stableCadenceCandidate->convergenceProbe;
+        candidate.since = now;
+        candidate.mismatchSince.reset();
+        candidate.minimumBaseFps = baseFps;
+        candidate.maximumBaseFps = baseFps;
+    } else {
+        candidate.minimumBaseFps = std::min(candidate.minimumBaseFps, baseFps);
+        candidate.maximumBaseFps = std::max(candidate.maximumBaseFps, baseFps);
         const bool spreadTooWide =
-            this->state.stableCadence.candidate.minimumBaseFps > 0.0 &&
-            this->state.stableCadence.candidate.maximumBaseFps >
-                this->state.stableCadence.candidate.minimumBaseFps *
-                    adaptiveStableCadenceMaximumCandidateSpreadRatio;
+            candidate.minimumBaseFps > 0.0 &&
+            candidate.maximumBaseFps > candidate.minimumBaseFps *
+                adaptiveStableCadenceMaximumCandidateSpreadRatio;
         if (spreadTooWide) {
             // Begin a fresh qualification window at the new cadence instead
             // of allowing old low/high samples to trigger a workload switch.
-            this->state.stableCadence.candidate.since = now;
-            this->state.stableCadence.candidate.minimumBaseFps = baseFps;
-            this->state.stableCadence.candidate.maximumBaseFps = baseFps;
+            candidate.since = now;
+            candidate.minimumBaseFps = baseFps;
+            candidate.maximumBaseFps = baseFps;
         } else {
-            stableCadenceCandidateQualified =
-                this->state.stableCadence.candidate.since &&
-                now - *this->state.stableCadence.candidate.since >=
-                    adaptiveStableCadenceCandidateDuration;
+            stableCadenceCandidateQualified = candidate.since &&
+                now - *candidate.since >= adaptiveStableCadenceCandidateDuration;
         }
     }
 
     if (stableCadenceCandidateQualified) {
-        this->state.stableCadence.limit =
-            this->state.stableCadence.candidate.limit;
+        this->state.stableCadence.limit = candidate.limit;
         this->state.stableCadence.convergenceProbe =
             this->state.stableCadence.candidate.convergenceProbe;
         this->state.stableCadence.convergedTwoX = false;
         this->state.stableCadence.baselineBaseFps = baseFps;
         this->state.stableCadence.evaluationAt =
             now + adaptiveStableCadenceEvaluationDuration;
+        this->state.stableCadence.evaluationSeconds = 0.0;
+        this->state.stableCadence.evaluationFrames = 0;
+        this->state.stableCadence.evaluationLongestSeconds = 0.0;
         this->state.stableCadence.delivery.reset();
         this->state.stableCadence.outsideRangeSince.reset();
         this->state.stableCadence.retryAt.reset();
@@ -1385,9 +1645,572 @@ AdaptiveScheduler::advanceStableCadence(
     return {.planningReady = true};
 }
 
+MAKO_ADAPTIVE_STAGE_INLINE AdaptiveScheduler::FifoHeldObservation
+AdaptiveScheduler::observeFifoHeldSource(
+        const double rawIntervalSeconds,
+        const std::optional<Clock::duration> outputQueueWait,
+        const Clock::duration integerCapWait,
+        const std::optional<Clock::duration> renderFenceWait,
+        const std::optional<double> applicationLayerShare,
+        const bool orderedFifoHandoff,
+        const double desiredOutputsPerRealFrame,
+        const size_t maximumGeneratedFrameCount) {
+    auto& evidence = this->state.fifoHeldSource;
+    // The previous present's private acquires waited for ordered FIFO to
+    // retire MAKO's own queued output, and this frame may have slept in the
+    // automatic integer cap; both belong to this interval. A missing
+    // observation, another transport or a deliberate VRR FIFO handoff,
+    // which owns that hold, breaks the window. Fractional's accepted-cadence
+    // handoff is the hold its native probe releases, so its windows count
+    // for that probe only and are marked for the lower-rung trial.
+    const bool fractionalHandoff = orderedFifoHandoff &&
+        this->fractionalHeldSourceProbeEnabled();
+    const auto previousBatchOutputs =
+        std::exchange(evidence.previousBatchOutputs, std::nullopt);
+    FifoHeldObservation observation{.rawIntervalSeconds = rawIntervalSeconds};
+    if (this->config.recoveryPolicy != AdaptiveRecoveryPolicy::OrderedSdr ||
+            !outputQueueWait || (orderedFifoHandoff && !fractionalHandoff) ||
+            rawIntervalSeconds <= 0.0) {
+        evidence.reset();
+        return observation;
+    }
+    evidence.handoffObserved = evidence.handoffObserved || fractionalHandoff;
+    if (renderFenceWait)
+        evidence.renderFenceWaitSeconds += std::clamp(
+            std::chrono::duration<double>(*renderFenceWait).count(),
+            0.0, rawIntervalSeconds);
+    if (previousBatchOutputs) {
+        evidence.batchSizeFrames[std::clamp<size_t>(*previousBatchOutputs, 1,
+            evidence.batchSizeFrames.size()) - 1]++;
+    }
+    const bool layerShareKnown = applicationLayerShare &&
+        std::isfinite(*applicationLayerShare);
+    const bool capSharedEvidence = layerShareKnown &&
+        this->config.fractionalSourceCapFps > 0.0;
+    if (layerShareKnown) {
+        evidence.layerFrames++;
+        evidence.layerShareSum += *applicationLayerShare;
+        if (*applicationLayerShare >=
+                adaptiveFractionalHeldLiftMinimumLayerShare)
+            evidence.layerHeldFrames++;
+    }
+    const uint32_t refreshHz = this->config.displayRefreshFps.value_or(0);
+    if (refreshHz > 0 && previousBatchOutputs) {
+        const double refreshPeriod = 1.0 / static_cast<double>(refreshHz);
+        const double batchSeconds = refreshPeriod *
+            static_cast<double>(*previousBatchOutputs);
+        const double tolerance =
+            refreshPeriod * adaptiveBatchLockedIntervalTolerance;
+        evidence.batchFrames++;
+        if (std::abs(rawIntervalSeconds - batchSeconds) <= tolerance)
+            evidence.batchLockedFrames++;
+        const double phaseStep = rawIntervalSeconds - batchSeconds;
+        evidence.phaseSeconds += phaseStep;
+        evidence.phaseMinimumSeconds =
+            std::min(evidence.phaseMinimumSeconds, evidence.phaseSeconds);
+        evidence.phaseMaximumSeconds =
+            std::max(evidence.phaseMaximumSeconds, evidence.phaseSeconds);
+        evidence.phaseSquaredSeconds += phaseStep * phaseStep;
+        for (size_t lag = 0; lag < evidence.earlierBatchOutputs.size(); ++lag) {
+            const size_t outputs = evidence.earlierBatchOutputs[lag];
+            if (outputs > 0 && std::abs(rawIntervalSeconds - refreshPeriod *
+                    static_cast<double>(outputs)) <= tolerance)
+                evidence.laggedLockedFrames[lag]++;
+        }
+        const double refreshes = std::round(rawIntervalSeconds / refreshPeriod);
+        if (refreshes >= 1.0 && std::abs(rawIntervalSeconds -
+                refreshes * refreshPeriod) <= tolerance)
+            evidence.quantizedFrames++;
+        // The game outlasted its batch. Under a Fractional cap, whose sleep
+        // can outlast a short batch, a share inside MAKO shows whether the
+        // game instead waited on its own work.
+        observation.shortfall =
+            rawIntervalSeconds > batchSeconds + tolerance &&
+            (capSharedEvidence ? *applicationLayerShare <
+                adaptiveFractionalHeldLiftShortfallLayerShare : true);
+    } else if (layerShareKnown) {
+        observation.shortfall = *applicationLayerShare <
+            adaptiveFractionalHeldLiftShortfallLayerShare;
+    }
+    std::shift_right(evidence.earlierBatchOutputs.begin(),
+        evidence.earlierBatchOutputs.end(), 1);
+    evidence.earlierBatchOutputs.front() = previousBatchOutputs.value_or(0);
+    const double capWaitSeconds = std::clamp(
+        std::chrono::duration<double>(integerCapWait).count(),
+        0.0, rawIntervalSeconds);
+    evidence.windowSeconds += rawIntervalSeconds;
+    evidence.capWaitSeconds += capWaitSeconds;
+    evidence.waitSeconds += std::clamp(
+        std::chrono::duration<double>(*outputQueueWait).count() +
+            capWaitSeconds,
+        0.0, rawIntervalSeconds);
+    evidence.outputsPerRealFrame += std::clamp(desiredOutputsPerRealFrame,
+        1.0, static_cast<double>(maximumGeneratedFrameCount + 1));
+    evidence.frames++;
+    if (evidence.windowSeconds < std::chrono::duration<double>(
+            adaptiveFifoHeldSourceWindowDuration).count())
+        return observation;
+    observation.windowCompleted = true;
+    const double unheldSeconds = evidence.windowSeconds - evidence.waitSeconds;
+    evidence.complete = unheldSeconds > 0.0;
+    evidence.waitShare = evidence.waitSeconds / evidence.windowSeconds;
+    // A window with no cap sleep is never cap-held, even without waits.
+    evidence.capHeld = evidence.capWaitSeconds > 0.0 &&
+        evidence.capWaitSeconds * 2.0 >= evidence.waitSeconds;
+    evidence.heldBaseFps = static_cast<double>(evidence.frames) /
+        evidence.windowSeconds;
+    evidence.unheldBaseFps = evidence.complete
+        ? static_cast<double>(evidence.frames) / unheldSeconds : 0.0;
+    evidence.meanOutputsPerRealFrame = evidence.outputsPerRealFrame /
+        static_cast<double>(evidence.frames);
+    evidence.handoff = evidence.handoffObserved;
+    // Most of the window must have a known previous batch to judge it.
+    evidence.batchLockedShare = evidence.batchFrames * 10 >= evidence.frames * 9
+        ? static_cast<double>(evidence.batchLockedFrames) /
+            static_cast<double>(evidence.batchFrames)
+        : 0.0;
+    evidence.laggedLockedShare = evidence.batchFrames * 10 >= evidence.frames * 9
+        ? static_cast<double>(std::ranges::max(evidence.laggedLockedFrames)) /
+            static_cast<double>(evidence.batchFrames)
+        : 0.0;
+    evidence.laggedLockedFrames = {};
+    evidence.renderFenceShare =
+        evidence.renderFenceWaitSeconds / evidence.windowSeconds;
+    evidence.layerHeldShare = evidence.layerFrames * 10 >= evidence.frames * 9
+        ? static_cast<double>(evidence.layerHeldFrames) /
+            static_cast<double>(evidence.layerFrames)
+        : 0.0;
+    evidence.meanLayerShare = evidence.layerFrames * 10 >= evidence.frames * 9
+        ? std::optional{evidence.layerShareSum /
+            static_cast<double>(evidence.layerFrames)}
+        : std::nullopt;
+    evidence.quantizedShare = evidence.batchFrames * 10 >= evidence.frames * 9
+        ? static_cast<double>(evidence.quantizedFrames) /
+            static_cast<double>(evidence.batchFrames)
+        : 0.0;
+    if (evidence.batchFrames * 10 >= evidence.frames * 9 && refreshHz > 0) {
+        const double deviation = std::sqrt(evidence.phaseSquaredSeconds /
+            static_cast<double>(evidence.batchFrames));
+        evidence.phaseLocked = evidence.phaseMaximumSeconds -
+                evidence.phaseMinimumSeconds <=
+            std::max(deviation * adaptiveHeldPhaseMaximumDeviationRatio,
+                adaptiveBatchLockedIntervalTolerance /
+                    static_cast<double>(refreshHz));
+    } else {
+        evidence.phaseLocked = false;
+    }
+    evidence.phaseSeconds = 0.0;
+    evidence.phaseMinimumSeconds = 0.0;
+    evidence.phaseMaximumSeconds = 0.0;
+    evidence.phaseSquaredSeconds = 0.0;
+    evidence.quantizedFrames = 0;
+    evidence.layerFrames = 0;
+    evidence.layerHeldFrames = 0;
+    evidence.layerShareSum = 0.0;
+    evidence.mixedBatches = std::ranges::count_if(evidence.batchSizeFrames,
+        [&](const size_t frames) {
+            return frames > 0 && frames * 10 >= evidence.frames;
+        }) >= 2;
+    evidence.batchSizeFrames = {};
+    evidence.batchFrames = 0;
+    evidence.batchLockedFrames = 0;
+    evidence.renderFenceWaitSeconds = 0.0;
+    evidence.windowSeconds = 0.0;
+    evidence.waitSeconds = 0.0;
+    evidence.capWaitSeconds = 0.0;
+    evidence.outputsPerRealFrame = 0.0;
+    evidence.frames = 0;
+    evidence.handoffObserved = false;
+    return observation;
+}
+
+AdaptiveScheduler::HeldBatchLocks AdaptiveScheduler::heldBatchLocks() const {
+    // A held game's intervals repeat MAKO's previous batch; one that waits for
+    // an earlier frame's display repeats the batch its lead behind instead.
+    // Either lock proves MAKO's output paces it, unless MAKO's wait for prior
+    // GPU work does: a game at its own limit matches every earlier batch
+    // equally or none. The held lift and the native probe share these rules.
+    const auto& held = this->state.fifoHeldSource;
+    const bool gpuIdle =
+        held.renderFenceShare <= adaptiveBatchLockedMaximumRenderFenceShare;
+    return {
+        .gpuIdle = gpuIdle,
+        .previousBatch = gpuIdle &&
+            held.batchLockedShare >= adaptiveBatchLockedMinimumShare,
+        .laggedBatch = gpuIdle &&
+            held.laggedLockedShare >= adaptiveBatchLockedMinimumShare,
+        .share = std::max(held.batchLockedShare, held.laggedLockedShare),
+    };
+}
+
+double AdaptiveScheduler::fractionalHeldLiftOutputsPerRealFrame(
+        const double desiredOutputsPerRealFrame) const {
+    const double offerFps = this->state.fractionalHeldLift.offerFps;
+    if (offerFps <= 0.0)
+        return desiredOutputsPerRealFrame;
+    return std::min(desiredOutputsPerRealFrame,
+        static_cast<double>(this->config.targetFps) / offerFps);
+}
+
+void AdaptiveScheduler::endFractionalHeldLift(const TimePoint now,
+        const std::string_view operation, const double measuredBaseFps,
+        const std::string_view reason) {
+    auto& lift = this->state.fractionalHeldLift;
+    if (lift.offerFps <= 0.0)
+        return;
+    // Only a lift the source followed to its own rate clears the back-off;
+    // a pause, probe or accepted cadence leaves it unchanged.
+    if (operation == "fractional-held-lift-rejected") {
+        const size_t delay = std::min(lift.consecutiveFailures,
+            adaptiveFractionalHeldLiftRetryDelays.size() - 1);
+        lift.retryAt = now + adaptiveFractionalHeldLiftRetryDelays[delay];
+        lift.consecutiveFailures++;
+    } else if (operation == "fractional-held-lift-settled") {
+        lift.consecutiveFailures = 0;
+    }
+    this->diagnostics->stableCadence(operation, 0, lift.offerFps,
+        measuredBaseFps, reason);
+    lift.clearOffer();
+}
+
+void AdaptiveScheduler::setFractionalIntervalPlacement(const bool active,
+        const std::string_view reason) {
+    auto& planner = this->state.outputPlanner;
+    if (planner.intervalPlacement == active)
+        return;
+    // Both placements keep the same bounded phase, so switching continues
+    // the target clock rather than restarting it.
+    planner.intervalPlacement = active;
+    this->diagnostics->stableCadence(active
+            ? "fractional-interval-placement-on"
+            : "fractional-interval-placement-off", 0,
+        this->state.fifoHeldSource.heldBaseFps,
+        this->state.fifoHeldSource.quantizedShare, reason);
+}
+
+MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
+        const TimePoint now, const FifoHeldObservation observation,
+        const double headroomSourceCapFps) {
+    // Mixed Fractional cadences only: an integer cadence places every
+    // generated frame evenly, and the native probe and lower-rung trial own
+    // its release. Probes, Smooth Cadence's accepted rung and a GPU Headroom
+    // cap, a deliberate source limit, end a lift.
+    auto& lift = this->state.fractionalHeldLift;
+    const auto& held = this->state.fifoHeldSource;
+    const double targetFps = static_cast<double>(this->config.targetFps);
+    const bool eligible = this->fractionalHeldSourceProbeEnabled() &&
+        !this->state.stableCadence.limit &&
+        !this->state.efficiencyProbe.evaluationAt &&
+        !this->state.nativeCadenceProbe.active &&
+        !this->state.nearTargetNativePreference.active &&
+        !(headroomSourceCapFps > 0.0 && std::isfinite(headroomSourceCapFps));
+    if (!eligible) {
+        this->endFractionalHeldLift(now, "fractional-held-lift-ended",
+            held.heldBaseFps, "ineligible");
+        this->setFractionalIntervalPlacement(false, "ineligible");
+        return;
+    }
+    if (lift.offerFps > 0.0 && lift.batchLockedStep) {
+        if (observation.shortfall &&
+                ++lift.shortfalls >= adaptiveFractionalHeldLiftShortfallLimit) {
+            this->endFractionalHeldLift(now, "fractional-held-lift-rejected",
+                held.heldBaseFps, "source-shortfall");
+            return;
+        }
+    } else if (lift.offerFps > 0.0 && observation.rawIntervalSeconds > 0.0 &&
+            ++lift.stepFrames > adaptiveFractionalHeldLiftBurstFrames &&
+            lift.rateFrames < adaptiveFractionalHeldLiftRateFrames) {
+        lift.rateSeconds += observation.rawIntervalSeconds;
+        if (++lift.rateFrames == adaptiveFractionalHeldLiftRateFrames) {
+            const double rateFps =
+                static_cast<double>(lift.rateFrames) / lift.rateSeconds;
+            // A game a few frames behind MAKO's batches speeds up only as
+            // shorter batches reach it, so near a whole cadence one block
+            // cannot show the rise; its window decides whether it followed.
+            // Each block must still keep the step's starting rate, because a
+            // limiter's catch-up burst can pass one before the game falls
+            // back, and that shortfall repeats refreshes until the window
+            // ends.
+            if (rateFps < lift.baselineFps * (lift.laggedChain
+                    ? 1.0 : adaptiveFractionalHeldLiftMinimumRiseRatio)) {
+                this->endFractionalHeldLift(now,
+                    "fractional-held-lift-rejected", rateFps,
+                    "source-shortfall");
+                return;
+            }
+            if (lift.laggedChain) {
+                lift.rateFrames = 0;
+                lift.rateSeconds = 0.0;
+            }
+        }
+    }
+    if (!observation.windowCompleted || !held.complete)
+        return;
+
+    const bool queueHeld =
+        held.waitShare >= adaptiveFifoHeldSourceMinimumWaitShare;
+    const auto locks = this->heldBatchLocks();
+    const bool gpuIdle = locks.gpuIdle;
+    const bool batchLocked = locks.previousBatch;
+    const bool laggedLocked = locks.laggedBatch;
+    const double lockedShare = locks.share;
+    // Only a Real Frame Priority or manual cap needs the layer share: its
+    // sleep overlaps the batches, so their lock cannot show the hold. As for
+    // the lock, nearly every frame must show it. Without a cap the lock
+    // separates a held game better: at its own limit near refresh, a game
+    // re-enters present within a few percent of its interval.
+    const bool layerHeld = gpuIdle &&
+        this->config.fractionalSourceCapFps > 0.0 &&
+        held.layerHeldShare >= adaptiveBatchLockedMinimumShare;
+    const bool heldWindow = !held.capHeld && !held.handoff &&
+        held.mixedBatches &&
+        (queueHeld || batchLocked || laggedLocked || layerHeld);
+    // A mix on whole refresh periods that MAKO does not hold follows its
+    // measured intervals; a held one is the lift's to release. A held game's
+    // intervals repeat MAKO's previous batch; a display-paced one's land on
+    // refresh periods without following that batch.
+    const bool placing = this->state.outputPlanner.intervalPlacement;
+    const uint32_t refreshHz = this->config.displayRefreshFps.value_or(0);
+    const bool targetAtRefresh = refreshHz > 0 &&
+        std::abs(static_cast<int>(refreshHz) -
+            static_cast<int>(this->config.targetFps)) <= 1;
+    const bool intervalPlacement = targetAtRefresh &&
+        !heldWindow && lift.offerFps <= 0.0 &&
+        !held.capHeld && !held.handoff && held.mixedBatches &&
+        (placing || held.batchLockedShare <=
+            adaptiveFractionalHeldProbeFreeMaximumLockedShare) &&
+        held.quantizedShare >= (placing
+            ? adaptiveIntervalPlacementRetainedQuantizedShare
+            : adaptiveIntervalPlacementMinimumQuantizedShare);
+    this->setFractionalIntervalPlacement(intervalPlacement, intervalPlacement
+        ? "refresh-paced-mix"
+        : heldWindow ? "held"
+        : !held.mixedBatches ? "integer-cadence" : "unquantized");
+    if (!queueHeld && !layerHeld && lockedShare <=
+            adaptiveFractionalHeldProbeFreeMaximumLockedShare) {
+        if (!lift.freeSince)
+            lift.freeSince = now;
+        if (now - *lift.freeSince >=
+                adaptiveFractionalHeldProbeFreeResetDuration) {
+            lift.retryAt.reset();
+            lift.consecutiveFailures = 0;
+        }
+    } else {
+        lift.freeSince.reset();
+    }
+    // A lag-locked game that followed its step may still be paced by MAKO
+    // where its own frame time fits the long batches, or where the mix has
+    // narrowed to one batch size on its way up; keep stepping while it
+    // follows.
+    const bool followedChain = lift.offerFps > 0.0 && lift.laggedChain &&
+        held.heldBaseFps >= lift.offerFps * adaptiveFractionalHeldLiftSettledRatio;
+    const bool continueChain = followedChain && !heldWindow &&
+        !held.capHeld && !held.handoff;
+    if (lift.offerFps > 0.0 && lift.laggedChain && !followedChain) {
+        // A lag-locked game that stays held without reaching its step would
+        // otherwise be offered the same step every window, each planning
+        // fewer outputs than its unchanged rate needs.
+        this->endFractionalHeldLift(now, "fractional-held-lift-rejected",
+            held.heldBaseFps, "source-slower");
+        return;
+    }
+    if (!heldWindow && !continueChain) {
+        if (lift.offerFps > 0.0) {
+            const bool settled = held.heldBaseFps >=
+                lift.offerFps * adaptiveFractionalHeldLiftSettledRatio;
+            this->endFractionalHeldLift(now, settled
+                    ? "fractional-held-lift-settled"
+                    : "fractional-held-lift-rejected",
+                held.heldBaseFps, settled ? "source-unheld" : "source-slower");
+        }
+        return;
+    }
+    if (!continueChain && lift.retryAt && now < *lift.retryAt)
+        return;
+    // A Real Frame Priority or manual cap still limits the planned rate.
+    double ceilingFps = targetFps;
+    if (this->config.fractionalSourceCapFps > 0.0)
+        ceilingFps = std::min(ceilingFps, this->config.fractionalSourceCapFps);
+    const double offerFps = std::min(ceilingFps,
+        held.heldBaseFps * (1.0 + adaptiveFractionalHeldLiftStepRatio));
+    if (offerFps <= held.heldBaseFps * 1.01) {
+        if (continueChain)
+            this->endFractionalHeldLift(now, "fractional-held-lift-settled",
+                held.heldBaseFps, "ceiling");
+        return;
+    }
+    const bool laggedChain = followedChain ||
+        (laggedLocked && !batchLocked && !queueHeld && !layerHeld);
+    lift.retryAt.reset();
+    lift.clearOffer();
+    lift.offerFps = offerFps;
+    lift.baselineFps = held.heldBaseFps;
+    lift.laggedChain = laggedChain;
+    // A lagged game's intervals follow an earlier batch, so only its rate
+    // can show whether it followed the step, even on a single-size cadence
+    // where every batch also matches the previous one.
+    lift.batchLockedStep = batchLocked && !laggedChain;
+    this->diagnostics->stableCadence("fractional-held-lift", 0,
+        held.heldBaseFps, offerFps,
+        laggedChain ? "lag-locked" : batchLocked ? "batch-locked"
+            : layerHeld ? "layer-held" : "queue-held");
+}
+
+double AdaptiveScheduler::settledRungNativeConfirmFps(
+        const double settledBaseFps) const {
+    // The first rung fills to the target. It stops paying once the native
+    // rate gains more real frames than the outputs it adds, beyond twice the
+    // trial's near-tie margin.
+    const double targetFps = static_cast<double>(this->config.targetFps);
+    return (targetFps + settledBaseFps +
+        targetFps * adaptiveSettledRungCostMarginRatio) / 2.0;
+}
+
+MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceSettledRungCost(
+        const TimePoint now, const double rawIntervalSeconds) {
+    auto& watch = this->state.settledRungCost;
+    if (watch.nativeBaseFps <= 0.0)
+        return;
+    // The check runs on Fractional's held-source native probe.
+    if (!this->fractionalHeldSourceProbeEnabled() ||
+            !this->config.qualifyTargetNativeCadence ||
+            this->state.outputPlanner.generationLimit != 1) {
+        watch.disarm();
+        return;
+    }
+    if (watch.checkRequested)
+        return;
+    // Trials, probes, cooldowns and handoffs own their own decisions; their
+    // intervals do not describe the settled rung.
+    const bool measuring = !this->state.ramp.evaluationAt &&
+        !this->state.ramp.pacedLoad.until &&
+        !this->state.rearm.required &&
+        !this->state.nativeCadenceProbe.active &&
+        !this->state.efficiencyProbe.evaluationAt &&
+        !this->state.stableCadence.evaluationAt &&
+        !(this->state.stabilization.until &&
+            now < *this->state.stabilization.until) &&
+        rawIntervalSeconds > 0.0;
+    if (!measuring) {
+        watch.windowSeconds = 0.0;
+        watch.windowFrames = 0;
+        return;
+    }
+    if (watch.settlesAt && now < *watch.settlesAt)
+        return;
+    watch.windowSeconds += rawIntervalSeconds;
+    watch.windowFrames++;
+    if (watch.windowSeconds < adaptiveSettledRungCostWindowSeconds)
+        return;
+    const double settledBaseFps =
+        static_cast<double>(watch.windowFrames) / watch.windowSeconds;
+    const double windowSeconds = watch.windowSeconds;
+    watch.windowSeconds = 0.0;
+    watch.windowFrames = 0;
+    if (watch.nativeBaseFps <=
+            this->settledRungNativeConfirmFps(settledBaseFps)) {
+        watch.unpaidWindows = 0;
+        watch.paidSeconds += windowSeconds;
+        if (watch.paidSeconds >= adaptiveSettledRungCostPaidResetSeconds)
+            watch.fallbacks = 0;
+        return;
+    }
+    watch.paidSeconds = 0.0;
+    if (++watch.unpaidWindows < adaptiveSettledRungCostUnpaidWindows)
+        return;
+    watch.checkRequested = true;
+    watch.settledBaseFps = settledBaseFps;
+    this->diagnostics->stableCadence("adaptive-settled-rung-native-check", 1,
+        watch.nativeBaseFps, settledBaseFps, "settled-unpaid-real-frame-cost");
+}
+
+AdaptiveScheduler::PlanningStageResult
+AdaptiveScheduler::advanceSettledRungCheck(const TimePoint now,
+        const double instantaneousBaseFps, size_t& generatedFrameCount) {
+    auto& probe = this->state.nativeCadenceProbe;
+    auto& settled = this->state.settledRungCost;
+    this->state.outputPlanner.resetTargetClock();
+    generatedFrameCount = 0;
+    probe.nativeFrames++;
+    // The first native intervals can still wait on queued generated work.
+    if (probe.unmeasuredDrainFrames > 0) {
+        probe.unmeasuredDrainFrames--;
+        return {};
+    }
+    if (instantaneousBaseFps > 0.0) {
+        const double interval = 1.0 / instantaneousBaseFps;
+        probe.confirmedSamples++;
+        probe.confirmedSeconds += interval;
+        probe.settledLongestSeconds =
+            std::max(probe.settledLongestSeconds, interval);
+    }
+    if (probe.confirmedSamples < adaptiveSettledRungCostConfirmFrames)
+        return {};
+    const double nativeFps = measuredRateWithoutOneHitch(
+        probe.confirmedSamples, probe.confirmedSeconds,
+        probe.settledLongestSeconds,
+        probe.confirmedSeconds / static_cast<double>(probe.confirmedSamples));
+    const double settledBaseFps = settled.settledBaseFps;
+    const double targetFps = static_cast<double>(this->config.targetFps);
+    if (nativeFps < probe.averageConfirmFps) {
+        // Native output no longer beats the settled rung: a heavier scene
+        // cost the real frames. Compare later windows against this native
+        // rate, and wait 15, 30, then 60 seconds before measuring again.
+        this->reportNativeCadenceProbe(now, "dynamic-cadence-probe-rejected",
+            nativeFps);
+        this->diagnostics->stableCadence("adaptive-settled-rung-retained", 1,
+            nativeFps, settledBaseFps, "scene-native-not-faster");
+        const size_t retained = settled.retainedChecks;
+        settled.retain(nativeFps,
+            now + adaptiveSettledRungCostRejectedSettlingDuration *
+                (size_t{1} << std::min<size_t>(retained, 2)));
+        settled.retainedChecks = retained + 1;
+        probe.fifoHeldSource = false;
+        probe.active = false;
+        probe.resetMeasurement();
+        probe.nextAt = now + this->config.dynamicCadenceProbeInterval;
+        // Resume the ordinary plan without adding to it.
+        return {.planningReady = true};
+    }
+    // Native output beats the settled rung: fall back to it. Each fallback
+    // in a row waits longer before generation is tried again: 15, 30, then
+    // 60 seconds.
+    this->state.cadence.smoothedIntervalSeconds = 1.0 / nativeFps;
+    this->state.cadence.dropFrames = 0;
+    this->state.ramp.targetDeficitSince.reset();
+    this->state.stableCadence.limit.reset();
+    this->state.stableCadence.evaluationAt.reset();
+    this->state.stableCadence.convergenceProbe = false;
+    this->state.stableCadence.convergedTwoX = false;
+    this->state.stableCadence.delivery.reset();
+    this->state.stableCadence.outsideRangeSince.reset();
+    this->state.stableCadence.retryAt.reset();
+    this->state.stableCadence.baselineBaseFps = 0.0;
+    this->state.stableCadence.candidate.reset();
+    this->state.efficiencyProbe.reset();
+    this->reportNativeCadenceProbe(now, "dynamic-cadence-recovered", nativeFps);
+    settled.disarm();
+    settled.fallbacks++;
+    this->diagnostics->rampResult(false, 0, 1, nativeFps, settledBaseFps,
+        nativeFps, targetFps, "settled-unpaid-real-frame-cost");
+    this->endFractionalHeldLift(now, "fractional-held-lift-ended",
+        settledBaseFps, "native-fallback");
+    probe.fifoHeldSource = false;
+    probe.active = false;
+    probe.resetMeasurement();
+    probe.nextAt = now + this->config.dynamicCadenceProbeInterval;
+    this->state.fifoHeldSource.reset();
+    this->state.fractionalHeldProbe.heldSince.reset();
+    this->state.outputPlanner.generationLimit = 0;
+    this->state.rearm.consecutiveProbeFailures = settled.fallbacks - 1;
+    this->scheduleRearm(now, "settled-unpaid-real-frame-cost", 0, nativeFps);
+    return {};
+}
+
 MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
         const TimePoint now, const double baseFps,
-        const double rawIntervalSeconds, const double headroomSourceCapFps) {
+        const double rawIntervalSeconds, const double headroomSourceCapFps,
+        const std::optional<size_t> heldHandoffLimit) {
     auto& probe = this->state.efficiencyProbe;
     const double targetFps = static_cast<double>(this->config.targetFps);
     if (probe.headroomRequestUntil && now > *probe.headroomRequestUntil)
@@ -1423,31 +2246,63 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
             probe.deliveryObserved = false;
             probe.sampleSeconds += rawIntervalSeconds;
             probe.sampleFrames++;
+            probe.sampleLongestSeconds = std::max(probe.sampleLongestSeconds,
+                rawIntervalSeconds);
+            if (now + adaptiveEfficiencyProbeFinalSampleDuration >=
+                    *probe.evaluationAt) {
+                probe.finalSampleSeconds += rawIntervalSeconds;
+                probe.finalSampleFrames++;
+                probe.finalSampleLongestSeconds = std::max(
+                    probe.finalSampleLongestSeconds, rawIntervalSeconds);
+            }
         }
         if (now < *probe.evaluationAt)
             return;
 
         const size_t testedLimit = probe.testedLimit;
+        // One hitch in the sampled second is left out, as for Smooth
+        // Cadence's evaluation.
+        const double expectedTrialIntervalSeconds =
+            static_cast<double>(probe.testedLimit + 1) / targetFps;
         const double measuredBaseFps = probe.sampling && probe.sampleSeconds > 0.0
-            ? static_cast<double>(probe.sampleFrames) / probe.sampleSeconds : baseFps;
+            ? measuredRateWithoutOneHitch(probe.sampleFrames,
+                probe.sampleSeconds, probe.sampleLongestSeconds,
+                expectedTrialIntervalSeconds)
+            : baseFps;
         const double projectedOutputFps = measuredBaseFps *
             static_cast<double>(testedLimit + 1);
         const bool deliveryHealthy = probe.delivery.healthy() &&
             (!probe.sampling || (probe.sampleComplete &&
                 probe.sampleSeconds + 1e-9 >= std::chrono::duration<double>(
                     adaptiveEfficiencyProbeSampleDuration).count()));
+        // A sampled trial is judged on measured rates: one late frame can
+        // leave a single smoothed endpoint just below target. A FIFO-held
+        // trial uses its whole second. Otherwise the final half-second must
+        // also reach target, so a workload that looked fast only while queued
+        // work drained cannot pass on its early frames.
+        const double finalBaseFps = probe.finalSampleSeconds > 0.0
+            ? measuredRateWithoutOneHitch(probe.finalSampleFrames,
+                probe.finalSampleSeconds, probe.finalSampleLongestSeconds,
+                expectedTrialIntervalSeconds)
+            : baseFps;
+        const double decisionBaseFps = !probe.sampling ? baseFps
+            : probe.fifoHeldSource ? measuredBaseFps
+            : std::min(measuredBaseFps, finalBaseFps);
         const bool accepted = deliveryHealthy &&
-            baseFps >= adaptiveMinimumBaseFps &&
+            decisionBaseFps >= adaptiveMinimumBaseFps &&
             measuredBaseFps >= adaptiveMinimumBaseFps &&
-            baseFps * static_cast<double>(testedLimit + 1) >=
+            decisionBaseFps * static_cast<double>(testedLimit + 1) >=
                 targetFps * adaptiveEfficiencyProbeMinimumTargetRatio &&
             projectedOutputFps >=
                 targetFps * adaptiveEfficiencyProbeMinimumTargetRatio;
-        if (accepted && !probe.sampling) {
+        if (!probe.sampling &&
+                (accepted || (probe.fifoHeldSource && deliveryHealthy))) {
             // Queue turnover can briefly expose a target-rate source even
             // when the lower workload cannot sustain it. Keep the proven
             // rung until a full second of raw intervals and complete output
             // delivery confirms the cheaper policy, as for upward trials.
+            // A FIFO-held trial first retires MAKO's queued output, so its
+            // smoothed rate lags; it always takes the measured second.
             probe.sampling = true;
             probe.evaluationAt = now + adaptiveEfficiencyProbeSampleDuration;
             return;
@@ -1489,7 +2344,15 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
                 : deliveryHealthy ? "target-deficit" : "delivery-pressure"
         );
 
-        if (accepted) {
+        if (accepted && probe.fifoHeldSource) {
+            // MAKO's queued output, not the application, held the higher
+            // rung. Resume the target clock from the lower rung's measured
+            // source rate; the validated higher rung stays available.
+            this->state.cadence.smoothedIntervalSeconds = 1.0 / measuredBaseFps;
+            this->state.cadence.dropFrames = 0;
+            this->state.ramp.targetDeficitSince.reset();
+            probe.retryAt[testedLimit - 1].reset();
+        } else if (accepted) {
             // The cheaper constant cadence preserved the requested output, so
             // make it the qualified policy rather than immediately ramping
             // back into the more expensive local optimum.
@@ -1530,6 +2393,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
             probe.retryAt[testedLimit - 1] = now + retryDelay;
         }
         probe.resetEvaluation();
+        // Later held-source evidence must come from the resumed policy.
+        this->state.fifoHeldSource.reset();
         this->state.outputPlanner.resetTargetClock();
         this->state.ramp.pacingResumePending =
             this->state.ramp.observedPacingLimit.has_value();
@@ -1537,8 +2402,41 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
     }
 
     const bool headroomRecovery = probe.headroomRequestUntil.has_value();
-    const size_t currentLimit = this->state.stableCadence.limit.value_or(
-        this->state.outputPlanner.generationLimit);
+    // Without a qualified constant cadence there is no rung for Smooth
+    // Cadence's own probe to test. When a whole window shows the source
+    // waiting on MAKO's own full FIFO or automatic integer cap, test the
+    // integer rung below the target clock's mean plan if the source rate
+    // projected without those waits would let that rung meet target. A
+    // source whose measured rate already meets that rung loses nothing.
+    const auto& held = this->state.fifoHeldSource;
+    const auto heldEvidenceSupports = [&](const size_t lowerLimit) {
+        const double lowerOutputs = static_cast<double>(lowerLimit + 1);
+        const double lowerRungTargetFps =
+            targetFps * adaptiveEfficiencyProbeMinimumTargetRatio;
+        return this->config.fifoHeldSourceRecovery && held.complete &&
+            !held.handoff &&
+            held.waitShare >= adaptiveFifoHeldSourceMinimumWaitShare &&
+            held.unheldBaseFps * lowerOutputs >= lowerRungTargetFps &&
+            held.heldBaseFps * lowerOutputs < lowerRungTargetFps;
+    };
+    size_t heldLimit = 0;
+    if (!headroomRecovery && !this->state.stableCadence.limit &&
+            held.complete && held.meanOutputsPerRealFrame > 2.0) {
+        heldLimit = std::min({
+            this->config.generatedFrameCapacity,
+            this->config.maximumMultiplier - 1,
+            this->state.outputPlanner.generationLimit,
+            static_cast<size_t>(std::ceil(
+                held.meanOutputsPerRealFrame - 1e-6)) - 1,
+        });
+        if (heldLimit < 2 || !heldEvidenceSupports(heldLimit - 1))
+            heldLimit = 0;
+    }
+    const bool fifoHeldRecovery = heldLimit > 1;
+    const size_t currentLimit = fifoHeldRecovery
+        ? heldLimit
+        : this->state.stableCadence.limit.value_or(heldHandoffLimit.value_or(
+            this->state.outputPlanner.generationLimit));
     const size_t candidateLimit = currentLimit > 1
         ? (headroomRecovery ? std::min(probe.headroomTestLimit, currentLimit - 1)
             : currentLimit - 1)
@@ -1546,11 +2444,11 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
     const bool eligible =
         this->config.recoveryPolicy == AdaptiveRecoveryPolicy::OrderedSdr &&
         !this->state.ramp.pacedLoad.until &&
-        (this->state.stableCadence.limit || headroomRecovery) &&
+        (this->state.stableCadence.limit || headroomRecovery ||
+         fifoHeldRecovery || heldHandoffLimit) &&
         currentLimit > 1 &&
         !headroomBlocksTarget(candidateLimit) &&
         !this->state.stableCadence.evaluationAt &&
-        !this->state.stableCadence.outsideRangeSince &&
         !this->state.ramp.evaluationAt &&
         !this->state.rearm.required &&
         !this->state.rescue.until &&
@@ -1560,6 +2458,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
         !this->state.nativeCadenceProbe.active;
     if (!eligible) {
         probe.eligibleSince.reset();
+        probe.belowTargetSince.reset();
         if (!this->state.stableCadence.limit)
             probe.resetEvaluation();
         return;
@@ -1572,20 +2471,49 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
 
     const double currentOutputFps = baseFps *
         static_cast<double>(currentLimit + 1);
+    // A shortfall, or an excursion outside Smooth Cadence's useful range,
+    // pauses the hold and restarts it only once it outlasts the exit grace.
     if (currentOutputFps <
-            targetFps * adaptiveEfficiencyProbeMinimumTargetRatio) {
-        probe.eligibleSince.reset();
+            targetFps * adaptiveEfficiencyProbeMinimumTargetRatio ||
+            this->state.stableCadence.outsideRangeSince) {
+        if (!probe.belowTargetSince)
+            probe.belowTargetSince = now;
+        if (now - *probe.belowTargetSince >=
+                adaptiveStableCadenceExitGraceDuration)
+            probe.eligibleSince.reset();
         return;
     }
+    probe.belowTargetSince.reset();
     if (!headroomRecovery && !probe.eligibleSince) {
         probe.eligibleSince = now;
         return;
     }
-    if (!headroomRecovery && now - *probe.eligibleSince < adaptiveEfficiencyProbeHoldDuration)
+    // The same held evidence shortens Smooth Cadence's own lower-load hold:
+    // a qualified rung kept only by MAKO's cap or queue has nothing to settle.
+    const bool heldEvidence = fifoHeldRecovery ||
+        (!headroomRecovery && heldEvidenceSupports(candidateLimit));
+    auto& lastHeldTrial = probe.heldTrialAt[candidateLimit - 1];
+    const bool expeditedHeldTrial = heldEvidence &&
+        (!lastHeldTrial || now - *lastHeldTrial >=
+            adaptiveFifoHeldSourceRepeatPeriod);
+    const auto holdDuration = expeditedHeldTrial
+        ? std::chrono::duration_cast<Clock::duration>(
+            adaptiveFifoHeldSourceHoldDuration)
+        : std::chrono::duration_cast<Clock::duration>(
+            adaptiveEfficiencyProbeHoldDuration);
+    if (!headroomRecovery && now - *probe.eligibleSince < holdDuration)
         return;
 
     probe.headroomRequestUntil.reset();
     probe.testedLimit = candidateLimit;
+    const std::string_view reason = headroomRecovery
+        ? "gpu-headroom-released"
+        : !heldEvidence ? "lower-generated-load"
+        : held.capHeld ? "cap-held-source" : "fifo-held-source";
+    probe.fifoHeldSource = fifoHeldRecovery;
+    if (heldEvidence)
+        lastHeldTrial = now;
+    this->state.fifoHeldSource.reset();
     probe.baselineBaseFps = baseFps;
     probe.evaluationAt = now + adaptiveEfficiencyProbeEvaluationDuration;
     probe.eligibleSince.reset();
@@ -1599,7 +2527,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
         probe.testedLimit,
         probe.baselineBaseFps,
         baseFps,
-        headroomRecovery ? "gpu-headroom-released" : "lower-generated-load"
+        reason
     );
 }
 
@@ -1683,7 +2611,17 @@ MAKO_ADAPTIVE_STAGE_INLINE size_t AdaptiveScheduler::selectGeneratedFrameCount(
         // earned work available to a later interval without confusing it with
         // impossible ceiling debt. A deferral may not exceed the running worst
         // requested spacing of the unmodified workload plan.
-        if (targetClock.deferredBudgetOutput &&
+        if (targetClock.intervalPlacement) {
+            // One output per refresh the interval spans. The target equals
+            // refresh here, so each interval rounds on its own: a carried
+            // phase near half an output would let timing noise flip
+            // alternate intervals between one and two outputs.
+            scheduledOutputs = std::clamp<size_t>(static_cast<size_t>(
+                std::max(1.0, std::floor(rawIntervalOutputs + 0.5))),
+                1, maximumOutputs);
+            targetClock.deferredBudgetOutput = false;
+            targetClock.deferredPlacementBenefit = 0.0;
+        } else if (targetClock.deferredBudgetOutput &&
                 scheduledOutputs < maximumOutputs &&
                 placementSquaredError(scheduledOutputs + 1) -
                     placementSquaredError(scheduledOutputs) <=
@@ -1736,8 +2674,9 @@ MAKO_ADAPTIVE_STAGE_INLINE size_t AdaptiveScheduler::selectGeneratedFrameCount(
             maximumBaselineSpacingOutputs;
 
         generatedFrameCount = scheduledOutputs - 1;
-        targetClock.targetPhaseErrorOutputs =
-            rawAccumulatedOutputs - static_cast<double>(scheduledOutputs);
+        targetClock.targetPhaseErrorOutputs = targetClock.intervalPlacement
+            ? 0.0
+            : rawAccumulatedOutputs - static_cast<double>(scheduledOutputs);
         targetClock.targetPhaseErrorOutputs -= std::floor(
             targetClock.targetPhaseErrorOutputs + 0.5
         );
@@ -1777,12 +2716,15 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         const size_t maximumGeneratedFrameCount,
         size_t& generatedFrameCount,
         const std::optional<TimePoint> queuedPresentationDeadline,
-        const std::optional<double> applicationLayerShare) {
+        const std::optional<double> applicationLayerShare,
+        const double headroomSourceCapFps) {
     // Ordered FIFO work makes a genuine 30-FPS source observationally
     // identical to a native 60-FPS source held at 30 by MAKO's previous
-    // generated-plus-original present. The opt-in probe removes generated
-    // work for one frame, then requires a short faster run before rebasing.
-    // A rejected probe immediately resumes the ordinary generated plan.
+    // generated-plus-original present. The probe removes generated work for
+    // one frame, then requires a short faster run before rebasing. Dynamic
+    // Cadence Recovery runs it on a timer; Fractional runs it only
+    // on measured held-source evidence. A rejected probe immediately resumes
+    // the ordinary generated plan.
     auto& probe = this->state.nativeCadenceProbe;
     if (probe.qualifyingNearTarget) {
         // The native sample already proved a real cadence rise. Keep that
@@ -1805,9 +2747,13 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         return {.planningReady = true};
     }
 
+    // A display-paced probe's own native frames can raise the source estimate
+    // to the target during its longer confirmation; that is the recovery it
+    // is measuring, not a reason to cancel it.
     const bool eligible =
         this->config.recoveryPolicy == AdaptiveRecoveryPolicy::OrderedSdr &&
-        desiredOutputsPerRealFrame > 1.0 &&
+        (desiredOutputsPerRealFrame > 1.0 ||
+         (probe.active && probe.displayPaced)) &&
         maximumGeneratedFrameCount > 0 &&
         !this->state.ramp.evaluationAt &&
         !this->state.rearm.required &&
@@ -1818,6 +2764,7 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         !this->state.efficiencyProbe.evaluationAt;
     if (!eligible) {
         this->state.nativeCadenceProbe.reset();
+        this->state.fractionalHeldProbe.heldSince.reset();
         return {.planningReady = true};
     }
 
@@ -1833,19 +2780,74 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
             probe.nativeFrames++;
             return {};
         }
+        if (probe.settledCost)
+            return this->advanceSettledRungCheck(now, instantaneousBaseFps,
+                generatedFrameCount);
         const bool fasterCadence = instantaneousBaseFps >=
-            probe.baselineBaseFps * adaptiveNativeCadenceMinimumRiseRatio;
+            (probe.averageConfirmFps > 0.0
+                ? probe.averageConfirmFps
+                : probe.fifoHeldSource
+                ? this->fractionalHeldSourceConfirmFps(probe.baselineBaseFps)
+                : probe.baselineBaseFps * adaptiveNativeCadenceMinimumRiseRatio);
+        if (!fasterCadence && probe.unmeasuredDrainFrames > 0 &&
+                instantaneousBaseFps >= probe.baselineBaseFps *
+                    adaptiveFractionalHeldDrainMinimumBaseRatio) {
+            // Without a known queued deadline, outputs queued before the probe
+            // can still pace a display-paced source at its held rate. Discard
+            // those intervals until the first one reaches the threshold; an
+            // interval slower than the held rate is the source itself.
+            probe.unmeasuredDrainFrames--;
+            this->state.outputPlanner.resetTargetClock();
+            generatedFrameCount = 0;
+            probe.nativeFrames++;
+            return {};
+        }
+        if (fasterCadence)
+            probe.unmeasuredDrainFrames = 0;
         if (!fasterCadence) {
             this->reportNativeCadenceProbe(
                 now, "dynamic-cadence-probe-rejected", instantaneousBaseFps
             );
+            // The projection overstated this source, perhaps an in-game
+            // limiter catching up. Retry the same evidence after one, two,
+            // then five minutes, as for rejected lower-load probes.
+            if (probe.fifoHeldSource && probe.averageConfirmFps > 0.0) {
+                // Mean batch timing has its own ladder; interval evidence
+                // and the free-scene reset keep theirs.
+                auto& trigger = this->state.fractionalHeldProbe;
+                trigger.averageRetryAt = now + (trigger.averageRejections == 0
+                    ? adaptiveEfficiencyProbeNearTargetRetryDelay
+                    : trigger.averageRejections == 1
+                        ? adaptiveEfficiencyProbeModerateDeficitRetryDelay
+                        : adaptiveEfficiencyProbeSevereDeficitRetryDelay);
+                trigger.averageRejections++;
+                if (probe.displayPaced)
+                    this->state.fifoHeldSource.reset();
+            } else if (probe.fifoHeldSource) {
+                auto& trigger = this->state.fractionalHeldProbe;
+                const auto retryDelay = trigger.consecutiveRejections == 0
+                    ? adaptiveEfficiencyProbeNearTargetRetryDelay
+                    : trigger.consecutiveRejections == 1
+                        ? adaptiveEfficiencyProbeModerateDeficitRetryDelay
+                        : adaptiveEfficiencyProbeSevereDeficitRetryDelay;
+                trigger.retryAt = now + retryDelay;
+                trigger.consecutiveRejections++;
+                // A game whose intervals repeat MAKO's batches pays repeated
+                // refreshes for each rejected probe, so only that rejection
+                // holds the back-off through its own cap. A source that only
+                // waited in MAKO's queue, such as a catch-up limiter, pays
+                // nothing and keeps probing a free scene promptly.
+                trigger.rejectedBaseFps = trigger.batchLocked
+                    ? probe.baselineBaseFps : 0.0;
+                // A display-paced probe's discarded queued-output intervals
+                // would make its window read as a mixed cadence that the held
+                // lift then tries to raise.
+                if (probe.displayPaced)
+                    this->state.fifoHeldSource.reset();
+            }
+            probe.fifoHeldSource = false;
             probe.active = false;
-            probe.startedAt.reset();
-            probe.nativeFrames = 0;
-            probe.resetLayerShareWindow();
-            probe.baselineBaseFps = 0.0;
-            probe.minimumMeasuredBaseFps = 0.0;
-            probe.confirmedSamples = 0;
+            probe.resetMeasurement();
             probe.nextAt = now + this->config.dynamicCadenceProbeInterval;
             this->state.outputPlanner.resetTargetClock();
             // Resume the ordinary plan without adding to it. A source that
@@ -1856,6 +2858,19 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
 
         probe.confirmedSamples++;
         probe.nativeFrames++;
+        if (instantaneousBaseFps > 0.0) {
+            const double interval = 1.0 / instantaneousBaseFps;
+            probe.confirmedSeconds += interval;
+            if (probe.confirmedSamples > adaptiveNativeCadenceConfirmationFrames)
+                probe.confirmedTailSeconds += interval;
+            const uint32_t refreshHz = this->config.displayRefreshFps.value_or(0);
+            if (probe.displayPaced && refreshHz > 0) {
+                const double refreshPeriod = 1.0 / static_cast<double>(refreshHz);
+                if (std::abs(interval - refreshPeriod) <=
+                        refreshPeriod * adaptiveBatchLockedIntervalTolerance)
+                    probe.refreshPinnedConfirmations++;
+            }
+        }
         if (probe.minimumMeasuredBaseFps == 0.0) {
             probe.minimumMeasuredBaseFps = instantaneousBaseFps;
         } else {
@@ -1865,12 +2880,26 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         }
         this->state.outputPlanner.resetTargetClock();
         generatedFrameCount = 0;
-        if (probe.confirmedSamples <
-                adaptiveNativeCadenceConfirmationFrames) {
+        if (probe.confirmedSamples < (probe.fifoHeldSource
+                ? adaptiveFractionalHeldConfirmationFrames
+                : adaptiveNativeCadenceConfirmationFrames)) {
             return {};
         }
+        if (probe.displayPaced &&
+                probe.refreshPinnedConfirmations * 2 > probe.confirmedSamples &&
+                probe.confirmedSeconds <
+                    adaptiveFractionalHeldPinnedConfirmationSeconds)
+            return {};
 
-        const double recoveredBaseFps = probe.minimumMeasuredBaseFps;
+        // A held probe rebases on the confirmations a game's queued frames
+        // cannot supply; the minimum of eight jittered samples reads low.
+        const bool heldProbe = probe.fifoHeldSource;
+        const double recoveredBaseFps = heldProbe &&
+                probe.confirmedTailSeconds > 0.0
+            ? static_cast<double>(probe.confirmedSamples -
+                adaptiveNativeCadenceConfirmationFrames) /
+                probe.confirmedTailSeconds
+            : probe.minimumMeasuredBaseFps;
         this->state.cadence.smoothedIntervalSeconds = 1.0 / recoveredBaseFps;
         this->state.cadence.dropFrames = 0;
         this->state.ramp.targetDeficitSince.reset();
@@ -1887,24 +2916,88 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         this->reportNativeCadenceProbe(
             now, "dynamic-cadence-recovered", recoveredBaseFps
         );
+        // Later held-source evidence must come from the rebased plan.
+        probe.fifoHeldSource = false;
+        this->state.fifoHeldSource.reset();
+        this->state.fractionalHeldProbe.heldSince.reset();
+        this->state.fractionalHeldProbe.consecutiveRejections = 0;
+        this->state.fractionalHeldProbe.rejectedBaseFps = 0.0;
+        this->state.fractionalHeldProbe.averageRetryAt.reset();
+        this->state.fractionalHeldProbe.averageRejections = 0;
+        if (heldProbe)
+            this->state.fractionalHeldProbe.recoveredAt = now;
         probe.qualifyingNearTarget = this->config.nearTargetNativePreference &&
-            recoveredBaseFps >= this->config.targetFps *
-                adaptiveNearTargetNativeMinimumOutputRatio;
+            recoveredBaseFps >= this->config.targetFps * (heldProbe
+                ? adaptiveFractionalHeldNearTargetQualificationRatio
+                : adaptiveNearTargetNativeMinimumOutputRatio);
         this->state.nearTargetNativePreference.resetNativeSample();
         probe.active = probe.qualifyingNearTarget;
-        probe.startedAt.reset();
-        probe.nativeFrames = 0;
-        probe.resetLayerShareWindow();
-        probe.baselineBaseFps = 0.0;
-        probe.minimumMeasuredBaseFps = 0.0;
-        probe.confirmedSamples = 0;
+        probe.resetMeasurement();
         probe.nextAt = now + this->config.dynamicCadenceProbeInterval;
         return {};
     }
 
+    const auto startProbe = [&](const std::string_view reason) {
+        probe.reason = reason;
+        probe.reasonLayerShare = probe.layerShareUnknown ||
+                probe.layerShareSamples == 0
+            ? std::nullopt : std::optional{probe.maximumLayerShare};
+        probe.resetMeasurement();
+        probe.skippedProbes = 0;
+        probe.heldTriggerArmed = false;
+        probe.heldFrames = 0;
+        probe.active = true;
+        probe.nextAt.reset();
+        probe.drainUntil = queuedPresentationDeadline &&
+                *queuedPresentationDeadline > now
+            ? queuedPresentationDeadline : std::nullopt;
+        // A display-paced source may still wait on outputs queued before the
+        // probe; without that deadline its first intervals are drain. A source
+        // held inside MAKO's own calls has already waited them out. With or
+        // without the deadline, its limiter can catch up at the display rate.
+        probe.displayPaced = probe.fifoHeldSource &&
+            this->state.fractionalHeldProbe.displayPaced;
+        probe.unmeasuredDrainFrames = probe.displayPaced && !probe.drainUntil
+            ? adaptiveFractionalHeldUnmeasuredDrainFrames : 0;
+        probe.startedAt = now;
+        probe.nativeFrames = 1;
+        probe.baselineBaseFps = baseFps;
+        probe.averageConfirmFps = probe.fifoHeldSource &&
+                this->state.fractionalHeldProbe.averageLocked
+            ? this->fractionalHeldAverageConfirmFps(baseFps,
+                this->state.fractionalHeldProbe.averageOutputsPerRealFrame)
+            : 0.0;
+        this->state.outputPlanner.resetTargetClock();
+        generatedFrameCount = 0;
+        this->reportNativeCadenceProbe(now, "dynamic-cadence-probe-start", 0.0);
+        return PlanningStageResult{};
+    };
+
+    if (!this->config.dynamicCadenceRecovery) {
+        auto& settled = this->state.settledRungCost;
+        if (settled.checkRequested) {
+            settled.checkRequested = false;
+            probe.fifoHeldSource = true;
+            const auto started = startProbe("settled-unpaid-real-frame-cost");
+            probe.settledCost = true;
+            probe.averageConfirmFps =
+                this->settledRungNativeConfirmFps(settled.settledBaseFps);
+            probe.unmeasuredDrainFrames = adaptiveSettledRungCostDrainFrames;
+            return started;
+        }
+        if (!this->advanceFractionalHeldSourceTrigger(now, headroomSourceCapFps))
+            return {.planningReady = true};
+        probe.fifoHeldSource = true;
+        return startProbe(this->state.fractionalHeldProbe.averageLocked
+            ? "fifo-held-average" : "fifo-held-source");
+    }
+
     // Waiting inside MAKO separates a source held by generated FIFO work from
     // a self-capped one. Missing or partial evidence keeps the timer exact.
-    if (!applicationLayerShare || !std::isfinite(*applicationLayerShare)) {
+    // Under Anti-Lag a held game can wait before presenting instead, so its
+    // short stay inside MAKO is not evidence of a cap.
+    if (this->config.antiLagApplied || !applicationLayerShare ||
+            !std::isfinite(*applicationLayerShare)) {
         probe.layerShareUnknown = true;
         probe.cappedFrames = 0;
         probe.heldFrames = 0;
@@ -1974,28 +3067,151 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         reason = capped ? "skip-limit" : "interval";
     }
 
-    probe.reason = reason;
-    probe.reasonLayerShare = probe.layerShareUnknown ||
-            probe.layerShareSamples == 0
-        ? std::nullopt : std::optional{probe.maximumLayerShare};
-    probe.resetLayerShareWindow();
-    probe.skippedProbes = 0;
-    probe.heldTriggerArmed = false;
-    probe.heldFrames = 0;
-    probe.active = true;
-    probe.nextAt.reset();
-    probe.drainUntil = queuedPresentationDeadline &&
-            *queuedPresentationDeadline > now
-        ? queuedPresentationDeadline : std::nullopt;
-    probe.startedAt = now;
-    probe.nativeFrames = 1;
-    probe.baselineBaseFps = baseFps;
-    probe.minimumMeasuredBaseFps = 0.0;
-    probe.confirmedSamples = 0;
-    this->state.outputPlanner.resetTargetClock();
-    generatedFrameCount = 0;
-    this->reportNativeCadenceProbe(now, "dynamic-cadence-probe-start", 0.0);
-    return {};
+    return startProbe(reason);
+}
+
+double AdaptiveScheduler::fractionalHeldSourceConfirmFps(
+        const double baselineBaseFps) const {
+    // A held source proves itself with a 25% rise, or by reaching the
+    // near-target native band that the existing preference then qualifies.
+    return std::min(baselineBaseFps * adaptiveNativeCadenceMinimumRiseRatio,
+        static_cast<double>(this->config.targetFps) *
+            adaptiveNearTargetNativeMinimumOutputRatio);
+}
+
+double AdaptiveScheduler::fractionalHeldAverageConfirmFps(
+        const double baselineBaseFps, const double outputsPerRealFrame) const {
+    // Native output beats a held trade of real frames for output once it
+    // exceeds their average, as in the higher-load comparison: 60 real plus
+    // 60 generated FPS against native 90. A lower native rate would only be
+    // traded back for the same held cadence.
+    return std::max(this->fractionalHeldSourceConfirmFps(baselineBaseFps),
+        baselineBaseFps * (outputsPerRealFrame + 1.0) / 2.0);
+}
+
+bool AdaptiveScheduler::fractionalHeldSourceProbeEnabled() const {
+    // Fractional with any Real Frame Priority or manual cap; the trigger
+    // keeps the probe below that cap. Dynamic Cadence Recovery owns native
+    // probes when enabled, and Steady's half-target cap is a deliberate
+    // real-frame limit rather than a hold.
+    return this->config.fifoHeldSourceRecovery &&
+        !this->config.automaticBaseFpsCap &&
+        !this->config.dynamicCadenceRecovery &&
+        this->config.recoveryPolicy == AdaptiveRecoveryPolicy::OrderedSdr;
+}
+
+MAKO_ADAPTIVE_STAGE_INLINE bool
+AdaptiveScheduler::advanceFractionalHeldSourceTrigger(const TimePoint now,
+        const double headroomSourceCapFps) {
+    // The probe confirms a 25% rise or near-target native output. A whole
+    // window qualifies when MAKO's own generated-image acquires held the
+    // source long enough to project that rate, or, with known refresh, when
+    // nearly every real frame repeated the previous batch's display time.
+    // At 3x and above the lower-rung held trial owns the release; a GPU
+    // Headroom cap is a deliberate source limit, and an explicit Real Frame
+    // Priority or manual cap must leave room for the confirmed rate, since
+    // the probe measures the source under it.
+    auto& trigger = this->state.fractionalHeldProbe;
+    const auto& held = this->state.fifoHeldSource;
+    const auto& stable = this->state.stableCadence;
+    const bool atOrBelowTwoX = stable.limit
+        ? *stable.limit == 1
+        : held.meanOutputsPerRealFrame <= 2.0 + 1e-6;
+    const bool headroomCapped = headroomSourceCapFps > 0.0 &&
+        std::isfinite(headroomSourceCapFps);
+    const double confirmFps = this->fractionalHeldSourceConfirmFps(
+        held.heldBaseFps);
+    const double sourceCapFps = this->config.fractionalSourceCapFps;
+    const bool roomBelowCap = sourceCapFps <= 0.0 ||
+        sourceCapFps >= confirmFps;
+    const bool queueHeld =
+        held.waitShare >= adaptiveFifoHeldSourceMinimumWaitShare &&
+        held.unheldBaseFps >= confirmFps;
+    // On a single-size cadence a game whose lead lets it repeat an earlier
+    // batch is held exactly as one repeating the previous batch; a mix with
+    // that lock is the held lift's to release in smaller steps.
+    const auto locks = this->heldBatchLocks();
+    const bool laggedLocked = locks.laggedBatch && !held.mixedBatches;
+    // A display-paced game whose own frame time jitters by more than the
+    // interval tolerance can still average exactly one batch per real frame
+    // and stay in phase with the batches, as Ryse: Son of Rome did for over
+    // 50 seconds at a Smooth Cadence 2x of 60 real FPS. A self-paced game at
+    // that mean drifts out of phase; a catch-up limiter at it does not, so
+    // this evidence also needs a first generated rung to have started from a
+    // native rate above the stricter confirmation its probe must reach.
+    const uint32_t refreshHz = this->config.displayRefreshFps.value_or(0);
+    const double singleBatchOutputs =
+        std::round(held.meanOutputsPerRealFrame);
+    const double averageConfirmFps = this->fractionalHeldAverageConfirmFps(
+        held.heldBaseFps, singleBatchOutputs);
+    const bool averageLocked = held.complete && !held.mixedBatches &&
+        locks.gpuIdle && held.phaseLocked && refreshHz > 0 &&
+        held.heldBaseFps > 0.0 &&
+        singleBatchOutputs >= 2.0 &&
+        std::abs(held.meanOutputsPerRealFrame - singleBatchOutputs) <=
+            adaptiveFractionalHeldAverageOutputTolerance &&
+        std::abs(1.0 / held.heldBaseFps - singleBatchOutputs /
+            static_cast<double>(refreshHz)) <=
+            adaptiveBatchLockedIntervalTolerance /
+                static_cast<double>(refreshHz) &&
+        trigger.provenNativeBaseFps >= averageConfirmFps;
+    const bool intervalLocked = laggedLocked || locks.previousBatch;
+    const bool heldWindow = held.complete && !held.capHeld &&
+        held.heldBaseFps < confirmFps && atOrBelowTwoX && !headroomCapped &&
+        roomBelowCap;
+    const bool intervalEvidence = heldWindow && (queueHeld || intervalLocked);
+    const bool averageEvidence = heldWindow && !intervalEvidence &&
+        averageLocked;
+    const bool heldEvidence = intervalEvidence || averageEvidence;
+    const bool batchLocked = intervalLocked || averageEvidence;
+    const bool freeSceneChanged = trigger.rejectedBaseFps <= 0.0 ||
+        held.heldBaseFps >= this->fractionalHeldSourceConfirmFps(
+            trigger.rejectedBaseFps) ||
+        std::abs(held.heldBaseFps / trigger.rejectedBaseFps - 1.0) >
+            adaptiveFractionalHeldProbeSceneChangeRatio;
+    if (held.complete && !queueHeld && held.batchLockedShare <=
+            adaptiveFractionalHeldProbeFreeMaximumLockedShare &&
+            freeSceneChanged) {
+        if (!trigger.freeSince)
+            trigger.freeSince = now;
+        if (now - *trigger.freeSince >=
+                adaptiveFractionalHeldProbeFreeResetDuration) {
+            trigger.retryAt.reset();
+            trigger.consecutiveRejections = 0;
+            trigger.rejectedBaseFps = 0.0;
+            trigger.averageRetryAt.reset();
+            trigger.averageRejections = 0;
+        }
+    } else if (held.complete) {
+        trigger.freeSince.reset();
+    }
+    if (!heldEvidence) {
+        trigger.heldSince.reset();
+        return false;
+    }
+    if (!trigger.heldSince)
+        trigger.heldSince = now;
+    auto& retryAt = averageEvidence ? trigger.averageRetryAt : trigger.retryAt;
+    if ((retryAt && now < *retryAt) ||
+            now - *trigger.heldSince < (averageEvidence
+                ? adaptiveFractionalHeldAverageHoldDuration
+                : adaptiveFifoHeldSourceHoldDuration))
+        return false;
+    trigger.heldSince.reset();
+    retryAt.reset();
+    trigger.batchLocked = batchLocked;
+    trigger.averageLocked = averageEvidence;
+    trigger.averageOutputsPerRealFrame = singleBatchOutputs;
+    // A source blocked inside MAKO's own calls already waited out its queue;
+    // one that barely entered MAKO, or repeats an earlier batch than the
+    // previous one, waits for display outside it. Mean batch timing without
+    // MAKO's queue waits shows the same unless the layer share says otherwise.
+    trigger.displayPaced = batchLocked && ((held.meanLayerShare &&
+        *held.meanLayerShare < adaptiveNativeCadenceCappedLayerShare) ||
+        (laggedLocked &&
+         held.batchLockedShare < adaptiveBatchLockedMinimumShare) ||
+        (averageEvidence && !held.meanLayerShare));
+    return true;
 }
 
 MAKO_ADAPTIVE_STAGE_INLINE bool
@@ -2091,6 +3307,7 @@ AdaptiveScheduler::advanceNearTargetNativePreference(
     preference.lastEvaluationAt = now;
 
     if (requestedActive == preference.active) {
+        preference.exitHeldSince.reset();
         const auto decay = evidenceSample *
             adaptiveNearTargetOppositeEvidenceDecay;
         preference.candidateEvidence = decay >= preference.candidateEvidence
@@ -2108,6 +3325,29 @@ AdaptiveScheduler::advanceNearTargetNativePreference(
     preference.candidateEvidence += evidenceSample;
     if (preference.candidateEvidence < adaptiveNearTargetNativeHoldDuration) {
         return preference.active;
+    }
+    // Native output released presentation's generated readiness lead. Keep
+    // planning real frames alone while presentation rebuilds it: those frames
+    // have no generated work that could miss a deadline, and the first
+    // generated batch then needs no held image to regain its full lead.
+    // Only Fractional Automatic presentation releases that lead; Steady and
+    // explicit priorities keep the generated timeline and never wait.
+    if (preference.active && this->config.qualifyTargetNativeCadence &&
+            this->state.generatedLeadReady == false) {
+        if (!preference.exitHeldSince) {
+            preference.exitHeldSince = now;
+            this->diagnostics->nearTargetNativePreference(
+                "adaptive-near-target-native-exit-held",
+                this->config.targetFps,
+                baseFps,
+                quality.nativeIntervalRmsMilliseconds(),
+                quality.fractionalIntervalRmsMilliseconds(),
+                adaptiveNearTargetNativeExitLeadHold,
+                "presentation-lead-rebuild");
+        }
+        if (now - *preference.exitHeldSince <
+                adaptiveNearTargetNativeExitLeadHold)
+            return true;
     }
 
     preference.active = requestedActive;
@@ -2161,7 +3401,10 @@ AdaptiveFramePlan AdaptiveScheduler::planFrame(
         const std::optional<size_t> integerBaseCapGenerationLimit,
         const std::optional<TimePoint> queuedPresentationDeadline,
         const double headroomSourceCapFps,
-        const std::optional<double> applicationLayerShare) {
+        const std::optional<double> applicationLayerShare,
+        const std::optional<Clock::duration> outputQueueWait,
+        const Clock::duration integerCapWait,
+        const std::optional<Clock::duration> renderFenceWait) {
     this->state.ramp.pacedLoadRollbackLimit.reset();
     // Wall time alone cannot qualify a lower workload. An intentional native
     // probe pauses the delivered-work clock; any other missing observation
@@ -2191,6 +3434,7 @@ AdaptiveFramePlan AdaptiveScheduler::planFrame(
     );
     if (!cadence.planningReady) {
         lowerLoad.reset();
+        this->state.fifoHeldSource.reset();
         this->state.ramp.targetSampleComplete = false;
         if (this->state.efficiencyProbe.sampling)
             this->state.efficiencyProbe.sampleComplete = false;
@@ -2229,6 +3473,7 @@ AdaptiveFramePlan AdaptiveScheduler::planFrame(
     this->advancePacedLoadValidation(now, cadence.rawIntervalSeconds,
         orderedFifoGenerationLimit, integerBaseCapGenerationLimit);
     this->updateGenerationLimit(now, baseFps, cadence.rawIntervalSeconds);
+    this->advanceSettledRungCost(now, cadence.rawIntervalSeconds);
 
     const double desiredOutputsPerRealFrame =
         this->state.cadence.smoothedIntervalSeconds *
@@ -2243,13 +3488,33 @@ AdaptiveFramePlan AdaptiveScheduler::planFrame(
     );
 
     const auto stableCadence = this->advanceStableCadence(
-        now, baseFps, desiredOutputsPerRealFrame,
+        now, baseFps, cadence.rawIntervalSeconds, desiredOutputsPerRealFrame,
         maximumGeneratedFrameCount
     );
     if (!stableCadence.planningReady)
         return stableCadence.terminalPlan;
 
+    const auto heldObservation = this->observeFifoHeldSource(
+        cadence.rawIntervalSeconds, outputQueueWait, integerCapWait,
+        renderFenceWait, applicationLayerShare,
+        orderedFifoGenerationLimit.has_value(),
+        this->fractionalHeldLiftOutputsPerRealFrame(desiredOutputsPerRealFrame),
+        maximumGeneratedFrameCount);
+    // MAKO's own FIFO holds an applied full higher Steady rung at exactly its
+    // target share, so only a lower-load trial can show that the source could
+    // run faster. Smooth Cadence need not accept that rung first: the VRR
+    // handoff does not wait for it, and a source held on Smooth Cadence's
+    // qualification floor can keep restarting its candidate with late frames.
+    const std::optional<size_t> heldHandoffLimit =
+        orderedFifoGenerationLimit && *orderedFifoGenerationLimit >= 2 &&
+        *orderedFifoGenerationLimit <= maximumGeneratedFrameCount &&
+        this->config.stableCadence && this->config.automaticBaseFpsCap &&
+        this->config.recoveryPolicy == AdaptiveRecoveryPolicy::OrderedSdr &&
+        this->validatedGenerationLimit() >= *orderedFifoGenerationLimit
+        ? orderedFifoGenerationLimit : std::nullopt;
     this->advanceEfficiencyProbe(now, baseFps, cadence.rawIntervalSeconds,
+        headroomSourceCapFps, heldHandoffLimit);
+    this->advanceFractionalHeldLift(now, heldObservation,
         headroomSourceCapFps);
 
     // A VRR-only presentation handoff can let ordered FIFO pace a full
@@ -2273,10 +3538,12 @@ AdaptiveFramePlan AdaptiveScheduler::planFrame(
     size_t generatedFrameCount = fullOrderedFifoRung
         ? *orderedFifoGenerationLimit
         : this->selectGeneratedFrameCount(
-            desiredOutputsPerRealFrame, cadence.rawIntervalSeconds,
-            maximumGeneratedFrameCount
+            this->fractionalHeldLiftOutputsPerRealFrame(
+                desiredOutputsPerRealFrame),
+            cadence.rawIntervalSeconds, maximumGeneratedFrameCount
         );
-    if (this->config.dynamicCadenceRecovery) {
+    if (this->config.dynamicCadenceRecovery ||
+            this->fractionalHeldSourceProbeEnabled()) {
         const auto nativeCadenceProbe = this->advanceNativeCadenceProbe(
             now,
             baseFps,
@@ -2285,7 +3552,8 @@ AdaptiveFramePlan AdaptiveScheduler::planFrame(
             maximumGeneratedFrameCount,
             generatedFrameCount,
             queuedPresentationDeadline,
-            applicationLayerShare
+            applicationLayerShare,
+            headroomSourceCapFps
         );
         if (!nativeCadenceProbe.planningReady)
             return nativeCadenceProbe.terminalPlan;
@@ -2420,6 +3688,7 @@ void AdaptiveScheduler::resetTiming(
     this->state.ramp.resetPacingObservation();
     this->cancelRescueMeasurement("timing-reset");
     this->state.ramp.lowerLoadSample.reset();
+    this->state.fifoHeldSource.reset();
     this->state.cadence.lastRealFrame = now;
     this->state.ramp.targetSampleComplete = false;
     this->state.cadence.smoothedIntervalSeconds = 0.0;
@@ -2437,6 +3706,12 @@ void AdaptiveScheduler::resetTiming(
     this->state.ramp.targetDeficitSince.reset();
     this->state.outputPlanner.resetTargetClock();
     this->state.nativeCadenceProbe.reset();
+    this->state.fractionalHeldProbe.heldSince.reset();
+    this->state.fractionalHeldProbe.freeSince.reset();
+    // A pause or discontinuity ends a lift; it keeps any retry delay.
+    this->endFractionalHeldLift(now, "fractional-held-lift-ended",
+        0.0, "timing-reset");
+    this->setFractionalIntervalPlacement(false, "timing-reset");
     this->state.nearTargetNativePreference.resetCandidate();
     this->state.nearTargetNativePreference.resetNativeSample();
     // Fresh timing/history does not prove that a rejected lower workload now
@@ -2775,6 +4050,7 @@ void AdaptiveScheduler::beginStabilization(
     this->state.stableCadence.candidate.reset();
     this->cancelRescueMeasurement("stabilization-interrupted");
     this->state.acceptedLoadBaseline = {};
+    this->state.settledRungCost.disarm();
     this->state.cadence.dropFrames = 0;
     this->state.cadence.sdrStallBypass = false;
     this->state.cadence.sdrResumeFrames = 0;
@@ -3151,7 +4427,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advancePacedLoadValidation(
         ramp.pacingResumePending = ramp.observedPacingLimit.has_value();
     }
     if (adaptiveHigherLoadIsUseful(this->config.targetFps,
-            paced.testedLimit, previous, current, true)) {
+            paced.testedLimit, previous, current, true,
+            this->config.qualifyTargetNativeCadence)) {
         this->diagnostics->stableCadence("adaptive-paced-load-accepted",
             paced.testedLimit, paced.baselineBaseFps, current.baseFps,
             "settled-output-qualified");
@@ -3229,7 +4506,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::updateGenerationLimit(
             baseFps
         );
         const bool stableLowerBaselineEligible =
-            this->state.rearm.reason == "ramp-rejected" &&
+            (this->state.rearm.reason == "ramp-rejected" ||
+             this->state.rearm.reason == "settled-unpaid-real-frame-cost") &&
             this->state.rearm.fallbackLimit == 0 &&
             fallbackOutcome.outputFps <
                 static_cast<double>(this->config.targetFps) *
@@ -3325,7 +4603,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::updateGenerationLimit(
         );
         const bool deliveryHealthy = this->state.ramp.delivery.healthy();
         const bool costPaid = adaptiveHigherLoadIsUseful(this->config.targetFps,
-            testedLimit, previousOutcome, currentOutcome, false);
+            testedLimit, previousOutcome, currentOutcome, false,
+            this->config.qualifyTargetNativeCadence);
         const bool completeTargetTrial = ramp.targetSampleComplete &&
             ramp.delivery.requested() > 0 &&
             ramp.delivery.acceptedForPresentation() == ramp.delivery.requested();
@@ -3333,7 +4612,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::updateGenerationLimit(
             std::chrono::duration<double>(adaptiveRampEvaluationDuration).count();
         if (!costPaid && completeTargetTrial &&
                 adaptiveHigherLoadIsUseful(this->config.targetFps,
-                    testedLimit, previousOutcome, currentOutcome, true) &&
+                    testedLimit, previousOutcome, currentOutcome, true,
+                    this->config.qualifyTargetNativeCadence) &&
                 ramp.targetSampleSeconds + 1e-9 < sampleSeconds) {
             // Only the new target preference needs the extra turnover sample.
             // Ordinary cost decisions keep their original one-second trial.
@@ -3356,7 +4636,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::updateGenerationLimit(
         const bool accepted = deliveryHealthy && (costPaid ||
             (targetDeliveryQualified && adaptiveHigherLoadIsUseful(
                 this->config.targetFps, testedLimit, previousOutcome,
-                {.baseFps = baseFps, .outputFps = measuredOutputFps}, true)));
+                {.baseFps = baseFps, .outputFps = measuredOutputFps}, true,
+                this->config.qualifyTargetNativeCadence)));
 
         this->diagnostics->rampResult(
             accepted,
@@ -3413,6 +4694,11 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::updateGenerationLimit(
             return;
         }
         this->state.rearm.consecutiveProbeFailures = 0;
+        if (this->config.qualifyTargetNativeCadence &&
+                this->state.ramp.previousLimit == 0 && testedLimit == 1) {
+            this->state.settledRungCost.arm(comparisonBaselineBaseFps,
+                now + adaptiveSettledRungCostSettlingDuration);
+        }
         this->state.acceptedLoadBaseline.generationLimit =
             this->state.ramp.previousLimit;
         this->state.acceptedLoadBaseline.baseFps =
@@ -3591,6 +4877,10 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::updateGenerationLimit(
     this->state.ramp.baselineBaseFps = std::max(
         baseFps, retryBaselineBaseFps
     );
+    if (this->state.ramp.previousLimit == 0) {
+        auto& proven = this->state.fractionalHeldProbe.provenNativeBaseFps;
+        proven = std::max(proven, baseFps);
+    }
     this->state.outputPlanner.generationLimit++;
     this->state.ramp.evaluationAt = now + adaptiveRampEvaluationDuration;
     this->state.ramp.delivery.reset();

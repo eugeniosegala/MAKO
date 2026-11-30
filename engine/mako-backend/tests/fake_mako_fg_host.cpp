@@ -15,6 +15,7 @@
 #include <thread>
 #include <unistd.h>
 #include <vector>
+extern char** environ;
 using namespace mako::backend::fg_host;
 namespace {
 constexpr int control=hostDescriptor;
@@ -60,7 +61,13 @@ void report(const char* path) {
         if(dlinfo(self,RTLD_DI_SERINFOSIZE,paths)==0&&dlinfo(self,RTLD_DI_SERINFO,paths)==0)
             for(unsigned int index=0;index<paths->dls_cnt;index++)search+=(search.empty()?"":":")+std::string(paths->dls_serpath[index].dls_name);
     }
-    if(std::FILE* file=std::fopen(path,"w")) {std::fprintf(file,"%.*s\n%s\n",int(length>0?length:0),executable.data(),search.c_str());std::fclose(file);}
+    if(std::FILE* file=std::fopen(path,"w")) {
+        std::fprintf(file,"%.*s\n%s\n",int(length>0?length:0),executable.data(),search.c_str());
+        // Then the Mesa and NVIDIA variables it received, one per line, which choose its shader cache.
+        for(char** entry=environ;entry&&*entry;entry++)
+            if(std::string_view(*entry).starts_with("MESA_")||std::string_view(*entry).starts_with("__GL_"))std::fprintf(file,"%s\n",*entry);
+        std::fclose(file);
+    }
 }
 }
 int main() {

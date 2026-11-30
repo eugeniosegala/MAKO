@@ -109,6 +109,53 @@ class RemotePlayCommandTests(unittest.TestCase):
         self.command('restore-before-uninstall')
         self.assertEqual(SYSTEM_PYTHON.read_bytes(), self.client.read_bytes())
 
+    def test_refresh_moves_override_to_the_steamrt64_container_entry(self):
+        shutil.copyfile(SYSTEM_PYTHON, self.client)
+        config = self.home / 'other config/conf.toml'
+        config.parent.mkdir()
+        config.write_text(self.config.read_text())
+        self.command('install', config=config)
+        container = self.home / '.local/share/Steam/steamrt64/streaming_client'
+        container.parent.mkdir()
+        shutil.copyfile(SYSTEM_PYTHON, container)
+        container.chmod(0o750)
+        # Steam now launches steamrt64; the Qt app refreshes Remote Play when it starts.
+        response = self.command('refresh')
+        self.assertTrue(response['installed'])
+        self.assertEqual(str(config), response['configuration_path'])
+        self.assertEqual(SYSTEM_PYTHON.read_bytes(), self.client.read_bytes())
+        self.assertTrue(container.read_bytes().startswith(b'#!/bin/sh\n'))
+        # The host stands in for the container's /run/host view of itself.
+        entry = container.with_name('host-loader-entry')
+        entry.write_text(container.read_text().replace('/run/host', ''))
+        result = subprocess.run(
+            ['sh', str(entry), '-I', '-c', 'import json, os; print(json.dumps(dict(os.environ)))'],
+            env=self.environment, capture_output=True, timeout=10)
+        self.assertEqual(0, result.returncode, result.stderr.decode())
+        values = json.loads(result.stdout)
+        self.assertEqual(str(config), values['MAKO_CONFIG'])
+        self.assertEqual('1', values['MAKO_REMOTE_PLAY_SDR'])
+        self.command('remove')
+        self.assertEqual(SYSTEM_PYTHON.read_bytes(), container.read_bytes())
+
+    def test_refresh_reapplies_the_override_after_a_steam_update(self):
+        shutil.copyfile(SYSTEM_PYTHON, self.client)
+        self.command('install')
+        # Steam's updater replaces the entry point with a newer client.
+        updated = SYSTEM_PYTHON.read_bytes() + b'\0Steam update'
+        self.client.unlink()
+        self.client.write_bytes(updated)
+        self.client.chmod(0o750)
+        status = self.command('status')
+        self.assertTrue(status['steam_updated'])
+        self.assertFalse(status['installed'])
+        # The Qt app refreshes Remote Play when it starts and from Refresh.
+        self.assertTrue(self.command('refresh')['installed'])
+        self.assertEqual(updated, self.client.with_name('streaming_client.mako-original').read_bytes())
+        self.assertEqual('stream-quality', self.client_environment()['MAKO_PROFILE'])
+        self.command('remove')
+        self.assertEqual(updated, self.client.read_bytes())
+
     def test_conflicts_leave_client_untouched(self):
         backup = self.client.with_name('streaming_client.mako-original')
         backup.write_bytes(ELF)

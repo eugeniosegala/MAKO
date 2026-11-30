@@ -34,6 +34,57 @@ using namespace mako::layer;
 
 using namespace mako::layer::present_detail;
 
+namespace {
+    constexpr uint32_t displayAnchorMissLimit = 30;
+}
+
+void Swapchain::anchorOutputsToDisplay(const PresentInvocation& invocation,
+        const DiagnosticsClock::time_point submittedAt) {
+    // An empty ordered queue shows the first output within a refresh and a
+    // half. Later means a backlog: keep the source-clock deadlines, so the
+    // batch never holds the game beyond the schedule's own bound.
+    const auto period = *invocation.displayRefreshPeriod;
+    const auto latestShown = submittedAt + period + period / 2;
+    const auto waitStarted = std::chrono::steady_clock::now();
+    const auto shown = this->displayCompletionClock->waitForCompletionAfter(submittedAt,
+        std::min(invocation.pacedOutputs->at(1), latestShown + std::chrono::milliseconds(2)));
+    if (invocation.spacingHoldReplacesIdle)
+        invocation.spacingHold += std::chrono::steady_clock::now() - waitStarted;
+    const bool anchored = shown && *shown <= latestShown;
+    const auto events = anchored ? ++this->displayAnchors : ++this->displayAnchorMisses;
+    if (presentDiagnosticsEnabled() && (events == 1 || events % 1000 == 0)) {
+        std::ostringstream line;
+        line.imbue(std::locale::classic());
+        line << "MAKO Renderer: present diagnostics: operation=display-completion-anchor"
+             << " context=" << this->diagnosticsState.contextId
+             << " state=" << (anchored ? "anchored" : "missed")
+             << " anchors=" << this->displayAnchors
+             << " misses=" << this->displayAnchorMisses
+             << " frame=" << this->frameState.realFrameIndex << '\n';
+        std::cerr << line.str();
+    }
+    if (!anchored) {
+        // A compositor that never reports completions would leave every
+        // batch on source-clock deadlines, which pair again on some vblank
+        // phases. Fall back to unspaced ordered FIFO for this swapchain.
+        if (++this->displayAnchorConsecutiveMisses >= displayAnchorMissLimit) {
+            this->displayCompletionClock.reset();
+            std::clog << "MAKO Renderer: display completion clock: source=x-present; "
+                         "active=0; reason=missing-completions\n";
+        }
+        return;
+    }
+    this->displayAnchorConsecutiveMisses = 0;
+    const auto planned = *invocation.pacedOutputs;
+    invocation.pacedOutputs = SourceIntervalOutputSpacing::anchorToDisplay(
+        planned, *shown, period);
+    invocation.originalPresentDeadline = invocation.pacedOutputs->at(
+        invocation.pacedOutputs->count - 1);
+    // A cap output clock keeps its period and takes the displayed phase.
+    this->realFramePacer.retimeOutputClock(
+        SourceIntervalOutputSpacing::capClockAfterDisplay(planned, *shown, period));
+}
+
 VkResult Swapchain::presentGeneratedFrames(
         const PresentInvocation& invocation,
         const PresentationFramePlan& plan,
@@ -148,10 +199,14 @@ VkResult Swapchain::presentGeneratedFrames(
         }
     };
 
-    for (size_t i = 0; i < plan.scheduledGeneratedFrames.size(); ++i) {
-        auto& postCopy = this->postCopySemaphores.at(
-            this->frameState.sequenceIndex % this->postCopySemaphores.size()
-        );
+    GeneratedPresentBatch batch{
+        plan.scheduledGeneratedFrames.size(), plan.generatedImagesPreacquired
+    };
+    const uint64_t nextSourceTimeline = batch.nextSourceTimeline(this->frameState.backendTimelineIndex);
+    const uint64_t finalTimelineValue = nextSourceTimeline - 1;
+    VkSemaphore previousCopy = VK_NULL_HANDLE;
+    while (batch.needsCopy()) {
+        const size_t i = batch.copied;
         auto& destinationImage = this->destinationImages.at(i);
         auto& pass = this->passes.at(i);
 
@@ -271,35 +326,23 @@ VkResult Swapchain::presentGeneratedFrames(
             const size_t skippedFrames =
                 plan.scheduledGeneratedFrames.size() - i;
             if (!this->adaptiveScheduler)
-                this->diagnosticsState.fixedSkippedFrames += skippedFrames;
-            const uint64_t finalGeneratedTimelineValue =
-                this->frameState.backendTimelineIndex + skippedFrames - 1;
-            auto& fallbackSemaphore = postCopy.second;
-
+                this->recordSkippedGeneratedFrames(skippedFrames);
             const auto fallbackSubmitStarted = startPresentDiagnostic();
-            auto& fallbackCommandBuffer = pass.commandBuffer;
-            fallbackCommandBuffer.begin(invocation.vk);
-            fallbackCommandBuffer.end(invocation.vk);
-            fallbackCommandBuffer.submit(invocation.vk,
-                {}, this->syncSemaphore->handle(),
-                finalGeneratedTimelineValue,
-                std::array{fallbackSemaphore.handle()}, VK_NULL_HANDLE, 0,
-                this->renderFence->handle()
-            );
+            this->finishOriginalFrameCopy(invocation, pass.commandBuffer,
+                finalTimelineValue, previousCopy);
             generatedSubmitDuration += finishPresentDiagnostic(
                 fallbackSubmitStarted
             );
-            this->frameState.renderFenceInFlight = true;
 
             logPresentFallback(
                 this->frameState.realFrameIndex, this->frameState.sequenceIndex, i, skippedFrames,
-                finalGeneratedTimelineValue, "initial-timeout", "scheduled"
+                finalTimelineValue, "initial-timeout", "scheduled"
             );
             this->frameState.sequenceIndex += skippedFrames;
-            this->frameState.backendTimelineIndex += skippedFrames;
+            this->frameState.backendTimelineIndex = nextSourceTimeline;
 
             result = this->presentOriginalImage(
-                invocation, fallbackSemaphore.handle(),
+                invocation,
                 this->gamescopeDetected || i == 0
                     ? invocation.nextChain : nullptr,
                 &originalPresentDuration
@@ -359,6 +402,8 @@ VkResult Swapchain::presentGeneratedFrames(
             return result;
         }
         if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+            if (batch.recordRejection(result))
+                break;
             throw ls::vulkan_error(
                 result, "vkAcquireNextImageKHR() failed"
             );
@@ -409,19 +454,16 @@ VkResult Swapchain::presentGeneratedFrames(
             );
         }
 
-        std::array<VkSemaphore, 2> waitSemaphores{
-            pass.acquireSemaphore.handle(), VK_NULL_HANDLE
+        const std::array waitSemaphores{
+            pass.acquireSemaphore.handle(), previousCopy
         };
-        size_t waitSemaphoreCount = 1;
-        if (i) {
-            const auto& previousPostCopy = this->postCopySemaphores.at(
-                (this->frameState.sequenceIndex - 1) % this->postCopySemaphores.size()
-            );
-            waitSemaphores.at(waitSemaphoreCount++) =
-                previousPostCopy.second.handle();
-        }
+        const size_t waitSemaphoreCount = previousCopy != VK_NULL_HANDLE ? 2 : 1;
+        const bool last = i + 1 == plan.scheduledGeneratedFrames.size();
+        const VkSemaphore generatedReady = this->presentReadyByImage.at(acquiredImageIndex).handle();
         const std::array signalSemaphores{
-            postCopy.first.handle(), postCopy.second.handle()
+            generatedReady,
+            last ? this->presentReadyByImage.at(invocation.imageIndex).handle()
+                 : pass.copyComplete.handle()
         };
 
         commandBuffer.end(invocation.vk);
@@ -431,11 +473,12 @@ VkResult Swapchain::presentGeneratedFrames(
             this->syncSemaphore->handle(),
             this->frameState.backendTimelineIndex,
             signalSemaphores, VK_NULL_HANDLE, 0,
-            i == plan.scheduledGeneratedFrames.size() - 1
-                ? this->renderFence->handle() : VK_NULL_HANDLE
+            last ? this->renderFence->handle() : VK_NULL_HANDLE
         );
-        if (i == plan.scheduledGeneratedFrames.size() - 1)
+        if (last)
             this->frameState.renderFenceInFlight = true;
+        else
+            previousCopy = pass.copyComplete.handle();
         generatedSubmitDuration += finishPresentDiagnostic(
             generatedSubmitStarted
         );
@@ -450,7 +493,7 @@ VkResult Swapchain::presentGeneratedFrames(
             .pNext = !this->gamescopeDetected && i == 0
                 ? invocation.nextChain : nullptr,
             .waitSemaphoreCount = 1,
-            .pWaitSemaphores = &postCopy.first.handle(),
+            .pWaitSemaphores = &generatedReady,
             .swapchainCount = 1,
             .pSwapchains = &invocation.swapchain,
             .pImageIndices = &acquiredImageIndex,
@@ -459,10 +502,19 @@ VkResult Swapchain::presentGeneratedFrames(
             invocation.waitForOutput(invocation.pacedOutputs->at(i));
         else if (invocation.originalPresentDeadline)
             invocation.waitForOutput(*invocation.originalPresentDeadline);
+        // A plain clock: diagnostic timers read zero with diagnostics off.
+        const auto generatedSubmittedAt = DiagnosticsClock::now();
         const auto generatedPresentStarted = startPresentDiagnostic();
-        result = this->queuePresentWithRetirementFence(
-            invocation.vk, invocation.queue, presentInfo
-        );
+        {
+            // Lets the MAKO Overlay count generated outputs separately.
+            struct GeneratedPresentMark {
+                bool& flag;
+                ~GeneratedPresentMark() { this->flag = false; }
+            } mark{this->overlayGeneratedPresent = true};
+            result = this->queuePresentWithRetirementFence(
+                invocation.vk, invocation.queue, presentInfo
+            );
+        }
         const auto oneGeneratedPresentDuration = finishPresentDiagnostic(
             generatedPresentStarted
         );
@@ -472,68 +524,55 @@ VkResult Swapchain::presentGeneratedFrames(
             this->frameState.sequenceIndex,
             generatedPresentStarted, result, i, acquiredImageIndex
         );
-        if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-            // The generated image belongs to MAKO, but the application's real
-            // image is still acquired and its copy submission has already
-            // consumed the application's wait semaphores. Return that real
-            // image through the normal lower present path before propagating
-            // OUT_OF_DATE, otherwise a game can block while tearing down an
-            // acquired image that never reached the presentation engine.
-            const auto originalResult = this->presentOriginalImage(
-                invocation, postCopy.second.handle(),
-                this->gamescopeDetected ? invocation.nextChain : nullptr,
-                &originalPresentDuration
-            );
-            if (presentDiagnosticsEnabled()) {
-                std::cerr << "MAKO Renderer: present diagnostics: "
-                             "operation=generated-present-recreation-drain"
-                          << " context=" << this->diagnosticsState.contextId
-                          << " frame=" << this->frameState.realFrameIndex
-                          << " sequence=" << this->frameState.sequenceIndex
-                          << " pass=" << i
-                          << " generated_result=" << result
-                          << " original_result=" << originalResult
-                          << " action=return-application-image-before-recreation\n";
-            }
-            if (originalResult != VK_SUCCESS &&
-                    originalResult != VK_SUBOPTIMAL_KHR &&
-                    originalResult != VK_ERROR_OUT_OF_DATE_KHR) {
-                throw ls::vulkan_error(
-                    originalResult, "vkQueuePresentKHR() failed"
-                );
-            }
-            if (this->adaptiveScheduler)
-                this->reportAdaptiveDelivery(plan, i);
-            else
-                this->diagnosticsState.fixedSkippedFrames +=
-                    plan.scheduledGeneratedFrames.size() - i;
-            this->frameState.sequenceIndex++;
-            this->frameState.backendTimelineIndex++;
-            this->frameState.realFrameIndex++;
-            return VK_ERROR_OUT_OF_DATE_KHR;
-        }
-        if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+        if (!batch.recordPresent(result))
             throw ls::vulkan_error(result, "vkQueuePresentKHR() failed");
-        if (!this->adaptiveScheduler)
+        if (!this->adaptiveScheduler && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR))
             this->diagnosticsState.fixedGeneratedFrames++;
+        if (i == 0 && invocation.displayRefreshPeriod && invocation.pacedOutputs &&
+                invocation.pacedOutputs->count > 1 && this->displayCompletionClock &&
+                (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR))
+            this->anchorOutputsToDisplay(invocation, generatedSubmittedAt);
 
         this->frameState.sequenceIndex++;
         this->frameState.backendTimelineIndex++;
     }
 
-    auto& lastPostCopy = this->postCopySemaphores.at(
-        (this->frameState.sequenceIndex - 1) % this->postCopySemaphores.size()
-    );
-    const auto result = this->presentOriginalImage(
-        invocation, lastPostCopy.second.handle(),
-        this->gamescopeDetected ? invocation.nextChain : nullptr,
+    if (batch.copied < batch.scheduled) {
+        // A sequential acquire or present was rejected. No later image is
+        // held, but the backend has already scheduled the whole batch.
+        this->finishOriginalFrameCopy(invocation,
+            this->passes.at(batch.copied).commandBuffer, finalTimelineValue, previousCopy);
+        this->frameState.sequenceIndex += batch.scheduled - batch.copied;
+        this->frameState.backendTimelineIndex = nextSourceTimeline;
+    }
+    const auto originalResult = this->presentOriginalImage(
+        invocation,
+        this->gamescopeDetected || batch.copied == 0 ? invocation.nextChain : nullptr,
         &originalPresentDuration
     );
-    const bool originalPresentRequestedRecreation =
-        result == VK_ERROR_OUT_OF_DATE_KHR;
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR &&
-            !originalPresentRequestedRecreation)
+    const auto result = resultAfterPresentRejection(batch.rejection, originalResult);
+    if (!presentFenceWillSignal(result))
         throw ls::vulkan_error(result, "vkQueuePresentKHR() failed");
+
+    if (batch.rejectedPass) {
+        if (batch.rejection == VK_ERROR_OUT_OF_DATE_KHR && presentDiagnosticsEnabled()) {
+            std::cerr << "MAKO Renderer: present diagnostics: "
+                         "operation=generated-present-recreation-drain"
+                      << " context=" << this->diagnosticsState.contextId
+                      << " frame=" << this->frameState.realFrameIndex
+                      << " sequence=" << this->frameState.sequenceIndex
+                      << " pass=" << *batch.rejectedPass
+                      << " generated_result=" << batch.rejection
+                      << " original_result=" << originalResult
+                      << " action=return-application-image-before-recreation\n";
+        }
+        if (this->adaptiveScheduler)
+            this->reportAdaptiveDelivery(plan, batch.accepted);
+        else
+            this->recordSkippedGeneratedFrames(batch.scheduled - batch.accepted);
+        this->frameState.realFrameIndex++;
+        return result;
+    }
 
     const auto presentWorkDuration = finishPresentDiagnostic(
         invocation.started

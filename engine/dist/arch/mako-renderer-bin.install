@@ -108,7 +108,9 @@ user-local mako-launch would otherwise shadow the packaged one.
 
 The optional Lossless Scaling frame generation model and LS1 scaling need a
 user-owned Lossless.dll. Bundled MAKO FG, MAKO Scaler, and shaders do not. LS1 and DirectX LSFG models
-additionally need vkd3d (lib32-vkd3d for 32-bit games). Both are optional dependencies.
+additionally need vkd3d (lib32-vkd3d for 32-bit games). Native Steam Remote Play
+and the per-game Gamescope VRR and Zink composition overrides need python. All three
+are optional dependencies.
 
 Do not run upstream's "Install MAKO Renderer": it targets ~/.local and would
 create a second, independently managed copy. This package deliberately does not

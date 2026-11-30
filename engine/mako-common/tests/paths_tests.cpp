@@ -50,6 +50,21 @@ int main() {
         try { static_cast<void>(ls::findShaderDll()); }
         catch (const ls::error&) { failed = true; }
         if (!failed) throw std::runtime_error("missing DLL was accepted");
+
+        // Every MAKO FG program shares one shader cache under the XDG cache base.
+        const auto cache = temporary / "custom cache";
+        ::setenv("XDG_CACHE_HOME", cache.c_str(), 1);
+        if (ls::makoFgShaderCachePath() != cache / "mako-render/mako-fg")
+            throw std::runtime_error("the MAKO FG shader cache ignored XDG_CACHE_HOME");
+        ::setenv("XDG_CACHE_HOME", "relative", 1);
+        if (ls::makoFgShaderCachePath() != home / ".cache/mako-render/mako-fg")
+            throw std::runtime_error("a relative XDG_CACHE_HOME was used");
+        ::unsetenv("XDG_CACHE_HOME");
+        if (ls::makoFgShaderCachePath() != home / ".cache/mako-render/mako-fg")
+            throw std::runtime_error("the MAKO FG shader cache ignored HOME");
+        ::unsetenv("HOME");
+        if (ls::makoFgShaderCachePath())
+            throw std::runtime_error("a MAKO FG shader cache was chosen without HOME");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         std::filesystem::current_path(originalDirectory);

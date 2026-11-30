@@ -13,7 +13,7 @@ The override applies to all native Steam streams until removed. MAKO FG, MAKO Sc
 
 ## Profiles
 
-Each stream starts with your selected profile. **Create Profile** can save and select a named copy during a stream for future reuse. In Decky, close the stream before using the profile dropdown, rename, or delete controls.
+Each stream starts with your selected profile. **Create** can save and select a named copy during a stream for future reuse. In Decky, close the stream before using the profile dropdown, rename, or delete controls.
 
 Settings follow the usual live/restart rules, including AC/battery settings. Restart the stream for options marked **Restart**. Edit in one UI at a time; an alternate Qt configuration must be managed in Qt.
 
@@ -23,11 +23,13 @@ Close streams, then select **Remove Remote Play Override** in MAKO Decky or **Re
 
 ## Recovery and limits
 
-If Steam updates and the panel shows **Needs attention**, close streams, restore Steam, then enable the override again. Avoid updating Steam while enabling or removing the override.
+After a Steam update, MAKO Decky checks the override on plugin load. Qt checks on startup and refresh. Either can move an enabled override to Steam’s newer client or reapply it after a replacement. If you still see **Needs attention**, close all streams and select **Reapply Remote Play Override** in Decky or **Refresh** in Qt. [Install and migration details](../../INSTALLATION-TRANSACTIONS.md#native-remote-play-override)
+
+If you restored the original client manually, use the normal restore action to clear the old override before enabling it again. Let Steam finish updating before enabling or removing the override.
 
 If restoration reports a modified wrapper or damaged backup, stop and seek help; do not delete the backup. Remove older experimental overrides with their original tools before enabling this one.
 
-If MAKO's launch files are unavailable, the verified original Steam client can launch without MAKO. A missing or damaged original prevents launch; this fallback cannot recover failures after the client starts.
+If the launch files are unavailable or the Steam Runtime cannot start the system Python, the verified original Steam client can launch without MAKO. A missing or damaged original prevents launch; this fallback cannot recover failures after the client starts.
 
 ### SDR output
 

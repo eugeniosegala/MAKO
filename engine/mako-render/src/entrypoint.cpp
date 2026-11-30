@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
+#include "anti_lag.hpp"
 #include "instance.hpp"
+#include "frame_generation_backend.hpp"
 #include "gamescope_scaling_surface.hpp"
 #include "color_pipeline.hpp"
 #include "layer_role.hpp"
@@ -59,6 +61,11 @@ namespace {
         Root root;
     }* layer_info; // NOLINT (global variable)
 
+    struct SurfaceProvenance {
+        SpatialSurfaceOrigin origin{SpatialSurfaceOrigin::Unknown};
+        ZinkWaylandSdr zinkWaylandSdr{ZinkWaylandSdr::Unidentified};
+    };
+
     // instance-wide info initialized at instance creation(s)
     struct InstanceInfo {
         std::vector<VkInstance> handles; // there may be several instances
@@ -100,7 +107,7 @@ namespace {
             variableSurfaceScalingExtents;
         std::unordered_map<VkSurfaceKHR, SpatialScalingExtents>
             variableSurfaceRollbackExtents;
-        std::unordered_map<VkSurfaceKHR, SpatialSurfaceOrigin> surfaceOrigins;
+        std::unordered_map<VkSurfaceKHR, SurfaceProvenance> surfaceOrigins;
         std::unordered_map<VkSurfaceKHR, X11PresentationTarget>
             x11PresentationTargets;
         std::unordered_set<VkSurfaceKHR> unprovenSplitSurfacesLogged;
@@ -109,7 +116,9 @@ namespace {
         > scalingAdmissionRetryStates;
         std::unordered_map<VkSwapchainKHR, ls::R<vk::Vulkan>> swapchains;
         std::unordered_map<VkSwapchainKHR, SwapchainInfo> swapchainInfos;
-        std::unordered_set<VkSwapchainKHR> nativeSwapchains;
+        // Unmatched processes bypass MAKO silently. A failed matched context
+        // owns its status file until the game's native swapchain is destroyed.
+        std::unordered_map<VkSwapchainKHR, std::unique_ptr<RuntimeStatusPublisher>> nativeSwapchains;
         // Zink acquires on its GL thread and presents on a worker, so these
         // budgets are shared across threads under their own lock.
         std::mutex acquireBudgetsMutex;
@@ -133,11 +142,13 @@ namespace {
         std::mutex retiredSwapchainsMutex;
         std::unordered_map<VkSwapchainKHR, RetiredSwapchain>
             retiredSwapchains;
-        // Lower commands called after vkCreateInstance returns, resolved
-        // while each instance was being created.
-        std::unordered_map<VkInstance,
-            std::unordered_map<std::string_view, PFN_vkVoidFunction>>
-            lowerInstanceCommands;
+        // Surface creation uses the exact instance, including when a process
+        // creates both Zink and ordinary Vulkan instances.
+        struct SurfaceDispatch {
+            std::unordered_map<std::string_view, PFN_vkVoidFunction> commands;
+            ZinkWaylandSdr zinkWaylandSdr{ZinkWaylandSdr::Unidentified};
+        };
+        std::unordered_map<VkInstance, SurfaceDispatch> surfaceDispatch;
     }* instance_info; // NOLINT (global variable)
 
     const void* dispatchKey(const void* handle) {
@@ -169,11 +180,11 @@ namespace {
     PFN_vkVoidFunction VKAPI_CALL lowerInstanceProcAddr(
             VkInstance instance, const char* name) {
         if (instance_info && name) {
-            const auto commands =
-                instance_info->lowerInstanceCommands.find(instance);
-            if (commands != instance_info->lowerInstanceCommands.end()) {
-                const auto command = commands->second.find(name);
-                if (command != commands->second.end())
+            const std::lock_guard lock(instance_info->surfaceScalingMutex);
+            const auto dispatch = instance_info->surfaceDispatch.find(instance);
+            if (dispatch != instance_info->surfaceDispatch.end()) {
+                const auto command = dispatch->second.commands.find(name);
+                if (command != dispatch->second.commands.end())
                     return command->second;
             }
         }
@@ -185,6 +196,7 @@ namespace {
         ConsumeCapability,
         BeginCreate,
         ConsumeCreate,
+        BeginCreateWithUnsupportedColor,
     };
 
 #if defined(MAKO_LAYER_ROLE_SPATIAL_SCALING)
@@ -410,7 +422,12 @@ namespace {
             ));
     }
 
-    std::optional<uint32_t> selectLayerQueueFamily(
+    struct LayerQueueFamily {
+        uint32_t index;
+        VkDeviceQueueCreateFlags createFlags;
+    };
+
+    std::optional<LayerQueueFamily> selectLayerQueueFamily(
             const VkPhysicalDevice physicalDevice,
             const VkDeviceCreateInfo& createInfo,
             const bool spatialScalingConfigured) {
@@ -426,13 +443,17 @@ namespace {
             (spatialScalingConfigured ? VK_QUEUE_COMPUTE_BIT : 0);
         for (uint32_t i = 0; i < createInfo.queueCreateInfoCount; ++i) {
             const auto& requested = createInfo.pQueueCreateInfos[i];
-            if (requested.queueCount == 0 || requested.flags != 0 ||
+            if (requested.queueCount == 0 ||
+                    !vk::ordinaryQueueCreateFlags(requested.flags) ||
                     requested.queueFamilyIndex >= familyCount) {
                 continue;
             }
             if ((families.at(requested.queueFamilyIndex).queueFlags &
                     required) == required) {
-                return requested.queueFamilyIndex;
+                return LayerQueueFamily{
+                    .index = requested.queueFamilyIndex,
+                    .createFlags = requested.flags,
+                };
             }
         }
         return std::nullopt;
@@ -696,18 +717,25 @@ namespace {
                     instance_info->scalingSurfaces = std::move(scalingSurfaces);
             }
 
-            std::unordered_map<std::string_view, PFN_vkVoidFunction>
-                lowerCommands;
-            for (const std::string_view name : lateLowerInstanceCommands) {
-                if (const auto command = layer_info->GetInstanceProcAddr(
-                        *instance, name.data()))
-                    lowerCommands.emplace(name, command);
-            }
-            instance_info->lowerInstanceCommands.insert_or_assign(
-                *instance, std::move(lowerCommands));
             const std::string instanceEngine =
                 info->pApplicationInfo && info->pApplicationInfo->pEngineName
                     ? info->pApplicationInfo->pEngineName : "";
+            noteAntiLagInstanceEngine(instanceEngine);
+            InstanceInfo::SurfaceDispatch dispatch;
+            // Gamescope may create a lower Wayland surface on behalf of X11.
+            // Only the application-facing role knows which surface API Zink used.
+            if (frameGenerationLayer && instanceEngine == zinkEngineName) {
+                dispatch.zinkWaylandSdr = nativeZinkWaylandSdrPolicy(std::getenv("MAKO_ZINK_WAYLAND_SDR"));
+            }
+            for (const std::string_view name : lateLowerInstanceCommands) {
+                if (const auto command = layer_info->GetInstanceProcAddr(
+                        *instance, name.data()))
+                    dispatch.commands.emplace(name, command);
+            }
+            {
+                const std::lock_guard lock(instance_info->surfaceScalingMutex);
+                instance_info->surfaceDispatch.insert_or_assign(*instance, std::move(dispatch));
+            }
             instance_info->instanceEngineNames.insert_or_assign(
                 dispatchKey(*instance), instanceEngine);
             instance_info->handles.push_back(*instance);
@@ -1115,10 +1143,11 @@ namespace {
                     instance_info->handles.front(), *device, physdev,
                     instance_info->funcs, vk::initVulkanDeviceFuncs(instance_info->funcs, *device,
                         true, frameGenerationInteropEnabled),
-                    *layerQueueFamily,
+                    layerQueueFamily->index,
                     frameGenerationInteropEnabled,
                     true, setLoaderData, std::nullopt, shaderFloat16Enabled,
-                    storageWriteWithoutFormatEnabled
+                    storageWriteWithoutFormatEnabled,
+                    layerQueueFamily->createFlags
                 )
             );
             if (!inserted)
@@ -1133,19 +1162,21 @@ namespace {
 
             // Queue handles are stable for the device lifetime. Register
             // every ordinary queue the application requested so scaling can
-            // submit only on the exact externally-synchronized presentation
-            // queue and only with a compatible command-pool family.
+            // submit only on the exact presentation queue, which the
+            // application synchronizes for the present call (or the driver
+            // does for internally synchronized queues), and only with a
+            // compatible command-pool family.
             for (uint32_t i = 0; i < info->queueCreateInfoCount; ++i) {
                 const auto& requested = info->pQueueCreateInfos[i];
-                if (requested.flags != 0) {
+                if (!vk::ordinaryQueueCreateFlags(requested.flags)) {
                     continue;
                 }
                 for (uint32_t queueIndex = 0;
                         queueIndex < requested.queueCount; ++queueIndex) {
-                    VkQueue queue{VK_NULL_HANDLE};
-                    wrapper->second.df().GetDeviceQueue(
-                        *device, requested.queueFamilyIndex,
-                        queueIndex, &queue
+                    const VkQueue queue = vk::getDeviceQueue(
+                        wrapper->second.df(), *device,
+                        requested.queueFamilyIndex, queueIndex,
+                        requested.flags
                     );
                     if (queue == VK_NULL_HANDLE)
                         continue;
@@ -1243,7 +1274,10 @@ namespace {
         auto it = std::ranges::find(instance_info->handles, instance);
         if (it != instance_info->handles.end())
             instance_info->handles.erase(it);
-        instance_info->lowerInstanceCommands.erase(instance);
+        {
+            const std::lock_guard lock(instance_info->surfaceScalingMutex);
+            instance_info->surfaceDispatch.erase(instance);
+        }
         if (instance)
             instance_info->instanceEngineNames.erase(dispatchKey(instance));
 
@@ -1468,15 +1502,17 @@ makoSpatialScalingLookupFixedContract(
         slot = &fixedSurfaceCapabilityRelay;
     } else if (operation ==
             FixedSurfaceCapabilityRelayOperation::BeginCreate ||
+            operation == FixedSurfaceCapabilityRelayOperation::BeginCreateWithUnsupportedColor ||
             operation == FixedSurfaceCapabilityRelayOperation::ConsumeCreate) {
         slot = &spatialCreateRelay;
     }
     if (!slot)
         return VK_FALSE;
 
-    if (operation == FixedSurfaceCapabilityRelayOperation::BeginCapability ||
-            operation == FixedSurfaceCapabilityRelayOperation::BeginCreate) {
-        slot->begin();
+    if (operation != FixedSurfaceCapabilityRelayOperation::ConsumeCapability &&
+            operation != FixedSurfaceCapabilityRelayOperation::ConsumeCreate) {
+        slot->begin(operation == FixedSurfaceCapabilityRelayOperation::BeginCreateWithUnsupportedColor
+            ? physicalDevice : VK_NULL_HANDLE);
         return VK_TRUE;
     }
     if (!lowerSurface || !source || !presentation || !factor ||
@@ -1555,7 +1591,7 @@ namespace {
             if (armed && lookup) {
                 static_cast<void>(lookup(
                     static_cast<uint32_t>(
-                        this->beginOperation
+                        this->consumeOperation
                     ),
                     physicalDevice, nullptr, nullptr, nullptr, nullptr,
                     nullptr, nullptr, nullptr, nullptr, nullptr, nullptr
@@ -1662,7 +1698,8 @@ namespace {
     SurfaceScalingEligibilityResult supportsSpatialScalingSurface(
             const VkPhysicalDevice physicalDevice,
             const VkSurfaceKHR surface,
-            const VkSurfaceCapabilitiesKHR& capabilities) {
+            const VkSurfaceCapabilitiesKHR& capabilities,
+            const ZinkWaylandSdr zinkWaylandSdr) {
         if (!spatialScalingSurfaceCapabilitiesSupported(capabilities)) {
             return {};
         }
@@ -1778,7 +1815,7 @@ namespace {
                     if (format.format == VK_FORMAT_UNDEFINED)
                         return false;
                     const auto pipeline = classifySwapchainColor(
-                        format.format, format.colorSpace, false
+                        format.format, format.colorSpace, false, zinkWaylandSdr
                     );
                     if (!spatialScalingColorSupported(pipeline)) {
                         return false;
@@ -1861,14 +1898,20 @@ namespace {
 
     void recordSurfaceOrigin(
             const VkSurfaceKHR surface,
-            const SpatialSurfaceOrigin origin) {
+            const SpatialSurfaceOrigin origin, const VkInstance nativeWaylandInstance = VK_NULL_HANDLE) {
         if (!instance_info || surface == VK_NULL_HANDLE)
             return;
         bool inserted{};
         {
             const std::lock_guard lock(instance_info->surfaceScalingMutex);
+            auto zinkWaylandSdr = ZinkWaylandSdr::Unidentified;
+            if (nativeWaylandInstance) {
+                const auto dispatch = instance_info->surfaceDispatch.find(nativeWaylandInstance);
+                if (dispatch != instance_info->surfaceDispatch.end())
+                    zinkWaylandSdr = dispatch->second.zinkWaylandSdr;
+            }
             inserted = instance_info->surfaceOrigins.emplace(
-                surface, origin
+                surface, SurfaceProvenance{origin, zinkWaylandSdr}
             ).second;
         }
         if (inserted && present_diagnostics::enabled()) {
@@ -1883,14 +1926,14 @@ namespace {
         }
     }
 
-    [[nodiscard]] SpatialSurfaceOrigin surfaceOrigin(
+    [[nodiscard]] SurfaceProvenance surfaceProvenance(
             const VkSurfaceKHR surface) {
         if (!instance_info)
-            return SpatialSurfaceOrigin::Unknown;
+            return {};
         const std::lock_guard lock(instance_info->surfaceScalingMutex);
         const auto origin = instance_info->surfaceOrigins.find(surface);
         return origin == instance_info->surfaceOrigins.end()
-            ? SpatialSurfaceOrigin::Unknown : origin->second;
+            ? SurfaceProvenance{} : origin->second;
     }
 
     void recordX11PresentationTarget(
@@ -1901,20 +1944,25 @@ namespace {
         instance_info->x11PresentationTargets.insert_or_assign(surface, target);
     }
 
+    [[nodiscard]] X11PresentationTarget recordedX11PresentationTarget(
+            const VkSurfaceKHR surface) {
+        if (!instance_info)
+            return {};
+        const std::lock_guard lock(instance_info->surfaceScalingMutex);
+        const auto found = instance_info->x11PresentationTargets.find(surface);
+        return found == instance_info->x11PresentationTargets.end()
+            ? X11PresentationTarget{} : found->second;
+    }
+
     /// Wine can move a surface's window offscreen after creating the surface,
     /// so read its nesting when each swapchain is created.
     [[nodiscard]] std::optional<X11WindowNesting> offscreenX11Window(
             const VkSurfaceKHR surface) {
         if (!frameGenerationLayer || !instance_info)
             return std::nullopt;
-        X11PresentationTarget target;
-        {
-            const std::lock_guard lock(instance_info->surfaceScalingMutex);
-            const auto found = instance_info->x11PresentationTargets.find(surface);
-            if (found == instance_info->x11PresentationTargets.end())
-                return std::nullopt;
-            target = found->second;
-        }
+        const auto target = recordedX11PresentationTarget(surface);
+        if (!target.connection)
+            return std::nullopt;
         const auto nesting = queryX11WindowNesting(target);
         if (!nesting || !x11WindowPresentsOffscreen(nesting->width,
                 nesting->height, nesting->topLevelWidth, nesting->topLevelHeight))
@@ -1922,18 +1970,10 @@ namespace {
         return nesting;
     }
 
-    [[nodiscard]] bool spatialSurfaceScalingSupported(
-            const VkSurfaceKHR surface) {
-        return spatialSplitSurfaceScalingSupported(
-            spatialScalingLayer, surfaceOrigin(surface)
-        );
-    }
-
-    void logUnprovenSplitSurfaceOnce(const VkSurfaceKHR surface) {
+    void logUnprovenSplitSurfaceOnce(const VkSurfaceKHR surface, const SpatialSurfaceOrigin origin) {
         if (!instance_info || !spatialScalingLayer)
             return;
         bool firstObservation{};
-        const auto origin = surfaceOrigin(surface);
         {
             const std::lock_guard lock(instance_info->surfaceScalingMutex);
             firstObservation = instance_info->unprovenSplitSurfacesLogged
@@ -1980,9 +2020,10 @@ namespace {
             clearFixedSurfaceScalingContract(physicalDevice, surface);
             return VK_SUCCESS;
         }
-        if (!spatialSurfaceScalingSupported(surface)) {
+        const auto provenance = surfaceProvenance(surface);
+        if (!spatialSplitSurfaceScalingSupported(spatialScalingLayer, provenance.origin)) {
             clearFixedSurfaceScalingContract(physicalDevice, surface);
-            logUnprovenSplitSurfaceOnce(surface);
+            logUnprovenSplitSurfaceOnce(surface, provenance.origin);
             return VK_SUCCESS;
         }
         try {
@@ -2017,7 +2058,7 @@ namespace {
                 return VK_SUCCESS;
             }
             const auto eligibility = supportsSpatialScalingSurface(
-                physicalDevice, surface, capabilities
+                physicalDevice, surface, capabilities, provenance.zinkWaylandSdr
             );
             if (!eligibility.supported) {
                 clearFixedSurfaceScalingContract(physicalDevice, surface);
@@ -2319,7 +2360,8 @@ namespace {
             return VK_ERROR_EXTENSION_NOT_PRESENT;
         const auto result = lower(instance, createInfo, alloc, surface);
         if (result == VK_SUCCESS && surface)
-            recordSurfaceOrigin(*surface, origin);
+            recordSurfaceOrigin(*surface, origin,
+                origin == SpatialSurfaceOrigin::Wayland ? instance : VK_NULL_HANDLE);
         return result;
     }
 
@@ -2577,14 +2619,13 @@ namespace {
                 FixedSurfaceCapabilityRelayOperation::BeginCreate,
                 FixedSurfaceCapabilityRelayOperation::ConsumeCreate
             );
-            if (spatialScalingOwnedByLayer() &&
-                    spatialScalingCapabilityRelayByLayer()) {
-                beginLowerFixedSurfaceCapabilityRelay(
-                    lowerCreateRelayState, it->second.physdev()
-                );
-            }
+            const auto provenance = surfaceProvenance(info->surface);
+            // Only a native Wayland surface from a Zink instance has a Zink
+            // SDR policy. EGL paces that source with wl_surface.frame.
+            const bool frameCallbackPacedSource =
+                provenance.zinkWaylandSdr != ZinkWaylandSdr::Unidentified;
             bool spatialScalingActivationSupported =
-                spatialSurfaceScalingSupported(info->surface);
+                spatialSplitSurfaceScalingSupported(spatialScalingLayer, provenance.origin);
             const auto offscreenWindow = offscreenX11Window(info->surface);
             if (offscreenWindow) {
                 const auto& nesting = *offscreenWindow;
@@ -2602,6 +2643,21 @@ namespace {
                     instance_info->scalingSurfaces &&
                         instance_info->scalingSurfaces->owns(info->surface),
                     offscreenWindow.has_value(),
+                    provenance.zinkWaylandSdr,
+                    [&](const bool colorSupported) {
+#if defined(MAKO_LAYER_ROLE_SPATIAL_SCALING)
+                        return colorSupported && spatialCreateRelay.scalingColorAllowed(it->second.physdev());
+#else
+                        if (spatialScalingCapabilityRelayByLayer() &&
+                                (spatialScalingOwnedByLayer() || !colorSupported)) {
+                            if (!colorSupported)
+                                lowerCreateRelayState.beginOperation =
+                                    FixedSurfaceCapabilityRelayOperation::BeginCreateWithUnsupportedColor;
+                            beginLowerFixedSurfaceCapabilityRelay(lowerCreateRelayState, it->second.physdev());
+                        }
+                        return colorSupported;
+#endif
+                    },
                     [&](const FixedSurfaceScalingContract& contract) {
 #if defined(MAKO_LAYER_ROLE_SPATIAL_SCALING)
                         if (spatialScalingCapabilityOwnedByLayer() &&
@@ -2626,7 +2682,9 @@ namespace {
 #if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
                         // The bridge already owns protocol timing. Native and
                         // full-WSI surfaces negotiate their own Vulkan contract.
-                        if (instance_info->presentTimingDevices.contains(device) &&
+                        if (rendererOwnsSurfaceTiming(
+                                    instance_info->presentTimingDevices.contains(device),
+                                    frameCallbackPacedSource) &&
                                 !(instance_info->scalingSurfaces &&
                                   instance_info->scalingSurfaces->owns(info->surface))) {
                             const auto query = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR>(
@@ -2984,12 +3042,15 @@ namespace {
                 .gamescopeScalingSurface = instance_info->scalingSurfaces &&
                         instance_info->scalingSurfaces->owns(info->surface)
                     ? instance_info->scalingSurfaces.get() : nullptr,
-                .gamescopeDisplayTiming =
+                .gamescopeDisplayTiming = rendererOwnsSurfaceTiming(
                     instance_info->gamescopeTimingDevices.contains(device),
+                    frameCallbackPacedSource),
                 .ownedPresentTiming = ownedPresentTiming,
                 .gamescopeSession = layer_info->root.gamescopeSessionDetected(),
+                .x11PresentationTarget = recordedX11PresentationTarget(info->surface),
                 .format = newInfo.imageFormat,
                 .colorSpace = newInfo.imageColorSpace,
+                .zinkWaylandSdr = provenance.zinkWaylandSdr,
                 .imageUsage = newInfo.imageUsage,
                 .requestedMinImageCount = info->minImageCount,
                 .provisionedMinImageCount = newInfo.minImageCount,
@@ -3043,7 +3104,7 @@ namespace {
                 instance_info->swapchains.emplace(
                     *swapchain, ls::R<vk::Vulkan>(it->second)
                 );
-                instance_info->nativeSwapchains.insert(*swapchain);
+                instance_info->nativeSwapchains.try_emplace(*swapchain);
                 commitVariableSurfaceScaling();
                 lowerSwapchainCreated = false;
                 return res;
@@ -3073,12 +3134,13 @@ namespace {
                 instance_info->swapchains.emplace(
                     *swapchain, ls::R<vk::Vulkan>(it->second)
                 );
-                instance_info->nativeSwapchains.insert(*swapchain);
+                const char* detail = frameGenerationInitializationDetail(e);
+                std::cerr << "MAKO Renderer: frame-generation context initialization "
+                             "failed; native presentation retained: " << detail << '\n';
+                instance_info->nativeSwapchains.try_emplace(*swapchain,
+                    layer_info->root.publishNativeSwapchainFailure(swapchainInfo, detail));
                 commitVariableSurfaceScaling();
                 lowerSwapchainCreated = false;
-                std::cerr << "MAKO Renderer: frame-generation context initialization "
-                             "failed; native presentation retained:\n"
-                          << "- " << e.what() << '\n';
                 return res;
             }
 
@@ -3130,6 +3192,8 @@ namespace {
         std::optional<std::chrono::steady_clock::time_point> presentEnteredAt;
         std::chrono::steady_clock::duration presentDuration{};
         std::chrono::steady_clock::duration acquireDuration{};
+        // Left out of the share (applicationLayerShare).
+        std::chrono::steady_clock::duration spacingHold{};
         uint32_t acquires{0};
     };
     thread_local ApplicationLayerTime applicationLayerTime;
@@ -3142,10 +3206,8 @@ namespace {
         std::optional<double> share;
         if (time.swapchain == swapchain && time.presentEnteredAt &&
                 time.acquires > 0 && entered > *time.presentEnteredAt) {
-            share = std::chrono::duration<double>(
-                    time.presentDuration + time.acquireDuration).count() /
-                std::chrono::duration<double>(
-                    entered - *time.presentEnteredAt).count();
+            share = applicationLayerShare(time.presentDuration + time.acquireDuration,
+                time.spacingHold, entered - *time.presentEnteredAt);
         }
         time = {.swapchain = swapchain, .presentEnteredAt = entered};
         return share;
@@ -3395,6 +3457,9 @@ namespace {
                     info->pImageIndices[i],
                     waitSemaphores
                 );
+                if (const auto spacingHold = context.takeSpacingHold();
+                        applicationLayerTime.swapchain == swapchain)
+                    applicationLayerTime.spacingHold += spacingHold;
                 const bool liveProfileRecreationRequested =
                     context.requestLiveProfileResourceRecreationAfterPresent(
                         result

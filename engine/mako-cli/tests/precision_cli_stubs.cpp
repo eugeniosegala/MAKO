@@ -5,6 +5,8 @@
 #include "tools/benchmark.hpp"
 #include "tools/debug.hpp"
 #include "tools/inspect_dll.hpp"
+#include "tools/launch_profile.hpp"
+#include "tools/prepare_mako_fg.hpp"
 #include "tools/quality.hpp"
 #include "tools/validate.hpp"
 
@@ -48,4 +50,9 @@ namespace mako::cli {
         return (opts.lsfg || opts.ls1Mode) ? reportPrecision(opts.allowFp16) : 2;
     }
     int validate::run(const Options&, i18n::Language) { return 2; }
+    int launch_profile::run(const Options&) { return 2; }
+    int prepare_mako_fg::run(const Options& opts) {
+        std::cout << "prepare force=" << opts.force << " background=" << opts.background << '\n';
+        return 0;
+    }
 }

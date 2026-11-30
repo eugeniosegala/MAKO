@@ -346,6 +346,36 @@ describe("authoritative live status", () => {
     ).toBe(false);
   });
 
+  test("names the profile the Renderer applied to the running game", () => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          phase: "active",
+          runningProfileName: "game-22330",
+        }}
+        profileDetails={[
+          {
+            profile_name: "game-22330",
+            display_name: "The Elder Scrolls IV: Oblivion",
+            kind: "game",
+            steam_app_id: "22330",
+            processes: ["Oblivion.exe"],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("MAKO is active")).toBeTruthy();
+    expect(
+      screen.getByText(
+        'This game is running on your "The Elder Scrolls IV: Oblivion" profile, not the one shown here, so changes here won\'t affect it.',
+      ),
+    ).toBeTruthy();
+  });
+
   test("explains that missing live status does not confirm MAKO is inactive", () => {
     window.SP_REACT = React;
     render(<RuntimeStatusCard runtimeState={EMPTY_RUNTIME_SCALING_UI_STATE} />);

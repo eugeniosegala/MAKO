@@ -44,6 +44,7 @@ const remotePlay: RemotePlayResult = {
   profile_name: "mako",
   pids: [],
   conflict: false,
+  steam_updated: false,
 };
 
 function view(profile = "game-123", appId: string | null = "123"): PanelView {

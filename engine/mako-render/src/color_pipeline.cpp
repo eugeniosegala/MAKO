@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "color_pipeline.hpp"
+#include "presentation_policy.hpp"
 
 using namespace mako;
 
@@ -39,9 +40,14 @@ namespace {
     }
 }
 
+layer::ZinkWaylandSdr layer::nativeZinkWaylandSdrPolicy(const char* setting) {
+    return !setting || environmentFlagEnabled(setting)
+        ? ZinkWaylandSdr::AssumeSrgb : ZinkWaylandSdr::Disabled;
+}
+
 layer::SwapchainColorPipeline layer::classifySwapchainColor(
         const VkFormat format, const VkColorSpaceKHR colorSpace,
-        const bool gamescopeHdrActive) {
+        const bool gamescopeHdrActive, const ZinkWaylandSdr zinkWaylandSdr) {
     if (colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT) {
         if (isHdr10Format(format)) {
             return {
@@ -104,7 +110,7 @@ layer::SwapchainColorPipeline layer::classifySwapchainColor(
                 .exchangeFormat = VK_FORMAT_R16G16B16A16_SFLOAT,
                 .generationSupported = true,
                 .hdr = true,
-                .gamescopeColorSpaceRecovered = true,
+                .source = "gamescope-normalized",
                 .name = "hdr10-pq",
             };
         }
@@ -114,12 +120,34 @@ layer::SwapchainColorPipeline layer::classifySwapchainColor(
                 .exchangeFormat = VK_FORMAT_R16G16B16A16_SFLOAT,
                 .generationSupported = true,
                 .hdr = true,
-                .gamescopeColorSpaceRecovered = true,
+                .source = "gamescope-normalized",
                 .name = "scrgb-linear",
             };
         }
     }
 
+    if (colorSpace == VK_COLOR_SPACE_PASS_THROUGH_EXT) {
+        const bool eightBit = isEightBitSdrFormat(format);
+        if (eightBit && !gamescopeHdrActive &&
+                zinkWaylandSdr == ZinkWaylandSdr::AssumeSrgb)
+            return {.source = "zink-wayland-sdr"};
+
+        if (eightBit && zinkWaylandSdr == ZinkWaylandSdr::Disabled) {
+            return {
+                .generationSupported = false,
+                .source = "zink-wayland-opt-out",
+                .name = "unclassified-pass-through",
+                .reason = "MAKO_ZINK_WAYLAND_SDR disables the native Wayland Zink sRGB assumption",
+            };
+        }
+        return {
+            .generationSupported = false,
+            .name = "unclassified-pass-through",
+            .reason = eightBit && gamescopeHdrActive
+                ? "application HDR feedback rules out the 8-bit sRGB assumption"
+                : "pass-through does not identify the swapchain transfer function or primaries",
+        };
+    }
     if (colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
         return {
             .generationSupported = false,

@@ -24,6 +24,8 @@ namespace mako::cli::quality {
         std::string scene{"motion-boundary"};
         float interpolation{0.5F};
         std::optional<std::string> sequence_plan;
+        std::optional<std::filesystem::path> sequence_input;
+        std::string sequence_mode{"quality"};
         std::optional<uint32_t> width;
         std::optional<uint32_t> height;
         float flow_scale{1.0F};

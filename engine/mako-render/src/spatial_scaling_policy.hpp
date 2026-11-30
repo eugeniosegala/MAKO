@@ -407,8 +407,13 @@ namespace mako::layer {
     /// clears the slot even when the physical device does not match.
     class FixedSurfaceCapabilityRelaySlot {
     public:
-        void begin() noexcept {
+        void begin(const VkPhysicalDevice colorVetoDevice = VK_NULL_HANDLE) noexcept {
             record_.reset();
+            colorVetoDevice_ = colorVetoDevice;
+        }
+
+        [[nodiscard]] bool scalingColorAllowed(const VkPhysicalDevice device) const noexcept {
+            return !colorVetoDevice_ || colorVetoDevice_ != device;
         }
 
         void publish(
@@ -424,6 +429,7 @@ namespace mako::layer {
 
         [[nodiscard]] std::optional<FixedSurfaceCapabilityRelayRecord> consume(
                 const VkPhysicalDevice physicalDevice) noexcept {
+            colorVetoDevice_ = VK_NULL_HANDLE;
             auto record = std::exchange(record_, std::nullopt);
             if (!record || record->physicalDevice != physicalDevice)
                 return std::nullopt;
@@ -432,6 +438,7 @@ namespace mako::layer {
 
     private:
         std::optional<FixedSurfaceCapabilityRelayRecord> record_;
+        VkPhysicalDevice colorVetoDevice_{VK_NULL_HANDLE};
     };
 
     [[nodiscard]] constexpr const char* spatialScalingInactiveReasonName(
@@ -1705,27 +1712,6 @@ namespace mako::layer {
         ).extents;
     }
 
-    [[nodiscard]] inline bool variableSurfaceScalingFeedbackDetected(
-            const ls::GameConf& profile,
-            const VkSurfaceCapabilitiesKHR& realCapabilities,
-            const VkExtent2D requestedExtent,
-            const std::optional<SpatialScalingExtents>&
-                previousVariableExtents,
-            const bool managedGamescopeCreateRelay = false) noexcept {
-        return ls::spatialScalingRequested(profile) &&
-            validSpatialScalingFactor(profile.scaling_factor) &&
-            profile.scaling_factor > 1.0F &&
-            !fixedSurfaceExtent(realCapabilities.currentExtent) &&
-            !managedGamescopeCreateRelay &&
-            previousVariableExtents &&
-            sameExtent(
-                requestedExtent, previousVariableExtents->presentation
-            ) &&
-            !sameExtent(
-                previousVariableExtents->source,
-                previousVariableExtents->presentation
-            );
-    }
 
     /// Commit the surface-scoped feedback state only after the replacement
     /// swapchain and its MAKO context have both been created successfully.

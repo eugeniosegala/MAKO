@@ -38,6 +38,7 @@ export function useProfileSession({
   const [editingProfile, setEditingProfile] = useState<string>(restoredProfile);
   const editingProfileRef = useRef<string>(restoredProfile);
   const gameWasRunningRef = useRef(false);
+  const lastRunningAppRef = useRef<AppOverview | undefined>(undefined);
   const remoteWasRunningRef = useRef(false);
   const initializedProfileRef = useRef(false);
   const selectionRevisionRef = useRef(0);
@@ -74,8 +75,15 @@ export function useProfileSession({
           selectionRevision === selectionRevisionRef.current
         ) {
           const remoteRunning = Boolean(result.remote_play_running);
+          // Steam can briefly report no running app. The backend keeps a game
+          // it saw live moments ago, so keep showing that game meanwhile.
+          const shownApp =
+            runningApp ??
+            (result.game_running && !remoteRunning
+              ? lastRunningAppRef.current
+              : undefined);
           const gameIsRunning = Boolean(
-            result.game_running && (runningApp || remoteRunning),
+            result.game_running && (shownApp || remoteRunning),
           );
           setRemotePlayRunning(remoteRunning);
           const nextEditingProfile = gameIsRunning
@@ -99,9 +107,9 @@ export function useProfileSession({
             editingProfileRef.current = nextEditingProfile;
             setEditingProfile(nextEditingProfile);
           }
-          setMainRunningApp(
-            gameIsRunning && !remoteRunning ? runningApp : undefined,
-          );
+          lastRunningAppRef.current =
+            gameIsRunning && !remoteRunning ? shownApp : undefined;
+          setMainRunningApp(lastRunningAppRef.current);
           gameWasRunningRef.current = gameIsRunning;
           remoteWasRunningRef.current = remoteRunning;
           if (gameIsRunning && editingProfileChanged && nextEditingProfile) {

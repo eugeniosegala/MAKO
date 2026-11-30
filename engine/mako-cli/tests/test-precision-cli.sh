@@ -73,4 +73,15 @@ if [[ "$pair_output" != $'input-pair=saved frames interpolation=0.25\nfp32' ]]; 
     exit 1
 fi
 
+# MAKO Decky and the Qt app start shader preparation unattended with --background.
+expect_precision 'prepare force=0 background=0' prepare-mako-fg
+expect_precision 'prepare force=1 background=1' prepare-mako-fg --force --background
+for arguments in 'extra' '--fp16' '--background now'; do
+    read -r -a args <<< "$arguments"
+    if "$cli" prepare-mako-fg "${args[@]}" >/dev/null 2>&1; then
+        printf 'Invalid shader preparation options accepted: %s\n' "$arguments" >&2
+        exit 1
+    fi
+done
+
 printf 'CLI precision contract: PASS\n'

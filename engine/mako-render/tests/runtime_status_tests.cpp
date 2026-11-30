@@ -42,6 +42,29 @@ namespace {
 }
 
 int main() {
+    {
+        mako::layer::RuntimeStatusRecord failed;
+        failed.requestedProfile.gpu = "unavailable GPU";
+        failed.requestedProfile.frame_generation_enabled = true;
+        failed.requestedProfile.scaling_enabled = true;
+        failed.appliedProfile = failed.requestedProfile;
+        failed.spatialScalingActive = true;
+        failed.clearAppliedFrameGenerationBackend();
+        const auto json = mako::layer::runtimeStatusJson(failed, 1, 2, 3, "frame-generation", 4);
+        const auto appliedStart = json.find("\"applied\":");
+        expect(appliedStart != std::string::npos, "missing applied profile");
+        const auto applied = json.substr(appliedStart);
+        const auto requested = json.substr(0, appliedStart);
+        expect(requested.find("\"gpu\":\"unavailable GPU\"") != std::string::npos &&
+                requested.find("\"frame_generation_enabled\":true") != std::string::npos,
+            "failed GPU selection lost the requested settings");
+        expect(applied.find("\"gpu\":null") != std::string::npos &&
+                applied.find("\"frame_generation_enabled\":false") != std::string::npos &&
+                applied.find("\"required_generated_capacity\":0") != std::string::npos &&
+                applied.find("\"scaling_enabled\":true") != std::string::npos &&
+                json.find("\"spatial_scaling\":{\"active\":true") != std::string::npos,
+            "a rejected backend must clear only the applied FG settings");
+    }
     mako::layer::RuntimeStatusRecord headroomStatus;
     headroomStatus.appliedProfile.gpu_headroom_percent = 15;
     headroomStatus.gpuHeadroomState = "frame-rate-floor";

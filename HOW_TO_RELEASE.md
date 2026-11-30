@@ -45,7 +45,7 @@ Use [Prepare Release](.agents/skills/mako-prepare-release/SKILL.md) (`$mako-prep
 
 ### Notes, identity, and artwork
 
-Review the current notes and earlier component release notes with `git show`, then compare each component's latest applicable released tag with the candidate branch. Inspect the final code and relevant validation evidence as well as commit messages: reverted experiments and earlier-release features are not new features. Write concise, user-facing changes in the established style, preserving contributor credit. Renderer notes describe engine, standalone, and runtime changes; Decky notes describe controls, setup, and relevant bundled Renderer benefits. Keep internal test details in the preparation handoff; include user-relevant limitations where needed.
+Compare each component’s notes and final code with its latest applicable release tag. Verify user-visible changes and limitations against the implementation and evidence. Preserve contributor credit. Renderer notes cover standalone and runtime changes, while Decky notes cover controls, setup and relevant bundled Renderer improvements. Describe benchmark workloads without naming individual games. Keep internal test details in the preparation handoff.
 
 Use the established release-note layout consistently in both components: the version heading, shared banner, a centered Ko-fi button and total-downloads badge, codename and flavor quote, then a horizontal rule, one short introductory paragraph and a single flat list of changes. For every release, reuse the README's Ko-fi and total-downloads row between the shared banner and release codename in both notes, keeping its destinations, styling and alt text. Use an absolute raw `main` URL for `assets/kofi-button.svg` so the image works on GitHub release pages. An optional shared horizontal benchmark PNG may follow the introduction, before the list; include a concise caption naming the compared builds, hardware, workload and metric limits. Show both versions and percentage changes explicitly, use measured data, retain unchanged or worse results, and keep private raw evidence in MAKO Gym. Keep numerical comparisons in the chart instead of repeating them in feature bullets. Start each item with `**Feature or fix:**` and a concise user-facing explanation. Keep benchmark scope and material limitations in the chart caption or relevant item. Avoid extra feature-section headings, nested lists and standalone feature paragraphs; keep component-specific details in the corresponding notes.
 
@@ -67,7 +67,7 @@ Push the candidate commit and wait for the normal portable `Tests` workflow. Reu
 
 ```bash
 MAKO_PORTABLE_PACKAGE=1 pnpm --dir plugin run package:local-engine
-./scripts/check-release-candidate.sh plugin/out/MAKO-Decky-local.<identity>.zip
+./scripts/check-release-candidate.sh plugin/out/MAKO-Decky-local.YOUR-BUILD-ID.zip
 ```
 
 Use the exact ZIP path printed by the package command in place of the example identity. The check verifies integrity, embedded Renderer checksum and source commit, both x86 bitnesses, and all supported Flatpak bundles without another build or an installation simulation. Retain its SHA-256 and build identity with your game-test notes. Run relevant MAKO Gym suites ad hoc when a change needs hardware measurements; [Testing](TESTING.md) maps boundaries to suites. Record what was run, reused, or not tested. Complete the applicable manual game matrix; portable CI and a package contract cannot establish game smoothness or compatibility.
@@ -76,10 +76,10 @@ The local candidate ZIP is not promoted byte-for-byte: publication makes its own
 
 ## Publish
 
-The bundled model card links MAKO FG's Hugging Face repository, so publish the bundled MAKO FG version there first. From the private MAKO FG checkout, replace `V1.22` with the bundled version folder in `engine/models/mako-fg/`:
+The bundled model card links MAKO FG's Hugging Face repository, so publish the bundled MAKO FG version there first. In MAKO’s `engine/models/mako-fg/versions.json`, find the `folder` for the `active` version. Use that folder name for `V1.NN` in the following command and run it from the private MAKO FG checkout.
 
 ```bash
-.venv/bin/mako-fg release hf --version V1.22 --hub-repo eugeniosegala/MAKO-FG
+.venv/bin/mako-fg release hf --version V1.NN --hub-repo eugeniosegala/MAKO-FG
 ```
 
 It uploads only the release's public files and verifies a fresh download. It never changes the repository's visibility, which is set in its Hugging Face settings.

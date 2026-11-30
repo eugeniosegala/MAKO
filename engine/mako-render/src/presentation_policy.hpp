@@ -231,20 +231,6 @@ namespace mako::layer {
             : PresentationTransport::OrderedSdr;
     }
 
-    /// Generated images on the Gamescope HDR bridge are opportunistic: waiting
-    /// for one blocks the application's real present and caused deterministic
-    /// 7-13 ms stalls at 120 Hz. A zero timeout means "native frame wins", not
-    /// a backend failure. Headroom-bearing ordered and legacy paths retain
-    /// their configured ceiling because their synchronous FIFO contract is
-    /// intentionally different.
-    [[nodiscard]] inline uint64_t generatedImageAcquireTimeout(
-            const bool gamescopeHdrTransport,
-            const std::optional<uint64_t> configuredTimeout) {
-        if (gamescopeHdrTransport)
-            return 0;
-        return configuredTimeout.value_or(std::numeric_limits<uint64_t>::max());
-    }
-
     /// The real frame already belongs to the application's minimum. Ordered
     /// delivery acquires and presents generated images one at a time, so a
     /// complete generated batch does not require another unused relief image.
@@ -912,16 +898,33 @@ namespace mako::layer {
         struct Slot {
             TimePoint submitAt;
             TimePoint presentAt;
-            /// Whole refreshes added before this output to drain a proven queue.
+            /// Time added before this output to drain a proven queue.
             Clock::duration realignment{};
+            /// The whole drain, on the output where it starts.
+            Clock::duration realignmentStarted{};
+            /// False only while native output has released the generated
+            /// lead or real frames are still rebuilding it: a generated batch
+            /// scheduled now would then move its first deadline later.
+            bool generatedLeadReady{true};
         };
 
         /// Clock changes invalidate learned work without moving output targets.
         void invalidateReadiness() { this->resetReadiness(); }
 
+        /// Keeps native outputs off the compositor's latch edge (Gamescope's
+        /// scaling bridge). Gamescope shows a frame at the first vblank whose
+        /// wake-up, about 5 ms before it in headless Gamescope, the frame
+        /// beats, unless its requested time is later. A game whose frames
+        /// arrive on that wake-up alternates between two vblanks for as long
+        /// as its phase stays there; learned from display feedback, an
+        /// output near it is requested past the earlier vblank instead, and
+        /// that choice holds until the arrival is a quarter refresh earlier.
+        void enableNativeLatchPlacement() { this->nativeLatchPlacement = true; }
+
         /// A lost feedback transport returns to the fixed legacy lead. Clearing
         /// samples alone would retain observed-mode startup lead indefinitely.
         void useUnobservedTiming() {
+            this->generatedLeadRebuild.reset();
             this->resetReadiness();
             this->lastBatchSerial.reset();
             this->lastBatchAt.reset();
@@ -990,6 +993,8 @@ namespace mako::layer {
                 batch.received[index] = true;
                 ++batch.acknowledged;
                 ++this->completedOutputs;
+                this->learnNativeLatch(batch.lead, batch.desired[index],
+                    batch.outputSubmittedAt[index], displayed);
                 this->observeDisplay(batch.desired[index], displayed);
                 const auto submittedAt = batch.outputSubmittedAt[index];
                 if (batch.observed || queueEnd <= TimePoint{} ||
@@ -1003,9 +1008,15 @@ namespace mako::layer {
         }
 
     private:
+        /// Native outputs are recorded too. Qualified native Automatic and
+        /// FG-off keep absolute deadlines, so a missed refresh queues every
+        /// later output; without display evidence that queue grew to the
+        /// swapchain depth (about 140 ms at 60 Hz). Their readiness samples
+        /// are unused: native has no generated lead, and the first generated
+        /// batch afterwards resets readiness before priming its own lead.
         void recordSubmission(const uint64_t id, const TimePoint desired,
                 const TimePoint submittedAt, const bool staged) {
-            if (!this->lastBatchSerial || !this->generationEnabled)
+            if (!this->lastBatchSerial)
                 return;
             auto& batch = this->pending[this->batchIndex];
             if (batch.count == batch.desired.size())
@@ -1056,6 +1067,7 @@ namespace mako::layer {
                 const auto index = static_cast<uint32_t>(id - batch.firstId);
                 if (batch.staged || index >= batch.count || batch.desired[index] != desired)
                     continue;
+                this->learnNativeLatch(batch.lead, desired, batch.submittedAt, displayed);
                 this->observeDisplay(desired, displayed);
                 // Completion is acknowledged at the compositor latch, which
                 // can precede the predicted display timestamp. Every matched
@@ -1134,7 +1146,7 @@ namespace mako::layer {
             const auto measuredReadiness = this->readinessCount
                 ? *std::max_element(this->readiness.begin(),
                     this->readiness.begin() + this->readinessCount)
-                : std::min(4 * refreshPeriod, Clock::duration(maximumReadiness));
+                : unknownWorkLead(refreshPeriod);
             // A threaded presentation waiter releases source credit while
             // another batch is pending. Its deadlines already reserve those
             // slots; a second refresh of lead consumes the next frame's work
@@ -1150,27 +1162,123 @@ namespace mako::layer {
                 : Clock::duration::zero();
             // A proven queue drains while this one slot waits; every later
             // output keeps the existing spacing from the realigned target.
-            const auto realignment = this->lastPresentAt
-                ? std::exchange(this->pendingRealignment, Clock::duration::zero())
-                : Clock::duration::zero();
+            // Native outputs spread the wait over nativeRealignmentSteps
+            // outputs: a whole refresh in one wait made the game's next frame
+            // move twice as far, a second hitch after the missed refresh that
+            // left the queue (Brotato at native 60 on the Deck). The queued
+            // refresh still shows each output on time, so the screen is the
+            // same; the game's motion runs about 12% ahead for an eighth of a
+            // second instead. Sixteen steps let another miss land inside a
+            // longer drain, and verification then kept that refresh queued as
+            // proven latency (about 10 ms more average lag in a replay of the
+            // Brotato session's misses); eight matched today's lag.
+            Clock::duration realignment{};
+            Clock::duration drainStarted{};
+            if (this->lastPresentAt && this->pendingRealignment > Clock::duration::zero()) {
+                if (!this->realignmentStarted) {
+                    drainStarted = this->pendingRealignment;
+                    this->realignmentStarted = true;
+                }
+                const auto step = refreshPeriod / nativeRealignmentSteps;
+                realignment = generationEnabled || this->pendingRealignment < step + step / 2
+                    ? this->pendingRealignment : step;
+                this->pendingRealignment -= realignment;
+            }
             const auto next = this->lastPresentAt
                 ? *this->lastPresentAt + interval + realignment : now;
             auto presentAt = std::max(now + lead, next);
-            // Completion-paced clients can return just after the previous
-            // deadline. Reapplying a whole refresh of dispatch reserve then
-            // adds that return delay on every batch. Keep the existing slot
-            // when learned work fits and at most one batch is pending. Cold
-            // start, recovery allowance, deeper queues and genuinely late
-            // work retain their full lead and rebase instead of catching up.
-            if (generationEnabled && this->lastBatchSerial &&
-                    this->readinessCount && this->lastPresentAt &&
-                    this->queuedOutputs <= outputBatchSize &&
-                    next > now && next >= now + measuredReadiness)
-                presentAt = next;
+            // Resuming the generated timeline after native output needs the
+            // unknown-work lead again. Jumping to it at once left the screen on
+            // one image for 41-51 ms through the bridge. Outputs that are a
+            // real frame alone have no generated work to finish, so they
+            // rebuild that lead instead: each may land at most 1/4 refresh
+            // further ahead than the queue already is, so a 4-refresh lead
+            // returns over 16 real frames and is then kept for them. A batch
+            // with generated outputs always gets its full readiness lead and
+            // ends the rebuild, so a generated output never has less time to
+            // become ready than before. Only a live queue rebuilds; after a
+            // pause the display is already idle.
+            const auto rebuildTarget = unknownWorkLead(refreshPeriod);
+            if (generationEnabled && !this->generationEnabled) {
+                this->generatedLeadRebuild.reset();
+                if (this->lastBatchSerial && this->lastPresentAt &&
+                        *this->lastPresentAt + maximumReadiness >= now)
+                    this->generatedLeadRebuild = std::clamp(next - now,
+                        Clock::duration::zero(), rebuildTarget);
+            }
+            if (this->generatedLeadRebuild && generationEnabled &&
+                    outputBatchSize == 1) {
+                presentAt = std::max(now + *this->generatedLeadRebuild, next);
+                this->generatedLeadRebuild = std::min(rebuildTarget,
+                    presentAt - now + refreshPeriod / generatedLeadRebuildSteps);
+            } else {
+                this->generatedLeadRebuild.reset();
+                // Completion-paced clients can return just after the previous
+                // deadline. Reapplying a whole refresh of dispatch reserve then
+                // adds that return delay on every batch. Keep the existing slot
+                // when learned work fits and at most one batch is pending. Cold
+                // start, recovery allowance, deeper queues and genuinely late
+                // work retain their full lead and rebase instead of catching up.
+                if (generationEnabled && this->lastBatchSerial &&
+                        this->readinessCount && this->lastPresentAt &&
+                        this->queuedOutputs <= outputBatchSize &&
+                        next > now && next >= now + measuredReadiness)
+                    presentAt = next;
+            }
+            // A native output requested for now that would reach Gamescope near
+            // its latch is requested past that vblank instead; Gamescope holds
+            // it, so the application never waits (enableNativeLatchPlacement).
+            // The timeline keeps spacing later outputs from its arrival: one
+            // refresh after the held request would put the next on the edge.
+            auto requestedAt = presentAt;
+            bool heldByCompositor = false;
+            if (this->nativeLatchPlacement && !generationEnabled && outputBatchSize == 1 &&
+                    presentAt <= now && this->lastDisplayed) {
+                if (const auto edge = this->nativeLatchEdge()) {
+                    auto since = (presentAt - *this->lastDisplayed) % refreshPeriod;
+                    if (since < Clock::duration::zero())
+                        since += refreshPeriod;
+                    const auto toVblank = refreshPeriod - since;
+                    const auto enter = std::min(edge->distance + refreshPeriod / 16, refreshPeriod);
+                    const auto release = std::min(enter + refreshPeriod / 4, refreshPeriod);
+                    this->nativeLate = this->nativeLate ? toVblank < release : toVblank < enter;
+                    if (this->nativeLate) {
+                        requestedAt = presentAt + toVblank + refreshPeriod * edge->slips +
+                            refreshPeriod / 2;
+                        heldByCompositor = true;
+                    }
+                } else {
+                    this->nativeLate = false;
+                }
+            }
             this->lastPresentAt = presentAt;
-            if (realignment > Clock::duration::zero()) {
+            if (realignment > Clock::duration::zero() &&
+                    this->pendingRealignment == Clock::duration::zero()) {
                 this->realignedFrom = presentAt;
                 this->realignmentUnverified = true;
+                this->realignmentStarted = false;
+            }
+            // Releasing the generated lead leaves its queued deadlines ahead.
+            // One wait to a refresh before the next deadline would stall the
+            // application for that whole lead (about 33 ms through the bridge)
+            // and show the motion it missed as one jump. Each later output may
+            // instead shorten the queue by at most 1/32 refresh. An
+            // application paced at refresh stays above 96% of it, so near-target
+            // native output keeps its retention floor, and four refreshes drain
+            // in about a second. A slower application drains the queue with its
+            // own frame time and never waits. A stall that empties the queue
+            // ends the release, so it cannot rebuild a queue.
+            auto queuedLeadRelease = Clock::duration::zero();
+            if (generationEnabled) {
+                this->nativeLeadRelease = {};
+            } else {
+                const auto queuedLead = std::max(Clock::duration::zero(),
+                    presentAt - now - refreshPeriod);
+                if (this->generationEnabled)
+                    this->nativeLeadRelease = queuedLead;
+                queuedLeadRelease = std::min(queuedLead, this->nativeLeadRelease);
+                this->nativeLeadRelease = std::max(Clock::duration::zero(),
+                    queuedLeadRelease - refreshPeriod / nativeLeadReleaseSteps);
             }
             // Readiness feedback must use the allowance actually granted;
             // otherwise a retained slot would relearn its saved reserve as
@@ -1187,26 +1295,96 @@ namespace mako::layer {
             // Stage this bounded batch by then so submission backpressure
             // does not consume the next source interval. Display targets and
             // readiness lead remain unchanged; late work never submits early.
-            const auto submitAt = presentAt - lead - refreshPeriod;
+            const auto submitAt = heldByCompositor ? now
+                : presentAt - lead - refreshPeriod - queuedLeadRelease;
             return Slot{
                 .submitAt = std::max(now, sourceDeadline
                     ? std::min(submitAt, *sourceDeadline) : submitAt),
-                .presentAt = presentAt,
+                .presentAt = requestedAt,
                 .realignment = realignment,
+                .realignmentStarted = drainStarted,
+                .generatedLeadReady = !this->lastBatchSerial ||
+                    (generationEnabled && !this->generatedLeadRebuild) ||
+                    presentAt - now >= rebuildTarget,
             };
         }
 
     private:
+        struct NativeLatchEdge {
+            /// Arrival distance before a vblank below which an output slips.
+            Clock::duration distance{};
+            /// Whole vblanks every native output already waits past the first.
+            int64_t slips{};
+        };
+
+        /// Learns where Gamescope's latch sits from native outputs requested
+        /// for their own submission time: an output that reached Gamescope
+        /// too close to a vblank is shown one vblank later than outputs that
+        /// arrived earlier in the refresh. Queued or generated outputs, whose
+        /// requested time is later than their submission, do not show it.
+        void learnNativeLatch(const Clock::duration lead, const TimePoint desired,
+                const TimePoint submittedAt, const TimePoint displayed) {
+            const auto refresh = this->scheduledRefreshPeriod;
+            if (!this->nativeLatchPlacement || displayed <= TimePoint{} ||
+                    desired <= TimePoint{} || refresh <= Clock::duration::zero())
+                return;
+            if (!this->lastDisplayed || displayed > *this->lastDisplayed)
+                this->lastDisplayed = displayed;
+            const auto lateness = displayed - desired;
+            if (lead != Clock::duration::zero() || desired - submittedAt > std::chrono::microseconds(500) ||
+                    lateness <= Clock::duration::zero() || lateness > refresh * 3)
+                return;
+            auto toVblank = lateness % refresh;
+            if (toVblank == Clock::duration::zero())
+                toVblank = refresh;
+            this->latchSamples[this->latchSampleIndex] = {toVblank, (lateness - toVblank) / refresh};
+            this->latchSampleIndex = (this->latchSampleIndex + 1) % this->latchSamples.size();
+            this->latchSampleCount = std::min(this->latchSampleCount + 1, this->latchSamples.size());
+        }
+
+        /// The latch edge, once recent native outputs show both outcomes.
+        [[nodiscard]] std::optional<NativeLatchEdge> nativeLatchEdge() const {
+            if (this->latchSampleCount < 4)
+                return std::nullopt;
+            int64_t fewest = std::numeric_limits<int64_t>::max();
+            for (size_t i = 0; i < this->latchSampleCount; ++i)
+                fewest = std::min(fewest, this->latchSamples[i].slips);
+            std::optional<Clock::duration> distance;
+            bool shownSooner = false;
+            for (size_t i = 0; i < this->latchSampleCount; ++i) {
+                const auto& sample = this->latchSamples[i];
+                if (sample.slips == fewest)
+                    shownSooner = true;
+                else if (sample.slips == fewest + 1)
+                    distance = std::max(distance.value_or(Clock::duration::zero()), sample.toVblank);
+            }
+            if (!distance || !shownSooner)
+                return std::nullopt;
+            return NativeLatchEdge{*distance, fewest};
+        }
+
         /// Timing phase alone keeps an output within one refresh of its target.
         /// When every recent owned output is shown a whole refresh or more after
         /// its target, each one waited behind an earlier output: a missed
         /// refresh left a queue that the absolute deadlines would otherwise keep
         /// forever as added latency. Request removal of those whole refreshes
         /// once; outputs targeted before the realignment cannot prove it again.
+        /// Only outputs one refresh apart can keep a queue: a target two or
+        /// more refreshes after the previous one leaves an idle refresh that
+        /// drains a queued refresh by itself, so it restarts the evidence. A
+        /// game shown at half the refresh (Steady or a cap at 30 FPS on 60 Hz,
+        /// 60 FPS at 120 Hz) is late only by timing phase or compositor
+        /// latency, and holding it would only repeat a refresh.
         /// Whole-refresh delays cannot change lateness from timing phase or
-        /// compositor latency. If the first realigned output is still a whole
-        /// refresh late, nothing was queued and each repeat would only hold a
-        /// refresh, so stop realigning until timing resets.
+        /// compositor latency. If the first realigned output is still late,
+        /// nothing was queued and each repeat would only hold a refresh, so
+        /// that lateness is proven latency: only whole refreshes
+        /// beyond it, at least half a refresh more, are a queue. The proof
+        /// describes one timing phase, so it ends once an output is shown half
+        /// a refresh earlier than it. Before, it lasted until a timing reset,
+        /// which Steam-menu returns and priority changes never cause: one
+        /// realignment proven wrong at 30 FPS left later missed refreshes queued
+        /// 53-66 ms behind 60 FPS generated output (Frostpunk 2).
         void observeDisplay(const TimePoint desired, const TimePoint displayed) {
             const auto refresh = this->scheduledRefreshPeriod;
             if (displayed <= TimePoint{} || desired <= TimePoint{} ||
@@ -1215,12 +1393,21 @@ namespace mako::layer {
                     (this->realignedFrom && desired < *this->realignedFrom))
                 return;
             const auto lateness = displayed - desired;
-            const bool late = lateness >= refresh + realignmentTolerance;
-            if (std::exchange(this->realignmentUnverified, false) && late)
-                this->realignmentDisproved = true;
-            if (this->realignmentDisproved)
+            const bool idleRefresh = this->lastObservedTarget &&
+                desired - *this->lastObservedTarget >= 2 * refresh - realignmentTolerance;
+            if (!this->lastObservedTarget || desired > *this->lastObservedTarget)
+                this->lastObservedTarget = desired;
+            if (this->provenLatency && lateness <= *this->provenLatency - refresh / 2)
+                this->provenLatency.reset();
+            const bool late = lateness >= (this->provenLatency
+                ? *this->provenLatency + refresh / 2
+                : refresh + realignmentTolerance);
+            if (std::exchange(this->realignmentUnverified, false) && late) {
+                this->provenLatency = lateness;
+                this->queuedDisplayCount = 0;
                 return;
-            if (!late) {
+            }
+            if (!late || idleRefresh) {
                 this->queuedDisplayCount = 0;
                 return;
             }
@@ -1229,9 +1416,18 @@ namespace mako::layer {
             if (++this->queuedDisplayCount < realignmentEvidence)
                 return;
             this->queuedDisplayCount = 0;
-            const auto refreshes = std::min<int64_t>(maximumRealignmentRefreshes,
-                (this->queuedDisplayMinimum - realignmentTolerance) / refresh);
-            this->pendingRealignment = refresh * refreshes;
+            const auto queued = this->provenLatency
+                ? (this->queuedDisplayMinimum - *this->provenLatency + refresh / 2) / refresh
+                : (this->queuedDisplayMinimum - realignmentTolerance) / refresh;
+            this->pendingRealignment = refresh *
+                std::min<int64_t>(maximumRealignmentRefreshes, queued);
+        }
+
+        /// Four refreshes prime unknown asynchronous work, bounded like
+        /// every learned readiness sample.
+        [[nodiscard]] static Clock::duration unknownWorkLead(
+                const Clock::duration refreshPeriod) {
+            return std::min(4 * refreshPeriod, Clock::duration(maximumReadiness));
         }
 
         void resetReadiness() {
@@ -1252,15 +1448,20 @@ namespace mako::layer {
             // describes a queue that no longer exists.
             this->queuedDisplayCount = 0;
             this->pendingRealignment = {};
+            this->realignmentStarted = false;
             this->realignedFrom.reset();
             this->realignmentUnverified = false;
-            this->realignmentDisproved = false;
+            this->provenLatency.reset();
+            this->lastObservedTarget.reset();
         }
 
         static constexpr auto maximumReadiness = std::chrono::milliseconds(100);
         static constexpr size_t realignmentEvidence = 12;
         static constexpr auto realignmentTolerance = std::chrono::microseconds(250);
         static constexpr int64_t maximumRealignmentRefreshes = 4;
+        static constexpr int64_t nativeRealignmentSteps = 8;
+        static constexpr int64_t nativeLeadReleaseSteps = 32;
+        static constexpr int64_t generatedLeadRebuildSteps = 4;
         struct PendingBatch {
             uint64_t firstId{};
             uint64_t firstSubmission{};
@@ -1297,9 +1498,25 @@ namespace mako::layer {
         size_t queuedDisplayCount{};
         Clock::duration queuedDisplayMinimum{};
         Clock::duration pendingRealignment{};
+        /// A drain has started and not yet finished.
+        bool realignmentStarted{};
         std::optional<TimePoint> realignedFrom;
         bool realignmentUnverified{};
-        bool realignmentDisproved{};
+        /// Lateness a realignment proved is not a queue.
+        std::optional<Clock::duration> provenLatency;
+        std::optional<TimePoint> lastObservedTarget;
+        Clock::duration nativeLeadRelease{};
+        std::optional<Clock::duration> generatedLeadRebuild;
+        bool nativeLatchPlacement{};
+        std::optional<TimePoint> lastDisplayed;
+        struct LatchSample {
+            Clock::duration toVblank{};
+            int64_t slips{};
+        };
+        std::array<LatchSample, 32> latchSamples{};
+        size_t latchSampleIndex{};
+        size_t latchSampleCount{};
+        bool nativeLate{};
     };
 
     /// Limits application presents before frame-generation policy observes
@@ -1372,6 +1589,16 @@ namespace mako::layer {
         void resetOutputs() {
             this->lastOutputAt.reset();
             this->outputFramesPerSecond = 0.0;
+        }
+
+        /// Moves a running output clock to where the last output of the
+        /// batch it scheduled was actually submitted, after Gamescope placed
+        /// that batch by its displayed time. Later batches, real-only ones
+        /// included, then keep the same vblank phase instead of the CPU
+        /// cap clock's, which can sit on a latch.
+        void retimeOutputClock(const TimePoint lastOutput) {
+            if (this->outputFramesPerSecond > 0.0 && this->lastOutputAt)
+                this->lastOutputAt = lastOutput;
         }
 
         [[nodiscard]] TimePoint schedule(
@@ -2132,12 +2359,34 @@ namespace mako::layer {
         double outputCredit{0.0};
     };
 
+    /// Share of one source interval the application spent inside MAKO's
+    /// acquire and present calls. Self-paced source-interval spacing holds
+    /// the present call where the game's own limiter would otherwise idle,
+    /// so that hold is left out: Dynamic Cadence Recovery and the FIFO-held
+    /// source evidence must keep reading a self-capped game as capped.
+    [[nodiscard]] inline std::optional<double> applicationLayerShare(
+            const std::chrono::steady_clock::duration inside,
+            const std::chrono::steady_clock::duration spacingHold,
+            const std::chrono::steady_clock::duration interval) {
+        if (interval <= std::chrono::steady_clock::duration::zero())
+            return std::nullopt;
+        const auto counted = std::max(std::chrono::steady_clock::duration::zero(),
+            inside - std::max(std::chrono::steady_clock::duration::zero(), spacingHold));
+        return std::chrono::duration<double>(counted).count() /
+            std::chrono::duration<double>(interval).count();
+    }
+
     /// Spreads each complete batch across the measured real-frame interval
-    /// where no other owner can: no Gamescope, refresh feedback or compositor
-    /// output clock, as on a desktop compositor's FIFO. Without it, a batch
-    /// below the display rate is shown on consecutive refreshes and then held
-    /// (5 FPS x5 at 120 Hz: five outputs in 42 ms, then 158 ms). Outputs wait
-    /// on the present thread, so the real frame reaches the display up to one
+    /// where no other owner can: a desktop compositor's FIFO, or ordered
+    /// Gamescope FIFO with known refresh and X Present completion times when
+    /// the application paces itself and no cap interval or compositor output
+    /// clock spaces the batch. Without it, a batch below the display rate is
+    /// shown on consecutive refreshes and then held (5 FPS x5 at 120 Hz: five
+    /// outputs in 42 ms, then 158 ms; 30 FPS x2 at 120 Hz: 8.3/25 ms pairs).
+    /// In Gamescope the outputs step by whole refreshes from the displayed
+    /// time of the first one: deadlines taken from the source clock alone
+    /// sit on a vblank boundary in some runs and pair again. Outputs wait on
+    /// the present thread, so the real frame reaches the display up to one
     /// source interval later. The baseline is measured without waits and is
     /// never raised by them: a source slowed by the wait releases spacing and
     /// retries after a growing cooldown, then only once its unspaced cadence
@@ -2153,18 +2402,23 @@ namespace mako::layer {
         static constexpr Clock::duration maximumInterval = std::chrono::milliseconds(250);
         /// Closer outputs share a refresh even on a 240 Hz display.
         static constexpr Clock::duration minimumOutputInterval = std::chrono::microseconds(4167);
+        /// With a known refresh, consecutive refreshes already show outputs
+        /// up to 1.5 periods apart as well as spacing can (30 FPS x2 at
+        /// 90 Hz is 11.1/22.2 ms either way), so only wider outputs wait.
+        static constexpr double minimumRefreshPeriods = 1.6;
         static constexpr std::array<std::chrono::seconds, 4> retryDelays{
             std::chrono::seconds(5), std::chrono::seconds(15),
             std::chrono::seconds(30), std::chrono::seconds(60)};
         /// Uninterrupted spacing for this long forgets earlier slowdowns.
         static constexpr std::chrono::seconds failureForgiveness{10};
         /// A faster source that waits for its own next slot looks unchanged
-        /// while spaced, so game-rate spacing leaves one frame unspaced this
-        /// often. Slower sources keep uninterrupted spacing to avoid periodic
-        /// visible batches in low-rate video. Effective Dynamic Cadence
-        /// Recovery excludes this spacing policy for rate-changing sources.
+        /// while spaced, so spacing leaves one frame unspaced this often,
+        /// below 20 FPS too: a game that qualified on a timer-driven loading
+        /// screen and then needs about half that interval per frame returns
+        /// within the hold, keeps its spaced cadence near the baseline and
+        /// would otherwise stay at half its frame rate. Low-rate video pays
+        /// one ordinary batch per probe.
         static constexpr std::chrono::seconds probeInterval{10};
-        static constexpr Clock::duration probeMaximumSourceInterval = std::chrono::milliseconds(50);
 
         enum class Transition { None, Engaged, Slowed, Faster, Changed, Stalled, Ineligible };
 
@@ -2196,25 +2450,248 @@ namespace mako::layer {
 
         /// Deadlines for this frame's outputs, the real frame last. Nothing
         /// is scheduled unless spacing is engaged and the batch finishes
-        /// before the next expected source frame.
+        /// before the next expected source frame, and before `latestOutput`
+        /// when given. A known refresh leaves outputs that FIFO already shows
+        /// evenly unspaced, and steps the rest by whole refreshes, finishing
+        /// even when the first output is displayed a full refresh after
+        /// readyAt (see anchorToDisplay). A known vblank phase places the
+        /// first output with placeFirstOutput; `waitForSlot` passes on.
         [[nodiscard]] std::optional<OutputBatch> schedule(
-                const TimePoint readyAt, const size_t count) {
+                const TimePoint readyAt, const size_t count,
+                const std::optional<uint32_t> refreshHz = std::nullopt,
+                const std::optional<TimePoint> latestOutput = std::nullopt,
+                const std::optional<TimePoint> displayedVblank = std::nullopt,
+                const bool waitForSlot = true) {
             if (!this->baseline || !this->lastArrival || count < 2 ||
                     count > GeneratedFramePlan::capacity + 1)
                 return std::nullopt;
-            const auto interval = *this->baseline / static_cast<int64_t>(count);
-            const auto lastOutput = readyAt + interval * static_cast<int64_t>(count - 1);
+            auto interval = *this->baseline / static_cast<int64_t>(count);
+            auto first = readyAt;
+            auto firstShownBy = readyAt;
+            bool firstLate = this->firstOutputLate;
+            if (refreshHz && *refreshHz > 0) {
+                const auto step = displayStep(interval, count, *refreshHz);
+                if (!step)
+                    return std::nullopt;
+                interval = *step;
+                const auto refresh = std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(1.0 / static_cast<double>(*refreshHz)));
+                // Without a vblank phase the first output may show a refresh late.
+                if (displayedVblank) {
+                    const auto placed = placeFirstOutput(readyAt, *displayedVblank, refresh,
+                        waitForSlot, firstLate);
+                    first = placed.submitAt;
+                    firstShownBy = placed.shownBy;
+                } else {
+                    firstShownBy += refresh;
+                }
+            }
+            const auto lastOutput = firstShownBy + interval * static_cast<int64_t>(count - 1);
             if (interval < minimumOutputInterval ||
-                    lastOutput >= *this->lastArrival + *this->baseline)
+                    lastOutput >= *this->lastArrival + *this->baseline ||
+                    (latestOutput && lastOutput > *latestOutput))
                 return std::nullopt;
-            if (*this->baseline <= probeMaximumSourceInterval &&
-                    *this->lastArrival >= this->nextProbeAt) {
+            if (*this->lastArrival >= this->nextProbeAt) {
                 this->nextProbeAt = *this->lastArrival + probeInterval;
                 this->probing = true;
                 return std::nullopt;
             }
             this->heldPrevious = true;
-            return OutputBatch{readyAt, interval, count};
+            this->firstOutputLate = firstLate;
+            return OutputBatch{first, interval, count};
+        }
+
+        struct FirstOutput {
+            TimePoint submitAt;
+            TimePoint shownBy;
+        };
+
+        /// Where a first output that can be submitted at `earliest` goes. One
+        /// ready up to five eighths of a refresh after a vblank is shown at
+        /// the next vblank, three eighths of a refresh or more before it; a
+        /// later one waits for the following mid-refresh slot and is shown a
+        /// refresh later. Any such edge, Gamescope's latch included, makes a
+        /// source whose phase sits on it alternate between both, a refresh
+        /// early and late, for as long as its phase stays there: so a late
+        /// decision (`late`) holds until the phase is a quarter refresh
+        /// earlier. The decision only changes once the phase has moved that
+        /// far, one refresh per refresh of drift. `waitForSlot` holds an early
+        /// output until its own mid-refresh slot, away from both latches.
+        [[nodiscard]] static FirstOutput placeFirstOutput(const TimePoint earliest,
+                const TimePoint vblank, const Clock::duration refresh,
+                const bool waitForSlot, bool& late) {
+            if (refresh <= Clock::duration::zero())
+                return {earliest, earliest};
+            auto since = (earliest - vblank) % refresh;
+            if (since < Clock::duration::zero())
+                since += refresh;
+            const auto previous = earliest - since;
+            const auto edge = refresh * 5 / 8;
+            late = late ? since >= edge - refresh / 4 : since > edge;
+            if (late)
+                return {previous + refresh + refresh / 2, previous + refresh * 2};
+            return {waitForSlot ? std::max(earliest, previous + refresh / 2) : earliest,
+                previous + refresh};
+        }
+
+        /// The last submission time at or before `time` that lies half a
+        /// refresh before a vblank of the grid through `vblank`.
+        [[nodiscard]] static TimePoint midSlotAtOrBefore(const TimePoint time,
+                const TimePoint vblank, const Clock::duration refresh) {
+            const auto slot = midSlotAtOrAfter(time, vblank, refresh);
+            return slot > time ? slot - refresh : slot;
+        }
+
+        /// A capped output's submission time kept off the vblank latch: one
+        /// between a quarter and three quarters of a refresh after a
+        /// mid-refresh slot moves back to that slot, and every other one,
+        /// already near a slot, stays. Moving only earlier holds nothing, and
+        /// a clock already on its slot never jumps back a whole refresh.
+        [[nodiscard]] static TimePoint latchSafeOutput(const TimePoint time,
+                const TimePoint vblank, const Clock::duration refresh) {
+            const auto slot = midSlotAtOrBefore(time, vblank, refresh);
+            const auto offset = time - slot;
+            return offset > refresh / 4 && offset < refresh * 3 / 4 ? slot : time;
+        }
+
+        /// Whether outputs `interval` apart keep one phase against this
+        /// refresh: a whole number of refreshes within a tenth of one.
+        [[nodiscard]] static bool onRefreshGrid(const Clock::duration interval,
+                const uint32_t refreshHz) {
+            if (refreshHz == 0)
+                return false;
+            const double periods = std::chrono::duration<double>(interval).count() *
+                static_cast<double>(refreshHz);
+            return periods >= 0.9 && std::abs(periods - std::round(periods)) <= 0.1;
+        }
+
+        /// The first submission time at or after `time` that lies half a
+        /// refresh before a vblank of the grid through `vblank`.
+        [[nodiscard]] static TimePoint midSlotAtOrAfter(const TimePoint time,
+                const TimePoint vblank, const Clock::duration refresh) {
+            if (refresh <= Clock::duration::zero())
+                return time;
+            const auto anchor = vblank + refresh / 2;
+            auto slots = (time - anchor) / refresh;
+            auto slot = anchor + refresh * slots;
+            while (slot < time)
+                slot += refresh;
+            while (slot - refresh >= time)
+                slot -= refresh;
+            return slot;
+        }
+
+        /// The last output a capped frame may wait for. A game held by a cap
+        /// arrived `slack` before its deadline, which is its own idle time:
+        /// its next arrival keeps the cadence while its real frame is shown
+        /// within twice that slack of this arrival. A game limiting itself
+        /// at the cap rate also idles in its own limiter, which MAKO cannot
+        /// see: one arriving within 1 ms, or one a cap probe proved to idle,
+        /// is bounded only by the slowdown guard, as a self-paced source is.
+        [[nodiscard]] std::optional<TimePoint> capSpacingDeadline(
+                const TimePoint arrival, const Clock::duration slack) const {
+            if (slack <= selfPacedCapSlack || this->capHiddenIdle)
+                return std::nullopt;
+            return arrival + slack * 2;
+        }
+        static constexpr Clock::duration selfPacedCapSlack = std::chrono::milliseconds(1);
+        /// A capped frame neither the cap nor the slack bound could space
+        /// returns this much before its deadline, at most every 30 s: a
+        /// work-bound game then arrives that much earlier and one limiting
+        /// itself at its own time. Nothing is held, so the probe is safe.
+        static constexpr Clock::duration capProbeLead = std::chrono::milliseconds(4);
+        static constexpr std::chrono::seconds capProbeInterval{30};
+
+        /// The early return for a capped frame that stayed unspaced, when a
+        /// probe is due; `available` is the time left before its deadline.
+        [[nodiscard]] std::optional<Clock::duration> capProbe(const TimePoint arrival,
+                const Clock::duration slack, const Clock::duration available) {
+            const auto lead = std::min(capProbeLead, available / 2);
+            if (!this->baseline || this->capHiddenIdle || this->capProbeSlack ||
+                    arrival < this->nextCapProbeAt || lead < std::chrono::milliseconds(1))
+                return std::nullopt;
+            this->capProbeSlack = slack;
+            this->capProbeLeadUsed = lead;
+            this->nextCapProbeAt = arrival + capProbeInterval;
+            return lead;
+        }
+
+        /// Resolves a pending cap probe from the next frame's cap slack,
+        /// empty when that frame was not held by the cap. Returns whether
+        /// the probe found idle time, when one was pending.
+        std::optional<bool> observeCapSlack(const std::optional<Clock::duration> slack) {
+            const auto probed = std::exchange(this->capProbeSlack, std::nullopt);
+            if (!probed)
+                return std::nullopt;
+            this->capHiddenIdle = slack && *slack < *probed + this->capProbeLeadUsed / 2;
+            return this->capHiddenIdle;
+        }
+
+        [[nodiscard]] bool capIdleProven() const { return this->capHiddenIdle; }
+
+        /// Records a capped frame the cap could not space itself. A game
+        /// arriving within 1 ms of the cap deadline is spaced as one limiting
+        /// itself; eight such frames in a row that the slowdown guard let
+        /// through prove it idles in its own limiter, as a cap probe would.
+        /// Its arrivals then jitter around that 1 ms edge without the slack
+        /// bound declining single batches, which paired them on consecutive
+        /// refreshes. A slowed source disproves it (release). Returns true
+        /// when this frame proved it.
+        bool observeCapSpacing(const Clock::duration slack, const bool spaced) {
+            if (this->capHiddenIdle)
+                return false;
+            this->capSelfLimitedSpaced = spaced && slack <= selfPacedCapSlack
+                ? this->capSelfLimitedSpaced + 1 : 0;
+            this->capHiddenIdle = this->capSelfLimitedSpaced >= windowSize;
+            return this->capHiddenIdle;
+        }
+
+        /// The whole-refresh step for a batch of `count` outputs `interval`
+        /// apart, when consecutive refreshes would pair them (at least 1.6
+        /// refreshes apart) and rounding moves the last output by at most
+        /// half a refresh. 70 FPS at 120 Hz (1.71 refreshes) in a Fractional
+        /// batch of four would otherwise stretch 7 ms past its source share
+        /// and overrun the next batch; FIFO's own mix of one- and
+        /// two-refresh intervals is already the most even display there.
+        [[nodiscard]] static std::optional<Clock::duration> displayStep(
+                const Clock::duration interval, const size_t count, const uint32_t refreshHz) {
+            if (refreshHz == 0 || count < 2)
+                return std::nullopt;
+            const double periods = std::chrono::duration<double>(interval).count() *
+                static_cast<double>(refreshHz);
+            const auto steps = std::lround(periods);
+            if (periods < minimumRefreshPeriods ||
+                    std::abs(periods - static_cast<double>(steps)) *
+                        static_cast<double>(count - 1) > 0.5)
+                return std::nullopt;
+            return std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(1.0 / static_cast<double>(refreshHz))) * steps;
+        }
+
+        /// Where a cap output clock's last output belongs once the first
+        /// output of its planned batch was displayed: the first output's
+        /// mid-refresh slot plus the cap's own interval steps. Using the
+        /// whole-refresh anchored real frame instead would also change the
+        /// clock's period at non-integer ratios, such as 60 FPS at 144 Hz
+        /// (2.4 refreshes), and walk it 2.8 ms earlier on every batch.
+        [[nodiscard]] static TimePoint capClockAfterDisplay(const OutputBatch& planned,
+                const TimePoint firstShown, const Clock::duration refreshPeriod) {
+            return firstShown - refreshPeriod / 2 +
+                planned.interval * static_cast<int64_t>(planned.count - 1);
+        }
+
+        /// Re-anchors a scheduled batch once its first output is displayed:
+        /// each later output is submitted half a refresh before its whole-
+        /// refresh step, as far as possible from both vblank latches. A cap
+        /// batch's output interval steps by the nearest whole refreshes, which
+        /// displayStep admitted.
+        [[nodiscard]] static OutputBatch anchorToDisplay(
+                const OutputBatch& batch, const TimePoint firstShown,
+                const Clock::duration refreshPeriod) {
+            const auto steps = std::max<int64_t>(1, std::lround(
+                std::chrono::duration<double>(batch.interval) /
+                std::chrono::duration<double>(refreshPeriod)));
+            return OutputBatch{firstShown - refreshPeriod / 2, refreshPeriod * steps, batch.count};
         }
 
         [[nodiscard]] bool engaged() const { return this->baseline.has_value(); }
@@ -2289,8 +2766,22 @@ namespace mako::layer {
             if (median < scaled(*this->baseline, 0.9))
                 return this->release(Transition::Faster);
             // A start-up cadence can qualify slightly slow. Lowering only
-            // shortens waits; a spaced window never raises the baseline.
-            this->baseline = std::min(*this->baseline, median);
+            // shortens waits; a spaced window never raises the baseline. Only
+            // a median below it for a whole window lowers it, to the highest
+            // of those medians: following every lower median ratcheted the
+            // baseline to the minimum of their noise, 0.9% under a 30 FPS
+            // game's cadence after a catch-up burst, until ordinary jitter
+            // read as a slowdown and released spacing for 5 s.
+            if (median < *this->baseline) {
+                this->lowerMedian = this->lowerMedianFrames++ == 0
+                    ? median : std::max(this->lowerMedian, median);
+                if (this->lowerMedianFrames >= windowSize) {
+                    this->baseline = this->lowerMedian;
+                    this->lowerMedianFrames = 0;
+                }
+            } else {
+                this->lowerMedianFrames = 0;
+            }
             if (!this->spacedSince) {
                 this->spacedSince = arrival;
             } else if (arrival - *this->spacedSince >= failureForgiveness) {
@@ -2314,8 +2805,15 @@ namespace mako::layer {
             Observation result;
             if (this->baseline)
                 result = {reason, *this->baseline, {}};
+            // A slowed source disproves idle time a cap probe or a run of
+            // self-limited frames inferred.
+            if (reason == Transition::Slowed) {
+                this->capHiddenIdle = false;
+                this->capSelfLimitedSpaced = 0;
+            }
             this->baseline.reset();
             this->window = {};
+            this->lowerMedianFrames = 0;
             this->spacedSince.reset();
             this->probing = false;
             return result;
@@ -2325,12 +2823,20 @@ namespace mako::layer {
         bool heldPrevious{false};
         std::optional<Clock::duration> baseline;
         Window window;
+        size_t lowerMedianFrames{0};
+        Clock::duration lowerMedian{};
         std::optional<TimePoint> spacedSince;
         TimePoint nextProbeAt{};
         bool probing{false};
         size_t failures{0};
         std::optional<Clock::duration> failedInterval;
         TimePoint retryAt{};
+        std::optional<Clock::duration> capProbeSlack;
+        Clock::duration capProbeLeadUsed{};
+        TimePoint nextCapProbeAt{};
+        bool capHiddenIdle{false};
+        size_t capSelfLimitedSpaced{0};
+        bool firstOutputLate{false};
     };
 
 }

@@ -32,6 +32,8 @@ namespace mako::layer::present_diagnostics {
     /// Inspect loaded ELF names once at diagnostic process identification.
     /// This neither loads libraries nor reads /proc or the environment.
     [[nodiscard]] SteamOverlayLibraries steamOverlayLibraries();
+    /// Whether a shared object with this exact file name is mapped now.
+    [[nodiscard]] bool sharedLibraryLoaded(std::string_view fileName);
 
     /// Fixed-size private-present CPU windows, including healthy sub-threshold
     /// work. Index order is total, fence, schedule, copy, acquire, generated

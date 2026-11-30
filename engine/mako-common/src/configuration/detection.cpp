@@ -30,6 +30,27 @@ namespace {
         return std::equal(left.begin(), left.end(), right.begin(), right.end(),
             [](const char a, const char b) { return asciiLower(a) == asciiLower(b); });
     }
+
+    constexpr size_t kernelProcessNameLength = 15;
+
+    std::string_view fileName(std::string_view path) noexcept {
+        const auto separator = path.find_last_of("/\\");
+        if (separator != std::string_view::npos)
+            path.remove_prefix(separator + 1);
+        return path;
+    }
+
+    // Wine names a process after its Windows executable, cut to the kernel's
+    // 15-character limit. A game can rename its main thread and with it the
+    // process; such names (Ryse: Son of Rome uses "Main") are shared between
+    // unrelated games, so only Wine's executable-derived name selects a
+    // profile. A process without a mapped Windows executable keeps its name.
+    bool processNameIdentifiesExecutable(const Identification& id) noexcept {
+        if (!id.wine_executable || id.wine_executable->empty())
+            return true;
+        return asciiEqual(id.process_name,
+            fileName(*id.wine_executable).substr(0, kernelProcessNameLength));
+    }
 }
 
 bool ls::isExcludedLauncher(const Identification& id) noexcept {
@@ -38,12 +59,9 @@ bool ls::isExcludedLauncher(const Identification& id) noexcept {
     // child game. The registry also generates Decky's independent binding.
     // A mapped Windows executable is authoritative. Never inspect its parent
     // directory, command-line arguments, or mutable thread name.
-    std::string_view executable = id.wine_executable &&
+    const std::string_view executable = fileName(id.wine_executable &&
             !id.wine_executable->empty()
-        ? *id.wine_executable : id.executable;
-    const auto separator = executable.find_last_of("/\\");
-    if (separator != std::string_view::npos)
-        executable.remove_prefix(separator + 1);
+        ? *id.wine_executable : id.executable);
     return std::any_of(detail::excludedWindowsLauncherExecutables.begin(),
         detail::excludedWindowsLauncherExecutables.end(),
         [&](const auto name) { return asciiEqual(executable, name); });
@@ -188,7 +206,7 @@ std::optional<std::pair<IdentType, GameConf>> ls::findProfile(
     }
 
     // finally, fallback to process name
-    if (!id.process_name.empty()) {
+    if (!id.process_name.empty() && processNameIdentifiesExecutable(id)) {
         const auto proc_profile = matchById(profiles, id.process_name);
         if (proc_profile.has_value())
             return std::make_pair(IdentType::PROCESS_NAME, profileForPowerSource(proc_profile.value(), config.power_source));
@@ -203,5 +221,37 @@ std::optional<std::pair<IdentType, GameConf>> ls::findProfile(
             return std::make_pair(IdentType::FALLBACK, profileForPowerSource(profile.value(), config.power_source));
     }
 
+    return std::nullopt;
+}
+
+std::optional<GameConf> ls::findLaunchProfile(const ConfigFile& config,
+        const Identification& environment,
+        const std::span<const std::string> arguments) {
+    // Wrappers such as Steam's reaper and Proton precede the executable they
+    // start, and the game's own options follow it, so search from the end.
+    // Options are never executables; the Renderer compares only real paths.
+    for (auto argument = arguments.rbegin(); argument != arguments.rend(); ++argument) {
+        if (argument->empty() || argument->front() == '-')
+            continue;
+        Identification id = environment;
+        id.fallback.reset();
+        id.executable = *argument;
+        const std::string_view name = fileName(*argument);
+        // Wine names the process after its Windows executable.
+        if (name.size() > 4 && asciiEqual(name.substr(name.size() - 4), ".exe"))
+            id.wine_executable = *argument;
+        else
+            id.wine_executable.reset();
+        id.process_name = std::string(name.substr(0, kernelProcessNameLength));
+        if (const auto match = findProfile(config, id, false))
+            return match->second;
+    }
+
+    Identification id = environment;
+    id.executable.clear();
+    id.wine_executable.reset();
+    id.process_name.clear();
+    if (const auto match = findProfile(config, id, false))
+        return match->second;
     return std::nullopt;
 }

@@ -71,6 +71,7 @@ int main() {
     expect(defaults.settings().disable_hdr_exposure &&
             defaults.settings().disable_steam_overlay &&
             !defaults.settings().enable_zink &&
+            defaults.settings().zink_gamescope_composition &&
             !defaults.settings().force_alsa_audio,
         "standalone launcher defaults must disable Steam overlay and preserve other defaults");
 
@@ -83,6 +84,7 @@ int main() {
     configured.settings().disable_hdr_exposure = false;
     configured.settings().disable_steam_overlay = false;
     configured.settings().enable_zink = true;
+    configured.settings().zink_gamescope_composition = false;
     configured.settings().force_alsa_audio = true;
     const auto canonicalPath = directory / "launcher.conf";
     configured.write(canonicalPath);
@@ -92,6 +94,7 @@ int main() {
             "disable_hdr_exposure=0\n"
             "disable_steam_overlay=0\n"
             "enable_zink=1\n"
+            "zink_gamescope_composition=0\n"
             "force_alsa_audio=1\n",
         "launcher configuration writer must retain its canonical shell-safe format");
 
@@ -99,6 +102,7 @@ int main() {
     expect(!restored.settings().disable_hdr_exposure &&
             !restored.settings().disable_steam_overlay &&
             restored.settings().enable_zink &&
+            !restored.settings().zink_gamescope_composition &&
             restored.settings().force_alsa_audio,
         "launcher configuration must round-trip every supported setting");
 
@@ -112,6 +116,11 @@ int main() {
     writeText(legacyPath, "version=1\nenable_zink=1\nforce_alsa_audio=0\n");
     expect(ls::LaunchConfigFile(legacyPath).settings().disable_steam_overlay,
         "an existing launcher configuration must use the new overlay default");
+    expect(ls::LaunchConfigFile(legacyPath).settings().zink_gamescope_composition,
+        "an existing Zink configuration must keep Gamescope composition");
+    expect(rejects(directory / "duplicate-composition.conf",
+            "version=1\nzink_gamescope_composition=1\nzink_gamescope_composition=0\n"),
+        "duplicate Zink composition settings must be rejected");
     expect(rejects(directory / "invalid-overlay.conf",
             "version=1\ndisable_steam_overlay=true\n"),
         "overlay launcher policy must accept only canonical booleans");
@@ -248,6 +257,16 @@ int main() {
         "makoReloadGeneration = 0\n", "reload generation must wrap without overflow");
     expect(ls::reloadVkBasaltConfiguration("makoReloadGeneration = invalid\n") ==
         "makoReloadGeneration = 1\n", "malformed generation must be repaired");
+    const auto overlayEffects = ls::vkBasaltEffects(removalFixture);
+    expect(overlayEffects == std::vector<std::string>{"Tone", "makoVibrance", "tone", "cas", "Missing"},
+        "the effect list must follow the quoted CRLF assignment in execution order");
+    expect(ls::vkBasaltEffectLabel("cas") == "CAS" && ls::vkBasaltEffectLabel("Smaa") == "SMAA" &&
+            ls::vkBasaltEffectLabel("makoHDRLook") == "HDR Look (SDR)" &&
+            ls::vkBasaltEffectLabel("makoCropStretch") == "Crop & Stretch" && ls::vkBasaltEffectLabel("Tone") == "Tone",
+        "overlay shader labels must name bundled, managed and custom effects");
+    expect(ls::vkBasaltEffects("effects = cas\neffects = smaa:dls\n") == std::vector<std::string>{"smaa", "dls"} &&
+            ls::vkBasaltEffects("# no effects\n").empty(),
+        "only the last effects assignment is active");
     const auto removed = ls::removeVkBasaltCustomShaders(removalFixture, {"custom/Tone", "custom/Missing"});
     expect(ls::vkBasaltShaderSelection(removalFixture, ls::VkBasaltConf{}) == "custom/Tone:vibrance:custom/tone",
         "legacy custom selection must resolve case-sensitive FX aliases in CRLF files");

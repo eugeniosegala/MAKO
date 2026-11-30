@@ -1,4 +1,5 @@
 import { PanelSectionRow } from "@decky/ui";
+import type { ProfileDetails } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
 import { frameGenerationModelShortLabel } from "../config/frameGenerationModelChoice";
 import {
@@ -186,8 +187,10 @@ function StatusFooterNotices({ notices }: { notices: StatusNotice[] }) {
 export function RuntimeStatusCard({
   runtimeState,
   activeConfig,
+  profileDetails,
 }: {
   runtimeState: RuntimeScalingUiState;
+  profileDetails?: ProfileDetails[];
   activeConfig?: Pick<
     ConfigurationData,
     | "frame_generation_provisioned"
@@ -217,6 +220,22 @@ export function RuntimeStatusCard({
     runtimeState.frameGenerationPending || runtimeState.scalingPending;
   const notices: StatusNotice[] = [];
 
+  const runningProfile = runtimeState.runningProfileName;
+  if (runningProfile) {
+    notices.push({
+      key: "running-profile",
+      content: t(
+        "LIVE_STATUS_OTHER_PROFILE",
+        'This game is running on your "{profile}" profile, not the one shown here, so changes here won\'t affect it.',
+        {
+          profile:
+            profileDetails?.find(
+              (details) => details.profile_name === runningProfile,
+            )?.display_name || runningProfile,
+        },
+      ),
+    });
+  }
   if (
     runtimeState.frameGenerationEnabled &&
     (runtimeState.gpuHeadroomPercent > 0 ||

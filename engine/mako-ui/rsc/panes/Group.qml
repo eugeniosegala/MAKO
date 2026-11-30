@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 GroupBox {
     property string name
+    property alias contentSpacing: inner.spacing
     default property alias content: inner.children
 
     Layout.fillWidth: true

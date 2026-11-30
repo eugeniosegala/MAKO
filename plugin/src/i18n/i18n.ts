@@ -6,8 +6,7 @@ type LanguageEntry = {
   strings?: Record<string, string>;
 };
 
-const steamLanguageMap: Record<string, string> =
-  languageBundle.steam_language_map as Record<string, string>;
+const steamLanguageMap = new Map(Object.entries(languageBundle.steam_language_map));
 const languageMetadata = languageBundle.language_metadata as unknown as Record<string, LanguageEntry>;
 const translationSets = languageBundle as unknown as Record<string, Record<string, string>>;
 const canonicalLanguageCodes = new Map(
@@ -16,16 +15,17 @@ const canonicalLanguageCodes = new Map(
 
 export const normalizeLanguage = (language?: string): string => {
   const normalized = (language || "en").trim().toLowerCase().replace(/_/g, "-");
-  const mapped = steamLanguageMap[normalized] ?? normalized;
-
-  // Steam has used both language names (such as `schinese`) and standard
-  // locale identifiers (such as `pt-BR`) here. Prefer an exact advertised
-  // locale before falling back to its base language so regional Portuguese
-  // dictionaries remain distinct while ja-JP and zh-CN resolve normally.
-  const exact = canonicalLanguageCodes.get(mapped.toLowerCase());
-  if (exact) return exact;
-  const base = mapped.split("-", 1)[0] || "en";
-  return canonicalLanguageCodes.get(base) ?? base;
+  // Steam can provide either a language name or a locale with script and
+  // region subtags. Try zh-Hant before zh when resolving zh-Hant-TW.
+  let locale = normalized;
+  while (locale) {
+    const match = steamLanguageMap.get(locale) ?? canonicalLanguageCodes.get(locale);
+    if (match) return match;
+    const separator = locale.lastIndexOf("-");
+    if (separator < 0) return locale;
+    locale = locale.slice(0, separator);
+  }
+  return "en";
 };
 
 function getLangs(): Record<string, LanguageEntry> {

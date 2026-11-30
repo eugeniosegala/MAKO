@@ -75,6 +75,8 @@ For native Linux or Proton shortcuts, keep **Target** and **Start In** and set *
 /home/deck/.local/bin/mako-run %command%
 ```
 
+MAKO Decky's **Add Launch Option to Games** can add this for you; see [adding the launch option from MAKO Decky](CONFIGURATION.md#adding-the-launch-option-from-mako-decky).
+
 Launch, configure the game profile, and restart after enabling features. For OpenGL games, try **Zink**.
 
 ## Updates and help

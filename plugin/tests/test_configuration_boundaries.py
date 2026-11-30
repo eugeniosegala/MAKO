@@ -88,19 +88,89 @@ class ConfigurationBoundaryTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises((ValueError, TypeError)):
                 ConfigurationManager.validate_config({"mako_fg_mode": invalid})
 
-    def test_profiles_before_the_model_selector_use_current_default_without_migration(self):
-        for content in (
-            'version = 1\n[global]\n[[game]]\nexe = "older"\nperformance_mode = true\n',
-            'version = 2\n[[profile]]\nname = "older"\nultra_performance = true\n'
-            '[profile.handheld]\nperformance_mode = true\n[profile.docked]\nflow_scale = 0.5\n',
+    def test_overlay_is_off_by_default_and_saves_its_corner(self):
+        defaults = ConfigurationManager.validate_config({})
+        self.assertIs(defaults["overlay"], False)
+        self.assertEqual(defaults["overlay_style"], "rectangle")
+        self.assertEqual(defaults["overlay_bar_position"], "top")
+        for key, invalid in (("overlay_style", "wide"), ("overlay_bar_position", "center")):
+            with self.assertRaises(ValueError):
+                ConfigurationManager.validate_config({key: invalid})
+        self.assertEqual(defaults["overlay_position"], "top-left")
+        self.assertEqual(defaults["overlay_size"], "medium")
+        for size in ("small", "medium", "large"):
+            self.assertEqual(ConfigurationManager.validate_config({"overlay_size": size})["overlay_size"], size)
+        self.assertEqual(ConfigurationManager.validate_config({"overlay_size": " Medium "})["overlay_size"], "medium")
+        for invalid in ("", "huge", 2, True):
+            with self.subTest(invalid_size=invalid), self.assertRaises((ValueError, TypeError)):
+                ConfigurationManager.validate_config({"overlay_size": invalid})
+        for position in (
+            "top-left", "top-center", "top-right", "center", "bottom-left", "bottom-center", "bottom-right",
         ):
-            with self.subTest(content=content):
-                data = ConfigurationManager.parse_toml_content_multi_profile(content)
-                self.assertEqual(data["profiles"]["older"]["frame_generation_model"], "mako-fg")
-                for variant in data.get("power_profiles", {}).get("older", {}).values():
-                    self.assertEqual(variant["frame_generation_model"], "mako-fg")
-                saved = ConfigurationManager.generate_toml_content_multi_profile(data)
-                self.assertEqual(ConfigurationManager.parse_toml_content_multi_profile(saved), data)
+            value = ConfigurationManager.validate_config({"overlay": True, "overlay_position": position})
+            self.assertIs(value["overlay"], True)
+            self.assertEqual(value["overlay_position"], position)
+        self.assertEqual(
+            ConfigurationManager.validate_config({"overlay_position": " Bottom-Right "})["overlay_position"],
+            "bottom-right",
+        )
+        for invalid in ("", "centre", "middle", "bottom", 3, True):
+            with self.subTest(invalid=invalid), self.assertRaises((ValueError, TypeError)):
+                ConfigurationManager.validate_config({"overlay_position": invalid})
+        data = ConfigurationManager.parse_toml_content_multi_profile(
+            'version = 2\n[[profile]]\nname = "older"\nmultiplier = 2\n'
+        )
+        self.assertIs(data["profiles"]["older"]["overlay"], False)
+        self.assertEqual(data["profiles"]["older"]["overlay_position"], "top-left")
+        self.assertEqual(data["profiles"]["older"]["overlay_size"], "medium")
+        self.assertEqual(data["profiles"]["older"]["overlay_opacity"], 100)
+        self.assertEqual(data["profiles"]["older"]["overlay_style"], "rectangle")
+        counter = ConfigurationManager.validate_config({"overlay_style": " FPS-Only ", "overlay_position": "top-right"})
+        self.assertEqual(counter["overlay_style"], "fps-only")
+        self.assertEqual(counter["overlay_position"], "top-right")
+        data["profiles"]["older"]["overlay_style"] = "bar"
+        data["profiles"]["older"]["overlay_bar_position"] = "bottom"
+        data["profiles"]["older"]["overlay"] = True
+        data["profiles"]["older"]["overlay_position"] = "top-center"
+        data["profiles"]["older"]["overlay_size"] = "small"
+        data["profiles"]["older"]["overlay_opacity"] = 45
+        saved = ConfigurationManager.generate_toml_content_multi_profile(data)
+        self.assertIn("overlay = true", saved)
+        self.assertIn('overlay_style = "bar"', saved)
+        self.assertIn('overlay_bar_position = "bottom"', saved)
+        self.assertIn('overlay_position = "top-center"', saved)
+        self.assertIn('overlay_size = "small"', saved)
+        self.assertIn("overlay_opacity = 45", saved)
+        self.assertEqual(ConfigurationManager.parse_toml_content_multi_profile(saved), data)
+
+    def test_overlay_opacity_accepts_ten_to_one_hundred_percent(self):
+        self.assertEqual(ConfigurationManager.validate_config({})["overlay_opacity"], 100)
+        for opacity in (10, 55, 100, "70", 80.0):
+            self.assertEqual(
+                ConfigurationManager.validate_config({"overlay_opacity": opacity})["overlay_opacity"],
+                int(opacity),
+            )
+        # The Renderer rejects fractions, so Decky must not truncate them.
+        for invalid in (0, 9, 101, -5, "", "opaque", 57.5, True):
+            with self.subTest(invalid=invalid), self.assertRaises((ValueError, TypeError)):
+                ConfigurationManager.validate_config({"overlay_opacity": invalid})
+
+    def test_profiles_before_the_model_selector_use_current_default_without_migration(self):
+        data = ConfigurationManager.parse_toml_content_multi_profile(
+            'version = 2\n[[profile]]\nname = "older"\nultra_performance = true\n'
+            '[profile.handheld]\nperformance_mode = true\n[profile.docked]\nflow_scale = 0.5\n'
+        )
+        self.assertEqual(data["profiles"]["older"]["frame_generation_model"], "mako-fg")
+        for variant in data.get("power_profiles", {}).get("older", {}).values():
+            self.assertEqual(variant["frame_generation_model"], "mako-fg")
+        saved = ConfigurationManager.generate_toml_content_multi_profile(data)
+        self.assertEqual(ConfigurationManager.parse_toml_content_multi_profile(saved), data)
+
+    def test_pre_public_config_format_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unsupported MAKO Renderer configuration version"):
+            ConfigurationManager.parse_toml_content_multi_profile(
+                'version = 1\n[global]\n[[game]]\nexe = "older"\n'
+            )
 
     def test_saved_model_choices_are_not_confused_with_missing_defaults(self):
         data = ConfigurationManager.parse_toml_content_multi_profile('''version = 2
@@ -222,10 +292,10 @@ performance_mode = true
         defaults = ConfigurationManager.get_defaults()
         content = self.service._generate_script_content(defaults)
 
-        self.assertEqual(len(content.encode("utf-8")), 22419)
+        self.assertEqual(len(content.encode("utf-8")), 27721)
         self.assertEqual(
             _sha256(content),
-            "667a4a97e9b7f714d971337919fde6692cd4b77780478c7f202255d87be79c56",
+            "bcbeac5ec1b6404b4f54cbc3993fa7db7f47a00a6d60f82b7f796c7961555288",
         )
         self.assertEqual(
             wrapper_generation.generate_script_content(
@@ -292,10 +362,10 @@ performance_mode = true
                 profile_data
             )
 
-        self.assertEqual(len(content.encode("utf-8")), 25458)
+        self.assertEqual(len(content.encode("utf-8")), 30760)
         self.assertEqual(
             _sha256(content),
-            "5710b00d1df54a465e96f36fb37bc975968b7f1f4e077e3f244901e675d58e88",
+            "581172d3d3b7c3a65c5b3810a2676bb78f7d6de56b0087a9843db92004532b24",
         )
         self.assertEqual(
             wrapper_generation.generate_profile_script_content(
@@ -391,7 +461,7 @@ performance_mode = true
         self.assertEqual(len(content.encode("utf-8")), 515)
         self.assertEqual(
             _sha256(content),
-            "a71c9f4bb9ea10d3c94b1e4cc6a98d66c398a9dd8152efe4227ae3dfd86cbca6",
+            "70ec9d84523dffc7306dd2bb436db198ed3994b64302c78679dc112b078fa5b0",
         )
 
     def test_profile_sidecar_bytes_are_characterized(self):
@@ -431,9 +501,10 @@ performance_mode = true
         self.assertNotIn("retired_option", stored_wrapper_settings)
         self.assertFalse(stored_wrapper_settings["vkbasalt_manage_custom_shaders"])
         self.assertFalse(stored_wrapper_settings["mangohud_count_real_frames"])
+        self.assertTrue(stored_wrapper_settings["zink_gamescope_composition"])
         self.assertEqual(
             _sha256(wrapper_content),
-            "e21d2a6b5feb674ab6b891edcd4e9d53a86de9b781a07dd9e055bbdd1462bf2b",
+            "10adac0e4424db51e137608dd45f2d409d501a67f2250bcfdfde7a0bdd0eb64b",
         )
         self.assertEqual(
             _sha256(metadata_content),

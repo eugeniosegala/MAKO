@@ -72,17 +72,151 @@ namespace {
 void Swapchain::PresentInvocation::waitForOutput(
         const DiagnosticsClock::time_point deadline) const {
     const auto waitStarted = startPresentDiagnostic();
+    // A plain clock: the diagnostics timer reads zero while they are off.
+    const auto holdStarted = std::chrono::steady_clock::now();
     std::this_thread::sleep_until(deadline);
+    if (this->spacingHoldReplacesIdle)
+        this->spacingHold += std::chrono::steady_clock::now() - holdStarted;
     // The old source-cap sleep preceded present diagnostics. Moving that
     // wait between outputs must not report intentional limiting as slow GPU
     // work or emit a slow-present record on every capped frame.
     this->started += finishPresentDiagnostic(waitStarted);
 }
 
+namespace {
+    /// Name the owner of the cap computed in presentFrame, in its precedence:
+    /// GPU Headroom lowers any cap, Zink applies only without another cap,
+    /// then Smooth Cadence's base cap, then the profile's own cap.
+    OverlayCapSource overlayCapSource(const double cap, const double headroomCap,
+            const double zinkCap, const bool smoothCadenceCap, const ls::GameConf& profile) {
+        if (cap <= 0.0)
+            return OverlayCapSource::None;
+        if (headroomCap > 0.0 && cap == headroomCap)
+            return OverlayCapSource::GpuHeadroom;
+        if (zinkCap > 0.0 && cap == zinkCap)
+            return OverlayCapSource::ZinkPacing;
+        if (smoothCadenceCap)
+            return OverlayCapSource::SmoothCadence;
+        if (profile.adaptive && profile.adaptive_auto_base_fps_cap)
+            return OverlayCapSource::Steady;
+        if (fractionalRealFramePriorityActive(profile))
+            return OverlayCapSource::RealFramePriority;
+        return OverlayCapSource::BaseFpsCap;
+    }
+}
+
+namespace {
+    // Friendly profile names are optional: without a config file the
+    // overlay keeps the TOML name.
+    std::filesystem::path profileMetadataPath() noexcept {
+        try {
+            return ls::findConfigurationFile().parent_path() / ls::profileMetadataFileName;
+        } catch (...) {
+            return {};
+        }
+    }
+}
+
+void Swapchain::updatePerformanceOverlay(const vk::Vulkan& vk) noexcept {
+    // Turning the overlay off also clears an earlier failure, so the next
+    // enable tries again.
+    if (!this->profile.overlay)
+        this->performanceOverlayFailed = false;
+    if (!this->profile.overlay || this->performanceOverlayFailed) {
+        // Off costs one branch: no worker, no frame stamps, no copies.
+        if (this->performanceOverlay) {
+            try {
+                this->performanceOverlay->setActive(false);
+            } catch (...) {
+                // The worker is already stopping; presentation continues.
+            }
+            if (this->performanceOverlay->holdsMemory())
+                this->performanceOverlay->releaseIdleMemory(vk);
+        }
+        return;
+    }
+    // The overlay is diagnostics: any failure stops only the overlay and
+    // the game's present continues unchanged.
+    const auto fail = [&](const char* reason) noexcept {
+        this->performanceOverlayFailed = true;
+        try {
+            std::cerr << "MAKO Renderer: MAKO Overlay stopped: " << reason
+                      << "; the game continues without it until the overlay is turned off and on\n";
+            if (this->performanceOverlay)
+                this->performanceOverlay->setActive(false);
+        } catch (...) {
+        }
+    };
+    try {
+        if (!this->performanceOverlay) {
+            if (this->performanceOverlayUnavailable)
+                return;
+            // A context that cannot draw this time stays quiet until the game
+            // recreates its swapchain with the overlay's transfer usage.
+            this->performanceOverlayUnavailable = true;
+            if (!(this->info.imageUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+                std::cerr << "MAKO Renderer: MAKO Overlay waits for the game to recreate its "
+                             "swapchain; current images do not accept transfers\n";
+                return;
+            }
+            try {
+                this->performanceOverlay = PerformanceOverlay::create(vk, PerformanceOverlay::Target{
+                    .images = this->info.images,
+                    .format = this->info.format,
+                    .extent = this->info.extent,
+                    .encoding = this->colorPipeline.encoding,
+                    .telemetryPaths = this->overlayTelemetryPaths.value_or(
+                        present_diagnostics::RuntimeHealthPaths{}),
+                    .shaderLayerLoaded = present_diagnostics::sharedLibraryLoaded("libvkbasalt.so"),
+                    .profileMetadataPath = profileMetadataPath(),
+                    .imagesReadable = (this->info.imageUsage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0,
+                });
+            } catch (const std::exception& error) {
+                std::cerr << "MAKO Renderer: MAKO Overlay unavailable: " << error.what() << '\n';
+            }
+            if (!this->performanceOverlay)
+                return;
+            this->performanceOverlayUnavailable = false;
+            std::clog << "MAKO Renderer: MAKO Overlay enabled; extent="
+                      << this->info.extent.width << 'x' << this->info.extent.height
+                      << " format=" << static_cast<uint32_t>(this->info.format) << '\n';
+        }
+        auto& overlay = *this->performanceOverlay;
+        // The worker draws immediately on start, including after an off/on toggle.
+        const bool starting = !overlay.active();
+        overlay.setLayout(this->profile.overlay_style, this->profile.overlay_position, this->profile.overlay_bar_position);
+        overlay.setSize(this->profile.overlay_size);
+        overlay.setOpacity(this->profile.overlay_opacity);
+        const auto now = std::chrono::steady_clock::now();
+        if (starting || now >= this->nextOverlayStatus) {
+            overlay.publishStatus(this->performanceOverlayStatus());
+            this->nextOverlayStatus = now + std::chrono::milliseconds(250);
+        }
+        if (starting) {
+            try {
+                overlay.setActive(true);
+            } catch (const std::exception& error) {
+                std::cerr << "MAKO Renderer: MAKO Overlay worker failed to start: "
+                          << error.what() << '\n';
+                this->performanceOverlay.reset();
+                this->performanceOverlayUnavailable = true;
+                return;
+            }
+        }
+        overlay.observeApplicationFrame(now);
+    } catch (const std::exception& error) {
+        fail(error.what());
+    } catch (...) {
+        fail("unknown error");
+    }
+}
+
 VkResult Swapchain::present(const vk::Vulkan& vk,
         const VkQueue queue, const VkSwapchainKHR swapchain,
         void* nextChain, const uint32_t imageIndex,
         const std::span<const VkSemaphore> waitSemaphores) {
+    if constexpr (frameGenerationLayer)
+        this->updatePerformanceOverlay(vk);
     // Test recordings exist only in a launch armed with MAKO_RECORD_FRAMES.
     if (!frameGenerationLayer || !FrameRecorder::launchSettings().armed)
         return this->presentFrame(vk, queue, swapchain, nextChain, imageIndex, waitSemaphores);
@@ -108,6 +242,15 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     );
     this->bridgeOutputBatchSize = 1;
     this->outputSourceDeadline.reset();
+    // Earlier frames' completions are never anchors; keep the queue short.
+    if (this->displayCompletionClock) {
+        this->displayCompletionClock->drain();
+        if (!this->displayCompletionClock->usable()) {
+            this->displayCompletionClock.reset();
+            std::clog << "MAKO Renderer: display completion clock: source=x-present; "
+                         "active=0; reason=foreign-clock-domain\n";
+        }
+    }
 #if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
     if (this->info.ownedPresentTiming && !this->presentTimingInitialized &&
             this->info.presentMode == VK_PRESENT_MODE_FIFO_KHR) {
@@ -342,15 +485,25 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
             this->gamescopePresentationFeedback,
             this->smoothCadencePacerHandoff.activeGenerationLimit()
         );
+    const bool heldNativeProbePause = this->gpuHeadroomResult.capFps <= 0 &&
+        !handoffGenerationLimit &&
+        fractionalNativeProbeHandoffPause(this->profile, schedulerSnapshot,
+            this->smoothCadencePacerHandoff.activeGenerationLimit());
     if (this->gpuHeadroomResult.capFps > 0)
         handoffGenerationLimit.reset();
-    // Zink's worker-thread presents expose a full FIFO queue as waits on
-    // MAKO's own generated-image acquires. Other engines never read them.
+    // The previous present's waits on MAKO's own generated-image acquires.
+    // Zink's worker-thread presents expose a full FIFO queue through them,
+    // and only Zink swapchains use them for handoff and drain pacing.
+    // Adaptive reads them on every swapchain as FIFO-held source evidence.
+    const auto privateAcquireWait =
+        std::exchange(this->lastGeneratedAcquireWait, std::nullopt);
+    const auto previousRenderFenceWait =
+        std::exchange(this->lastRenderFenceWait, std::nullopt);
     const auto presentationWait = this->info.applicationAcquireWindow
-        ? std::exchange(this->lastGeneratedAcquireWait, std::nullopt)
-        : std::nullopt;
+        ? privateAcquireWait : std::nullopt;
     const auto handoff = this->smoothCadencePacerHandoff.update(
-        limiterArrival, handoffGenerationLimit, plannedVrrProbePause || zinkPacesAdaptive,
+        limiterArrival, handoffGenerationLimit,
+        plannedVrrProbePause || heldNativeProbePause || zinkPacesAdaptive,
         this->gamescopeRefreshHz, presentationWait
     );
     if (handoff.changed) {
@@ -378,7 +531,9 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
                             ? "zink-refresh-limited-cap"
                             : (plannedVrrProbePause
                                 ? "planned-vrr-efficiency-probe"
-                                : "guard-restored-long-retry"))))
+                                : (heldNativeProbePause
+                                    ? "fifo-held-native-probe"
+                                    : "guard-restored-long-retry")))))
         );
     }
     double baseFpsCap = this->steamMenuSuspended || handoff.active
@@ -410,9 +565,24 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     if (this->gpuHeadroomResult.capFps > 0)
         baseFpsCap = baseFpsCap > 0 ? std::min(baseFpsCap, this->gpuHeadroomResult.capFps)
             : this->gpuHeadroomResult.capFps;
+    if (this->performanceOverlay) {
+        this->overlayLiveCapFps = baseFpsCap;
+        this->overlayLiveCapSource = overlayCapSource(baseFpsCap,
+            this->gpuHeadroomResult.capFps, this->zinkRefreshLimitedCap,
+            cadenceBaseCap.framesPerSecond.has_value(), this->profile);
+    }
     auto limiterDeadline = this->realFramePacer.schedule(
         limiterArrival, baseFpsCap, this->gpuHeadroomResult.capFps > 0
     );
+    // Sleep in Steady's automatic target/N cap is MAKO's own hold on a
+    // source, like a full FIFO. Manual, priority, half-target and Headroom
+    // caps are configured policy and never count as that evidence.
+    const auto integerCapWait = cadenceBaseCap.framesPerSecond &&
+            baseFpsCap == *cadenceBaseCap.framesPerSecond &&
+            this->gpuHeadroomResult.capFps <= 0 &&
+            limiterDeadline > limiterArrival
+        ? limiterDeadline - limiterArrival
+        : DiagnosticsClock::duration::zero();
     if (this->info.applicationAcquireWindow) {
         const auto drain = this->cappedFifoBacklogDrain.observe(
             limiterArrival, baseFpsCap, this->gamescopeRefreshHz,
@@ -497,20 +667,30 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
         .originalPresentDeadline = sourceDeadlinePacing
             ? std::optional{limiterDeadline} : std::nullopt,
     };
+    // Hands this present's spacing hold to the application layer share on
+    // every exit. Only self-paced spacing records one (spacingHoldReplacesIdle).
+    struct SpacingHoldRecord {
+        std::chrono::steady_clock::duration& target;
+        const PresentInvocation& invocation;
+        ~SpacingHoldRecord() { this->target = this->invocation.spacingHold; }
+    } spacingHoldRecord{this->lastSpacingHold, invocation};
     this->recordPresentCadence(cadenceNow);
     // Observe every real present, including native ones, so the spacing
     // baseline and its slowdown guard see the application's own cadence.
+    // Capped frames count at their reserved cadence: a cap interval too
+    // short for its own output pacing falls back to this spacing.
     logSourceIntervalSpacing(this->diagnosticsState.contextId,
         this->frameState.realFrameIndex,
         this->sourceIntervalSpacing.observe(cadenceNow,
-            !sourceDeadlinePreparation && !this->steamMenuSuspended &&
+            !this->steamMenuSuspended &&
             !this->recoveryState.orderedAcquireRecovery.active() &&
             sourceIntervalSpacingApplies(this->profile,
                 this->privateOrderedTransport && !hasPresentTiming(lowerNextChain) &&
                     this->info.presentMode == VK_PRESENT_MODE_FIFO_KHR &&
                     !this->info.gamescopeScalingSurface,
                 this->info.gamescopeSession, this->gamescopeRefreshHz,
-                compositorOutputTiming)));
+                compositorOutputTiming, handoff.active,
+                this->displayCompletionClock && this->displayCompletionClock->usable())));
 
     if (std::exchange(this->replacementWsiPrimePending, false)) {
         if (presentDiagnosticsEnabled()) {
@@ -624,8 +804,7 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
                     this->adaptiveScheduler->planFrame(presentNow, true)
                 );
             } else {
-                this->diagnosticsState.fixedSkippedFrames +=
-                    this->configuredFixedGeneratedFrames;
+                this->recordSkippedGeneratedFrames(this->configuredFixedGeneratedFrames);
             }
             return this->presentNativeFrame(invocation);
         }
@@ -671,7 +850,8 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
         integerBaseCapGenerationLimit = zinkPacesAdaptive
             ? zinkPacedGenerationLimit : this->smoothCadenceBaseCap.activeGenerationLimit();
     auto plan = this->prepareFramePlan(
-        cadenceNow, orderedAcquireRecoveryProbe, integerBaseCapGenerationLimit
+        cadenceNow, orderedAcquireRecoveryProbe, integerBaseCapGenerationLimit,
+        privateAcquireWait, integerCapWait, previousRenderFenceWait
     );
     plan.boundedOrderedAcquireProbe = boundedOrderedAcquireProbe;
 
@@ -687,17 +867,18 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     }
 
     if (plan.historyWarmupActive && !this->adaptiveScheduler)
-        this->diagnosticsState.fixedSkippedFrames +=
-            plan.requestedGeneratedFrames.size();
+        this->recordSkippedGeneratedFrames(plan.requestedGeneratedFrames.size());
 
     // Resolve prior work before acquiring any generated images or reusing
     // their acquire semaphores. A fence-budget miss must leave no new image
     // held by this plan when it falls back to native presentation.
-    const auto renderFenceStarted = startPresentDiagnostic();
+    // Held-source evidence reads this wait with or without diagnostics, so
+    // it cannot use the opt-in timer: a disabled timer reads zero and would
+    // make every GPU-bound scene look idle.
+    const auto renderFenceStarted = DiagnosticsClock::now();
     const bool renderFenceReady = this->prepareRenderFence(vk);
-    plan.renderFenceWaitDuration = finishPresentDiagnostic(
-        renderFenceStarted
-    );
+    plan.renderFenceWaitDuration = DiagnosticsClock::now() - renderFenceStarted;
+    this->lastRenderFenceWait = plan.renderFenceWaitDuration;
     if (!renderFenceReady) {
         this->handleRenderFenceBudgetMiss(plan);
         return this->presentNativeFrame(invocation);
@@ -853,25 +1034,9 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
                 this->reportAdaptiveDelivery(plan, 0);
                 this->adaptiveScheduler->cancelHistoryWarmup();
             } else {
-                this->diagnosticsState.fixedSkippedFrames +=
-                    plan.admittedGeneratedFrameCount;
+                this->recordSkippedGeneratedFrames(plan.admittedGeneratedFrameCount);
             }
-            if (!preacquiredImagesRequireRetirement(
-                    plan.generatedImagesPreacquired,
-                    plan.admittedGeneratedFrameCount)) {
-                return this->presentNativeFrame(invocation);
-            }
-            if (invocation.originalPresentDeadline)
-                invocation.waitForOutput(*invocation.originalPresentDeadline);
-            return this->retireAcquiredImagesAndPresent(
-                vk, queue, swapchain, lowerNextChain,
-                imageIndex, waitSemaphores,
-                std::span<const uint32_t>(
-                    plan.preacquiredGeneratedImages.data(),
-                    plan.admittedGeneratedFrameCount
-                ),
-                swapchainImage
-            );
+            return this->retireAcquiredImagesAndPresent(invocation, plan, "backend-schedule-failure");
         }
         this->frameState.backendFrameIndex++;
         this->frameState.backendSourceCadence = invocation.cadenceStarted;
@@ -889,6 +1054,25 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     plan.submitSourceCopyDuration = finishPresentDiagnostic(
         sourceCopyStarted
     );
+    // Fixed refresh shows each output at a vblank, so spaced outputs step by
+    // whole refreshes from a displayed time. VRR shows them when submitted:
+    // the source-clock deadlines are already exact there.
+    const auto displayStepHz = this->gamescopePresentationFeedback.variableRefreshRequested()
+        ? std::optional<uint32_t>{} : this->gamescopeRefreshHz;
+    const auto displayStepPeriod = displayStepHz.value_or(0) > 0
+        ? std::optional{std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(1.0 / static_cast<double>(*displayStepHz)))}
+        : std::nullopt;
+    // A recent display time fixes the vblank phase for the first output.
+    const auto displayedVblank = [&]() -> std::optional<DiagnosticsClock::time_point> {
+        if (!displayStepPeriod || !this->displayCompletionClock ||
+                !this->displayCompletionClock->usable())
+            return std::nullopt;
+        const auto shown = this->displayCompletionClock->latestShown();
+        if (!shown || DiagnosticsClock::now() - *shown > std::chrono::seconds(2))
+            return std::nullopt;
+        return shown;
+    }();
     if (sourceDeadlinePacing && !plan.historyWarmupActive &&
             (this->profile.adaptive || plan.scheduledGeneratedFrames.size() ==
                 this->configuredFixedGeneratedFrames) &&
@@ -903,24 +1087,120 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
             plan.scheduledGeneratedFrames.size() + 1,
             this->adaptiveScheduler &&
                 this->adaptiveScheduler->snapshot().targetOutputClockActive);
+        // A cap output clock on whole refreshes keeps one vblank phase, which
+        // can sit on a latch whenever the cap deadline rebases. Every capped
+        // batch, real-only ones included, therefore moves a first output near
+        // the latch back to its mid-refresh slot: never later, so nothing is
+        // held, and all of them alike because they share that phase. Holding
+        // one no longer ready by its slot a refresh later instead held a
+        // 40 FPS cap at 60 Hz, where outputs fill every refresh, into its
+        // batch lengths (16.7/33.3 ms game intervals).
+        if (invocation.pacedOutputs && displayedVblank && displayStepPeriod &&
+                SourceIntervalOutputSpacing::onRefreshGrid(
+                    invocation.pacedOutputs->interval, displayStepHz.value_or(0))) {
+            const auto first = SourceIntervalOutputSpacing::latchSafeOutput(
+                invocation.pacedOutputs->first, *displayedVblank, *displayStepPeriod);
+            if (first >= DiagnosticsClock::now())
+                invocation.pacedOutputs->first = first;
+        }
         if (invocation.pacedOutputs)
             invocation.originalPresentDeadline = invocation.pacedOutputs->at(
                 invocation.pacedOutputs->count - 1);
+        // Its deadlines come from the cap clock alone, which can sit on a
+        // Gamescope vblank latch and pair outputs again. Step the rest from
+        // the first output's display time: the cap only spaces a batch when
+        // the game idles at least an output interval, so moving the real
+        // frame up to a refresh past its deadline keeps the cap cadence.
+        if (invocation.pacedOutputs && this->displayCompletionClock &&
+                this->displayCompletionClock->usable() &&
+                SourceIntervalOutputSpacing::displayStep(invocation.pacedOutputs->interval,
+                    invocation.pacedOutputs->count, displayStepHz.value_or(0))) {
+            invocation.displayRefreshPeriod = displayStepPeriod;
+        }
     } else {
         this->realFramePacer.resetOutputs();
-        // Desktop FIFO: each frame's own count matches the interpolation
-        // timestamps its plan already spaced across this source interval.
-        if (!plan.historyWarmupActive && plan.scheduledGeneratedFrames.size() ==
-                plan.requestedGeneratedFrames.size()) {
-            invocation.pacedOutputs = this->sourceIntervalSpacing.schedule(
-                DiagnosticsClock::now(), plan.scheduledGeneratedFrames.size() + 1);
-            if (invocation.pacedOutputs)
-                invocation.originalPresentDeadline = invocation.pacedOutputs->at(
-                    invocation.pacedOutputs->count - 1);
-        }
     }
-    if (bypassGeneratedFrames)
+    // A pending cap probe resolves from this frame's own cap slack.
+    if (const auto idle = this->sourceIntervalSpacing.observeCapSlack(sourceDeadlinePreparation
+            ? std::optional{limiterDeadline - limiterArrival} : std::nullopt);
+            idle && presentDiagnosticsEnabled()) {
+        std::ostringstream line;
+        line.imbue(std::locale::classic());
+        line << "MAKO Renderer: present diagnostics: operation=source-interval-spacing"
+             << " context=" << this->diagnosticsState.contextId
+             << " state=cap-probe result=" << (*idle ? "idle" : "work-bound")
+             << " frame=" << this->frameState.realFrameIndex << '\n';
+        std::cerr << line.str();
+    }
+    // Self-paced FIFO, or a cap interval too short for the cap's own output
+    // pacing (a game arriving close to its deadline): each frame's own count
+    // matches the interpolation timestamps its plan already spaced across
+    // this source interval. The cap still returns control no earlier than
+    // its deadline.
+    if (!invocation.pacedOutputs && !plan.historyWarmupActive &&
+            plan.scheduledGeneratedFrames.size() == plan.requestedGeneratedFrames.size()) {
+        invocation.pacedOutputs = this->sourceIntervalSpacing.schedule(
+            DiagnosticsClock::now(), plan.scheduledGeneratedFrames.size() + 1,
+            displayStepHz, sourceDeadlinePreparation
+                ? this->sourceIntervalSpacing.capSpacingDeadline(
+                    limiterArrival, limiterDeadline - limiterArrival)
+                : std::nullopt,
+            displayedVblank,
+            // Fractional mixes batch sizes, and its real-only frames go out
+            // when ready: holding its spaced batches for their mid-refresh
+            // slot would shift them against those frames by up to a refresh.
+            !(this->profile.adaptive && !this->profile.adaptive_auto_base_fps_cap));
+        if (invocation.pacedOutputs)
+            invocation.originalPresentDeadline = invocation.pacedOutputs->at(
+                invocation.pacedOutputs->count - 1);
+        // Without a cap the game would have idled in its own limiter for
+        // this hold. With one, it returns at the cap deadline either way.
+        invocation.spacingHoldReplacesIdle = invocation.pacedOutputs &&
+            !sourceDeadlinePreparation;
+        if (sourceDeadlinePreparation && this->sourceIntervalSpacing.observeCapSpacing(
+                    limiterDeadline - limiterArrival, invocation.pacedOutputs.has_value()) &&
+                presentDiagnosticsEnabled()) {
+            std::ostringstream line;
+            line.imbue(std::locale::classic());
+            line << "MAKO Renderer: present diagnostics: operation=source-interval-spacing"
+                 << " context=" << this->diagnosticsState.contextId
+                 << " state=cap-idle result=self-limited"
+                 << " frame=" << this->frameState.realFrameIndex << '\n';
+            std::cerr << line.str();
+        }
+        // Gamescope steps the rest from the first output's display time.
+        if (invocation.pacedOutputs && displayStepPeriod)
+            invocation.displayRefreshPeriod = displayStepPeriod;
+        // A capped batch that still pairs on consecutive refreshes may come
+        // from a game idling in its own limiter. Returning it a few ms early
+        // once tells: a work-bound game arrives that much earlier. Nothing
+        // is held, and the outputs move earlier by the same lead.
+        const auto outputInterval = baseFpsCap > 0.0
+            ? std::chrono::duration_cast<DiagnosticsClock::duration>(std::chrono::duration<double>(
+                1.0 / (baseFpsCap * static_cast<double>(plan.scheduledGeneratedFrames.size() + 1))))
+            : DiagnosticsClock::duration::zero();
+        const auto now = DiagnosticsClock::now();
+        if (!invocation.pacedOutputs && sourceDeadlinePacing && limiterDeadline > now &&
+                !plan.scheduledGeneratedFrames.empty() && this->displayCompletionClock &&
+                this->displayCompletionClock->usable() &&
+                SourceIntervalOutputSpacing::displayStep(outputInterval,
+                    plan.scheduledGeneratedFrames.size() + 1, displayStepHz.value_or(0)))
+            if (const auto lead = this->sourceIntervalSpacing.capProbe(
+                    limiterArrival, limiterDeadline - limiterArrival, limiterDeadline - now)) {
+                invocation.originalPresentDeadline = limiterDeadline - *lead;
+                sourceCapCompletion.deadline = limiterDeadline - *lead;
+            }
+    }
+    if (bypassGeneratedFrames) {
+        // A real frame planned without generated output, as in an 80 + 40
+        // Fractional mix, acquires no private image: its FIFO-held source
+        // evidence is a zero wait, not a missing observation. A warm-up or
+        // an admission that dropped requested frames stays missing.
+        if (!plan.historyWarmupActive && plan.requestedGeneratedFrames.empty())
+            this->lastGeneratedAcquireWait =
+                std::chrono::steady_clock::duration::zero();
         return this->presentHistoryOnly(invocation, plan);
+    }
     this->bridgeOutputBatchSize = plan.scheduledGeneratedFrames.size() + 1;
     return this->presentGeneratedFrames(
         invocation, plan, gamescopeHdrTransport

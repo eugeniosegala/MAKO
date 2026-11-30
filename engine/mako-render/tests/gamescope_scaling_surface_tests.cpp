@@ -60,6 +60,7 @@ extern "C" {
     uint32_t mako_test_surface_server();
     void mako_test_surface_retire();
     void mako_test_surface_timing();
+    void mako_test_surface_refresh_cycle(uint64_t);
     void mako_test_surface_ready_timing(uint64_t, uint64_t = 0);
     void mako_test_surface_wire_event(bool);
     int mako_test_surface_delivered_events();
@@ -1576,6 +1577,66 @@ int main() {
     expect(decision.extents && sameExtent(decision.extents->source, {1920, 1080}) &&
         sameExtent(decision.extents->presentation, {3840, 2160}), "RE4 explicit render extent must scale through proven variable surface");
     testUnreadFeedback();
+    // Legacy refresh_cycle includes Gamescope's frame limiter even with
+    // diagnostics disabled. It spaces a Fixed plan's outputs; a cycle shorter
+    // than the refresh cannot raise the output ceiling, an invalid one returns
+    // to the refresh clock, and an Adaptive plan keeps refresh spacing.
+    {
+        mako_test_surface_protocol(1);
+        mako_test_surface_resize(1920, 1080);
+        GamescopeScalingSurface bridge;
+        VkSurfaceKHR surface{};
+        expect(bridge.connect() &&
+            bridge.create(VK_NULL_HANDLE, next, info, nullptr, &surface) == VK_SUCCESS,
+            "legacy limiter bridge connection");
+        const auto handle = fakeHandle<VkSwapchainKHR>(4020);
+        expect(bridge.createSwapchain(surface, handle, swapchainInfo(surface),
+            {1920, 1080}, 5, "MAKO Renderer", VK_PRESENT_MODE_FIFO_KHR, 120),
+            "legacy limiter swapchain");
+        expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 1,
+                nullptr, std::nullopt, nullptr, true) == VK_SUCCESS,
+            "legacy limiter first output");
+        const auto spacing = [&](const std::optional<uint64_t> cycle, const bool followCycle = true) {
+            if (cycle)
+                mako_test_surface_refresh_cycle(*cycle);
+            const auto previous = mako_test_surface_present_time();
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 1,
+                    nullptr, std::nullopt, nullptr, followCycle) == VK_SUCCESS,
+                "legacy limiter output");
+            return mako_test_surface_present_time() - previous;
+        };
+        expect(spacing(std::nullopt) == 8333333, "legacy bridge lost refresh spacing");
+        expect(spacing(16666666) == 16666666,
+            "legacy limiter cycle did not constrain the output ceiling");
+        expect(spacing(0) == 8333333, "an invalid legacy cycle became a numeric rate");
+        expect(spacing(4166666) == 8333333,
+            "a legacy cycle shorter than the refresh raised the output ceiling");
+        expect(spacing(33333332) == 33333332, "legacy limiter change was not applied");
+        expect(spacing(8333333) == 8333333, "removing the legacy limiter kept its spacing");
+        expect(spacing(16666666, false) == 8333333,
+            "an Adaptive plan followed the legacy limiter cycle");
+        expect(spacing(std::nullopt, true) == 16666666,
+            "a Fixed plan lost the stored legacy limiter cycle");
+        // Gamescope sends the cycle only when it changes for the surface: a
+        // swapchain recreated on it keeps the limit without a new event.
+        bridge.destroySwapchain(surface, handle);
+        const auto recreated = fakeHandle<VkSwapchainKHR>(4021);
+        expect(bridge.createSwapchain(surface, recreated, swapchainInfo(surface),
+            {1920, 1080}, 5, "MAKO Renderer", VK_PRESENT_MODE_FIFO_KHR, 120),
+            "legacy limiter recreated swapchain");
+        expect(bridge.preparePresent(surface, recreated, 120, 120, 2, true, 1,
+                nullptr, std::nullopt, nullptr, true) == VK_SUCCESS,
+            "legacy limiter recreated first output");
+        const auto beforeRecreated = mako_test_surface_present_time();
+        expect(bridge.preparePresent(surface, recreated, 120, 120, 2, true, 1,
+                nullptr, std::nullopt, nullptr, true) == VK_SUCCESS,
+            "legacy limiter recreated output");
+        expect(mako_test_surface_present_time() - beforeRecreated == 16666666,
+            "a recreated swapchain lost the surface's legacy limiter cycle");
+        bridge.destroySwapchain(surface, recreated);
+        bridge.destroy(surface);
+    }
+
     // Opt-in constructor, version clamping, stage callbacks, idle reader and
     // resource lifetime run with diagnostics both enabled and disabled.
     for (const uint32_t advertised : {2U, 9U}) {
@@ -1611,13 +1672,24 @@ int main() {
             const auto lead = mako_test_surface_present_time() - before;
             expect(dropped ? lead >= 30000000 : lead < 20000000,
                 "V2 readiness depends on diagnostics or inferred readiness from a drop");
-            // A limiter cycle constrains spacing without becoming GPU work.
-            // The variable-refresh sentinel is never treated as a duration.
+            // A limiter cycle constrains a Fixed plan's and native spacing
+            // without becoming GPU work; Adaptive generated output keeps
+            // refresh spacing. The variable-refresh sentinel is never
+            // treated as a duration.
             mako_test_surface_timing_properties(16666666, UINT64_MAX);
             const auto previous = mako_test_surface_present_time();
-            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2) == VK_SUCCESS &&
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
+                    nullptr, std::nullopt, nullptr, true) == VK_SUCCESS &&
                 mako_test_surface_present_time() - previous == 16666666,
-                "V2 compositor duration did not constrain the output ceiling");
+                "V2 compositor duration did not constrain a Fixed plan's output ceiling");
+            const auto beforeAdaptive = mako_test_surface_present_time();
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2) == VK_SUCCESS &&
+                mako_test_surface_present_time() - beforeAdaptive == 8333333,
+                "V2 compositor duration paced Adaptive generated output");
+            const auto beforeNative = mako_test_surface_present_time();
+            expect(bridge.preparePresent(surface, handle, 120, 120, 1, false, 2) == VK_SUCCESS &&
+                mako_test_surface_present_time() - beforeNative == 16666666,
+                "V2 compositor duration did not constrain native output");
             mako_test_surface_timing_properties(UINT64_MAX, 0);
             const auto limited = mako_test_surface_present_time();
             expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2) == VK_SUCCESS &&

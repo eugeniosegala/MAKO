@@ -53,14 +53,6 @@ export interface ModelStatusResult {
   reason: string | null;
 }
 
-export interface DllStatsResult {
-  success: boolean;
-  dll_path: Nullable<string>;
-  dll_sha256: Nullable<string>;
-  dll_source?: Nullable<string>;
-  error: Nullable<string>;
-}
-
 // Use centralized configuration data type
 export type MakoConfig = ConfigurationData;
 
@@ -140,26 +132,11 @@ export interface ConfigResult {
 
 export type ConfigUpdateResult = ConfigResult;
 
-export interface ConfigSchemaResult {
-  field_names: string[];
-  field_types: Record<string, string>;
-  defaults: ConfigurationData;
-  profiles: string[];
-  current_profile: string;
-}
-
 export interface LaunchOptionResult {
   launch_option: string;
   wrapper_path: string;
   instructions: string;
   explanation: string;
-}
-
-export interface FileContentResult {
-  success: boolean;
-  content?: Nullable<string>;
-  path?: string;
-  error?: Nullable<string>;
 }
 
 export interface FgmodCheckResult {
@@ -365,11 +342,37 @@ export function profileFailureResult(
   return { success: false, message: "", error, ...fields };
 }
 
+export type MakoFgShaderState =
+  | "not-prepared"
+  | "preparing"
+  | "ready"
+  | "failed"
+  | "unavailable";
+export interface MakoFgShaderStatusResult {
+  success: boolean;
+  state: MakoFgShaderState;
+  completed_steps: number;
+  total_steps: number;
+  seconds: Nullable<number>;
+  finished_at: Nullable<number>;
+  error: Nullable<string>;
+}
+export interface MakoFgShaderPreparationResult {
+  success: boolean;
+  error: Nullable<string>;
+}
+
 // API functions
 export const installMako = callable<[], InstallationResult>("install_mako");
 export const uninstallMako = callable<[], InstallationResult>("uninstall_mako");
 export const checkMakoInstalled = callable<[], InstallationStatus>(
   "check_mako_installed",
+);
+export const getMakoFgShaderStatus = callable<[], MakoFgShaderStatusResult>(
+  "get_mako_fg_shader_status",
+);
+export const prepareMakoFgShaders = callable<[], MakoFgShaderPreparationResult>(
+  "prepare_mako_fg_shaders",
 );
 export const checkLosslessScalingDll = callable<[string?], DllDetectionResult>(
   "check_lossless_scaling_dll",
@@ -382,7 +385,6 @@ export const checkFrameGenerationModel = callable<
   [string, boolean],
   ModelStatusResult
 >("check_frame_generation_model");
-export const getDllStats = callable<[], DllStatsResult>("get_dll_stats");
 
 export interface FrameRecordingSummary {
   name: string;
@@ -435,9 +437,10 @@ export const addProfileShader = callable<[string, string], ConfigResult>(
 export const deleteProfileShaders = callable<[string, string[]], ConfigResult>(
   "delete_profile_shaders",
 );
-export const getRuntimeStatus = callable<[string?], RuntimeStatusResult>(
-  "get_runtime_status",
-);
+export const getRuntimeStatus = callable<
+  [profileName?: string, appId?: string],
+  RuntimeStatusResult
+>("get_runtime_status");
 export interface RemotePlayResult {
   success: boolean;
   message: string;
@@ -450,6 +453,7 @@ export interface RemotePlayResult {
   profile_name: string;
   pids: number[];
   conflict: boolean;
+  steam_updated: boolean;
 }
 export const getRemotePlayStatus = callable<[], RemotePlayResult>(
   "get_remote_play_status",
@@ -460,17 +464,8 @@ export const installRemotePlayOverride = callable<[], RemotePlayResult>(
 export const removeRemotePlayOverride = callable<[], RemotePlayResult>(
   "remove_remote_play_override",
 );
-export const getConfigSchema = callable<[], ConfigSchemaResult>(
-  "get_config_schema",
-);
 export const getLaunchOption = callable<[], LaunchOptionResult>(
   "get_launch_option",
-);
-export const getConfigFileContent = callable<[], FileContentResult>(
-  "get_config_file_content",
-);
-export const getLaunchScriptContent = callable<[], FileContentResult>(
-  "get_launch_script_content",
 );
 export const checkFgmodDirectory = callable<[], FgmodCheckResult>(
   "check_fgmod_directory",
@@ -543,4 +538,7 @@ export const updateProfileConfigFields = callable<
 
 export const setProfilePowerModes = callable<[string, boolean], ConfigResult>(
   "set_profile_power_modes",
+);
+export const resetProfileConfig = callable<[string], ConfigResult>(
+  "reset_profile_config",
 );

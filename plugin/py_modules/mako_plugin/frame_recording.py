@@ -98,10 +98,10 @@ def recording_status(home: Path, limit: int = 3) -> Dict[str, Any]:
             "recordings": recordings, "directory": str(root)}
 
 
-# Pressing both sticks requests a recording without Steam's screenshot chord. Steam Input presents every controller to games as a virtual gamepad
-# (created through uinput), and udev lets the logged-in user read gamepads, so
-# reading the pressed buttons works for any controller without root.
+# The evdev fallback handles physical and Steam Input virtual gamepads.
+# Native Steam Controller input is read by the frontend's Steam button feed.
 SHORTCUT_EVENT = "frame_recording_shortcut"
+ARMED_EVENT = "frame_recording_armed"
 BTN_THUMBL = 0x13D
 BTN_THUMBR = 0x13E
 _KEY_BYTES = 96  # KEY_MAX + 1 bits
@@ -146,20 +146,27 @@ def read_pressed_keys(descriptor: int) -> bytes:
 
 
 async def watch_shortcut(home: Path, pressed: Callable[[], Awaitable[None]],
-                         log: Callable[[str], None] = lambda _message: None) -> None:
+                         log: Callable[[str], None] = lambda _message: None,
+                         armed_changed: Callable[[bool], Awaitable[None]] | None = None) -> None:
     """Await ``pressed`` each time both sticks go down together while an armed game runs."""
     root = recordings_root(home)
     devices: Dict[str, int] = {}
     unreadable: set[str] = set()
     held = False
     next_scan = 0.0
+    last_armed = None
     try:
         while True:
             now = time.monotonic()
             if now >= next_scan:
                 next_scan = now + SHORTCUT_IDLE_SECONDS
                 try:
-                    wanted = gamepad_devices() if armed_games(root) else []
+                    armed = bool(armed_games(root))
+                    if armed != last_armed:
+                        if armed_changed is not None:
+                            await armed_changed(armed)
+                        last_armed = armed
+                    wanted = gamepad_devices() if armed else []
                 except (OSError, ValueError):
                     wanted = []
                 for path in [path for path in devices if path not in wanted]:
@@ -169,7 +176,7 @@ async def watch_shortcut(home: Path, pressed: Callable[[], Awaitable[None]],
                         continue
                     try:
                         devices[path] = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
-                        log(f"MAKO Decky: L3 + R3 on {path} requests a test recording")
+                        log(f"MAKO Decky: watching L3 + R3 on {path}")
                     except OSError as error:
                         if path not in unreadable:
                             unreadable.add(path)

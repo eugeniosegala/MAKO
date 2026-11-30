@@ -132,6 +132,38 @@ namespace mako::layer {
     /// fail closed before X11 feedback can confirm compositor identity.
     [[nodiscard]] bool gamescopeProcessEnvironmentHint();
 
+    /// Diagnostic-only `key=value` fields for the variables behind the
+    /// process hint plus Steam session indicators the identity check does not
+    /// use. Explains an unidentified Gamescope session in a tester's log.
+    [[nodiscard]] std::string gamescopeEnvironmentEvidence();
+
+    /// Bound the root property names an unidentified display exposes to its
+    /// GAMESCOPE_* entries: "<count>:<sorted names>", at most `limit` names
+    /// followed by "+<rest>", or "0:(none)".
+    [[nodiscard]] inline std::string describeGamescopeRootProperties(
+            std::vector<std::string> names, const size_t limit = 16) {
+        std::erase_if(names, [](const std::string& name) {
+            return !name.starts_with("GAMESCOPE_") ||
+                !std::ranges::all_of(name, [](const char value) {
+                    return (value >= 'A' && value <= 'Z') ||
+                        (value >= '0' && value <= '9') || value == '_';
+                });
+        });
+        std::ranges::sort(names);
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        if (names.empty())
+            return "0:(none)";
+        std::string result = std::to_string(names.size()) + ":";
+        for (size_t index = 0; index < names.size() && index < limit; ++index) {
+            if (index)
+                result += ',';
+            result += names[index];
+        }
+        if (names.size() > limit)
+            result += ",+" + std::to_string(names.size() - limit);
+        return result;
+    }
+
     struct GamescopeHdrFeedbackSample {
         std::optional<bool> active;
         std::optional<uint32_t> refreshHz;
@@ -148,6 +180,10 @@ namespace mako::layer {
         std::string display;
         std::string resolverStatus;
         std::string resolverCandidates;
+        /// describeGamescopeRootProperties() for the selected display when it
+        /// lacked Gamescope identity and the reader was asked to describe it;
+        /// "unavailable" when X11 cannot list root properties; otherwise empty.
+        std::string rootGamescopeProperties;
         GamescopeFocusFeedback focus;
     };
 
@@ -269,8 +305,11 @@ namespace mako::layer {
     /// presentation path.
     class GamescopeHdrFeedbackReader {
     public:
+        /// `describeUnidentifiedRoot` lists an unidentified display's
+        /// GAMESCOPE_* root properties for diagnostics; off adds no X11 work.
         explicit GamescopeHdrFeedbackReader(
-            const PresentationEnvironmentPolicy& presentationEnvironment
+            const PresentationEnvironmentPolicy& presentationEnvironment,
+            bool describeUnidentifiedRoot = false
         );
         ~GamescopeHdrFeedbackReader();
 

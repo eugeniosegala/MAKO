@@ -4,12 +4,19 @@ import type {
   ConfigurationData,
   ConfigurationPatch,
 } from "../config/configSchema";
+import { selectedLosslessModels } from "../config/losslessModelSelection";
 
-interface ModelFallbackState {
-  dllMissing: boolean;
+interface ModelStatuses {
   lsfg: ModelStatusResult | null;
   ls1: ModelStatusResult | null;
-  ls1RuntimeFallback: boolean;
+}
+
+interface ModelFallbackState extends ModelStatuses {
+  warning: ModelStatuses & {
+    dllMissing: boolean;
+    lsfgIncompatible: boolean;
+    ls1Incompatible: boolean;
+  };
 }
 
 interface ModelFallbackOptions {
@@ -21,11 +28,13 @@ interface ModelFallbackOptions {
   dllDetected: boolean;
   lsfg?: ModelStatusResult | null;
   ls1?: ModelStatusResult | null;
-  ls1RuntimeFallback: boolean;
   saveConfigChanges: (changes: ConfigurationPatch) => Promise<void>;
 }
 
-/** Repair only confirmed unavailable selections through the ordinary profile writer. */
+const confirmedFailure = (status: ModelStatusResult | null | undefined) =>
+  status?.compatible === false && status.reason !== "dll-unavailable";
+
+/** Repair confirmed unavailable selections through the ordinary profile writer. */
 export function useModelFallback({
   config,
   profileName,
@@ -35,7 +44,6 @@ export function useModelFallback({
   dllDetected,
   lsfg,
   ls1,
-  ls1RuntimeFallback,
   saveConfigChanges,
 }: ModelFallbackOptions): ModelFallbackState {
   const scope = JSON.stringify([
@@ -46,7 +54,7 @@ export function useModelFallback({
     config.scaling_sharpness,
   ]);
   const [notice, setNotice] = useState<
-    (ModelFallbackState & { scope: string; detected: boolean }) | null
+    (ModelStatuses & { scope: string; detected: boolean }) | null
   >(null);
   const lastRequest = useRef<{
     key: string;
@@ -54,26 +62,28 @@ export function useModelFallback({
     fg: boolean;
     scaling: boolean;
   } | null>(null);
-  const lsfgSelected = config.frame_generation_model === "lossless-scaling";
-  const ls1Selected = ["ls1", "ls1-performance"].includes(config.scaling_method);
+  const shown = selectedLosslessModels(config);
   // A missing DLL can return, as an unmounted SD card does, so the saved choice
   // stays and the Renderer uses MAKO until then.
-  const confirmedFailure = (status: ModelStatusResult | null | undefined) =>
-    status?.compatible === false && status.reason !== "dll-unavailable";
-  const changeFg = lsfgSelected && !dllMissing && confirmedFailure(lsfg);
-  const changeScaling =
-    ls1Selected &&
-    !dllMissing &&
-    (confirmedFailure(ls1) || ls1RuntimeFallback);
+  const changeFg =
+    shown.frameGeneration && !dllMissing && confirmedFailure(lsfg);
+  const changeScaling = shown.scaling && !dllMissing && confirmedFailure(ls1);
+
+  useEffect(() => {
+    lastRequest.current = null;
+    setNotice((previous) => (previous?.scope === scope ? previous : null));
+  }, [scope]);
 
   useEffect(() => {
     const previous = lastRequest.current;
+    if (dllMissing) setNotice(null);
     if (
       previous &&
-      (!previous.detected
-        ? dllDetected
-        : (!previous.fg || lsfg?.compatible === true) &&
-          (!previous.scaling || ls1?.compatible === true))
+      (dllMissing ||
+        (!previous.detected
+          ? dllDetected
+          : (!previous.fg || lsfg?.compatible === true) &&
+            (!previous.scaling || ls1?.compatible === true)))
     )
       lastRequest.current = null;
     if (!enabled || (!changeFg && !changeScaling)) return;
@@ -95,13 +105,17 @@ export function useModelFallback({
     const changes: ConfigurationPatch = {};
     if (changeFg) changes.frame_generation_model = "mako-fg";
     if (changeScaling) changes.scaling_method = "mako";
-    setNotice({
-      scope,
-      detected: dllDetected,
-      dllMissing,
-      lsfg: changeFg ? (lsfg ?? null) : null,
-      ls1: changeScaling ? (ls1 ?? null) : null,
-      ls1RuntimeFallback,
+    setNotice((previous) => {
+      const remembered =
+        previous?.scope === scope && previous.detected === dllDetected
+          ? previous
+          : null;
+      return {
+        scope,
+        detected: dllDetected,
+        lsfg: changeFg ? (lsfg ?? null) : (remembered?.lsfg ?? null),
+        ls1: changeScaling ? (ls1 ?? null) : (remembered?.ls1 ?? null),
+      };
     });
     void saveConfigChanges(changes);
   }, [
@@ -115,28 +129,48 @@ export function useModelFallback({
     dllDetected,
     lsfg,
     ls1,
-    ls1RuntimeFallback,
     saveConfigChanges,
   ]);
 
-  // Keep the explanation after the saved selection changes, scoped to this editor/source.
+  // Keep a replaced failure after the saved selection changes, scoped to this editor/source.
   const current =
-    enabled && notice?.scope === scope && !(!notice.detected && dllDetected)
+    enabled &&
+    !dllMissing &&
+    notice?.scope === scope &&
+    !(!notice.detected && dllDetected)
       ? notice
       : null;
   if (!enabled)
     return {
-      dllMissing: false,
       lsfg: null,
       ls1: null,
-      ls1RuntimeFallback: false,
+      warning: {
+        dllMissing: false,
+        lsfg: null,
+        ls1: null,
+        lsfgIncompatible: false,
+        ls1Incompatible: false,
+      },
     };
+  const fgStatus = lsfg ?? current?.lsfg ?? null;
+  const scalingStatus = ls1 ?? current?.ls1 ?? null;
+  const showIncompatibility = !dllMissing && !config.disable_mako;
   return {
-    dllMissing:
-      dllMissing && Boolean(lsfgSelected || ls1Selected || current?.dllMissing),
-    lsfg: lsfg ?? current?.lsfg ?? null,
-    ls1: ls1 ?? current?.ls1 ?? null,
-    ls1RuntimeFallback:
-      ls1RuntimeFallback || Boolean(current?.ls1RuntimeFallback),
+    lsfg: fgStatus,
+    ls1: scalingStatus,
+    warning: {
+      dllMissing: dllMissing && (shown.frameGeneration || shown.scaling),
+      lsfg: shown.frameGeneration ? (lsfg ?? null) : null,
+      ls1: shown.scaling ? (ls1 ?? null) : null,
+      lsfgIncompatible:
+        showIncompatibility &&
+        config.frame_generation_provisioned &&
+        confirmedFailure(fgStatus),
+      ls1Incompatible:
+        showIncompatibility &&
+        config.scaling_enabled &&
+        !config.ultra_performance &&
+        confirmedFailure(scalingStatus),
+    },
   };
 }

@@ -8,6 +8,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 class _Logger:
@@ -17,6 +18,7 @@ class _Logger:
 
 sys.modules.setdefault("decky", SimpleNamespace(logger=_Logger()))
 
+from py_modules.mako_plugin import runtime_state as runtime_state_module  # noqa: E402
 from py_modules.mako_plugin.runtime_state import RuntimeStateService  # noqa: E402
 
 
@@ -199,6 +201,51 @@ class RuntimeStateTests(unittest.TestCase):
         self.assertEqual(
             self.service.get_status("another-profile")["phase"], "inactive"
         )
+
+    def test_running_app_context_is_returned_under_another_profile(self):
+        self._write("game.json", self._record(profile="other-game"))
+        owners: list[tuple[int, str]] = []
+
+        def belongs(process_id: int, app_id: str) -> bool:
+            owners.append((process_id, app_id))
+            return app_id == "302510"
+
+        with patch.object(runtime_state_module, "process_belongs_to_steam_app", belongs):
+            matched = self.service.get_status("mako", "302510")
+            other_app = self.service.get_status("mako", "22330")
+            without_app = self.service.get_status("mako")
+
+        self.assertEqual(
+            [context["applied"]["name"] for context in matched["contexts"]],
+            ["other-game"],
+        )
+        self.assertEqual(other_app["contexts"], [])
+        self.assertEqual(without_app["contexts"], [])
+        self.assertEqual(owners, [(os.getpid(), "302510"), (os.getpid(), "22330")])
+
+    def test_flatpak_namespace_context_is_not_attributed_to_a_host_app(self):
+        path = self._write(
+            "flatpak.json",
+            self._record(
+                profile="other-game",
+                process_start_ticks=self.process_start_ticks + 1,
+            ),
+        )
+        lock_path = path.with_name(path.name + ".lock")
+        descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch.object(
+                    runtime_state_module, "process_belongs_to_steam_app",
+                    return_value=True):
+                status = self.service.get_status("mako", "302510")
+            self.assertEqual(status["contexts"], [])
+            self.assertEqual(
+                len(self.service.get_status("other-game")["contexts"]), 1
+            )
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
 
     def test_failed_context_has_aggregate_priority(self):
         self._write(

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // The Renderer's side of the mako-fg-host protocol, against a fake program, so no MAKO FG file is needed.
 #include "mako_fg.hpp"
+#include "mako-backend/mako.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cassert>
@@ -21,7 +23,7 @@
 extern char** environ;
 using namespace mako::backend;
 #if defined(MAKO_TEST_GAME_THREAD_STORAGE)
-// Some games carry over a megabyte of static thread-local storage (Savage Wind: 1.14 MiB), which glibc places inside
+// Some games carry over a megabyte of static thread-local storage (1.14 MiB observed), which glibc places inside
 // every new thread's stack, the program's watcher included.
 thread_local std::array<char,2*1024*1024> gameThreadStorage{};
 #endif
@@ -123,8 +125,12 @@ void driverIdentity() {
     DriverIdentity same;same.driver.fill(7);same.device.fill(9);
     {MakoFG host(picker,"/unused",false,same);auto context=openContext(host);}
     auto otherDriver=same,otherDevice=same;otherDriver.driver[0]=1;otherDevice.device[0]=1;
-    for(const auto& other:{otherDriver,otherDevice})
-        assert(failure([&]{MakoFG host(picker,"/unused",false,other);})=="mako-fg-host and the game are using different graphics drivers");
+    assert(failure([&]{MakoFG host(picker,"/unused",false,otherDriver);})=="mako-fg-host and the game are using different graphics drivers");
+    auto both = otherDevice;
+    both.driver = otherDriver.driver;
+    for (const auto& mismatch : {otherDevice, both})
+        assert(failure([&]{MakoFG host(picker,"/unused",false,mismatch);}) ==
+            "MAKO FG requires the game's GPU. Clear the GPU override or select the GPU running the game.");
 }
 // A game's thread can be stuck behind the lost program's timeline, so losing it must not depend on any request.
 void lostWhileIdle() {
@@ -161,6 +167,88 @@ std::pair<std::string,std::string> startedAs(const std::filesystem::path& report
     std::ifstream file(report);std::pair<std::string,std::string> lines;
     std::getline(file,lines.first);std::getline(file,lines.second);
     return lines;
+}
+// The Mesa and NVIDIA variables the program received, sorted.
+std::vector<std::string> hostCacheVariables(const std::filesystem::path& report) {
+    std::ifstream file(report);std::string line;std::vector<std::string> variables;
+    std::getline(file,line);std::getline(file,line);
+    while(std::getline(file,line))variables.push_back(line);
+    std::ranges::sort(variables);return variables;
+}
+// Steam gives each game a shader cache of its own, for Mesa and for NVIDIA's driver. The program serves every game, so it
+// shares one MAKO cache that mako-cli prepare-mako-fg can fill before the first game starts.
+void sharedShaderCache() {
+    const auto folder=std::filesystem::temp_directory_path()/("mako-fg-shader-cache-"+std::to_string(getpid()));
+    const auto report=folder/"report",shared=folder/"cache/mako-render/mako-fg";
+    const std::string steam="/steam/steamapps/shadercache/302510";
+    std::filesystem::create_directories(folder);
+    const std::string testCache=std::getenv("XDG_CACHE_HOME");
+    setenv("FAKE_HOST_MODE","",1);setenv("FAKE_HOST_REPORT",report.c_str(),1);setenv("XDG_CACHE_HOME",(folder/"cache").c_str(),1);
+    setenv("MESA_GLSL_CACHE_DIR",steam.c_str(),1);setenv("MESA_DISK_CACHE_SINGLE_FILE","1",1);
+    setenv("MESA_DISK_CACHE_READ_ONLY_FOZ_DBS","steam_cache,steam_precompiled",1);setenv("MESA_SHADER_CACHE_MAX_SIZE","2G",1);
+    setenv("__GL_SHADER_DISK_CACHE","1",1);setenv("__GL_SHADER_DISK_CACHE_PATH",(steam+"/nvidiav1").c_str(),1);
+    setenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP","1",1);setenv("__GL_SHADER_DISK_CACHE_APP_NAME","steam_app_302510",1);
+    setenv("__GL_SHADER_DISK_CACHE_READ_ONLY_APP_NAME","steam_app_302510_precompiled",1);
+    const std::vector<std::string> steamMesa{"MESA_DISK_CACHE_READ_ONLY_FOZ_DBS=steam_cache,steam_precompiled",
+        "MESA_DISK_CACHE_SINGLE_FILE=1","MESA_GLSL_CACHE_DIR="+steam};
+    const auto sorted=[](std::vector<std::string> values){std::ranges::sort(values);return values;};
+    {MakoFG host(picker,"/unused",false);}
+    // Drivers create only the last folder of the path they are given, so the Renderer creates the rest.
+    assert(std::filesystem::is_directory(shared)&&std::filesystem::is_directory(shared/"nvidia"));
+    // NVIDIA files entries under the partition name, so every game and mako-cli give the program the same one.
+    assert((hostCacheVariables(report)==sorted({"MESA_SHADER_CACHE_DIR="+shared.string(),"MESA_SHADER_CACHE_MAX_SIZE=2G",
+        "__GL_SHADER_DISK_CACHE=1","__GL_SHADER_DISK_CACHE_APP_NAME=mako-fg-host","__GL_SHADER_DISK_CACHE_PATH="+(shared/"nvidia").string(),
+        "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1"})));
+    // A disabled cache stays disabled with the game's settings, each driver on its own.
+    setenv("MESA_SHADER_CACHE_DISABLE","True",1);
+    {MakoFG host(picker,"/unused",false);}
+    auto expected=steamMesa;
+    for(const std::string& extra:std::vector<std::string>{"MESA_SHADER_CACHE_DISABLE=True","MESA_SHADER_CACHE_MAX_SIZE=2G","__GL_SHADER_DISK_CACHE=1",
+            "__GL_SHADER_DISK_CACHE_APP_NAME=mako-fg-host","__GL_SHADER_DISK_CACHE_PATH="+(shared/"nvidia").string(),
+            "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1"})expected.push_back(extra);
+    assert(hostCacheVariables(report)==sorted(expected));
+    setenv("__GL_SHADER_DISK_CACHE","0",1);
+    {MakoFG host(picker,"/unused",false);}
+    expected=steamMesa;
+    for(const std::string& extra:std::vector<std::string>{"MESA_SHADER_CACHE_DISABLE=True","MESA_SHADER_CACHE_MAX_SIZE=2G","__GL_SHADER_DISK_CACHE=0",
+            "__GL_SHADER_DISK_CACHE_APP_NAME=steam_app_302510","__GL_SHADER_DISK_CACHE_PATH="+steam+"/nvidiav1",
+            "__GL_SHADER_DISK_CACHE_READ_ONLY_APP_NAME=steam_app_302510_precompiled","__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1"})expected.push_back(extra);
+    assert(hostCacheVariables(report)==sorted(expected));
+    for(const char* name:{"FAKE_HOST_REPORT","MESA_GLSL_CACHE_DIR","MESA_DISK_CACHE_SINGLE_FILE","MESA_DISK_CACHE_READ_ONLY_FOZ_DBS",
+            "MESA_SHADER_CACHE_MAX_SIZE","MESA_SHADER_CACHE_DISABLE","__GL_SHADER_DISK_CACHE","__GL_SHADER_DISK_CACHE_PATH",
+            "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP","__GL_SHADER_DISK_CACHE_APP_NAME","__GL_SHADER_DISK_CACHE_READ_ONLY_APP_NAME"})unsetenv(name);
+    setenv("XDG_CACHE_HOME",testCache.c_str(),1);
+    std::filesystem::remove_all(folder);
+}
+// A prepared shader cache is recognised by the program and package a game would load, so a changed file prepares again.
+void installIdentity(const char* fake) {
+    const auto folder=std::filesystem::temp_directory_path()/("mako-fg-identity-"+std::to_string(getpid()));
+    const auto program=folder/"mako-fg-host";
+    std::filesystem::create_directories(folder/"model");std::filesystem::create_directories(folder/"other");
+    std::filesystem::copy_file(fake,program);
+    std::ofstream(folder/"model/weights.bin")<<"weights";std::ofstream(folder/"model/ops.spv")<<"operators";
+    std::ofstream(folder/"other/ops.spv")<<"operators";
+    setenv("MAKO_FG_HOST",program.c_str(),1);
+    const auto first=makoFgInstallIdentity();
+    assert(first.size()==64&&first==makoFgInstallIdentity());
+    // The program finds its model beside its resolved file, so a link to it identifies the same release.
+    std::filesystem::create_directories(folder/"link/model");
+    std::filesystem::create_symlink(program,folder/"link/mako-fg-host");
+    std::ofstream(folder/"link/model/ops.spv")<<"unrelated";
+    setenv("MAKO_FG_HOST",(folder/"link/mako-fg-host").c_str(),1);
+    assert(makoFgInstallIdentity()==first);
+    setenv("MAKO_FG_HOST",program.c_str(),1);
+    std::ofstream(folder/"model/ops.spv")<<"other operators";
+    const auto changedModel=makoFgInstallIdentity();assert(changedModel!=first);
+    setenv("MAKO_FG_PACKAGE",(folder/"other").c_str(),1);
+    assert(makoFgInstallIdentity()!=changedModel);
+    unsetenv("MAKO_FG_PACKAGE");
+    std::ofstream(program,std::ios::app)<<'\0';
+    assert(makoFgInstallIdentity()!=changedModel);
+    std::filesystem::remove(program);
+    assert(!failure([]{static_cast<void>(makoFgInstallIdentity());}).empty());
+    setenv("MAKO_FG_HOST",fake,1);
+    std::filesystem::remove_all(folder);
 }
 // Runs in this test started again through a dynamic linker: the program must start through the same linker file and
 // with this process's library search path, which names the folder given to that linker first.
@@ -212,6 +300,10 @@ int main(int argc,char** argv) {
         startedThroughLinker(argv[3],argv[4]);
         return 0;
     }
+    // Every program these checks start, here or in a test restarted through a linker, shares this shader cache rather
+    // than the user's own.
+    const auto cache=std::filesystem::temp_directory_path()/("mako-fg-host-tests-cache-"+std::to_string(getpid()));
+    setenv("XDG_CACHE_HOME",cache.c_str(),1);
     useContext();
     lostHost();
     outageRecovery();
@@ -220,6 +312,9 @@ int main(int argc,char** argv) {
     lostWhileIdle();
     refusedHosts(argv[1]);
     gameLinkers(std::filesystem::read_symlink("/proc/self/exe").c_str(),argv[1]);
+    sharedShaderCache();
+    installIdentity(argv[1]);
     leavesNothingBehind();
+    std::filesystem::remove_all(cache);
     return 0;
 }

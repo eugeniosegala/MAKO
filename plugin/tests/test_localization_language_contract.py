@@ -28,7 +28,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             for language in renderer["languages"]
         }
 
-        self.assertEqual(decky_metadata, renderer_metadata)
+        self.assertEqual(list(decky_metadata.items()), list(renderer_metadata.items()))
         self.assertEqual(
             list(renderer["catalogs"]),
             list(renderer_metadata),
@@ -129,7 +129,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
                         self.assertNotRegex(value, foreign_letters)
                     else:
                         self.assertNotRegex(value, cyrillic)
-                        if language == "zh":
+                        if language in {"zh", "zh-TW"}:
                             self.assertNotRegex(value, r"[\u3040-\u30ff\uac00-\ud7af]")
                         elif language == "ja":
                             self.assertNotRegex(value, r"[\uac00-\ud7af]")
@@ -141,6 +141,13 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_new_shared_control_names_agree_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         controls = {
+            "CONFIG_FLOW_SCALE": "flowScale",
+            "CONFIG_MAKO_FG_MODE_QUALITY": "makoFgModeQuality",
+            "CONFIG_MAKO_FG_MODE_BALANCED": "makoFgModeBalanced",
+            "CONFIG_MAKO_FG_MODE_PERFORMANCE": "makoFgModePerformance",
+            "CONFIG_MAKO_FG_MODE_EXTRA_PERFORMANCE": "makoFgModeExtraPerformance",
+            "CONFIG_ULTRA_PERFORMANCE": "ultraPerformance",
+            "SUPPORT_TITLE": "supportTitle",
             "ADAPTIVE_TARGET_REFRESH_RATE": "adaptiveTargetRefreshRate",
             "ADAPTIVE_FALLBACK_TARGET_FPS": "fallbackTargetFps",
             "POWER_HANDHELD": "powerHandheld",
@@ -167,6 +174,22 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             for decky_key, qt_key in controls.items():
                 with self.subTest(language=language, control=decky_key):
                     self.assertEqual(decky[decky_key], renderer[language][qt_key])
+
+    def test_lossless_scaling_notice_copy_agrees_in_every_language(self):
+        renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
+        messages = {
+            "MODEL_WARNING_TITLE": "losslessWarningTitle",
+            "LOSSLESS_WARNING_REQUIRED": "losslessWarningRequired",
+            "MODEL_WARNING_INSPECTION_UNAVAILABLE": "losslessInspectionWarning",
+            "MODEL_WARNING_LSFG_INCOMPATIBLE": "losslessLsfgIncompatible",
+            "MODEL_WARNING_LS1_INCOMPATIBLE": "losslessLs1Incompatible",
+        }
+        for language, catalog in renderer.items():
+            source = DECKY_I18N_ROOT / ("template.json" if language == "en" else f"{language}.json")
+            decky = json.loads(source.read_text(encoding="utf-8"))
+            for decky_key, qt_key in messages.items():
+                with self.subTest(language=language, message=decky_key):
+                    self.assertEqual(decky[decky_key], catalog[qt_key])
 
 
     def test_qt_bundled_effects_use_localized_labels_matching_decky(self):
@@ -232,7 +255,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "SCALING_SUPERSAMPLING": "scalingSupersampling",
         }
 
-        for language in ("ja", "de", "ru"):
+        for language in ("ja", "de", "ru", "zh-TW"):
             decky = json.loads(
                 (DECKY_I18N_ROOT / f"{language}.json").read_text(encoding="utf-8")
             )

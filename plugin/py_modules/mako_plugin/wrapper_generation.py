@@ -18,6 +18,11 @@ from .config_schema_generated import (
     get_script_generation_logic,
 )
 from .constants import (
+    ANTI_LAG_DXVK_CONFIG_ENV,
+    ANTI_LAG_DXVK_OPTIONS,
+    ANTI_LAG_MARKER_ENV,
+    ANTI_LAG_VKD3D_FRAMES,
+    ANTI_LAG_VKD3D_FRAMES_ENV,
     COMPETING_LSFG_DISABLE_ENVS,
     DXVK_HDR_ENV,
     EXTERNAL_VULKAN_LAYER_ENV,
@@ -72,7 +77,7 @@ from .profile_storage import (
 from .process_detection import is_matchable_process_name
 
 
-WRAPPER_FORMAT_VERSION = 86
+WRAPPER_FORMAT_VERSION = 89
 WRAPPER_FORMAT_MARKER = f"# mako-wrapper-format: {WRAPPER_FORMAT_VERSION}"
 HOST_COMPATIBILITY_MARKER = "# mako-host-compatibility: aarch64-passthrough-v1"
 DIAGNOSTICS_DEFAULT_MARKER = (
@@ -110,6 +115,7 @@ REQUIRED_WRAPPER_EXPORTS = (
     "mako_steam_overlay_layers=",
     "mako_disable_steam_overlay=",
     "mako_mangohud_real_frames=",
+    "mako_mangohud_fps_limit_configured() {",
     "mako_steam_overlay_preload_removed=0",
     'mako_steam_overlay_preload_filter_requested="${mako_disable_steam_overlay:-1}"',
     f"export {MAKO_PROFILE_FALLBACK_ENV}=",
@@ -162,6 +168,96 @@ if [[ "$mako_steam_overlay_preload_filter_requested" == 1 ]]; then
     unset mako_overlay_instance_layers mako_overlay_layer
     unset mako_preload_list mako_preload_entries mako_preload_entry mako_retained_preloads
 fi""".splitlines()
+
+
+def mangohud_fps_limit_policy_lines() -> list[str]:
+    """Detect a MangoHud fps_limit that must cap real frames, not output.
+
+    Below the Renderer, MangoHud's limiter would also hold generated frames.
+    The standalone launcher keeps a byte-identical native copy, checked by the
+    wrapper contract, because neither component imports the other.
+    """
+    return r"""# Match MangoHud's effective limit at launch. Its global files are alternatives,
+# and an explicitly set config variable (even empty) takes precedence.
+mako_mangohud_fps_limit_configured() {
+    local mako_system_file=/etc/MangoHud.conf mako_file= mako_bytes
+    if [[ ! -v MANGOHUD_CONFIG || "$MANGOHUD_CONFIG" == *read_cfg* ]]; then
+        if [[ -v MANGOHUD_CONFIGFILE ]]; then
+            mako_file="$MANGOHUD_CONFIGFILE"
+        elif [[ -f "$mako_system_file" && -r "$mako_system_file" ]]; then
+            mako_file="$mako_system_file"
+        else
+            mako_file="${XDG_CONFIG_HOME:-${HOME:-}/.config}/MangoHud/MangoHud.conf"
+        fi
+        if [[ -f "$mako_file" && -r "$mako_file" ]]; then
+            # Bound a launch-time read, including a file with no newlines.
+            mako_bytes=$(stat -Lc %s -- "$mako_file") || mako_file=
+            if ((mako_bytes > 16777216)); then mako_file=; fi
+        else
+            mako_file=
+        fi
+    fi
+    [[ -n "$mako_file${MANGOHUD_CONFIG:-}${MANGOHUD_FPS_LIMIT:-}" ]] || return 1
+    MAKO_MANGOHUD_LIMIT_FILE="$mako_file" LC_ALL=C awk '
+        function trim(s) {
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        # Escaped delimiters inside values are literal. Only keep the two
+        # options that affect the limiter, taking their last assignments.
+        function inline_options(s,    i, c, key, value, assigned) {
+            for (i = 1; i <= length(s) + 1; ++i) {
+                c = substr(s, i, 1)
+                if (assigned && c == "\\" && substr(s, i+1, 1) ~ /^[,:;=]$/) {
+                    value = value substr(s, ++i, 1)
+                } else if (!assigned && c == "=") {
+                    assigned = 1
+                } else if (c == "" || c ~ /[,:;=]/) {
+                    key = trim(key)
+                    if (key == "fps_limit" || key == "read_cfg")
+                        options[key] = assigned ? trim(value) : "1"
+                    key = value = ""
+                    assigned = 0
+                } else if (assigned) {
+                    value = value c
+                } else {
+                    key = key c
+                }
+            }
+        }
+        BEGIN {
+            has_inline = "MANGOHUD_CONFIG" in ENVIRON
+            inline_options(ENVIRON["MANGOHUD_CONFIG"])
+            # The boolean reader uses strtol with base zero.
+            read_cfg = options["read_cfg"] ~ /^[+-]?([1-9]|0+[1-7]|0[xX]0*[1-9a-fA-F])/
+            file = ENVIRON["MAKO_MANGOHUD_LIMIT_FILE"]
+            if ("fps_limit" in options) {
+                limit = options["fps_limit"]
+            } else if (file != "" && (!has_inline || read_cfg)) {
+                while ((getline line < file) > 0) {
+                    sub(/#.*/, "", line)
+                    equal = index(line, "=")
+                    if (trim(equal ? substr(line, 1, equal-1) : line) == "fps_limit")
+                        limit = equal ? substr(line, equal+1) : "1"
+                }
+                close(file)
+            }
+            count = split(limit, limits, /[,:+]/)
+            for (i = 1; i <= count; ++i) {
+                value = trim(limits[i])
+                if (value !~ /^-?([0-9]|\.[0-9])/) continue
+                last = value + 0
+                if (last > 0) exit 0
+                ++parsed
+            }
+            # MangoHud 33c2c7dd uses the integer environment cap only when
+            # the configured list is empty or consists of a single zero.
+            fallback = !parsed || (parsed == 1 && last == 0)
+            exit !(fallback && ENVIRON["MANGOHUD_FPS_LIMIT"] + 0 >= 1)
+        }
+    ' </dev/null
+}""".splitlines()
 
 
 def is_current_wrapper(
@@ -505,6 +601,9 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
         "mako_managed_external_layer=",
         "mako_mangohud_instance_layers=",
         "mako_mangohud_gates=0",
+        "mako_mangohud_position=off",
+        "mako_mangohud_fps_limit=0",
+        "mako_mangohud_order_log=",
         "mako_steam_overlay_layers=",
         "mako_gamescope_wsi_session=0",
         "mako_gamescope_wsi_skip_log=",
@@ -581,12 +680,14 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
         '[ "$mako_gamescope_wsi_session" != 1 ]; then',
         '    mako_gamescope_wsi_skip_log="MAKO Decky: Gamescope WSI skipped: no active Gamescope session; continuing with the managed WSI and spatial chain disabled."',
         "fi",
+        *mangohud_fps_limit_policy_lines(),
         'case "$mako_external_vulkan_layer" in',
         f"        {EXTERNAL_VULKAN_LAYER_MANGOHUD})",
         '            if [ "$mako_flatpak_runtime" != 1 ] && '
         f"{{ [ -r {mangohud_manifest} ] || [ -r {mangohud_manifest32} ]; }}; then",
         "                unset DISABLE_MANGOHUD",
         "                export MANGOHUD=1",
+        "                mako_mangohud_position=implicit",
         # This opt-in file wins over inherited configuration (including Steam's
         # Gamescope preset file). Check at launch so edits need no regeneration.
         # Keep MangoHud's MANGOHUD_CONFIG precedence; never source this file.
@@ -634,6 +735,17 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
         "            fi",
         "            ;;",
         "esac",
+        # Below the Renderer, an fps_limit would also hold generated frames
+        # and roughly halve the game's own rate at 2x. Any configured limit
+        # therefore selects the game's side, as Count Real Frames Only does.
+        f'if [ "$mako_managed_external_layer" = "{MANGOHUD_LAYER_NAME_64}" ] && '
+        '[ "$mako_renderer_enabled" = 1 ] && mako_mangohud_fps_limit_configured; then',
+        "    mako_mangohud_fps_limit=1",
+        '    if [ "${mako_mangohud_real_frames:-0}" != 1 ]; then',
+        "        mako_mangohud_real_frames=1",
+        '        mako_mangohud_order_log="MAKO Decky: MangoHud fps_limit is set; MangoHud runs before Frame Generation so the limit caps real frames."',
+        "    fi",
+        "fi",
         # Steam installs its architecture-specific overlay manifests in the
         # standard per-user implicit directory. MAKO keeps that directory out
         # of implicit discovery. When overlay removal is off, Desktop Mode can
@@ -689,8 +801,10 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
         f'{MANGOHUD_LAYER_NAME_64}" ]; then',
         '        if [ "${mako_mangohud_real_frames:-0}" = 1 ]; then',
         '            mako_managed_instance_layers="$mako_mangohud_instance_layers:$mako_managed_instance_layers"',
+        "            mako_mangohud_position=above-renderer",
         "        else",
         '            mako_managed_instance_layers="$mako_managed_instance_layers:$mako_mangohud_instance_layers"',
+        "            mako_mangohud_position=below-renderer",
         "        fi",
         '    elif [ -n "$mako_managed_external_layer" ]; then',
         '        mako_managed_instance_layers="$mako_managed_instance_layers:$mako_managed_external_layer"',
@@ -848,6 +962,10 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
         '    printf "%s\\n" "$mako_gamescope_wsi_skip_log" >&2',
         "fi",
         "unset mako_gamescope_wsi_skip_log",
+        'if [ -n "${mako_mangohud_order_log:-}" ]; then',
+        '    printf "%s\\n" "$mako_mangohud_order_log" >&2',
+        "fi",
+        "unset mako_mangohud_order_log",
         f'if [ "${{{PRESENT_DIAGNOSTICS_ENV}:-0}}" != 0 ]; then',
         # With PROTON_LOG set and a Steam game ID, Proton sends the game's
         # output, MAKO's records included, to its own log file instead.
@@ -856,10 +974,12 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
         '[ -n "${SteamGameId+set}" ]; then',
         '        mako_proton_log="1 proton_log_file=${PROTON_LOG_DIR-$HOME}/steam-$SteamGameId.log"',
         "    fi",
-        "    printf 'MAKO Renderer: present diagnostics: operation=launch-environment pid=%s steam_overlay_preload_filter_requested=%s steam_overlay_preload_removed=%s proton_log=%s\\n' "
-        '"$$" "$mako_steam_overlay_preload_filter_requested" "$mako_steam_overlay_preload_removed" "$mako_proton_log" >&2',
+        "    printf 'MAKO Renderer: present diagnostics: operation=launch-environment pid=%s steam_overlay_preload_filter_requested=%s steam_overlay_preload_removed=%s mangohud_position=%s mangohud_fps_limit=%s proton_log=%s\\n' "
+        '"$$" "$mako_steam_overlay_preload_filter_requested" "$mako_steam_overlay_preload_removed" '
+        '"$mako_mangohud_position" "$mako_mangohud_fps_limit" "$mako_proton_log" >&2',
         "    unset mako_proton_log",
         "fi",
+        "unset mako_mangohud_position mako_mangohud_fps_limit",
         "unset mako_steam_overlay_preload_removed",
         "unset mako_steam_overlay_preload_filter_requested mako_disable_steam_overlay",
     ]
@@ -1036,6 +1156,7 @@ def assemble_script_content(
     lines.extend(configuration_lines)
     lines.extend(layer_lines)
     lines.extend(selection_lines)
+    lines.extend(anti_lag_lines(context))
     lines.extend(vrr_lease_lines(context))
     lines.append('exec "$@"')
     return "\n".join(lines) + "\n"
@@ -1060,9 +1181,35 @@ def assemble_profile_script_content(
     lines.extend(profile_configuration_lines)
     lines.extend(layer_lines)
     lines.extend(selection_lines)
+    lines.extend(anti_lag_lines(context))
     lines.extend(vrr_lease_lines(context))
     lines.append('exec "$@"')
     return "\n".join(lines) + "\n"
+
+
+def anti_lag_lines(context: WrapperGenerationContext) -> list[str]:
+    """Apply the predicted profile's Anti-Lag before the game starts.
+
+    Anti-Lag lives in the shared Renderer profile, which Qt can edit while
+    this generated cache stays installed, so the Renderer's own profile
+    matcher reads it at launch after the profile environment is final. A
+    missing tool, invalid configuration or no match leaves the game unchanged;
+    the MAKO Overlay reports a profile it could not apply to.
+    """
+    tool = shlex.quote(str(context.renderer_bin_dir / "mako-cli"))
+    return [
+        'mako_launch_profile_settings=""',
+        f"if [ -x {tool} ]; then",
+        f'    mako_launch_profile_settings="$({tool} launch-profile -- "$@" 2>/dev/null)" ||',
+        '        mako_launch_profile_settings=""',
+        "fi",
+        "if [[ $'\\n'\"$mako_launch_profile_settings\"$'\\n' == *$'\\n'anti_lag=1$'\\n'* ]]; then",
+        f'    export {ANTI_LAG_DXVK_CONFIG_ENV}="{ANTI_LAG_DXVK_OPTIONS}${{{ANTI_LAG_DXVK_CONFIG_ENV}:+; ${ANTI_LAG_DXVK_CONFIG_ENV}}}"',
+        f'    export {ANTI_LAG_VKD3D_FRAMES_ENV}="${{{ANTI_LAG_VKD3D_FRAMES_ENV}:-{ANTI_LAG_VKD3D_FRAMES}}}"',
+        f"    export {ANTI_LAG_MARKER_ENV}=1",
+        "fi",
+        "unset mako_launch_profile_settings",
+    ]
 
 
 def vrr_lease_lines(context: WrapperGenerationContext) -> list[str]:

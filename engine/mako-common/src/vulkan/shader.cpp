@@ -122,13 +122,19 @@ namespace {
     /// create a pipeline layout
     ls::owned_ptr<VkPipelineLayout> createPipelineLayout(
             const vk::Vulkan& vk,
-            VkDescriptorSetLayout descriptorLayout) {
+            VkDescriptorSetLayout descriptorLayout, uint32_t pushConstantBytes = 0) {
         VkPipelineLayout handle{};
-
+        const VkPushConstantRange constants{
+            .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+            .offset = 0,
+            .size = pushConstantBytes,
+        };
         const VkPipelineLayoutCreateInfo layoutInfo{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
             .setLayoutCount = 1,
-            .pSetLayouts = &descriptorLayout
+            .pSetLayouts = &descriptorLayout,
+            .pushConstantRangeCount = pushConstantBytes ? 1U : 0U,
+            .pPushConstantRanges = pushConstantBytes ? &constants : nullptr,
         };
         auto res = vk.df().CreatePipelineLayout(vk.dev(), &layoutInfo, VK_NULL_HANDLE, &handle);
         if (res != VK_SUCCESS)
@@ -201,14 +207,14 @@ Shader::Shader(const vk::Vulkan& vk, const std::vector<uint8_t>& code,
 
 Shader::Shader(const vk::Vulkan& vk, const std::span<const uint32_t> code,
         const size_t sampledImages, const size_t storageImages,
-        const size_t buffers, const size_t samplers) :
+        const size_t buffers, const size_t samplers, const uint32_t pushConstantBytes) :
     shaderModule(createShaderModule(vk, code)),
     descriptorLayout(createDescriptorSetLayout(vk,
         sampledImages, storageImages,
         buffers, samplers
     )),
     pipelineLayout(createPipelineLayout(vk,
-        *this->descriptorLayout
+        *this->descriptorLayout, pushConstantBytes
     )),
     pipeline_(createComputePipeline(vk,
         *this->shaderModule,

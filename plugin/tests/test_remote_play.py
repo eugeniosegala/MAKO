@@ -18,6 +18,9 @@ from py_modules.mako_plugin.config_schema import ConfigurationManager
 from py_modules.mako_plugin.configuration import ConfigurationService
 from py_modules.mako_plugin.plugin import Plugin
 from py_modules.mako_plugin.remote_play import RemotePlayService
+from py_modules.mako_plugin.remote_play_core import (
+    CONTAINER_LAUNCH_PROLOGUE, HOST_LIBRARIES, HOST_LOADER, HOST_PYTHON, INTERPRETER_CHECK,
+)
 from py_modules.mako_plugin.remote_play_launch import (
     launch, LaunchPaths, MANAGED_LAYERS, SDR_HELPER_RELATIVE_PATH, SDR_HELPER_MARKER,
 )
@@ -78,6 +81,305 @@ class RemotePlayTests(unittest.TestCase):
         self.assertEqual(0o750, self.service.client.stat().st_mode & 0o777)
         self.assertFalse(self.service.state.exists())
         self.assertFalse(self.service.backup.exists())
+
+    def _service_for_current_steam(self):
+        """Recreate the service after Steam gained a steamrt64 streaming client."""
+        container_client = self.home / ".local/share/Steam/steamrt64/streaming_client"
+        container_client.parent.mkdir(parents=True, exist_ok=True)
+        container_client.write_bytes(ELF)
+        container_client.chmod(0o750)
+        with patch("py_modules.mako_plugin.base_service.resolve_user_home", return_value=self.home):
+            service = RemotePlayService(_Logger())
+        service.proc_root = self.service.proc_root
+        return service, container_client
+
+    def test_legacy_steam_keeps_the_ubuntu12_64_python_entry_point(self):
+        self.assertEqual("ubuntu12_64", self.service.client.parent.name)
+        self.assertFalse(self.service.containerized)
+        self.assertTrue(self.service._payload().startswith("#!/usr/bin/python3\n"))
+
+    def test_current_steam_installs_a_container_entry_point_in_steamrt64(self):
+        service, container_client = self._service_for_current_steam()
+        self.assertEqual(container_client, service.client)
+        self.assertTrue(service.containerized)
+        service.install()
+        entry = container_client.read_text()
+        self.assertTrue(entry.startswith("#!/bin/sh\n# MAKO_NATIVE_REMOTE_PLAY_OVERRIDE_V3\n"))
+        self.assertIn("/run/host/usr/bin/python3", entry)
+        compile(entry, "streaming_client", "exec")
+        # sh only parses the prologue: every branch ends in exec before the Python body.
+        prologue = container_client.with_name("prologue-only")
+        prologue.write_text(entry.split("\n'''\n", 1)[0] + "\n")
+        subprocess.run(["sh", "-n", str(prologue)], check=True)
+        prologue.unlink()
+        self.assertTrue(service.get_status()["installed"])
+        self.assertEqual(ELF, (self.home / ".local/share/Steam/ubuntu12_64/streaming_client").read_bytes())
+        service.remove()
+        self.assertEqual(ELF, container_client.read_bytes())
+        self.assertFalse(service.backup.exists())
+
+    def _container_prologue(self, container_client, interpreter):
+        """The installed sh prologue with the container's interpreter routes replaced."""
+        prologue = container_client.read_text().split("\n'''\n", 1)[0]
+        isolated = container_client.with_name("prologue-only")
+        isolated.write_text(prologue.replace("/run/host/", "/nonexistent/").replace(
+            "/usr/bin/python3", interpreter) + "\n")
+        return isolated
+
+    def _verified_original_script(self, service, marker):
+        service.backup.write_text(f'#!/bin/sh\necho "$@" > {marker}\n')
+        service.checksum.write_text(hashlib.sha256(service.backup.read_bytes()).hexdigest() + "\n")
+
+    def test_container_prologue_paths_match_the_activation_check(self):
+        self.assertIn(f"loader=/run/host{HOST_LOADER}\n", CONTAINER_LAUNCH_PROLOGUE)
+        self.assertIn("libraries=" + ":".join("/run/host" + path for path in HOST_LIBRARIES) + "\n",
+                      CONTAINER_LAUNCH_PROLOGUE)
+        self.assertIn(f"python=/run/host{HOST_PYTHON}\n", CONTAINER_LAUNCH_PROLOGUE)
+        self.assertIn(f'check="{INTERPRETER_CHECK}"\n', CONTAINER_LAUNCH_PROLOGUE)
+        service, _ = self._service_for_current_steam()
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            service._check_interpreter()
+        self.assertEqual([HOST_LOADER, "--library-path", ":".join(HOST_LIBRARIES),
+                          HOST_PYTHON, "-I", "-c", INTERPRETER_CHECK], run.call_args.args[0])
+
+    def test_container_entry_point_launches_the_verified_original_without_an_interpreter(self):
+        service, container_client = self._service_for_current_steam()
+        service.install()
+        marker = self.home / "launched"
+        self._verified_original_script(service, marker)
+        broken = self.home / "broken-python"
+        broken.write_text("#!/bin/sh\nexit 1\n")
+        broken.chmod(0o755)
+        for interpreter in ("/nonexistent/python3", str(broken)):
+            with self.subTest(interpreter=interpreter):
+                marker.unlink(missing_ok=True)
+                isolated = self._container_prologue(container_client, interpreter)
+                result = subprocess.run(["sh", str(isolated), "--stream", "1"], capture_output=True, text=True)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("Remote Play passthrough: host Python unavailable", result.stderr)
+                self.assertEqual("--stream 1\n", marker.read_text())
+        # Like the Python entry point, never launch an original that fails its checksum.
+        marker.unlink()
+        service.backup.write_text(service.backup.read_text() + "# tampered\n")
+        result = subprocess.run(["sh", str(isolated), "--stream", "1"], capture_output=True, text=True)
+        self.assertEqual(126, result.returncode)
+        self.assertIn("original validation failed", result.stderr)
+        self.assertFalse(marker.exists())
+
+    def test_container_entry_point_hands_the_stream_to_a_working_interpreter(self):
+        service, container_client = self._service_for_current_steam()
+        service.install()
+        marker = self.home / "interpreter"
+        interpreter = self.home / "python"
+        interpreter.write_text(f'#!/bin/sh\n[ "$2" = -c ] && exit 0\necho "$@" > {marker}\n')
+        interpreter.chmod(0o755)
+        isolated = self._container_prologue(container_client, str(interpreter))
+        result = subprocess.run(["sh", str(isolated), "--stream", "1"], capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(f"-I {isolated} --stream 1\n", marker.read_text())
+
+    def test_container_entry_point_runs_the_launch_through_the_host_loader(self):
+        """The host stands in for /run/host: the loader route reaches the MAKO launcher."""
+        service, container_client = self._service_for_current_steam()
+        marker = self.home / "runner"
+        service.mako_script_path.write_text(
+            f'#!/bin/sh\n# MAKO_LAUNCH_RENDERER_REQUIRED\nprintf "%s\\n" "$@" > {marker}\n')
+        service.install()
+        entry = container_client.with_name("host-loader-entry")
+        entry.write_text(container_client.read_text().replace("/run/host", ""))
+        result = subprocess.run(["sh", str(entry), "--stream", "1"], capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        arguments = marker.read_text().splitlines()
+        self.assertEqual(["/usr/bin/env", str(service.backup), "--stream", "1"],
+                         [arguments[0], *arguments[-3:]])
+        self.assertIn("MAKO_REMOTE_PLAY_SDR=1", arguments)
+
+    def test_loader_launched_container_entry_blocks_mutation(self):
+        service, container_client = self._service_for_current_steam()
+        process = service.proc_root / "123"
+        process.mkdir()
+        (process / "exe").symlink_to("/run/host" + HOST_LOADER)
+        (process / "cmdline").write_bytes(os.fsencode("\0".join((
+            "/run/host" + HOST_LOADER, "--library-path", "/run/host/usr/lib", "/run/host/usr/bin/python3",
+            "-I", str(container_client), "--stream", ""))))
+        self.assertEqual([123], service.running_pids())
+        with self.assertRaisesRegex(ValueError, "Close native"):
+            service.install()
+        self.assertEqual(ELF, container_client.read_bytes())
+
+    def test_refresh_moves_a_legacy_override_to_steamrt64(self):
+        self.service.install()
+        legacy = self.service.client
+        state = json.loads(self.service.state.read_text())
+        container_client = self._service_for_current_steam()[1]
+        # Decky refreshes at load and Qt on request; both move the override.
+        self.assertTrue(self.service.refresh_installed_payload())
+        self.assertEqual(container_client, self.service.client)
+        self.assertEqual(ELF, legacy.read_bytes())
+        self.assertFalse(legacy.with_name("streaming_client.mako-original").exists())
+        self.assertFalse(legacy.with_name("streaming_client.mako-original.sha256").exists())
+        self.assertTrue(container_client.read_text().startswith("#!/bin/sh\n# MAKO_NATIVE_REMOTE_PLAY_OVERRIDE_V3\n"))
+        self.assertEqual(ELF, self.service.backup.read_bytes())
+        moved = json.loads(self.service.state.read_text())
+        self.assertEqual((state["launcher_path"], state["configuration_path"]),
+                         (moved["launcher_path"], moved["configuration_path"]))
+        self.assertNotEqual(state["wrapper_sha256"], moved["wrapper_sha256"])
+        self.assertTrue(self.service.get_status()["installed"])
+        self.assertFalse(self.service.refresh_installed_payload())
+        self.service.remove()
+        self.assertEqual(ELF, container_client.read_bytes())
+        self.assertEqual(ELF, legacy.read_bytes())
+
+    def _steam_update(self, client, content=ELF + b"Steam update"):
+        """Steam replaces the entry point with a new file, as its updater does."""
+        client.unlink()
+        client.write_bytes(content)
+        client.chmod(0o750)
+        return content
+
+    def test_refresh_reapplies_the_override_after_a_steam_update(self):
+        self.service.install()
+        state = json.loads(self.service.state.read_text())
+        updated = self._steam_update(self.service.client)
+        status = self.service.get_status()
+        self.assertTrue(status["conflict"])
+        self.assertTrue(status["steam_updated"])
+        self.assertIn("refresh Remote Play to reapply", status["message"])
+        # Decky refreshes at load and Qt at start or on Refresh.
+        self.assertTrue(self.service.refresh_installed_payload())
+        self.assertTrue(self.service._installed())
+        self.assertEqual(updated, self.service.backup.read_bytes())
+        self.assertEqual(hashlib.sha256(updated).hexdigest(), self.service.checksum.read_text().strip())
+        reapplied = json.loads(self.service.state.read_text())
+        self.assertEqual((state["launcher_path"], state["configuration_path"]),
+                         (reapplied["launcher_path"], reapplied["configuration_path"]))
+        status = self.service.get_status()
+        self.assertFalse(status["conflict"] or status["steam_updated"])
+        self.assertFalse(self.service.refresh_installed_payload())
+        self.service.remove()
+        self.assertEqual(updated, self.service.client.read_bytes())
+
+    def test_enabling_again_after_a_steam_update_reapplies_the_override(self):
+        self.service.install()
+        updated = self._steam_update(self.service.client)
+        self.service.install()
+        self.assertTrue(self.service._installed())
+        self.assertEqual(updated, self.service.backup.read_bytes())
+
+    def test_steam_update_reapply_follows_steam_to_steamrt64(self):
+        """A 5.0 override in ubuntu12_64 that Steam's update already replaced."""
+        self.service.install()
+        legacy = self.service.client
+        updated = self._steam_update(legacy)
+        container_client = self._service_for_current_steam()[1]
+        self.assertTrue(self.service.refresh_installed_payload())
+        self.assertEqual(container_client, self.service.client)
+        self.assertTrue(container_client.read_text().startswith("#!/bin/sh\n"))
+        self.assertEqual(ELF, self.service.backup.read_bytes())
+        self.assertEqual(updated, legacy.read_bytes())
+        self.assertFalse(legacy.with_name("streaming_client.mako-original").exists())
+        self.assertFalse(legacy.with_name("streaming_client.mako-original.sha256").exists())
+
+    def test_manual_restores_and_damaged_records_keep_manual_recovery(self):
+        def assert_not_reapplied(entry):
+            status = self.service.get_status()
+            self.assertTrue(status["conflict"])
+            self.assertFalse(status["steam_updated"])
+            self.assertIn("remove the Remote Play override", status["message"])
+            self.assertFalse(self.service.refresh_installed_payload())
+            self.assertEqual(entry, self.service.client.read_bytes())
+
+        def reset():
+            for path in (self.service.backup, self.service.checksum, self.service.state):
+                path.unlink(missing_ok=True)
+            self._steam_update(self.service.client, ELF)
+            self.service.install()
+
+        self.service.install()
+        with self.subTest("a copy of the saved original"):
+            shutil.copy2(self.service.backup, self.service.client)
+            assert_not_reapplied(ELF)
+        reset()
+        with self.subTest("checksum no longer matches the saved original"):
+            updated = self._steam_update(self.service.client)
+            self.service.checksum.write_text("0" * 64 + "\n")
+            assert_not_reapplied(updated)
+        reset()
+        with self.subTest("state missing"):
+            updated = self._steam_update(self.service.client)
+            self.service.state.unlink()
+            assert_not_reapplied(updated)
+        reset()
+        with self.subTest("privileged replacement"):
+            updated = self._steam_update(self.service.client)
+            self.service.client.chmod(0o4750)
+            assert_not_reapplied(updated)
+        reset()
+        with self.subTest("stream running"):
+            updated = self._steam_update(self.service.client)
+            process = self.service.proc_root / "123"
+            process.mkdir()
+            (process / "exe").symlink_to(self.service.client)
+            with self.assertRaisesRegex(ValueError, "Close native"):
+                self.service.refresh_installed_payload()
+            self.assertEqual(updated, self.service.client.read_bytes())
+            self.assertTrue(self.service.backup.exists())
+
+    def test_status_polls_hash_each_client_once_per_file_identity(self):
+        self.service.install()
+        self._steam_update(self.service.client)
+        real = hashlib.file_digest
+        with patch("py_modules.mako_plugin.remote_play_core.hashlib.file_digest", side_effect=real) as digest:
+            for _ in range(3):
+                self.assertTrue(self.service.get_status()["steam_updated"])
+            self.assertEqual(2, digest.call_count)
+            self._steam_update(self.service.client, ELF + b"next Steam update")
+            self.assertTrue(self.service.get_status()["steam_updated"])
+            self.assertEqual(3, digest.call_count)
+
+    def test_refresh_keeps_a_legacy_override_it_cannot_move(self):
+        self.service.install()
+        entry = self.service.client.read_bytes()
+        container_client = self._service_for_current_steam()[1]
+        process = self.service.proc_root / "123"
+        process.mkdir()
+        (process / "exe").symlink_to(container_client)
+        with self.assertRaisesRegex(ValueError, "Close native"):
+            self.service.refresh_installed_payload()
+        (process / "exe").unlink()
+        stray = container_client.with_name("streaming_client.mako-original.sha256")
+        stray.write_text("0" * 64 + "\n")
+        with self.assertRaisesRegex(ValueError, "Existing"):
+            self.service.refresh_installed_payload()
+        stray.unlink()
+        with patch.object(self.service, "_check_interpreter", side_effect=ValueError("unsupported Python")):
+            with self.assertRaisesRegex(ValueError, "unsupported Python"):
+                self.service.refresh_installed_payload()
+        # A MAKO entry without its backup is not Steam's client; never remove the working override for it.
+        container_client.write_text(entry.decode())
+        with self.assertRaisesRegex(ValueError, "Native x86_64 Steam streaming client is unavailable"):
+            self.service.refresh_installed_payload()
+        container_client.write_bytes(ELF)
+        self.assertEqual(entry, self.service.client.read_bytes())
+        self.assertEqual("ubuntu12_64", self.service.client.parent.name)
+        self.assertEqual(ELF, container_client.read_bytes())
+        self.assertTrue(self.service.state.exists())
+
+    def test_existing_legacy_override_stays_managed_after_steam_gains_steamrt64(self):
+        self.service.install()
+        service, container_client = self._service_for_current_steam()
+        self.assertEqual(self.service.client, service.client)
+        self.assertFalse(service.containerized)
+        service.remove()
+        self.assertEqual(ELF, self.service.client.read_bytes())
+        self.assertEqual(ELF, container_client.read_bytes())
+        # Enabling again on the same long-lived service moves to steamrt64.
+        service.install()
+        self.assertEqual(container_client, service.client)
+        self.assertTrue(container_client.read_text().startswith("#!/bin/sh\n"))
+        self.assertEqual(ELF, self.service.client.read_bytes())
+        service.remove()
+        self.assertEqual(ELF, container_client.read_bytes())
 
     def test_enabled_payload_upgrade_preserves_original_and_defers_during_stream(self):
         self.assertFalse(self.service.refresh_installed_payload())

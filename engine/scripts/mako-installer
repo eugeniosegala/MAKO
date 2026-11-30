@@ -48,6 +48,11 @@ decky_renderer_relative_paths=(
     ".local/share/mako-render/lib/mako-fg/model/ops.spv"
     ".local/share/mako-render/lib/mako-fg/model/transport.spv"
     ".local/share/mako-render/lib/mako-fg/model/mixture.spv"
+    ".local/share/mako-render/share/doc/mako-render/mako-fg/MODEL_CARD.md"
+    ".local/share/mako-render/share/doc/mako-render/mako-fg/mako-fg-banner.webp"
+    ".local/share/mako-render/share/doc/mako-render/mako-fg/mako-fg-logo.webp"
+    ".local/share/mako-render/share/doc/mako-render/mako-fg/LICENSE"
+    ".local/share/mako-render/share/doc/mako-render/mako-fg/THIRD_PARTY_NOTICES"
     ".local/share/mako-render/vulkan/implicit_layer.d/VkLayer_MAKO_render.json"
     ".local/share/mako-render/vulkan/implicit_layer.d/VkLayer_MAKO_render.x86.json"
     ".local/share/mako-render/vulkan/spatial_scaling.d/VkLayer_MAKO_spatial_scaling.json"
@@ -445,6 +450,12 @@ install_payload() {
     flock -u "$installer_lock_fd"
     exec {installer_lock_fd}>&-
 
+    # Compile MAKO FG's GPU shaders while the notice is open, so the first game does not wait for
+    # them. The command returns at once when the shared cache already suits this release and driver.
+    if [[ "${MAKO_INSTALLER_NO_LAUNCH:-0}" != "1" && -x "$install_prefix/bin/mako-cli" ]]; then
+        nohup "$install_prefix/bin/mako-cli" prepare-mako-fg --background </dev/null >/dev/null 2>&1 &
+    fi
+
     notice "MAKO Renderer $version is installed. MAKO Renderer Configuration will open now.
 
 For a native Steam or Proton game, use this Steam launch option:
@@ -534,7 +545,11 @@ uninstall_payload() {
             -e "$HOME/.local/share/Steam/ubuntu12_64/streaming_client.mako-original" ||
             -L "$HOME/.local/share/Steam/ubuntu12_64/streaming_client.mako-original" ||
             -e "$HOME/.local/share/Steam/ubuntu12_64/streaming_client.mako-original.sha256" ||
-            -L "$HOME/.local/share/Steam/ubuntu12_64/streaming_client.mako-original.sha256" ]]; then
+            -L "$HOME/.local/share/Steam/ubuntu12_64/streaming_client.mako-original.sha256" ||
+            -e "$HOME/.local/share/Steam/steamrt64/streaming_client.mako-original" ||
+            -L "$HOME/.local/share/Steam/steamrt64/streaming_client.mako-original" ||
+            -e "$HOME/.local/share/Steam/steamrt64/streaming_client.mako-original.sha256" ||
+            -L "$HOME/.local/share/Steam/steamrt64/streaming_client.mako-original.sha256" ]]; then
         fail "Remove the Remote Play override before uninstalling this older Renderer."
     fi
 

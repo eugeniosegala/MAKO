@@ -12,11 +12,75 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <vector>
 
 #include <vulkan/vulkan_core.h>
 
 namespace mako::layer {
+
+    // Vulkan's order for combining rejected presents. Each of these results
+    // still enqueues the semaphore waits and releases the image acquisition.
+    [[nodiscard]] constexpr unsigned queuedPresentRejectionPriority(VkResult result) noexcept {
+        switch (result) {
+        case VK_ERROR_SURFACE_LOST_KHR: return 4;
+        case VK_ERROR_OUT_OF_DATE_KHR: return 3;
+#ifdef VK_EXT_present_timing
+        case VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT: return 2;
+#endif
+        case VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT: return 1;
+        default: return 0;
+        }
+    }
+
+    [[nodiscard]] constexpr VkResult resultAfterPresentRejection(
+            VkResult rejection, VkResult next) noexcept {
+        if (rejection == VK_SUCCESS)
+            return next;
+        if (next == VK_SUCCESS || next == VK_SUBOPTIMAL_KHR)
+            return rejection;
+        const auto priority = queuedPresentRejectionPriority(next);
+        return priority && priority < queuedPresentRejectionPriority(rejection) ? rejection : next;
+    }
+
+    // After rejection, return every image already acquired, without starting
+    // another acquire. The backend still owns all scheduled timeline values.
+    struct GeneratedPresentBatch {
+        size_t scheduled;
+        bool preacquired;
+        size_t copied{};
+        size_t accepted{};
+        std::optional<size_t> rejectedPass{};
+        VkResult rejection{VK_SUCCESS};
+
+        [[nodiscard]] bool needsCopy() const {
+            return copied < scheduled && (preacquired || !rejectedPass);
+        }
+
+        [[nodiscard]] uint64_t nextSourceTimeline(uint64_t nextCopyTimeline) const {
+            return nextCopyTimeline + (scheduled - copied);
+        }
+
+        [[nodiscard]] bool recordRejection(VkResult result) {
+            const auto priority = queuedPresentRejectionPriority(result);
+            if (!priority)
+                return false;
+            if (priority > queuedPresentRejectionPriority(rejection)) {
+                rejection = result;
+                rejectedPass = copied;
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool recordPresent(VkResult result) {
+            if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
+                ++accepted;
+            else if (!recordRejection(result))
+                return false;
+            ++copied;
+            return true;
+        }
+    };
 
     /// Lifetime protection follows the resources/transport provisioned by
     /// MAKO, independently of which user-facing feature enabled them.
@@ -44,6 +108,15 @@ namespace mako::layer {
         // source. Our generated-output lead would then throttle that source.
         // Keep its wait contract and leave presentation timing to the client.
         return !applicationOwnsPresentationTiming(createInfo);
+    }
+
+    /// EGL waits for a wl_surface.frame callback before each swap-interval-1
+    /// swap, and Zink presents that native Wayland surface through Vulkan. The
+    /// wait never appears in device features, so the surface decides: renderer
+    /// timestamps would hold that source exactly like a present wait.
+    [[nodiscard]] constexpr bool rendererOwnsSurfaceTiming(
+            const bool deviceTiming, const bool frameCallbackPacedSource) noexcept {
+        return deviceTiming && !frameCallbackPacedSource;
     }
 
     // Consume only MAKO-owned feedback. Query the available count first:
@@ -424,9 +497,7 @@ namespace mako::layer {
             const VkResult result) noexcept {
         return result == VK_SUCCESS ||
             result == VK_SUBOPTIMAL_KHR ||
-            result == VK_ERROR_OUT_OF_DATE_KHR ||
-            result == VK_ERROR_SURFACE_LOST_KHR ||
-            result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT;
+            queuedPresentRejectionPriority(result) != 0;
     }
 
 }

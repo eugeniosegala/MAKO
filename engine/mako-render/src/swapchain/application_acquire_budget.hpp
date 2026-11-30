@@ -105,12 +105,14 @@ namespace mako::layer {
         bool fallbackReported{false};
     };
 
+    inline constexpr std::string_view zinkEngineName = "mesa zink";
+
     /// Only Zink, and only when MAKO added images the application can take.
     [[nodiscard]] inline bool applicationAcquireBudgetApplies(
             const std::string_view engineName,
             const uint32_t requestedImages, const uint32_t provisionedImages,
             const uint32_t surfaceMinimumImages) {
-        return engineName == "mesa zink" && surfaceMinimumImages > 0 &&
+        return engineName == zinkEngineName && surfaceMinimumImages > 0 &&
             provisionedImages > requestedImages;
     }
 

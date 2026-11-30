@@ -58,11 +58,11 @@ namespace {
 }
 
 int main() {
-    for (const std::string_view code : i18n::supported_language_codes) {
-        const auto language = i18n::language_from_code(code);
-        require(language.has_value(), "supported language code was rejected");
-        require(i18n::code(*language) == code, "language code did not round-trip");
-        require_complete(i18n::strings(*language));
+    for (const auto& catalog : i18n::supported_languages()) {
+        const auto language = i18n::language_from_code(catalog.code);
+        require(language == catalog.language, "language code selected the wrong catalog");
+        require(&i18n::strings(*language) == &catalog.messages, "language returned the wrong messages");
+        require_complete(catalog.messages);
     }
     require(!i18n::language_from_code("invalid"),
         "unsupported language silently fell back to English");

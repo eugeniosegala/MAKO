@@ -8,8 +8,10 @@ import {
   type ProfileDetails,
   type ProfilesResult,
   renameProfile,
+  resetProfileConfig,
 } from "../api/makoApi";
 import { DEFAULT_PROFILE_NAME } from "../config/configSchema";
+import { profileListLabels } from "../config/profileLabels";
 import type { ProfilesSnapshot } from "./panelSnapshot";
 import { showErrorToast, showSuccessToast } from "../utils/toastUtils";
 import t from "../i18n/i18n";
@@ -18,6 +20,8 @@ interface ProfileEditorModelOptions {
   editingProfile?: string;
   onBeforeProfileMutation?: () => Promise<void>;
   onProfileChange?: (profileName: string) => void | Promise<void>;
+  // Reloads the editor after a profile's settings were reset in place.
+  onProfileReset?: (profileName: string) => Promise<void>;
   mainRunningApp?: AppOverview;
   profileRevision?: number;
   // The list the panel last showed, until the first load replaces it.
@@ -38,6 +42,7 @@ export function useProfileEditorModel({
   editingProfile,
   onBeforeProfileMutation,
   onProfileChange,
+  onProfileReset,
   mainRunningApp,
   profileRevision,
   restoredProfiles,
@@ -244,19 +249,46 @@ export function useProfileEditorModel({
     }
   };
 
-  const profileOptions: DropdownOption[] = profiles.map((profileName) => {
+  const resetSelectedProfile = async () => {
+    const profileName = selectedProfile;
+    const resetName = selectedDetails?.display_name || profileName;
+    setIsLoading(true);
+    try {
+      await onBeforeProfileMutation?.();
+      const result = await resetProfileConfig(profileName);
+      if (!result.success) throw new Error(result.error || "Unknown error");
+      await onProfileReset?.(profileName);
+      showSuccessToast(
+        t("PROFILE_RESET_DONE", "Profile reset to defaults"),
+        resetName,
+      );
+    } catch (error) {
+      showErrorToast(
+        t("PROFILE_RESET_FAILED", "Could not reset profile"),
+        String(error),
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const profileLabels = profileListLabels(profiles, (profileName) => {
     const detail = profileDetails.find(
       (item) => item.profile_name === profileName,
     );
-    return {
-      data: profileName,
-      label:
-        detail?.display_name ||
-        (profileName === DEFAULT_PROFILE_NAME
-          ? t("PROFILE_DEFAULT", "Default")
-          : profileName),
-    };
+    return (
+      detail?.display_name ||
+      (profileName === DEFAULT_PROFILE_NAME
+        ? t("PROFILE_DEFAULT", "Default")
+        : profileName)
+    );
   });
+  const profileOptions: DropdownOption[] = profiles.map(
+    (profileName, index) => ({
+      data: profileName,
+      label: profileLabels[index],
+    }),
+  );
 
   return {
     selectedProfile,
@@ -268,6 +300,7 @@ export function useProfileEditorModel({
     saveRunningGame,
     createSelectedProfile,
     renameSelectedProfile,
+    resetSelectedProfile,
     deleteSelectedProfile,
   };
 }

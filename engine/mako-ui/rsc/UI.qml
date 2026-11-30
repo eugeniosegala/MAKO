@@ -1,11 +1,13 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Dialogs
 import "dialogs"
 import "panes"
 import "widgets"
+import "kofi.mjs" as KoFi
 
 ApplicationWindow {
     id: mainWindow
@@ -20,7 +22,7 @@ ApplicationWindow {
         }
     }
 
-    title: t.makoRendererConfig
+    title: Qt.application.displayName
     width: 900
     height: 550
     minimumWidth: 700
@@ -54,6 +56,28 @@ ApplicationWindow {
         id: running_games_dialog
         strings: t
         onCaptured: launch_setup_dialog.open()
+    }
+
+    CenteredDialog {
+        id: supportQrDialog
+        name: t.supportTitle
+        width: 250
+
+        Image {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 185
+            Layout.preferredHeight: 185
+            source: supportQrDialog.visible ? KoFi.qrCode : ""
+            smooth: false
+            Accessible.role: Accessible.Graphic
+            Accessible.name: t.supportScan
+        }
+        Label {
+            Layout.fillWidth: true
+            text: t.supportScan
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
+        }
     }
 
     CenteredDialog {
@@ -133,6 +157,26 @@ ApplicationWindow {
     }
 
     CenteredDialog {
+        id: reset_dialog
+        objectName: "reset_profile_dialog"
+        name: t.confirmReset
+        acceptOnConfirm: false
+        onConfirm: if (backend.resetProfile()) close()
+
+        Label {
+            Layout.fillWidth: true
+            text: t.confirmResetMsg
+            wrapMode: Text.WordWrap
+        }
+        Label {
+            Layout.fillWidth: true
+            text: profileErrorText
+            visible: text.length > 0
+            wrapMode: Text.WordWrap
+        }
+    }
+
+    CenteredDialog {
         id: delete_dialog
         name: t.confirmDeletion
         acceptOnConfirm: false
@@ -177,11 +221,16 @@ ApplicationWindow {
                 placeholderText: t.activeInPlaceholder
                 focus: true
             }
+            // Square icon buttons as tall as the text field beside them.
             Button {
+                Layout.preferredWidth: active_in_name.implicitHeight
+                Layout.preferredHeight: active_in_name.implicitHeight
                 icon.name: "list-add"
                 onClicked: backend.addActiveIn(active_in_name.text)
             }
             Button {
+                Layout.preferredWidth: active_in_name.implicitHeight
+                Layout.preferredHeight: active_in_name.implicitHeight
                 icon.name: "list-remove"
                 onClicked: backend.removeActiveIn()
             }
@@ -230,9 +279,18 @@ ApplicationWindow {
                 enabled: backend.can_manage_profile
                 onClicked: {
                     backend.clearProfileOperationError();
-                    var idx = backend.profiles.index(backend.profile_index, 0);
-                    rename_name.text = backend.profiles.data(idx);
+                    // Renaming edits the TOML profile name, not the friendly label.
+                    rename_name.text = backend.profile_name;
                     rename_dialog.open();
+                }
+            }
+            Button {
+                Layout.fillWidth: true
+                text: t.resetProfile
+                enabled: backend.available
+                onClicked: {
+                    backend.clearProfileOperationError();
+                    reset_dialog.open();
                 }
             }
             Button {
@@ -247,47 +305,142 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 text: profileErrorText
-                visible: text.length > 0 && !create_dialog.visible && !rename_dialog.visible && !delete_dialog.visible
+                visible: text.length > 0 && !create_dialog.visible && !rename_dialog.visible && !reset_dialog.visible && !delete_dialog.visible
                 wrapMode: Text.WordWrap
             }
         }
 
         ScrollView {
             id: settings_scroll
+            objectName: "settings_scroll"
+            readonly property int frameInset: 12
             SplitView.fillWidth: true
             clip: true
             contentWidth: availableWidth
-            leftPadding: 12
-            rightPadding: 12
-            topPadding: 12
-            bottomPadding: 12
-            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+            leftPadding: frameInset
+            rightPadding: frameInset
+            topPadding: frameInset
+            bottomPadding: frameInset
+            // Style scrollbars, such as KDE's, are wider than the margin and
+            // covered the groups' edge. A slim pill in the shader editor's
+            // style fits inside the trailing margin, so the groups keep the
+            // same inset on both sides in every style.
+            ScrollBar.vertical: Basic.ScrollBar {
+                id: settingsScrollbar
+                objectName: "settings_scrollbar"
+                readonly property int thumbWidth: 6
+                parent: settings_scroll
+                palette: settings_scroll.palette
+                policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                padding: 0
+                leftPadding: (settings_scroll.frameInset - thumbWidth) / 2
+                rightPadding: leftPadding
+                x: settings_scroll.mirrored ? 0 : settings_scroll.width - width
+                y: settings_scroll.topPadding
+                height: settings_scroll.availableHeight
+                contentItem: Rectangle {
+                    implicitWidth: settingsScrollbar.thumbWidth
+                    implicitHeight: settingsScrollbar.thumbWidth
+                    radius: width / 2
+                    color: settingsScrollbar.palette.text
+                    opacity: settingsScrollbar.pressed || settingsScrollbar.hovered ? 0.8 : 0.58
+                }
+            }
 
             ColumnLayout {
                 width: settings_scroll.availableWidth
                 spacing: 12
 
                 Group {
-                    id: lossless_scaling_warning
-                    objectName: "lossless_scaling_warning"
-                    name: t.losslessWarningTitle
-                    visible: backend.lossless_scaling_fallback || backend.model_inspection_unavailable
+                    id: supportSection
+                    name: t.supportTitle
+                    label: Item {}
+                    topPadding: padding
+                    contentSpacing: padding
 
-                    Label {
+                    Button {
+                        id: supportHeader
                         Layout.fillWidth: true
-                        visible: backend.lossless_scaling_fallback
-                        text: "• " + (backend.lossless_scaling_missing
-                            ? t.losslessWarningRequired : t.losslessModelWarning)
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
+                        flat: true
+                        checkable: true
+                        checked: backend.support_expanded
+                        text: supportSection.name
+                        topPadding: 6
+                        bottomPadding: topPadding
+                        leftPadding: horizontalPadding
+                        rightPadding: horizontalPadding
+                        background: Rectangle {
+                            radius: 4
+                            color: supportHeader.down ? supportHeader.palette.mid :
+                                supportHeader.hovered ? supportHeader.palette.button :
+                                "transparent"
+                            border.color: supportHeader.visualFocus ? supportHeader.palette.highlight : "transparent"
+                            border.width: supportHeader.visualFocus ? 2 : 0
+                        }
+                        contentItem: Item {
+                            implicitWidth: supportHeaderRow.implicitWidth
+                            implicitHeight: supportHeaderRow.implicitHeight
+
+                            Row {
+                                id: supportHeaderRow
+                                anchors.centerIn: parent
+                                spacing: supportHeader.spacing
+
+                                Canvas {
+                                    width: 10
+                                    height: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    rotation: supportHeader.checked ? 90 : 0
+                                    property color strokeColor: supportHeader.palette.buttonText
+                                    onStrokeColorChanged: requestPaint()
+                                    onPaint: {
+                                        const ctx = getContext("2d")
+                                        ctx.clearRect(0, 0, width, height)
+                                        ctx.strokeStyle = strokeColor
+                                        ctx.lineWidth = 1.5
+                                        ctx.lineCap = "round"
+                                        ctx.lineJoin = "round"
+                                        ctx.beginPath()
+                                        ctx.moveTo(3.5, 2)
+                                        ctx.lineTo(6.5, 5)
+                                        ctx.lineTo(3.5, 8)
+                                        ctx.stroke()
+                                    }
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: supportHeader.text
+                                    font: supportHeader.font
+                                    color: supportHeader.palette.buttonText
+                                }
+                            }
+                        }
+                        onToggled: backend.support_expanded = checked
                     }
 
-                    Label {
+                    ColumnLayout {
+                        visible: supportHeader.checked
                         Layout.fillWidth: true
-                        visible: backend.model_inspection_unavailable
-                        text: t.losslessInspectionWarning
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
+                        spacing: 12
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: t.supportDescription
+                            wrapMode: Text.WordWrap
+                        }
+                        RowLayout {
+                            component SupportButton: Button {
+                                font.pointSize: mainWindow.font.pointSize * 0.9
+                            }
+                            SupportButton {
+                                text: t.supportOpen
+                                onClicked: Qt.openUrlExternally(KoFi.donationUrl)
+                            }
+                            SupportButton {
+                                text: t.supportShowQr
+                                onClicked: supportQrDialog.open()
+                            }
+                        }
                     }
                 }
 
@@ -380,6 +533,46 @@ ApplicationWindow {
                                 onClicked: active_in_dialog.open()
                             }
                         }
+                    }
+                }
+
+                Group {
+                    id: lossless_scaling_warning
+                    objectName: "lossless_scaling_warning"
+                    name: t.losslessWarningTitle
+                    visible: backend.lossless_scaling_fallback || backend.model_inspection_unavailable
+                        || backend.lsfg_incompatible || backend.ls1_incompatible
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: backend.lossless_scaling_fallback
+                        text: "• " + t.losslessWarningRequired
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: backend.lsfg_incompatible
+                        text: "• " + t.losslessLsfgIncompatible
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: backend.ls1_incompatible
+                        text: "• " + t.losslessLs1Incompatible
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: backend.model_inspection_unavailable
+                        text: t.losslessInspectionWarning
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
                     }
                 }
 
@@ -491,6 +684,53 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "mako_fg_shaders"
+                        title: t.makoFgShaders
+                        // Why the last preparation failed, as the app's other warnings: after the description.
+                        description: !backend.mako_fg_shader_requested && backend.mako_fg_shader_state === "failed"
+                            && backend.mako_fg_shader_error !== ""
+                            ? t.makoFgShadersDesc + "\n\n" + t.makoFgShadersFailedReason.replace("{reason}", backend.mako_fg_shader_error)
+                            : t.makoFgShadersDesc
+                        // Hidden without MAKO FG, including in the sandboxed app.
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+                            && backend.mako_fg_shader_state !== "unavailable"
+
+                        // The status wraps beside the button within the settings column.
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                rightPadding: prepareButton.visible ? 0 : 8
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                text: {
+                                    if (backend.mako_fg_shader_requested)
+                                        return t.makoFgShadersStarting
+                                    switch (backend.mako_fg_shader_state) {
+                                    case "ready": return t.makoFgShadersReady
+                                    case "preparing": return t.makoFgShadersPreparing
+                                        .replace("{completed}", backend.mako_fg_shader_completed_steps)
+                                        .replace("{total}", backend.mako_fg_shader_total_steps)
+                                    case "failed": return t.makoFgShadersFailed
+                                    default: return t.makoFgShadersNotPrepared
+                                    }
+                                }
+                            }
+
+                            Button {
+                                id: prepareButton
+                                objectName: "mako_fg_shaders_prepare"
+                                text: t.makoFgShadersPrepare
+                                visible: !backend.mako_fg_shader_requested && (backend.mako_fg_shader_state === "failed"
+                                    || backend.mako_fg_shader_state === "not-prepared")
+                                onClicked: backend.prepareMakoFgShaders()
+                            }
+                        }
+                    }
+
+                    GroupEntry {
                         title: t.adaptiveFrameGen
                         description: t.adaptiveFrameGenDesc
                         visible: backend.frame_generation_provisioned
@@ -506,8 +746,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.fractionalAdaptive
                         description: t.fractionalAdaptiveDesc
-                        visible: backend.frame_generation_provisioned
-                        enabled: backend.adaptive
+                        visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
                             Layout.alignment: Qt.AlignRight
@@ -522,8 +761,7 @@ ApplicationWindow {
                             ? t.fallbackTargetFps : t.targetFps
                         description: backend.adaptive_target_refresh_rate
                             ? t.fallbackTargetFpsDesc : t.targetFpsDesc
-                        visible: backend.frame_generation_provisioned
-                        enabled: backend.adaptive
+                        visible: backend.frame_generation_provisioned && backend.adaptive
 
                         SpinBox {
                             Layout.alignment: Qt.AlignRight
@@ -541,8 +779,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.adaptiveTargetRefreshRate
                         description: t.adaptiveTargetRefreshRateDesc
-                        visible: backend.frame_generation_provisioned
-                        enabled: backend.adaptive
+                        visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
                             Layout.alignment: Qt.AlignRight
@@ -589,8 +826,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.adaptiveFpsCapPrefix + (backend.target_fps / 2) + t.adaptiveFpsCapSuffix
                         description: t.adaptiveFpsCapDesc
-                        visible: backend.frame_generation_provisioned
-                        enabled: backend.adaptive
+                        visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
                             Layout.alignment: Qt.AlignRight
@@ -1034,6 +1270,19 @@ ApplicationWindow {
                     enabled: backend.available
 
                     GroupEntry {
+                        title: t.antiLag
+                        description: t.antiLagDesc
+                        experimentalLabel: t.experimentalLabel
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.anti_lag
+                            onToggled: backend.anti_lag = checked
+                        }
+                    }
+
+                    GroupEntry {
                         title: t.disableSteamOverlay
                         description: t.disableSteamOverlayDesc
                         compactRestartMarker: true
@@ -1207,6 +1456,160 @@ ApplicationWindow {
                 }
 
                 Group {
+                    name: t.advancedSettings
+
+                    GroupEntry {
+                        title: t.enableHdr
+                        description: t.enableHdrDesc
+                        experimentalLabel: t.experimentalLabel
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.enable_hdr
+                            onToggled: backend.enable_hdr = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.enable_hdr
+                        title: t.hdrQuality
+                        description: t.hdrQualityDesc
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            model: [t.hdrQualityQuality, t.hdrQualityBalanced, t.hdrQualityPerformance]
+                            property var values: ["quality", "balanced", "performance"]
+                            currentIndex: values.indexOf(backend.hdr_quality)
+                            onActivated: backend.hdr_quality = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.makoOverlay
+                        description: t.makoOverlayDesc
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.overlay
+                            onToggled: backend.overlay = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.overlay
+                        title: t.overlayStyle
+                        description: t.overlayStyleDesc
+
+                        ModelComboBox {
+                            objectName: "overlayStyle"
+                            Layout.alignment: Qt.AlignRight
+                            model: [t.overlayStyleRectangle, t.overlayStyleBar, t.overlayStyleFpsOnly]
+                            property var values: ["rectangle", "bar", "fps-only"]
+                            selectionIndex: values.indexOf(backend.overlay_style)
+                            onChoiceActivated: index => backend.overlay_style = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.overlay
+                        title: t.overlayPosition
+                        description: t.overlayPositionDesc
+
+                        ModelComboBox {
+                            objectName: "overlayPosition"
+                            Layout.alignment: Qt.AlignRight
+                            readonly property bool bar: backend.overlay_style === "bar"
+                            readonly property var values: bar ? ["top", "bottom"] : ["top-left", "top-center", "top-right", "center", "bottom-left", "bottom-center", "bottom-right"]
+                            model: bar ? [t.overlayBarTop, t.overlayBarBottom] : [t.overlayTopLeft, t.overlayTopCenter, t.overlayTopRight, t.overlayCenter, t.overlayBottomLeft, t.overlayBottomCenter, t.overlayBottomRight]
+                            selectionIndex: values.indexOf(bar ? backend.overlay_bar_position : backend.overlay_position)
+                            onChoiceActivated: index => {
+                                if (bar)
+                                    backend.overlay_bar_position = values[index]
+                                else
+                                    backend.overlay_position = values[index]
+                            }
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.overlay
+                        title: t.overlaySize
+                        description: t.overlaySizeDesc
+
+                        ModelComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            model: [t.overlaySizeSmall, t.overlaySizeMedium, t.overlaySizeLarge]
+                            property var values: ["small", "medium", "large"]
+                            selectionIndex: values.indexOf(backend.overlay_size)
+                            onChoiceActivated: index => backend.overlay_size = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.overlay
+                        title: t.overlayOpacity
+                        description: t.overlayOpacityDesc
+
+                        FlowSlider {
+                            Layout.fillWidth: true
+
+                            from: backend.minimum_overlay_opacity / 100
+                            to: backend.maximum_overlay_opacity / 100
+                            stepSize: 0.05
+
+                            value: backend.overlay_opacity / 100
+                            onUpdate: value => backend.overlay_opacity = Math.round(value * 100)
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: t.standaloneLaunchDesc
+                        color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.7)
+                    }
+
+                    GroupEntry {
+                        title: t.enableZink
+                        description: t.enableZinkDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.enable_zink
+                            onToggled: backend.enable_zink = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.enable_zink
+                        title: t.zinkGamescopeComposition
+                        description: t.zinkGamescopeCompositionDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            objectName: "zinkGamescopeComposition"
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.zink_gamescope_composition
+                            onToggled: backend.zink_gamescope_composition = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.forceAlsaAudio
+                        description: t.forceAlsaAudioDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.force_alsa_audio
+                            onToggled: backend.force_alsa_audio = checked
+                        }
+                    }
+                }
+
+                Group {
                     name: t.externalTools
                     objectName: "externalToolsGroup"
 
@@ -1254,68 +1657,6 @@ ApplicationWindow {
                         text: t.refreshMangoHud
                         enabled: !backend.mangohud_checking
                         onClicked: backend.refreshMangoHud()
-                    }
-                }
-
-                Group {
-                    name: t.standaloneLaunchSettings
-
-                    GroupEntry {
-                        title: t.enableHdr
-                        description: t.enableHdrDesc
-                        experimentalLabel: t.experimentalLabel
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.enable_hdr
-                            onToggled: backend.enable_hdr = checked
-                        }
-                    }
-
-                    GroupEntry {
-                        visible: backend.enable_hdr
-                        title: t.hdrQuality
-                        description: t.hdrQualityDesc
-
-                        ComboBox {
-                            Layout.alignment: Qt.AlignRight
-                            model: [t.hdrQualityQuality, t.hdrQualityBalanced, t.hdrQualityPerformance]
-                            property var values: ["quality", "balanced", "performance"]
-                            currentIndex: values.indexOf(backend.hdr_quality)
-                            onActivated: backend.hdr_quality = values[index]
-                        }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: t.standaloneLaunchDesc
-                        color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.7)
-                    }
-
-                    GroupEntry {
-                        title: t.enableZink
-                        description: t.enableZinkDesc
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.enable_zink
-                            onToggled: backend.enable_zink = checked
-                        }
-                    }
-
-                    GroupEntry {
-                        title: t.forceAlsaAudio
-                        description: t.forceAlsaAudioDesc
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.force_alsa_audio
-                            onToggled: backend.force_alsa_audio = checked
-                        }
                     }
                 }
 
@@ -1411,17 +1752,6 @@ ApplicationWindow {
                                 visible: remoteStatus.attention
                             }
                         }
-                    }
-                }
-
-                Group {
-                    name: t.deckyIntegration
-
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        text: t.deckyDesc
-                        color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.7)
                     }
                 }
 

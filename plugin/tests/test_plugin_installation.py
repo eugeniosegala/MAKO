@@ -26,6 +26,7 @@ class PluginInstallationTests(unittest.IsolatedAsyncioTestCase):
         plugin = Plugin.__new__(Plugin)
         plugin._start_flatpak_vrr_monitor = AsyncMock()
         plugin._stop_flatpak_vrr_monitor = AsyncMock()
+        plugin.mako_fg_shader_service = SimpleNamespace(start_preparation=AsyncMock())
         return plugin
 
     async def test_install_refreshes_existing_flatpak_runtimes(self):
@@ -50,6 +51,8 @@ class PluginInstallationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["success"])
         plugin._stop_flatpak_vrr_monitor.assert_awaited_once()
         plugin._start_flatpak_vrr_monitor.assert_awaited_once()
+        # A new release or Renderer prepares MAKO FG's shaders before the next game.
+        plugin.mako_fg_shader_service.start_preparation.assert_awaited_once()
         self.assertEqual(
             result["flatpak_extensions_updated"], ["24.08", "25.08"]
         )
@@ -102,6 +105,7 @@ class PluginInstallationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["success"])
         plugin._stop_flatpak_vrr_monitor.assert_not_called()
         plugin._start_flatpak_vrr_monitor.assert_not_called()
+        plugin.mako_fg_shader_service.start_preparation.assert_not_awaited()
         self.assertEqual(result["error"], "bad archive")
 
     async def test_stale_flatpak_runtime_offers_the_renderer_update(self):

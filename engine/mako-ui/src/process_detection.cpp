@@ -25,6 +25,8 @@ bool helperProcess(const QString& name) {
     static const QSet<QString> helpers{
         "bash", "bwrap", "conhost.exe", "explorer.exe", "flatpak",
         "gameoverlayui", "gamescope", "mako-ui", "mako-launch", "mako-run",
+        // MAKO FG's host maps Vulkan inside the game's session but is never the game.
+        "mako-fg-host",
         "ntoskrnl.exe", "plugplay.exe", "proton", "pv-adverb", "pv-bwrap",
         "reaper", "rpcss.exe", "services.exe", "sh", "srt-bwrap", "steam",
         "steam.exe", "steamwebhelper", "svchost.exe", "tabtip.exe",

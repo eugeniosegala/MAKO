@@ -41,6 +41,25 @@ describe("i18n runtime", () => {
     expect(normalizeLanguage("ru-BY")).toBe("ru");
   });
 
+  it.each(["tchinese", "zh_TW", "zh-Hant", "zh-Hant-TW", "zh_HK", "zh-MO"])(
+    "uses the Taiwan catalog for %s", (locale) => {
+      setSteamLanguage(locale);
+      expect(getCurrentLanguage()).toBe("zh-TW");
+      expect(getLanguageName()).toBe("繁體中文 (台灣)");
+      expect(t("CONTENT_FPS_MULTIPLIER", "Frame Generation")).toBe("影格生成");
+      expect(t("PROFILE_SAVE_RUNNING", "Save profile for {game}", { game: "Portal 2" }))
+        .toBe("為 Portal 2 儲存設定檔");
+    },
+  );
+
+  it.each(["schinese", "zh", "zh_CN", "zh-SG", "zh-Hans-TW"])(
+    "keeps Simplified Chinese for %s", (locale) => {
+      setSteamLanguage(locale);
+      expect(getCurrentLanguage()).toBe("zh");
+      expect(getLanguageName()).toBe("简体中文");
+    },
+  );
+
   it("reports localized language names with a normalized fallback", () => {
     expect(getLanguageName("koreana")).toBe("한국어");
     expect(getLanguageName("spanish")).toBe("Español");

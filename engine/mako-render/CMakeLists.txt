@@ -4,6 +4,8 @@ set(LAYER_SOURCES
     "src/gamescope_hdr_feedback.cpp"
     "src/gamescope_scaling_surface.cpp"
     "src/instance.cpp"
+    "src/nvidia_telemetry.cpp"
+    "src/performance_overlay.cpp"
     "src/present_diagnostics.cpp"
     "src/runtime_health.cpp"
     "src/runtime_status.cpp"
@@ -184,7 +186,8 @@ if(BUILD_TESTING)
     # Keep portable build and CTest membership together so the shell runner
     # cannot drift when another policy test is added.
     add_custom_target(mako-portable-policy-test-binaries)
-    add_dependencies(mako-portable-policy-test-binaries mako-power-source-monitor-tests)
+    add_dependencies(mako-portable-policy-test-binaries mako-power-source-monitor-tests
+        mako-profile-metadata-tests)
     function(mako_register_portable_policy_test target test_name)
         add_dependencies(mako-portable-policy-test-binaries ${target})
         set_tests_properties(${test_name} PROPERTIES
@@ -195,7 +198,8 @@ if(BUILD_TESTING)
 
     add_dependencies(mako-portable-policy-test-binaries
         mako-external-fd-tests mako-descriptor-pool-tests mako-shader-pipeline-tests
-        mako-command-buffer-submit-storage-tests mako-device-feature-tests)
+        mako-pipeline-cache-file-tests mako-command-buffer-submit-storage-tests
+        mako-device-feature-tests)
 
     add_library(mako-launch-preload-fixture SHARED
         "../scripts/test-launch-preload.cpp")
@@ -218,7 +222,7 @@ if(BUILD_TESTING)
     mako_register_portable_policy_test(mako-runtime-health-tests runtime-health)
 
     add_executable(mako-frame-recorder-tests
-        "tests/frame_recorder_tests.cpp" "src/frame_recorder.cpp")
+        "tests/frame_recorder_tests.cpp" "tests/frame_recorder_ring_tests.cpp" "src/frame_recorder.cpp")
     target_link_libraries(mako-frame-recorder-tests PRIVATE mako-common Threads::Threads)
     target_include_directories(mako-frame-recorder-tests PRIVATE "src")
     add_test(NAME frame-recorder COMMAND mako-frame-recorder-tests)
@@ -452,6 +456,27 @@ if(BUILD_TESTING)
             PRIVATE mako-color)
         add_test(NAME color-pipeline
             COMMAND mako-color-tests)
+
+        # A stand-in libnvidia-ml exercises the real dlopen path without
+        # NVIDIA hardware or the proprietary driver.
+        add_library(mako-fake-nvml MODULE "tests/fake_nvml.cpp")
+        set_target_properties(mako-fake-nvml PROPERTIES PREFIX "" OUTPUT_NAME "fake-libnvidia-ml")
+        add_executable(mako-performance-overlay-tests
+            "tests/performance_overlay_tests.cpp"
+            "src/nvidia_telemetry.cpp"
+            "src/performance_overlay.cpp"
+            "src/runtime_health.cpp")
+        target_include_directories(mako-performance-overlay-tests
+            PRIVATE "src")
+        target_link_libraries(mako-performance-overlay-tests
+            PRIVATE mako-common mako-backend Threads::Threads ${CMAKE_DL_LIBS})
+        target_compile_definitions(mako-performance-overlay-tests
+            PRIVATE MAKO_FAKE_NVML_PATH="$<TARGET_FILE:mako-fake-nvml>")
+        add_dependencies(mako-performance-overlay-tests mako-fake-nvml)
+        add_test(NAME performance-overlay
+            COMMAND mako-performance-overlay-tests)
+        mako_register_portable_policy_test(
+            mako-performance-overlay-tests performance-overlay)
     endif()
 
     add_executable(mako-adaptive-benchmark

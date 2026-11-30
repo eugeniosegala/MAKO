@@ -35,6 +35,7 @@ import { showErrorToast, showSuccessToast } from "../utils/toastUtils";
 import {
   MakoCompactSpinner,
   MakoFocusable,
+  makoModalListFocusCss,
   makoPanelDivider,
   makoPanelItemStyle,
   makoPanelSectionHeaderStyle,
@@ -280,6 +281,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
         {t("FLATPAK_MODAL_TITLE", "Flatpak Extensions")}
       </DialogHeader>
       <DialogBody>
+        <style>{makoModalListFocusCss}</style>
         <MakoFocusable flow-children="column">
           <div
             style={{
@@ -301,7 +303,11 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                 const installed = extensionStatus[runtime.statusField];
 
                 return (
-                  <div key={runtime.version} style={makoPanelItemStyle}>
+                  <div
+                    key={runtime.version}
+                    className="Mako_ModalListRow"
+                    style={makoPanelItemStyle}
+                  >
                     <div
                       style={{
                         display: "flex",
@@ -565,6 +571,7 @@ export const FlatpaksModal: FC<FlatpaksModalProps> = ({ closeModal }) => {
                   return (
                     <div
                       key={app.app_id}
+                      className="Mako_ModalListRow"
                       style={{
                         ...makoPanelItemStyle,
                         display: "flex",

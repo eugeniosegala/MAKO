@@ -201,6 +201,24 @@ describe("runtime scaling availability", () => {
     ).toBeNull();
   });
 
+  test("shows the running game's context when the Renderer chose another profile", () => {
+    const running = runtimeScalingUiState(status([context]), "mako");
+    expect(running).toMatchObject({
+      hasContext: true,
+      runningProfileName: "game",
+      frameGenerationActive: true,
+      frameGenerationMode: "adaptive",
+      inactiveReason: "gamescope-wsi-surface-unproven",
+    });
+    expect(
+      runtimeScalingUiState(status([context]), "game").runningProfileName,
+    ).toBeNull();
+    expect(runtimeScalingUiState(status([]), "mako")).toMatchObject({
+      hasContext: false,
+      runningProfileName: null,
+    });
+  });
+
   test("uses the safest renderer-proven live factor ceiling", () => {
     const second = {
       ...context,

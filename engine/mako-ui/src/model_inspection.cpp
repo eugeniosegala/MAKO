@@ -1,13 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "backend.hpp"
+#include "mako_cli.hpp"
 
-#include <QCoreApplication>
-#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
-#include <QStandardPaths>
 
 #include <chrono>
 #include <sys/stat.h>
@@ -32,14 +30,6 @@ QString fileIdentity(const QString& path) {
         QString::number(status.st_ctim.tv_nsec);
 }
 
-QString inspectorCommand() {
-    const auto sibling = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("mako-cli"));
-    const QFileInfo siblingInfo(sibling);
-    if (siblingInfo.isFile() && siblingInfo.isExecutable()) return sibling;
-    const auto onPath = QStandardPaths::findExecutable(QStringLiteral("mako-cli"));
-    if (!onPath.isEmpty()) return onPath;
-    return QDir::home().filePath(QStringLiteral(".local/share/mako-render/bin/mako-cli"));
-}
 }
 
 bool Backend::isLsfgUnavailable() const {
@@ -50,12 +40,38 @@ bool Backend::isLs1Unavailable() const {
     return m_lossless_scaling_missing || m_ls1_inspection.state == ModelInspectionState::Unavailable;
 }
 
+bool Backend::isLsfgIncompatible() const {
+    return !m_lossless_scaling_missing && m_lsfg_inspection.state == ModelInspectionState::Unavailable &&
+        isValidProfileIndex() && editingProfile().frame_generation_provisioned;
+}
+
+bool Backend::isLs1Incompatible() const {
+    if (m_lossless_scaling_missing || m_ls1_inspection.state != ModelInspectionState::Unavailable ||
+        !isValidProfileIndex()) return false;
+    const auto& profile = editingProfile();
+    return profile.scaling_enabled && !profile.ultra_performance;
+}
+
+// Missing and inconclusive notices follow the visible selection. The FG picker
+// needs provisioning, and Ultra Performance forces MAKO Scaler.
+bool Backend::losslessFrameGenerationShown() const {
+    return isValidProfileIndex() && editingProfile().frame_generation_provisioned &&
+        editingProfile().frame_generation_model == ls::FrameGenerationModel::LosslessScaling;
+}
+
+bool Backend::losslessScalingShown() const {
+    return isValidProfileIndex() && editingProfile().scaling_enabled &&
+        ls::licensedScalingModelRequested(ls::effectiveScalingMethod(editingProfile()));
+}
+
+bool Backend::losslessScalingFallback() const {
+    return m_lossless_scaling_missing && (losslessFrameGenerationShown() || losslessScalingShown());
+}
+
 bool Backend::isModelInspectionUnavailable() const {
-    if (!isValidProfileIndex() || m_lossless_scaling_missing) return false;
-    return (getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
-            m_lsfg_inspection.state == ModelInspectionState::Unknown) ||
-        (ls::licensedScalingModelRequested(editingProfile().scaling_method) &&
-            m_ls1_inspection.state == ModelInspectionState::Unknown);
+    if (m_lossless_scaling_missing) return false;
+    return (losslessFrameGenerationShown() && m_lsfg_inspection.state == ModelInspectionState::Unknown) ||
+        (losslessScalingShown() && m_ls1_inspection.state == ModelInspectionState::Unknown);
 }
 
 void Backend::initializeModelInspection() {
@@ -70,14 +86,15 @@ void Backend::initializeModelInspection() {
 }
 
 void Backend::updateModelInspectionKeys() {
-    m_model_cli = inspectorCommand();
-    const auto identity = fileIdentity(m_model_dll_path) + '\n' + fileIdentity(m_model_cli);
+    m_model_cli = makoCliCommand();
+    const auto profile = getProfileName();
+    const auto identity = QString::number(profile.size()) + ':' + profile + '\n' +
+        QString::number(getPowerMode()) + '\n' +
+        fileIdentity(m_model_dll_path) + '\n' + fileIdentity(m_model_cli);
     const auto update = [&](ModelInspection& inspection, const QStringList& arguments) {
         const auto key = identity + '\n' + arguments.join('\n');
-        if (inspection.key != key || (inspection.checkedAt && now() - inspection.checkedAt >= 300000)) {
-            if (!inspection.key.isEmpty()) m_lossless_scaling_fallback = false;
+        if (inspection.key != key || (inspection.checkedAt && now() - inspection.checkedAt >= 300000))
             inspection = {key, arguments};
-        }
     };
     QStringList fg{QStringLiteral("--lsfg")};
     if (!getAllowFP16()) fg.append(QStringLiteral("--no-fp16"));
@@ -107,8 +124,7 @@ void Backend::inspectSelectedModels() {
     if (m_model_inspection_process) {
         const auto& running = m_model_inspecting_fg ? m_lsfg_inspection : m_ls1_inspection;
         const bool stillSelected = m_model_inspecting_fg
-            ? getFrameGenerationModel() == QStringLiteral("lossless-scaling")
-            : ls::licensedScalingModelRequested(editingProfile().scaling_method);
+            ? losslessFrameGenerationShown() : losslessScalingShown();
         if (running.key != m_model_inspection_request_key || !stillSelected)
             m_model_inspection_process->kill();
         return;
@@ -117,8 +133,8 @@ void Backend::inspectSelectedModels() {
         return inspection.state == ModelInspectionState::Unchecked ||
             (inspection.state == ModelInspectionState::Unknown && now() - inspection.checkedAt >= 30000);
     };
-    const bool fg = getFrameGenerationModel() == QStringLiteral("lossless-scaling") && needsCheck(m_lsfg_inspection);
-    if (!fg && !(ls::licensedScalingModelRequested(editingProfile().scaling_method) && needsCheck(m_ls1_inspection))) return;
+    const bool fg = losslessFrameGenerationShown() && needsCheck(m_lsfg_inspection);
+    if (!fg && !(losslessScalingShown() && needsCheck(m_ls1_inspection))) return;
     auto& inspection = fg ? m_lsfg_inspection : m_ls1_inspection;
     inspection.state = ModelInspectionState::Checking;
     const auto key = inspection.key;
@@ -136,13 +152,10 @@ void Backend::inspectSelectedModels() {
         process->deleteLater();
         updateModelInspectionKeys();
         auto& result = fg ? m_lsfg_inspection : m_ls1_inspection;
-        // A late response cannot rewrite a different DLL/precision/LS1 variant.
+        // Bind the result to the edited profile, power mode, model and inputs.
         if (result.key == key) {
-            const bool selected = isValidProfileIndex() && (fg
-                ? getFrameGenerationModel() == QStringLiteral("lossless-scaling")
-                : ls::licensedScalingModelRequested(editingProfile().scaling_method));
-            result.state = state == ModelInspectionState::Unknown && !selected
-                ? ModelInspectionState::Unchecked : state;
+            const bool selected = fg ? losslessFrameGenerationShown() : losslessScalingShown();
+            result.state = selected ? state : ModelInspectionState::Unchecked;
             result.checkedAt = result.state == ModelInspectionState::Unchecked ? 0 : now();
             if (selectAvailableModels()) {
                 m_config_dirty = true;

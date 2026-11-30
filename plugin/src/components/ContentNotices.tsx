@@ -1,5 +1,5 @@
 import { MakoInfo } from "./MakoInfo";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import {
   ButtonItem,
   DialogButton,
@@ -9,10 +9,9 @@ import {
 import type { LocalDevelopmentBuildInfo } from "../config/devBuildInfo";
 import { SUPPORTED_FLATPAK_RUNTIMES } from "../config/configSchema";
 import { MakoInstallCompletion } from "./MakoInstallCountdown";
-import { MakoCompactSpinner, makoPanelDivider, makoPanelStyle } from "./MakoUi";
-import { usePersistentCollapseState } from "../hooks/usePersistentCollapseState";
+import { MakoCompactSpinner } from "./MakoUi";
+import { SupportMakoButton } from "./SupportMakoButton";
 import t from "../i18n/i18n";
-import { ModelWarning, type ModelWarningProps } from "./ModelWarning";
 
 const SUPPORTED_FLATPAK_RUNTIME_VERSION_LIST = SUPPORTED_FLATPAK_RUNTIMES.map(
   ({ version }) => version,
@@ -21,7 +20,6 @@ const SUPPORTED_FLATPAK_RUNTIME_VERSION_LIST = SUPPORTED_FLATPAK_RUNTIMES.map(
 interface ContentNoticesProps {
   developmentBuildInfo: LocalDevelopmentBuildInfo | null;
   mainRunningApp?: AppOverview;
-  showWelcome: boolean;
   engineUpdateRequired: boolean;
   installedEngineVersion?: string | null;
   expectedEngineVersion?: string | null;
@@ -30,150 +28,12 @@ interface ContentNoticesProps {
   isInstallCompletionVisible: boolean;
   isUninstalling: boolean;
   onInstall: () => Promise<void>;
-  modelStatus?: ModelWarningProps;
 }
 
-function UnderlinedWelcomeText({ children }: { children: ReactNode }) {
-  return (
-    <span
-      style={{
-        textDecorationLine: "underline",
-        textDecorationColor: "rgba(131, 191, 240, 0.8)",
-        textUnderlineOffset: "2px",
-      }}
-    >
-      {children}
-    </span>
-  );
-}
-
-function WelcomeNotice({ separated }: { separated: boolean }) {
-  const [tipsCollapsed, setTipsCollapsed] = usePersistentCollapseState(
-    "mako-welcome-tips-collapsed",
-    false,
-    "welcome tips",
-  );
-  const expanded = !tipsCollapsed;
-
-  return (
-    <MakoInfo as={PanelSectionRow}>
-      <div
-        role="note"
-        data-mako-info="true"
-        style={{
-          ...makoPanelStyle,
-          width: "100%",
-          boxSizing: "border-box",
-          marginTop: separated ? "8px" : undefined,
-          padding: "12px",
-        }}
-      >
-        <div
-          style={{
-            color: "#edf8fb",
-            fontSize: "13px",
-            fontWeight: 700,
-            lineHeight: 1.3,
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "7px",
-          }}
-        >
-          <span aria-hidden="true" style={{ fontSize: "16px", lineHeight: 1 }}>
-            🦈
-          </span>
-          <span style={{ flex: 1, minWidth: 0 }}>
-            {t("WELCOME_TITLE", "Hello from the MAKO Team!")}
-          </span>
-        </div>
-        {expanded && (
-          <>
-            <div
-              style={{
-                marginTop: "7px",
-                color: "#c8dce8",
-                fontSize: "11px",
-                lineHeight: 1.42,
-              }}
-            >
-              <div>
-                {t("WELCOME_LIVE_UPDATES", "Many settings apply live.")}{" "}
-                {t(
-                  "WELCOME_RESTART_REQUIRED",
-                  "Options marked Restart require a game restart.",
-                )}{" "}
-                {t(
-                  "WELCOME_PERFORMANCE_NOTE",
-                  "Game resolution and scaling changes can affect performance.",
-                )}{" "}
-                {t("WELCOME_CLEAN_SESSION_PREFIX", "If anything ")}
-                <UnderlinedWelcomeText>
-                  {t("WELCOME_CLEAN_SESSION_WRONG", "looks or feels wrong")}
-                </UnderlinedWelcomeText>
-                {t("WELCOME_CLEAN_SESSION_AFTER", " after ")}
-                <UnderlinedWelcomeText>
-                  {t("WELCOME_CLEAN_SESSION_CHANGES", "several changes")}
-                </UnderlinedWelcomeText>
-                {t("WELCOME_CLEAN_SESSION_RESTART_SEPARATOR", ", ")}
-                <UnderlinedWelcomeText>
-                  {t(
-                    "WELCOME_CLEAN_SESSION_RESTART",
-                    "restart the game for a clean new session.",
-                  )}
-                </UnderlinedWelcomeText>
-              </div>
-            </div>
-            <div
-              style={{
-                marginTop: "9px",
-                paddingTop: "8px",
-                borderTop: makoPanelDivider,
-                color: "#9fc1ca",
-                fontSize: "10.5px",
-                lineHeight: 1.4,
-              }}
-            >
-              {t(
-                "WELCOME_ENJOY",
-                "Settings vary by game. Test what works for you; check the release page for MAKO updates.",
-              )}
-            </div>
-          </>
-        )}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            marginTop: expanded ? "9px" : "8px",
-          }}
-        >
-          <DialogButton
-            aria-expanded={expanded}
-            style={{
-              width: "auto",
-              minWidth: "78px",
-              height: "28px",
-              padding: "4px 10px",
-              fontSize: "11px",
-              flexShrink: 0,
-            }}
-            onClick={() => setTipsCollapsed((current) => !current)}
-          >
-            {expanded
-              ? t("WELCOME_TIPS_COLLAPSE", "Hide tips")
-              : t("WELCOME_TIPS_EXPAND", "Show tips")}
-          </DialogButton>
-        </div>
-      </div>
-    </MakoInfo>
-  );
-}
-
-/** Purely visual status notices shown above MAKO Decky's controls. */
+/** Notices and support above MAKO Decky's profile controls. */
 export function ContentNotices({
   developmentBuildInfo,
   mainRunningApp,
-  showWelcome,
   engineUpdateRequired,
   installedEngineVersion,
   expectedEngineVersion,
@@ -182,17 +42,14 @@ export function ContentNotices({
   isInstallCompletionVisible,
   isUninstalling,
   onInstall,
-  modelStatus,
 }: ContentNoticesProps) {
   const [showDevelopmentDetails, setShowDevelopmentDetails] = useState(false);
   const hasDevelopmentNotice = Boolean(developmentBuildInfo);
-  const hasRunningAppNotice = Boolean(mainRunningApp);
   const developmentDeployed = t("DEVELOPMENT_DEPLOYED", "deployed");
   const developmentUnchanged = t("DEVELOPMENT_UNCHANGED", "unchanged");
 
   return (
     <>
-      <ModelWarning {...modelStatus} />
       {developmentBuildInfo && (
         <MakoInfo as={PanelSectionRow}>
           <div
@@ -382,15 +239,14 @@ export function ContentNotices({
         </MakoInfo>
       )}
 
-      {showWelcome && <WelcomeNotice separated={hasDevelopmentNotice} />}
+      <SupportMakoButton separated={hasDevelopmentNotice} />
 
       {mainRunningApp && (
         <MakoInfo as={PanelSectionRow}>
           <div
             data-mako-info="true"
             style={{
-              marginTop:
-                hasDevelopmentNotice || showWelcome ? "8px" : undefined,
+              marginTop: "8px",
               padding: "8px 12px",
               width: "100%",
               boxSizing: "border-box",
@@ -416,10 +272,7 @@ export function ContentNotices({
           <div
             data-mako-update-notice="true"
             style={{
-              marginTop:
-                hasDevelopmentNotice || showWelcome || hasRunningAppNotice
-                  ? "8px"
-                  : undefined,
+              marginTop: "8px",
               padding: "12px",
               borderRadius: "8px",
               background: "rgba(255, 152, 0, 0.16)",
@@ -471,6 +324,7 @@ export function ContentNotices({
             <div className="Mako_BrandButton">
               <ButtonItem
                 layout="below"
+                bottomSeparator="none"
                 onClick={onInstall}
                 disabled={
                   isInstalling ||

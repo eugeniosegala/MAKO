@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <QGuiApplication>
+#include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -56,6 +57,24 @@ signals:
 static void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
+    // Qt 6.2's offscreen platform returns an empty image from every window
+    // grab, even with the software scene graph; Qt 6.4 and newer return the
+    // rendered frame. Probe once: pixel checks run wherever grabs work, and
+    // the geometric checks run everywhere.
+    const bool windowGrabs = [] {
+        QQuickWindow probe;
+        probe.resize(8, 8);
+        probe.setColor(Qt::black);
+        probe.show();
+        QCoreApplication::processEvents();
+        const bool grabbed = !probe.grabWindow().isNull();
+        probe.close();
+        return grabbed;
+    }();
+    if (!windowGrabs)
+        std::cerr << "MAKO Renderer: shader editor test note: this Qt "
+                  << qVersion() << " platform returns no window images; "
+                     "pixel checks skipped, geometry still checked\n";
     ShaderBackendFixture backend;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
@@ -190,6 +209,8 @@ ApplicationWindow {
         auto* scrollBar = findNamed(findNamed, editor->contentItem(), QStringLiteral("shader-editor-scrollbar"));
         auto* resetButton = findNamed(findNamed, editor->contentItem(), QStringLiteral("shader-editor-reset"));
         require(scrollView && controls && scrollBar && resetButton, "shader scroll layout is missing");
+        auto* thumb = scrollBar->property("contentItem").value<QQuickItem*>();
+        require(thumb, "the scrollbar thumb is missing");
         for (const auto size : {QSize(280, 360), QSize(360, 650)}) {
             editor->resize(size);
             QCoreApplication::processEvents();
@@ -198,18 +219,49 @@ ApplicationWindow {
             const auto contentOrigin = controls->mapToItem(scrollView, QPointF());
             const auto barOrigin = scrollBar->mapToItem(scrollView, QPointF());
             require(contentOrigin.x() >= 12, "shader controls lost their left inset");
-            require(barOrigin.x() - (contentOrigin.x() + controls->width()) >= 8, "shader controls overlap the scrollbar lane");
-            require(scrollView->width() - (barOrigin.x() + scrollBar->width()) >= 12, "shader scrollbar touches the outer border");
+            const auto controlsGap = barOrigin.x() - (contentOrigin.x() + controls->width());
+            const auto borderGap = scrollView->width() - (barOrigin.x() + scrollBar->width());
+            require(qAbs(controlsGap - 8) <= 0.5 && qAbs(borderGap - 8) <= 0.5,
+                "the scrollbar should be centered in its lane with clearance on both sides");
             require(barOrigin.y() >= 12 && scrollView->height() - barOrigin.y() - scrollBar->height() >= 12, "shader scrollbar lost its vertical insets");
             require(controls->width() <= scrollView->property("availableWidth").toReal(), "shader controls overflow horizontally");
             const auto barSize = scrollBar->property("size").toReal();
             require(barSize > 0 && barSize < 1, "long shader controls are not scrollable");
+            require(scrollBar->isVisible(), "the scrollbar should be visible whenever the controls overflow");
+            const auto thumbCenter = thumb->mapToScene(QPointF(thumb->width() / 2, thumb->height() / 2));
+            const auto lanePoint = thumbCenter + QPointF(thumb->width() / 2 + 4, 0);
+            const QRectF windowRect(QPointF(), QSizeF(editor->size()));
+            require(windowRect.contains(thumbCenter) && windowRect.contains(lanePoint),
+                "the scrollbar thumb must render inside the shader window");
+            if (windowGrabs) {
+                const auto frame = editor->grabWindow();
+                require(!frame.isNull(), "the shader window could not be grabbed");
+                const auto pixelScale = frame.width() / qreal(editor->width());
+                const auto thumbPixel = (thumbCenter * pixelScale).toPoint();
+                const auto lanePixel = (lanePoint * pixelScale).toPoint();
+                require(frame.rect().contains(thumbPixel) && frame.rect().contains(lanePixel),
+                    "the scrollbar thumb must render inside the grabbed frame");
+                require(qAbs(qGray(frame.pixel(thumbPixel)) - qGray(frame.pixel(lanePixel))) >= 45,
+                    "the idle scrollbar thumb must be distinct from the panel background");
+            }
             scrollBar->setProperty("position", 1 - barSize);
             QCoreApplication::processEvents();
             const auto resetOrigin = resetButton->mapToItem(scrollView, QPointF());
             require(resetOrigin.y() >= 12 && resetOrigin.y() + resetButton->height() <= scrollView->height() - 11.5, "scrolling cannot reveal Reset inside the frame");
             scrollBar->setProperty("position", 0);
         }
+        auto shortEffect = backend.effects().front().toMap();
+        shortEffect["parameters"] = QVariantList{shortEffect.value("parameters").toList().front()};
+        require(editor->setProperty("effects", QVariantList{shortEffect}), "cannot switch to a short shader");
+        // Render a frame so delegate removal and the resulting layout polish finish.
+        editor->grabWindow();
+        QCoreApplication::processEvents();
+        require(scrollBar->property("size").toReal() == 1.0, "the short shader should fit without scrolling");
+        require(!scrollBar->isVisible(), "the scrollbar should be hidden when the controls fit");
+        const auto contentOrigin = controls->mapToItem(scrollView, QPointF());
+        const auto rightInset = scrollView->width() - contentOrigin.x() - controls->width();
+        require(qAbs(contentOrigin.x() - 12) <= 0.5 && qAbs(rightInset - 12) <= 0.5,
+            "the shader controls need equal insets when the scrollbar is absent");
         editor->close();
         backend.palette = true;
         QMetaObject::invokeMethod(editor, "openEditor");

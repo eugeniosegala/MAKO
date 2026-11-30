@@ -46,6 +46,7 @@ frame_generation_enabled = true
 scaling_enabled = false
 swapchain_image_count_compatibility = false
 mailbox_presentation_compatibility = false
+anti_lag = false
 scaling_method = 'mako'
 scaling_factor = 1.5
 scaling_supersampling = false
@@ -54,9 +55,9 @@ frame_generation_refresh_threshold = 0
 base_fps_cap = 0
 gpu_headroom_percent = 0
 adaptive = false
-adaptive_auto_base_fps_cap = false
+adaptive_auto_base_fps_cap = true
 adaptive_fractional_real_frame_priority = 'auto'
-target_fps = 120
+target_fps = 90
 adaptive_target_refresh_rate = false
 adaptive_max_multiplier = 3
 adaptive_stable_cadence = true
@@ -67,6 +68,12 @@ ultra_performance = false
 flow_scale = 0.85
 performance_mode = true
 pacing = 'none' # see the wiki for more info
+overlay = false # live MAKO Overlay performance panel
+overlay_style = 'rectangle'
+overlay_bar_position = 'top'
+overlay_position = 'top-left'
+overlay_size = 'medium'
+overlay_opacity = 100 # whole-panel opacity in percent (10-100)
 
 [[profile]]
 name = "2x FG / 100%"
@@ -99,6 +106,7 @@ ConfigFile::ConfigFile() {
             GameConfDefaults::swapchainImageCountCompatibility,
         .mailbox_presentation_compatibility =
             GameConfDefaults::mailboxPresentationCompatibility,
+        .anti_lag = GameConfDefaults::antiLag,
         .scaling_method = GameConfDefaults::scalingMethod,
         .scaling_factor = GameConfDefaults::scalingFactor,
         .scaling_supersampling = GameConfDefaults::scalingSupersampling,
@@ -183,6 +191,41 @@ namespace {
         if (const auto method = scalingMethodFromName(value))
             return *method;
         throw ls::error("unknown scaling method: " + value);
+    }
+    OverlayStyle overlayStyleFromString(const std::string& value) {
+        if (const auto parsed = overlayStyleFromName(value))
+            return *parsed;
+        throw ls::error("overlay_style must be 'rectangle', 'bar' or 'fps-only'");
+    }
+    OverlayBarPosition overlayBarPositionFromString(const std::string& value) {
+        if (const auto parsed = overlayBarPositionFromName(value))
+            return *parsed;
+        throw ls::error("overlay_bar_position must be 'top' or 'bottom'");
+    }
+    OverlayPosition overlayPositionFromString(const std::string& value) {
+        if (const auto position = overlayPositionFromName(value))
+            return *position;
+        throw ls::error("overlay_position must be 'top-left', 'top-center', 'top-right', 'center', "
+            "'bottom-left', 'bottom-center' or 'bottom-right'");
+    }
+    OverlaySize overlaySizeFromString(const std::string& value) {
+        if (const auto size = overlaySizeFromName(value))
+            return *size;
+        throw ls::error("overlay_size must be 'small', 'medium' or 'large'");
+    }
+    uint32_t overlayOpacityFromInteger(const int64_t value) {
+        if (value < GameConfLimits::minimumOverlayOpacityPercent ||
+                value > GameConfLimits::maximumOverlayOpacityPercent)
+            throw ls::error("overlay_opacity must be an integer from 10 to 100");
+        return static_cast<uint32_t>(value);
+    }
+    uint32_t overlayOpacityFromString(const std::string& value) {
+        int64_t parsed = 0;
+        const auto* end = value.data() + value.size();
+        const auto [last, error] = std::from_chars(value.data(), end, parsed);
+        if (value.empty() || error != std::errc{} || last != end)
+            throw ls::error("overlay_opacity must be an integer from 10 to 100");
+        return overlayOpacityFromInteger(parsed);
     }
     HdrQuality hdrQualityFromString(const std::string& value) {
         if (const auto quality = hdrQualityFromName(value))
@@ -324,6 +367,25 @@ namespace {
             throw ls::error("frame_generation_model must be a string");
         if (tbl.contains("mako_fg_mode") && !tbl["mako_fg_mode"].is_string())
             throw ls::error("mako_fg_mode must be a string");
+        if (tbl.contains("overlay") && !tbl["overlay"].is_boolean())
+            throw ls::error("overlay must be true or false");
+        if (tbl.contains("anti_lag") && !tbl["anti_lag"].is_boolean())
+            throw ls::error("anti_lag must be true or false");
+        if (tbl.contains("overlay_style") && !tbl["overlay_style"].is_string())
+            throw ls::error("overlay_style must be a string");
+        if (tbl.contains("overlay_bar_position") && !tbl["overlay_bar_position"].is_string())
+            throw ls::error("overlay_bar_position must be a string");
+        if (tbl.contains("overlay_position") && !tbl["overlay_position"].is_string())
+            throw ls::error("overlay_position must be a string");
+        if (tbl.contains("overlay_size") && !tbl["overlay_size"].is_string())
+            throw ls::error("overlay_size must be a string");
+        uint32_t overlayOpacity = GameConfDefaults::overlayOpacity;
+        if (tbl.contains("overlay_opacity")) {
+            const auto value = tbl["overlay_opacity"].value<int64_t>();
+            if (!tbl["overlay_opacity"].is_integer() || !value)
+                throw ls::error("overlay_opacity must be an integer from 10 to 100");
+            overlayOpacity = overlayOpacityFromInteger(*value);
+        }
         uint32_t headroom = GameConfDefaults::gpuHeadroomPercent;
         if (tbl.contains("gpu_headroom_percent")) {
             const auto value = tbl["gpu_headroom_percent"].value<int64_t>();
@@ -362,6 +424,7 @@ namespace {
                 tbl["mailbox_presentation_compatibility"].value_or(
                     GameConfDefaults::mailboxPresentationCompatibility
                 ),
+            .anti_lag = tbl["anti_lag"].value_or(GameConfDefaults::antiLag),
             .scaling_method = scalingMethodFromString(
                 tbl["scaling_method"].value_or<std::string>(
                     scalingMethodName(GameConfDefaults::scalingMethod)
@@ -429,7 +492,23 @@ namespace {
             .performance_mode = tbl["performance_mode"].value_or(
                 GameConfDefaults::performanceMode
             ),
-            .pacing = parcingFromString(tbl["pacing"].value_or<std::string>("none"))
+            .pacing = parcingFromString(tbl["pacing"].value_or<std::string>("none")),
+            .overlay = tbl["overlay"].value_or(GameConfDefaults::overlay),
+            .overlay_style = overlayStyleFromString(tbl["overlay_style"].value_or<std::string>(
+                overlayStyleName(GameConfDefaults::overlayStyle))),
+            .overlay_bar_position = overlayBarPositionFromString(tbl["overlay_bar_position"].value_or<std::string>(
+                overlayBarPositionName(GameConfDefaults::overlayBarPosition))),
+            .overlay_position = overlayPositionFromString(
+                tbl["overlay_position"].value_or<std::string>(
+                    overlayPositionName(GameConfDefaults::overlayPosition)
+                )
+            ),
+            .overlay_size = overlaySizeFromString(
+                tbl["overlay_size"].value_or<std::string>(
+                    overlaySizeName(GameConfDefaults::overlaySize)
+                )
+            ),
+            .overlay_opacity = overlayOpacity
         };
 
         if (conf.gpu && conf.gpu->empty()) conf.gpu.reset();
@@ -474,6 +553,7 @@ namespace {
             "mailbox_presentation_compatibility",
             conf.mailbox_presentation_compatibility
         );
+        profile.insert("anti_lag", conf.anti_lag);
         profile.insert("frame_generation_model", frameGenerationModelName(conf.frame_generation_model));
         profile.insert("mako_fg_mode", makoFgModeName(conf.mako_fg_mode));
         profile.insert("scaling_method", scalingMethodName(conf.scaling_method));
@@ -515,6 +595,12 @@ namespace {
                 profile.insert("pacing", "none");
                 break;
         }
+        profile.insert("overlay", conf.overlay);
+        profile.insert("overlay_style", overlayStyleName(conf.overlay_style));
+        profile.insert("overlay_bar_position", overlayBarPositionName(conf.overlay_bar_position));
+        profile.insert("overlay_position", overlayPositionName(conf.overlay_position));
+        profile.insert("overlay_size", overlaySizeName(conf.overlay_size));
+        profile.insert("overlay_opacity", static_cast<int64_t>(conf.overlay_opacity));
 
         return profile;
     }
@@ -550,6 +636,7 @@ namespace {
                 GameConfDefaults::swapchainImageCountCompatibility,
             .mailbox_presentation_compatibility =
                 GameConfDefaults::mailboxPresentationCompatibility,
+            .anti_lag = GameConfDefaults::antiLag,
             .scaling_method = GameConfDefaults::scalingMethod,
             .scaling_factor = GameConfDefaults::scalingFactor,
             .scaling_supersampling = GameConfDefaults::scalingSupersampling,
@@ -697,6 +784,18 @@ namespace {
         if (performance) conf.performance_mode = std::string(performance) == "1";
         const char* pacing = std::getenv("MAKO_PACING");
         if (pacing) conf.pacing = parcingFromString(std::string(pacing));
+        if (const char* overlay = std::getenv("MAKO_OVERLAY"))
+            conf.overlay = std::string(overlay) == "1";
+        if (const char* value = std::getenv("MAKO_OVERLAY_STYLE"))
+            conf.overlay_style = overlayStyleFromString(value);
+        if (const char* value = std::getenv("MAKO_OVERLAY_BAR_POSITION"))
+            conf.overlay_bar_position = overlayBarPositionFromString(value);
+        if (const char* position = std::getenv("MAKO_OVERLAY_POSITION"))
+            conf.overlay_position = overlayPositionFromString(position);
+        if (const char* size = std::getenv("MAKO_OVERLAY_SIZE"))
+            conf.overlay_size = overlaySizeFromString(size);
+        if (const char* opacity = std::getenv("MAKO_OVERLAY_OPACITY"))
+            conf.overlay_opacity = overlayOpacityFromString(opacity);
 
         validateGameConf(conf);
         if (conf.dynamic_cadence_recovery) {

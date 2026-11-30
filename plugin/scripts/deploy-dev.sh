@@ -262,11 +262,16 @@ fi
 # MAKO FG's one 64-bit program and its model sit in mako-fg/ beside the 64-bit Renderer library.
 deploy_mako_fg() {
   local target="$1/mako-fg"
-  local release model
+  local documentation="${1%/*}/share/doc/mako-render/mako-fg"
+  local release model document
   for release in "$engine_repo"/models/mako-fg/V*/; do
     [[ -f "${release}runtime/x64/bin/mako-fg-host" ]] || continue
     copy_renderer_file "${release}runtime/x64/bin/mako-fg-host" "$target/mako-fg-host"
     copy_renderer_file "${release}version.json" "$target/version.json"
+    for document in "${release}MODEL_CARD.md" "${release}mako-fg-banner.webp" "${release}mako-fg-logo.webp" \
+        "${release}LICENSE" "${release}runtime/THIRD_PARTY_NOTICES"; do
+      [[ -f "$document" ]] && copy_renderer_file "$document" "$documentation/${document##*/}"
+    done
     for model in "${release}model/"*; do
       copy_renderer_file "$model" "$target/model/${model##*/}"
     done
@@ -734,18 +739,44 @@ if [[ -n "$built_layer_64" ]]; then
   copy_file "$built_vkbasalt_manifest_64" "$installed_vkbasalt_manifest_64"
   deploy_mako_fg "${installed_layer_64%/*}"
   copy_file "$built_cli" "$installed_cli"
-  if [[ -n "$built_ui" ]]; then
-    copy_file "$built_ui" "$HOME/.local/bin/mako-ui"
-    if [[ ! -x "$HOME/.local/bin/mako-ui" ]] || ! cmp -s "$built_ui" "$HOME/.local/bin/mako-ui"; then
-      echo "Installed Qt app differs from the development build." >&2; exit 1
-    fi
-    ui_checksum="$(sha256sum "$HOME/.local/bin/mako-ui")"
-    echo "MAKO Renderer: verified installed Qt app; sha256=${ui_checksum%% *}"
-  fi
   if [[ -x "$vkbasalt_stage_dir/bin/mako-shader-tool" ]]; then
     copy_file "$vkbasalt_stage_dir/bin/mako-shader-tool" "$installed_shader_tool"
   else
     rm -f -- "$installed_shader_tool"
+  fi
+  if [[ -n "$built_ui" ]]; then
+    ui_dir="$HOME/.local/bin"
+    copy_file "$built_ui" "$ui_dir/mako-ui"
+    if [[ ! -x "$ui_dir/mako-ui" ]] || ! cmp -s "$built_ui" "$ui_dir/mako-ui"; then
+      echo "Installed Qt app differs from the development build." >&2; exit 1
+    fi
+    # The app prefers the tools beside it, where the installer places them.
+    # When another owner holds the active Renderer, link them to its copies:
+    # mako-cli finds mako-fg-host from its resolved location, and links stay
+    # current when that owner updates. The launcher comes from source; it
+    # uses the mako-vrr-lease beside it.
+    # The VRR helper is copied to its active path below, in this same run.
+    ui_tools=(mako-cli mako-shader-tool mako-vrr-lease)
+    active_tools=("$installed_cli" "$installed_shader_tool" "$installed_vrr_lease")
+    for index in "${!ui_tools[@]}"; do
+      tool="$ui_dir/${ui_tools[$index]}"
+      active="${active_tools[$index]}"
+      if [[ "$tool" -ef "$active" ]]; then
+        continue
+      elif [[ -x "$active" || "$active" == "$installed_vrr_lease" ]]; then
+        ln -sfn -- "$active" "$ui_dir/.${ui_tools[$index]}.link"
+        mv -fT -- "$ui_dir/.${ui_tools[$index]}.link" "$tool"
+      else
+        rm -f -- "$tool"
+      fi
+    done
+    copy_file "$engine_repo/scripts/mako-launch" "$ui_dir/mako-launch"
+    if [[ ! "$ui_dir/mako-cli" -ef "$installed_cli" ]] ||
+        ! cmp -s "$engine_repo/scripts/mako-launch" "$ui_dir/mako-launch"; then
+      echo "The tools beside the Qt app differ from the development build." >&2; exit 1
+    fi
+    ui_checksum="$(sha256sum "$ui_dir/mako-ui")"
+    echo "MAKO Renderer: verified installed Qt app beside the active mako-cli; sha256=${ui_checksum%% *}"
   fi
   copy_file "$built_remote_play_sdr" \
     "$HOME/.local/share/mako-render/mako_remote_play/libmako-remote-play-sdr.so"

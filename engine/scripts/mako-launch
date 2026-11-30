@@ -23,7 +23,8 @@ Enable installed host MangoHud (exclusive with Shaders; requires Python 3):
   MANGOHUD=1 mako-launch COMMAND [ARG ...]
 
 MangoHud counts every output frame, including generated ones. To count only
-the game's own frames, add MAKO_MANGOHUD_REAL_FRAMES=1.
+the game's own frames, add MAKO_MANGOHUD_REAL_FRAMES=1. A detected positive
+MangoHud FPS limit requests this order so the limit caps the game's frames.
 
 A readable ~/.config/mako-render/mangohud.conf supplies the shared HUD layout.
 XDG_CONFIG_HOME is respected. Check host availability without changing files:
@@ -213,8 +214,10 @@ mako_disable_hdr_exposure_seen=0
 mako_disable_steam_overlay=1
 mako_disable_steam_overlay_seen=0
 mako_launch_enable_zink=0
+mako_launch_zink_gamescope_composition=1
 mako_launch_force_alsa_audio=0
 mako_launch_enable_zink_seen=0
+mako_launch_zink_gamescope_composition_seen=0
 mako_launch_force_alsa_audio_seen=0
 mako_launch_config_valid=1
 if [[ -f "$mako_launch_config_path" ]]; then
@@ -273,6 +276,15 @@ if [[ -f "$mako_launch_config_path" ]]; then
                 mako_launch_enable_zink="$mako_launch_value"
                 mako_launch_enable_zink_seen=1
                 ;;
+            zink_gamescope_composition)
+                if [[ "$mako_launch_zink_gamescope_composition_seen" != 0 ||
+                        "$mako_launch_value" != 0 && "$mako_launch_value" != 1 ]]; then
+                    mako_launch_config_valid=0
+                    break
+                fi
+                mako_launch_zink_gamescope_composition="$mako_launch_value"
+                mako_launch_zink_gamescope_composition_seen=1
+                ;;
             force_alsa_audio)
                 if [[ "$mako_launch_force_alsa_audio_seen" != 0 ||
                         "$mako_launch_value" != 0 && "$mako_launch_value" != 1 ]]; then
@@ -295,6 +307,7 @@ if [[ -f "$mako_launch_config_path" ]]; then
     if [[ "$mako_launch_config_valid" != 1 ]]; then
         echo "mako-launch: ignoring invalid launcher configuration: $mako_launch_config_path" >&2
         mako_launch_enable_zink=0
+        mako_launch_zink_gamescope_composition=1
         mako_launch_force_alsa_audio=0
         mako_disable_steam_overlay=1
         mako_disable_hdr_exposure=1
@@ -303,6 +316,7 @@ fi
 unset mako_launch_config_path mako_launch_line mako_launch_key mako_launch_value
 unset mako_launch_version_seen mako_launch_config_valid
 unset mako_launch_enable_zink_seen mako_launch_force_alsa_audio_seen
+unset mako_launch_zink_gamescope_composition_seen
 unset mako_disable_steam_overlay_seen
 unset mako_disable_hdr_exposure_seen
 
@@ -316,9 +330,14 @@ if [[ "$mako_launch_enable_zink" == 1 ]]; then
         *",nodisplaydcc,"*) ;;
         *) export RADV_DEBUG="${RADV_DEBUG:+$RADV_DEBUG,}nodisplaydcc" ;;
     esac
-    # Gamescope's direct scan-out also tore Zink images without MAKO. The
-    # launch helper asks Gamescope to composite this game while it runs.
-    export MAKO_GAMESCOPE_COMPOSITE_FORCE=1
+    # Gamescope's direct scan-out also tore Zink images without MAKO. By
+    # default the launch helper asks Gamescope to composite this game while it
+    # runs; turning composition off drops any inherited request.
+    if [[ "$mako_launch_zink_gamescope_composition" == 1 ]]; then
+        export MAKO_GAMESCOPE_COMPOSITE_FORCE=1
+    else
+        unset MAKO_GAMESCOPE_COMPOSITE_FORCE
+    fi
 fi
 if [[ "$mako_launch_force_alsa_audio" == 1 ]]; then
     export SDL_AUDIODRIVER=alsa
@@ -331,7 +350,32 @@ if [[ "$mako_launch_force_alsa_audio" == 1 ]]; then
         *) export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}winealsa.drv=b" ;;
     esac
 fi
-unset mako_launch_enable_zink mako_launch_force_alsa_audio
+unset mako_launch_enable_zink mako_launch_zink_gamescope_composition
+unset mako_launch_force_alsa_audio
+
+# Anti-Lag is a per-profile setting that DXVK and VKD3D-Proton read before MAKO
+# loads, so the Renderer's own profile matcher predicts this command's profile
+# from conf.toml. A missing tool, invalid configuration or no match leaves the
+# game unchanged; the MAKO Overlay reports a profile it could not apply to.
+mako_launch_profile_tool="$(dirname -- "${BASH_SOURCE[0]}")/mako-cli"
+mako_launch_profile_settings=""
+if [[ -x "$mako_launch_profile_tool" ]]; then
+    mako_launch_profile_settings="$("$mako_launch_profile_tool" launch-profile -- "$@" 2>/dev/null)" ||
+        mako_launch_profile_settings=""
+fi
+if [[ $'\n'"$mako_launch_profile_settings"$'\n' == *$'\n'anti_lag=1$'\n'* ]]; then
+    # Anti-Lag stops DXVK (D3D9-D3D11) and VKD3D-Proton (D3D12) games queuing
+    # frames ahead of the display and starts each DXVK frame just in time.
+    # DXVK's own latency sleep runs above MAKO and sees only real frames, so
+    # its driver-level NV_low_latency2 path stays off. Caller DXVK options
+    # follow these, so DXVK applies them last; a caller VKD3D value stays.
+    # MAKO Decky's wrapper exports the same values.
+    export DXVK_CONFIG="dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; dxvk.enableNvLowLatency2 = False${DXVK_CONFIG:+; $DXVK_CONFIG}"
+    export VKD3D_SWAPCHAIN_LATENCY_FRAMES="${VKD3D_SWAPCHAIN_LATENCY_FRAMES:-1}"
+    # Tells the MAKO Overlay that Anti-Lag was requested for this launch.
+    export MAKO_ANTI_LAG=1
+fi
+unset mako_launch_profile_tool mako_launch_profile_settings
 
 # Treat vkBasalt as an explicit standalone opt-in. Consume its upstream enable
 # gate here so the child can receive one ordered explicit chain instead of
@@ -518,7 +562,94 @@ elif [[ "$mako_vkbasalt_enabled" != 1 ]]; then
         unset VK_INSTANCE_LAYERS
     fi
 fi
+# Independently installed launchers retain native declarations; MAKO Decky's
+# wrapper contract checks that this block matches its generated copy.
+# BEGIN MAKO_MANGOHUD_FPS_LIMIT_POLICY
+# Match MangoHud's effective limit at launch. Its global files are alternatives,
+# and an explicitly set config variable (even empty) takes precedence.
+mako_mangohud_fps_limit_configured() {
+    local mako_system_file=/etc/MangoHud.conf mako_file= mako_bytes
+    if [[ ! -v MANGOHUD_CONFIG || "$MANGOHUD_CONFIG" == *read_cfg* ]]; then
+        if [[ -v MANGOHUD_CONFIGFILE ]]; then
+            mako_file="$MANGOHUD_CONFIGFILE"
+        elif [[ -f "$mako_system_file" && -r "$mako_system_file" ]]; then
+            mako_file="$mako_system_file"
+        else
+            mako_file="${XDG_CONFIG_HOME:-${HOME:-}/.config}/MangoHud/MangoHud.conf"
+        fi
+        if [[ -f "$mako_file" && -r "$mako_file" ]]; then
+            # Bound a launch-time read, including a file with no newlines.
+            mako_bytes=$(stat -Lc %s -- "$mako_file") || mako_file=
+            if ((mako_bytes > 16777216)); then mako_file=; fi
+        else
+            mako_file=
+        fi
+    fi
+    [[ -n "$mako_file${MANGOHUD_CONFIG:-}${MANGOHUD_FPS_LIMIT:-}" ]] || return 1
+    MAKO_MANGOHUD_LIMIT_FILE="$mako_file" LC_ALL=C awk '
+        function trim(s) {
+            sub(/^[[:space:]]+/, "", s)
+            sub(/[[:space:]]+$/, "", s)
+            return s
+        }
+        # Escaped delimiters inside values are literal. Only keep the two
+        # options that affect the limiter, taking their last assignments.
+        function inline_options(s,    i, c, key, value, assigned) {
+            for (i = 1; i <= length(s) + 1; ++i) {
+                c = substr(s, i, 1)
+                if (assigned && c == "\\" && substr(s, i+1, 1) ~ /^[,:;=]$/) {
+                    value = value substr(s, ++i, 1)
+                } else if (!assigned && c == "=") {
+                    assigned = 1
+                } else if (c == "" || c ~ /[,:;=]/) {
+                    key = trim(key)
+                    if (key == "fps_limit" || key == "read_cfg")
+                        options[key] = assigned ? trim(value) : "1"
+                    key = value = ""
+                    assigned = 0
+                } else if (assigned) {
+                    value = value c
+                } else {
+                    key = key c
+                }
+            }
+        }
+        BEGIN {
+            has_inline = "MANGOHUD_CONFIG" in ENVIRON
+            inline_options(ENVIRON["MANGOHUD_CONFIG"])
+            # The boolean reader uses strtol with base zero.
+            read_cfg = options["read_cfg"] ~ /^[+-]?([1-9]|0+[1-7]|0[xX]0*[1-9a-fA-F])/
+            file = ENVIRON["MAKO_MANGOHUD_LIMIT_FILE"]
+            if ("fps_limit" in options) {
+                limit = options["fps_limit"]
+            } else if (file != "" && (!has_inline || read_cfg)) {
+                while ((getline line < file) > 0) {
+                    sub(/#.*/, "", line)
+                    equal = index(line, "=")
+                    if (trim(equal ? substr(line, 1, equal-1) : line) == "fps_limit")
+                        limit = equal ? substr(line, equal+1) : "1"
+                }
+                close(file)
+            }
+            count = split(limit, limits, /[,:+]/)
+            for (i = 1; i <= count; ++i) {
+                value = trim(limits[i])
+                if (value !~ /^-?([0-9]|\.[0-9])/) continue
+                last = value + 0
+                if (last > 0) exit 0
+                ++parsed
+            }
+            # MangoHud 33c2c7dd uses the integer environment cap only when
+            # the configured list is empty or consists of a single zero.
+            fallback = !parsed || (parsed == 1 && last == 0)
+            exit !(fallback && ENVIRON["MANGOHUD_FPS_LIMIT"] + 0 >= 1)
+        }
+    ' </dev/null
+}
+# END MAKO_MANGOHUD_FPS_LIMIT_POLICY
 mako_mangohud_gates=0
+mako_mangohud_position=off
+mako_mangohud_fps_limit=0
 if [[ "$mako_mangohud_requested" == 1 && "${DISABLE_MAKO:-0}" != 1 ]]; then
     if [[ -n "${FLATPAK_ID:-}" || "$mako_flatpak_launch" == 1 ]]; then
         echo "MAKO Renderer: host MangoHud is unavailable for Flatpak; continuing without MangoHud." >&2
@@ -526,6 +657,11 @@ if [[ "$mako_mangohud_requested" == 1 && "${DISABLE_MAKO:-0}" != 1 ]]; then
         mako_implicit_layer_path="$mako_implicit_layer_path:$mako_mangohud_directory"
         export MANGOHUD=1
         unset DISABLE_MANGOHUD
+        mako_mangohud_config="${XDG_CONFIG_HOME:-$HOME/.config}/mako-render/mangohud.conf"
+        if [[ -f "$mako_mangohud_config" && -r "$mako_mangohud_config" ]]; then
+            export MANGOHUD_CONFIGFILE="$mako_mangohud_config"
+        fi
+        mako_mangohud_position=implicit
         # Match Decky's explicit ordering: MangoHud below the Renderer counts
         # every output frame; above it, the game's own presents. The list owns
         # both guarded identities, and the loader skips the one whose
@@ -536,6 +672,16 @@ if [[ "$mako_mangohud_requested" == 1 && "${DISABLE_MAKO:-0}" != 1 ]]; then
         # so the guarded directories follow the list. A 32-bit-only
         # installation stays implicit.
         if [[ -r "$mako_mangohud_directory/MangoHud.x86_64.json" ]]; then
+            # Below the Renderer, an fps_limit would also hold generated
+            # frames and roughly halve the game's own rate at 2x. Any
+            # configured limit therefore selects the game's side.
+            if mako_mangohud_fps_limit_configured; then
+                mako_mangohud_fps_limit=1
+                if [[ "$mako_mangohud_real_frames" != 1 ]]; then
+                    mako_mangohud_real_frames=1
+                    echo "MAKO Renderer: MangoHud fps_limit is set; MangoHud runs before Frame Generation so the limit caps real frames." >&2
+                fi
+            fi
             mako_mangohud_layers=VK_LAYER_MANGOHUD_overlay_x86_64
             if [[ -r "$mako_mangohud_directory/MangoHud.x86.json" ]]; then
                 mako_mangohud_layers="$mako_mangohud_layers:VK_LAYER_MANGOHUD_overlay_x86"
@@ -548,8 +694,10 @@ if [[ "$mako_mangohud_requested" == 1 && "${DISABLE_MAKO:-0}" != 1 ]]; then
             mako_mangohud_chain="${mako_mangohud_chain%:}"
             if [[ "$mako_mangohud_real_frames" == 1 ]]; then
                 export VK_INSTANCE_LAYERS="$mako_mangohud_layers:VK_LAYER_MAKO_render${mako_mangohud_chain:+:$mako_mangohud_chain}"
+                mako_mangohud_position=above-renderer
             else
                 export VK_INSTANCE_LAYERS="VK_LAYER_MAKO_render:$mako_mangohud_layers${mako_mangohud_chain:+:$mako_mangohud_chain}"
+                mako_mangohud_position=below-renderer
             fi
             if [[ -z "$mako_steam_overlay_layers" ]]; then
                 mako_mangohud_gates=1
@@ -559,10 +707,6 @@ if [[ "$mako_mangohud_requested" == 1 && "${DISABLE_MAKO:-0}" != 1 ]]; then
             else
                 unset MANGOHUD
             fi
-        fi
-        mako_mangohud_config="${XDG_CONFIG_HOME:-$HOME/.config}/mako-render/mangohud.conf"
-        if [[ -f "$mako_mangohud_config" && -r "$mako_mangohud_config" ]]; then
-            export MANGOHUD_CONFIGFILE="$mako_mangohud_config"
         fi
     else
         echo "MAKO Renderer: continuing without MangoHud." >&2
@@ -622,10 +766,11 @@ if [[ "${MAKO_PRESENT_DIAGNOSTICS:-0}" != 0 ]]; then
     if [[ -n "${PROTON_LOG:-}" && "$PROTON_LOG" != 0 && -n "${SteamGameId+set}" ]]; then
         mako_proton_log="1 proton_log_file=${PROTON_LOG_DIR-$HOME}/steam-$SteamGameId.log"
     fi
-    printf 'MAKO Renderer: present diagnostics: operation=launch-environment pid=%s steam_overlay_preload_filter_requested=%s steam_overlay_preload_removed=%s proton_log=%s\n' \
-        "$$" "$mako_steam_overlay_preload_filter_requested" "$mako_steam_overlay_preload_removed" "$mako_proton_log" >&2
+    printf 'MAKO Renderer: present diagnostics: operation=launch-environment pid=%s steam_overlay_preload_filter_requested=%s steam_overlay_preload_removed=%s mangohud_position=%s mangohud_fps_limit=%s proton_log=%s\n' \
+        "$$" "$mako_steam_overlay_preload_filter_requested" "$mako_steam_overlay_preload_removed" "$mako_mangohud_position" "$mako_mangohud_fps_limit" "$mako_proton_log" >&2
     unset mako_proton_log
 fi
+unset mako_mangohud_position mako_mangohud_fps_limit
 unset mako_steam_overlay_preload_removed
 unset mako_steam_overlay_preload_filter_requested mako_disable_steam_overlay
 unset mako_launcher_dir mako_install_prefix mako_data_home mako_implicit_layer_path

@@ -67,3 +67,17 @@ std::optional<std::filesystem::path> ls::makoFgPackageOverride() {
         return makoFgPackagePath();
     return std::nullopt;
 }
+
+std::optional<std::filesystem::path> ls::makoFgShaderCachePath() {
+    // The XDG base directory rules ignore a relative XDG_CACHE_HOME.
+    std::filesystem::path base;
+    if (const char* cache = std::getenv("XDG_CACHE_HOME"); cache && *cache)
+        base = cache;
+    if (!base.is_absolute()) {
+        const char* home = std::getenv("HOME");
+        if (!home || !*home || !std::filesystem::path(home).is_absolute())
+            return std::nullopt;
+        base = std::filesystem::path(home) / ".cache";
+    }
+    return base / "mako-render" / "mako-fg";
+}

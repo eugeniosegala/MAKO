@@ -5,6 +5,7 @@
 #include "swapchain/create_policy.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -48,6 +49,20 @@ namespace {
 }
 
 int main() {
+    {
+        ls::GameConf current;
+        current.overlay_position = ls::OverlayPosition::BottomRight;
+        auto requested = current;
+        requested.overlay_style = ls::OverlayStyle::Bar;
+        requested.overlay_bar_position = ls::OverlayBarPosition::Bottom;
+        const auto plan = planProfileUpdate(current, requested, 2, true);
+        expect(!plan.decision.processRestartDeferred && !plan.decision.swapchainRecreationDeferred &&
+                !plan.decision.frameGenerationPrivateRebuild &&
+                plan.appliedProfile.overlay_style == ls::OverlayStyle::Bar &&
+                plan.appliedProfile.overlay_bar_position == ls::OverlayBarPosition::Bottom &&
+                plan.appliedProfile.overlay_position == ls::OverlayPosition::BottomRight,
+            "Changing the overlay layout applies live and retains the dormant rectangle position");
+    }
     for (const auto requested : {ls::FrameGenerationModel::MakoFg, ls::FrameGenerationModel::LosslessScaling}) {
         std::vector<ls::FrameGenerationModel> attempts;
         size_t notices = 0;
@@ -75,10 +90,15 @@ int main() {
             try {
                 initializeFrameGenerationBackend(requested,
                     [&](auto) { ++attempts; throw std::runtime_error("backend unavailable"); }, [](const auto&) {});
-            } catch (const std::runtime_error&) { rejected = true; }
+            } catch (const std::runtime_error& error) {
+                rejected = std::string_view(frameGenerationInitializationDetail(error)) == "backend unavailable";
+            }
             expect(rejected && attempts == (requested == ls::FrameGenerationModel::MakoFg ? 1U : 2U),
                 "A failed MAKO FG fallback propagates without loops or retries");
         }
+        const std::runtime_error emptyDetail("");
+        expect(std::string_view(frameGenerationInitializationDetail(emptyDetail)) == "no error detail from the backend",
+            "a backend failure with an empty description needs a readable startup diagnostic");
     }
     {
         for (const auto model : {ls::FrameGenerationModel::LosslessScaling, ls::FrameGenerationModel::MakoFg}) {
@@ -135,6 +155,19 @@ int main() {
             "Ultra Performance must open at least the Performance motion period");
         expect(!(frameGenerationContextSettings(current)==frameGenerationContextSettings(modeRequest)),
             "A mode-only edit must not coalesce with a prepared context for another mode");
+        // Both open paths pass the generation extent, so 4K MAKO FG contexts get
+        // the 1440p-equivalent Flow Scale and smaller ones the profile value.
+        auto flowProfile=current;flowProfile.frame_generation_model=ls::FrameGenerationModel::MakoFg;
+        flowProfile.ultra_performance=false;flowProfile.flow_scale=0.8F;
+        const auto at4k=frameGenerationContextSettings(flowProfile,3840,2160);
+        expect(std::abs(at4k.flow-1.0F/ls::makoFgResolutionFlowScale(0.8F,3840,2160))<1e-5F &&
+                at4k.motionPeriod==frameGenerationContextSettings(flowProfile).motionPeriod,
+            "A 4K MAKO FG context opens at the resolution-relative Flow Scale and keeps its other settings");
+        expect(frameGenerationContextSettings(flowProfile,2560,1440)==frameGenerationContextSettings(flowProfile),
+            "A 1440p MAKO FG context opens at the profile's Flow Scale");
+        flowProfile.frame_generation_model=ls::FrameGenerationModel::LosslessScaling;
+        expect(frameGenerationContextSettings(flowProfile,3840,2160)==frameGenerationContextSettings(flowProfile),
+            "A Lossless Scaling context keeps the profile's Flow Scale at 4K");
 
         // A committed context owns its mode; a later reload must find nothing left to do.
         auto committed=modePlan.appliedProfile;
@@ -145,7 +178,7 @@ int main() {
             "A committed MAKO FG Mode must not request another private rebuild");
 
         // Boundaries that hold Flow Scale back hold the mode with it.
-        expect(maskRecreatedProfileResourcesForLiveUpdate(current,modeRequest).mako_fg_mode==current.mako_fg_mode,
+        expect(planProfileUpdate(current,modeRequest,3,true).appliedProfile.mako_fg_mode==current.mako_fg_mode,
             "A pending recreation must not rebuild the old context for a new mode");
         auto ultraRequest=modeRequest;ultraRequest.ultra_performance=true;
         expect(projectProcessStaticProfileForLiveUpdate(current,ultraRequest,true,false,false,false)
@@ -170,17 +203,27 @@ int main() {
         capped.gpu_headroom_percent = 10;
         expect(sourceIntervalSpacingApplies(capped, true, false, std::nullopt, false),
             "Desktop caps cannot pace outputs without refresh feedback");
-        expect(!sourceIntervalSpacingApplies(desktop, true, true, std::nullopt, false),
-            "Any Gamescope signal keeps the existing Gamescope pacing paths");
-        expect(!sourceIntervalSpacingApplies(desktop, true, false, 120, false) &&
+        expect(!sourceIntervalSpacingApplies(desktop, true, true, std::nullopt, false, false, true) &&
+                !sourceIntervalSpacingApplies(desktop, true, true, 0, false, false, true),
+            "Gamescope without a known refresh keeps its existing pacing paths");
+        expect(sourceIntervalSpacingApplies(desktop, true, true, 120, false, false, true) &&
+                sourceIntervalSpacingApplies(adaptive, true, false, 120, false, false, true),
+            "Ordered Gamescope FIFO with refresh and completion times spaces a self-paced batch");
+        expect(!sourceIntervalSpacingApplies(desktop, true, true, 120, false) &&
+                !sourceIntervalSpacingApplies(adaptive, true, false, 120, false),
+            "Gamescope without completion times cannot step outputs by whole refreshes");
+        expect(!sourceIntervalSpacingApplies(desktop, true, true, 120, true, false, true) &&
                 !sourceIntervalSpacingApplies(desktop, true, false, std::nullopt, true),
-            "Known refresh or a compositor output clock keeps its own pacing owner");
+            "A compositor output clock keeps its own pacing owner");
+        expect(!sourceIntervalSpacingApplies(adaptive, true, true, 120, false, true, true),
+            "A Smooth Cadence FIFO handoff keeps FIFO as the pacing owner");
         expect(!sourceIntervalSpacingApplies(desktop, false, false, std::nullopt, false),
             "MAILBOX, IMMEDIATE and application-owned timing are not spaced");
         auto recovery = desktop;
         recovery.dynamic_cadence_recovery = true;
-        expect(!sourceIntervalSpacingApplies(recovery, true, false, std::nullopt, false),
-            "Dynamic Cadence Recovery keeps its unspaced native measurement");
+        expect(sourceIntervalSpacingApplies(recovery, true, false, std::nullopt, false) &&
+                sourceIntervalSpacingApplies(recovery, true, true, 120, false, false, true),
+            "Dynamic Cadence Recovery's unheld native probes cannot replace spacing");
         recovery.base_fps_cap = 30;
         expect(sourceIntervalSpacingApplies(recovery, true, false, std::nullopt, false),
             "A capped profile has no effective Dynamic Cadence Recovery");
@@ -613,6 +656,11 @@ int main() {
     expect(nativeOutput.outputFps == 120 && !nativeOutput.generatedTimeline &&
             gamescopeBridgeOutputPolicy(bridgeProfile, 60, nativeScheduler).outputFps == 60,
         "qualified native Automatic must release target and generated lead within refresh");
+    auto exitingNative = nativeScheduler;
+    exitingNative.nearTargetNativeExitPending = true;
+    const auto exitOutput = gamescopeBridgeOutputPolicy(bridgeProfile, 120, exitingNative);
+    expect(exitOutput.outputFps == 90 && exitOutput.generatedTimeline,
+        "a held native exit must rebuild the generated timeline before generation resumes");
     for (const auto phase : {AdaptiveSchedulerPhase::Uninitialized,
             AdaptiveSchedulerPhase::HistoryWarmup, AdaptiveSchedulerPhase::Stabilizing,
             AdaptiveSchedulerPhase::DiscontinuityRecovery,
@@ -1131,6 +1179,61 @@ int main() {
             fractionalVrr, true, false, 120, unacceptedFractional,
             activeVrr),
         "variable Fractional planning entered the integer FIFO handoff");
+    {
+        // Fractional's held-source native probe pauses an accepted VRR
+        // handoff for a few native frames. A rejected probe returns to the
+        // accepted 2x, whose handoff must resume without a FIFO cooldown.
+        using namespace std::chrono_literals;
+        SmoothCadencePacerHandoff handoff;
+        const auto start = SmoothCadencePacerHandoff::TimePoint{10s};
+        auto snapshot = acceptedTwoX;
+        const auto step = [&](auto elapsed) {
+            const auto eligible = smoothCadencePacerHandoffGenerationLimit(
+                fractionalVrr, true, false, 120, snapshot, activeVrr,
+                handoff.activeGenerationLimit());
+            return handoff.update(start + elapsed, eligible,
+                !eligible && fractionalNativeProbeHandoffPause(
+                    fractionalVrr, snapshot, handoff.activeGenerationLimit()),
+                120);
+        };
+        expect(step(0ms).active,
+            "accepted Fractional 2x did not enter its VRR FIFO handoff");
+        snapshot.phase = AdaptiveSchedulerPhase::NativeCadenceProbe;
+        snapshot.nativeCadenceProbeActive = true;
+        expect(!step(17ms).active,
+            "a held-source native probe kept the FIFO handoff");
+        snapshot.phase = AdaptiveSchedulerPhase::StableCadence;
+        snapshot.nativeCadenceProbeActive = false;
+        expect(step(84ms).active,
+            "a rejected held-source native probe armed a FIFO failure cooldown");
+        snapshot.phase = AdaptiveSchedulerPhase::Active;
+        snapshot.stableCadenceLimit.reset();
+        expect(!step(100ms).active,
+            "lost Fractional qualification did not release VRR FIFO");
+        snapshot.phase = AdaptiveSchedulerPhase::StableCadence;
+        snapshot.stableCadenceLimit = 1;
+        expect(!step(117ms).active,
+            "a genuine failed Fractional handoff bypassed its retry delay");
+    }
+    {
+        auto probing = acceptedTwoX;
+        probing.phase = AdaptiveSchedulerPhase::NativeCadenceProbe;
+        probing.nativeCadenceProbeActive = true;
+        expect(fractionalNativeProbeHandoffPause(fractionalVrr, probing, 1),
+            "Fractional's native probe did not pause its accepted handoff");
+        auto recoveryFractional = fractionalVrr;
+        recoveryFractional.dynamic_cadence_recovery = true;
+        expect(!fractionalNativeProbeHandoffPause(recoveryFractional, probing, 1),
+            "a Dynamic Cadence Recovery profile entered the held-probe pause");
+        expect(!fractionalNativeProbeHandoffPause(steadyPacing, probing, 1),
+            "Steady entered the Fractional held-probe pause");
+        expect(!fractionalNativeProbeHandoffPause(fractionalVrr, probing,
+                std::nullopt),
+            "a held-probe pause was reported without an active handoff");
+        probing.nativeCadenceProbeActive = false;
+        expect(!fractionalNativeProbeHandoffPause(fractionalVrr, probing, 1),
+            "ordinary qualification loss became a planned held-probe pause");
+    }
     fractionalVrr.base_fps_cap = 60;
     expect(!smoothCadencePacerHandoffGenerationLimit(
             fractionalVrr, true, false, 120, acceptedTwoX,
@@ -2165,9 +2268,10 @@ int main() {
                 resourceChangeStarted + std::chrono::seconds(4) +
                     LiveProfileResourceRecreation::quietPeriod) == 12,
         "Generated-capacity growth must share the live recreation boundary");
-    const auto capacityLiveProfile = maskRecreatedProfileResourcesForLiveUpdate(
-        current, capacityRequest, true
-    );
+    const auto capacityLiveProfile = planProfileUpdate(
+        current, capacityRequest,
+        generatedFrameCapacityForActivePolicy(current), true
+    ).appliedProfile;
     expect(capacityLiveProfile.adaptive == current.adaptive &&
             capacityLiveProfile.multiplier == current.multiplier &&
             capacityLiveProfile.adaptive_max_multiplier ==
@@ -2305,7 +2409,7 @@ int main() {
             decision.frameGenerationChanged,
         "A combined resource and frame-generation update must apply the safe subset and retain every deferral");
 
-    auto liveProfile = maskRecreatedProfileResourcesForLiveUpdate(current, next);
+    auto liveProfile = planProfileUpdate(current, next, 3, true).appliedProfile;
     expect(!liveProfile.scaling_enabled &&
             liveProfile.scaling_factor == current.scaling_factor &&
             liveProfile.scaling_sharpness == current.scaling_sharpness &&
@@ -2331,9 +2435,9 @@ int main() {
     expect(decision.action == ProfileUpdateAction::ApplyLive &&
             decision.swapchainRecreationDeferred,
         "The requested scaling change must remain pending while later live changes apply");
-    liveProfile = maskRecreatedProfileResourcesForLiveUpdate(
-        liveCurrent, laterRequested
-    );
+    liveProfile = planProfileUpdate(
+        liveCurrent, laterRequested, 3, true
+    ).appliedProfile;
     decision = classifyProfileUpdate(liveCurrent, liveProfile, 3, true);
     expect(decision.action == ProfileUpdateAction::ApplyLive &&
             decision.frameGenerationChanged &&

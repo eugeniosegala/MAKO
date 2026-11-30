@@ -25,16 +25,16 @@ from py_modules.mako_plugin import frame_recording  # noqa: E402
 from py_modules.mako_plugin.shader_parameters import ShaderParameter, ShaderEffectParameters, ShaderParameterPresentation
 from py_modules.mako_plugin.types import (  # noqa: E402
     ShaderParametersResponse,
-    ConfigSchemaResponse,
     CustomShaderEffect,
     ConfigurationResponse,
     DllDetectionResponse,
-    DllStatsResponse,
     FgmodCheckResponse,
-    FileContentResponse,
     InstallationCheckResponse,
     InstallationResult,
     LaunchOptionResponse,
+    MakoFgShaderPreparationResponse,
+    MakoFgShaderState,
+    MakoFgShaderStatusResponse,
     ProfileDetails,
     ProfileResponse,
     ProfilesResponse,
@@ -121,6 +121,10 @@ class RpcContractTests(unittest.TestCase):
             f'FRAME_RECORDING_SHORTCUT_EVENT = "{frame_recording.SHORTCUT_EVENT}"',
             frontend_source,
         )
+        self.assertIn(
+            f'FRAME_RECORDING_ARMED_EVENT = "{frame_recording.ARMED_EVENT}"',
+            frontend_source,
+        )
 
     def test_dll_availability_accepts_an_optional_authoritative_path(self):
         from py_modules.mako_plugin.plugin import Plugin
@@ -130,6 +134,18 @@ class RpcContractTests(unittest.TestCase):
         self.assertIs(parameter.annotation, str)
         frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text()
         self.assertIn("checkLosslessScalingDll = callable<[string?], DllDetectionResult>", frontend)
+
+    def test_runtime_status_accepts_an_optional_running_app(self):
+        from py_modules.mako_plugin.plugin import Plugin
+        import inspect
+        parameters = inspect.signature(Plugin.get_runtime_status).parameters
+        self.assertEqual(list(parameters)[1:], ["profile_name", "app_id"])
+        self.assertTrue(all(
+            parameters[name].default == "" and parameters[name].annotation is str
+            for name in ("profile_name", "app_id")
+        ))
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text()
+        self.assertIn("[profileName?: string, appId?: string],\n  RuntimeStatusResult", frontend)
 
     def test_shader_refresh_uses_the_existing_catalog_response(self):
         from py_modules.mako_plugin.plugin import Plugin
@@ -148,6 +164,23 @@ class RpcContractTests(unittest.TestCase):
         frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text()
         self.assertIn("deleteProfileShaders = callable<[string, string[]], ConfigResult>", frontend)
 
+    def test_mako_fg_shader_states_match_the_frontend(self):
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        declaration = re.search(r"export type MakoFgShaderState =([^;]+);", frontend)
+        self.assertIsNotNone(declaration)
+        self.assertEqual(
+            re.findall(r'"([a-z-]+)"', declaration.group(1)),
+            list(get_args(MakoFgShaderState)),
+        )
+        self.assertIn(
+            "getMakoFgShaderStatus = callable<[], MakoFgShaderStatusResult>",
+            frontend,
+        )
+        self.assertIn(
+            "prepareMakoFgShaders = callable<[], MakoFgShaderPreparationResult>",
+            frontend,
+        )
+
     def test_shared_response_field_names_match_frontend_interfaces(self):
         frontend_source = (
             PLUGIN_ROOT / "src/api/makoApi.ts"
@@ -155,18 +188,17 @@ class RpcContractTests(unittest.TestCase):
         response_pairs = {
             InstallationResult: "InstallationResult",
             InstallationCheckResponse: "InstallationStatus",
+            MakoFgShaderStatusResponse: "MakoFgShaderStatusResult",
+            MakoFgShaderPreparationResponse: "MakoFgShaderPreparationResult",
             DllDetectionResponse: "DllDetectionResult",
             ModelStatusResponse: "ModelStatusResult",
-            DllStatsResponse: "DllStatsResult",
             ConfigurationResponse: "ConfigResult",
             ShaderParametersResponse: "ShaderParametersResult",
             ShaderParameter: "ShaderParameter",
             ShaderParameterPresentation: "ShaderParameterPresentation",
             ShaderEffectParameters: "ShaderEffectParameters",
             CustomShaderEffect: "CustomShaderEffect",
-            ConfigSchemaResponse: "ConfigSchemaResult",
             LaunchOptionResponse: "LaunchOptionResult",
-            FileContentResponse: "FileContentResult",
             FgmodCheckResponse: "FgmodCheckResult",
             ProfileDetails: "ProfileDetails",
             ProfilesResponse: "ProfilesResult",

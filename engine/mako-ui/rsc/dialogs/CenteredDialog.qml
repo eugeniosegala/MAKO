@@ -21,6 +21,15 @@ Dialog {
             id: buttons
             objectName: "dialog_buttons"
             anchors.fill: parent
+            position: DialogButtonBox.Footer
+            // Let the dialog paint one continuous frame, including its corners.
+            background: null
+            // Inset the buttons by the dialog's own padding, as in popups that
+            // place their buttons in the content, so every popup matches.
+            topPadding: 0
+            leftPadding: root.leftPadding
+            rightPadding: root.rightPadding
+            bottomPadding: root.bottomPadding
             standardButtons: root.standardButtons
             onAccepted: {
                 root.confirm();

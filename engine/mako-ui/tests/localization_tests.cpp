@@ -28,7 +28,7 @@ QByteArray catalog_data() {
 void test_locale_selection(const QByteArray& catalog, const QString& temporary_path) {
     mako::ui::Localization brazil(catalog, temporary_path + "/brazil.ini", QLocale("pt_BR"));
     require(brazil.language() == QStringLiteral("pt-BR"), "Brazilian Portuguese was not detected");
-    require(brazil.language_names().size() == 10, "expected ten selectable languages");
+    require(brazil.language_names().size() == 11, "expected eleven selectable languages");
     require(brazil.strings().value(QStringLiteral("language")).toString() == QStringLiteral("Idioma"),
             "Brazilian Portuguese catalog was not selected");
 
@@ -49,8 +49,17 @@ void test_locale_selection(const QByteArray& catalog, const QString& temporary_p
     require(ukrainian.strings().value(QStringLiteral("language")).toString() == QStringLiteral("Мова"),
             "Ukrainian catalog was not selected");
 
-    mako::ui::Localization chinese(catalog, temporary_path + "/chinese.ini", QLocale("zh_CN"));
-    require(chinese.language() == QStringLiteral("zh"), "Simplified Chinese was not detected");
+    for (const QString& locale : {QStringLiteral("zh_CN"), QStringLiteral("zh_SG"), QStringLiteral("zh_Hans_TW")}) {
+        mako::ui::Localization chinese(catalog, temporary_path + "/" + locale + ".ini", QLocale(locale));
+        require(chinese.language() == QStringLiteral("zh"), "Simplified Chinese was not detected");
+    }
+    for (const QString& locale : {QStringLiteral("zh_TW"), QStringLiteral("zh_HK"), QStringLiteral("zh_MO"),
+                                  QStringLiteral("zh_Hant")}) {
+        mako::ui::Localization chinese(catalog, temporary_path + "/" + locale + ".ini", QLocale(locale));
+        require(chinese.language() == QStringLiteral("zh-TW"), "Traditional Chinese was not detected");
+        require(chinese.strings().value(QStringLiteral("language")).toString() == QStringLiteral("語言"),
+                "Traditional Chinese catalog was not selected");
+    }
 
     mako::ui::Localization german(catalog, temporary_path + "/german.ini", QLocale("de_DE"));
     require(german.language() == QStringLiteral("de"), "German was not detected");
@@ -80,6 +89,11 @@ void test_persistence(const QByteArray& catalog, const QString& settings_file) {
 
     mako::ui::Localization restored(catalog, settings_file, QLocale("en_US"));
     require(restored.language() == QStringLiteral("es"), "language selection was not persisted");
+
+    restored.set_language_index(restored.language_names().indexOf(QStringLiteral("繁體中文 (台灣)")));
+    require(restored.language() == QStringLiteral("zh-TW"), "language selector did not select Traditional Chinese");
+    mako::ui::Localization taiwan(catalog, settings_file, QLocale("zh_CN"));
+    require(taiwan.language() == QStringLiteral("zh-TW"), "saved Traditional Chinese preference was lost");
 
     restored.set_language_index(restored.language_names().indexOf(QStringLiteral("Русский")));
     require(restored.language() == QStringLiteral("ru"), "language selector did not select Russian");
@@ -130,6 +144,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("ja"),
         QStringLiteral("uk"),
         QStringLiteral("zh"),
+        QStringLiteral("zh-TW"),
         QStringLiteral("de"),
         QStringLiteral("ru"),
     };
@@ -142,6 +157,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("（再起動）"),
         QStringLiteral("(перезапуск)"),
         QStringLiteral("（重启）"),
+        QStringLiteral("（需重啟）"),
         QStringLiteral("(Neustart)"),
         QStringLiteral("(требуется перезапуск)"),
     };
@@ -175,6 +191,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("scalingEnabled"),
         QStringLiteral("ultraPerformance"),
         QStringLiteral("enableZink"),
+        QStringLiteral("zinkGamescopeComposition"),
         QStringLiteral("forceAlsaAudio"),
         QStringLiteral("enableShaders"),
     };
@@ -271,7 +288,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
             QStringLiteral("MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants."),
         "English sharpening help does not describe the MAKO baseline");
     require(english.value(QStringLiteral("flowScaleDesc")).toString() ==
-            QStringLiteral("Frame Generation motion-estimation resolution. Lower saves GPU work; higher favors quality."),
+            QStringLiteral("Frame Generation motion-estimation resolution. Lower saves GPU work; higher improves quality and reduces ghosting."),
         "English Flow Scale help does not match the Frame Generation-only guidance");
     require(english.value(QStringLiteral("fractionalAdaptive")).toString() ==
             QStringLiteral("Fractional Adaptive"),

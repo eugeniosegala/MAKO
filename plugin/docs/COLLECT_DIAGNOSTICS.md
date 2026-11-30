@@ -35,44 +35,30 @@ Start the game, reproduce the issue once and note what happened. Fully exit the 
 
 ## 3. Save the report
 
-Switch to **Desktop Mode**, open **Konsole**, paste this command and press Enter:
+Switch to **Desktop Mode**, open **Konsole** and run the following command.
 
 ```bash
-/home/deck/.local/bin/mako-diagnostics --lines 5000 all > /home/deck/Desktop/MAKO-diagnostics.txt 2>&1
+"$HOME/.local/bin/mako-diagnostics" --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
 ```
 
-Open your **Desktop** folder to find `MAKO-diagnostics.txt`. Konsole normally prints nothing.
+Open `MAKO-diagnostics.txt` on your Desktop. If the command is missing, select **Install MAKO Renderer** in Decky and retry. If the helper finds no log, check the temporary launch settings and reproduce the issue again.
 
-If the command is missing, select **Install MAKO Renderer** in Decky and retry. If no log is found, check the temporary launch settings and repeat the test.
+The report uses the latest diagnostics-enabled launch by default. Add `--session previous` for the preceding launch, `--session previous-two` for the two before the latest, or `--session all` for all retained launches (up to ten). For a slowdown late in a session, use `--lines 200000`.
 
-For a slowdown after a long session, replace `--lines 5000` with `--lines 200000`. Collect before starting another game.
+If the report shows `proton log:`, add `--log` before `--lines` and give it the named `steam-<game ID>.log`, or remove `PROTON_LOG` and reproduce the issue. Always collect from the original log for that run.
 
-With diagnostics enabled, `mako-run` retains ten launch sessions: the current `~/.config/mako-render/present-diagnostics.log` and nine older logs numbered `.1` through `.9`. Add `--session previous` to collect the preceding run, `--session oldest` for `.9`, or `--session all` to combine the available retained sessions.
-
-Collect from the original session log, not an older filtered report, which may have omitted error details. The report does not include the separate Gamescope system journal; support may request it if the game log is insufficient.
-
-With `PROTON_LOG=1` in Launch Options, Proton writes the game's output, including MAKO Renderer records, to its own `steam-<game ID>.log` in your home directory or `PROTON_LOG_DIR` instead. The report then shows a `proton log:` line naming that file; send that file as well, or remove `PROTON_LOG` and collect again.
-
-If support asks for Vulkan loader details, also put `VK_LOADER_DEBUG=error,warn,layer` at the front of Launch Options. The report then includes the loader's layer search and load errors, including from loaders bundled in AppImages. Use `--lines 200000`, because the loader prints these lines at startup.
-
-For comparisons, collect a separate report after each run and note which settings changed. Use the same scene and game settings where possible. For HDR sharpening comparisons, also note the game resolution and display resolution. For VRR comparisons, record the VRR setting, display refresh rate, desktop or Gaming Mode session, and Gamescope version if used.
-
-For timing-field meanings and the limits of log-based comparisons, see [Interpreting presentation records](../../engine/docs/WSI-ISOLATION.md#interpreting-presentation-records).
-
-For Zink pacing comparisons, also note Fixed or Fractional Adaptive mode, Smooth Cadence, Real Frame Priority and any FPS caps. The report retains automatic-cap changes and FIFO handoff/drain records; see [Zink FIFO pacing](../../engine/docs/ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for their meaning.
-
-If the optional Lossless Scaling model cannot initialize, MAKO tries MAKO FG. See [model selection and fallback](../../engine/docs/MAKO-FG.md) for details.
+For a refused rolling save, include the Decky notification. The `errors` preset includes recorder startup failures and out-of-memory stops. The `all` report can also show the memory budget and frame capacity. For settings comparisons, Zink, model startup, or a Vulkan loader trace, see [extra evidence for specific problems](../../engine/docs/COLLECT_DIAGNOSTICS.md#extra-evidence-for-specific-problems).
 
 ## 4. Restore your settings
 
-Restore the saved Launch Options and any changed Target, or remove the two diagnostics environment variables from Heroic/Lutris.
+Restore the saved Launch Options and any changed Target. In Heroic or Lutris, restore the per-game environment variables you changed.
 
 ## 5. Send the report
 
-Review `MAKO-diagnostics.txt` and remove personal information. Upload it through the [diagnostic form](https://docs.google.com/forms/d/e/1FAIpQLScSd9qgkYCq3Kbbc3_52k4_82iTmEqt3_FxOqGuxQ6FsjutgA/viewform), choosing **MAKO Decky (Decky Loader plugin)**. Answer **Unknown** when unsure. Do not post the log publicly or attach `Lossless.dll`.
+Review the report and any attachments for personal information. Choose **MAKO Decky (Decky Loader plugin)** on the private form and answer **Unknown** when unsure. Keep the log private and exclude `Lossless.dll`. [Diagnostic form](https://docs.google.com/forms/d/e/1FAIpQLScSd9qgkYCq3Kbbc3_52k4_82iTmEqt3_FxOqGuxQ6FsjutgA/viewform)
 
-The report alone is enough for most problems. For a visual problem, a short video or photo of the screen can also help. Support can reproduce Frame Generation artifacts offline from [recorded test frames](../../engine/docs/MAKO-FG.md#record-test-frames), which hold the game's own frames before MAKO processes them; record them only if support asks.
+A short video or photo can show a visual problem. Record raw game frames only if support requests them. [Record test frames](../../engine/docs/MAKO-FG.md#record-test-frames)
 
 ## GPU Headroom evidence
 
-Compare the same scene with GPU Headroom Off and On. Collect a report after each run and note the reserve, Fixed/Adaptive mode, multiplier ceiling and any game FPS cap. Brief utilization spikes can still reach 100%; the readings cover the whole GPU and do not measure per-game GPU time or power. See [presentation records](../../engine/docs/WSI-ISOLATION.md#interpreting-presentation-records) for the retained fields and controller states.
+Save separate reports with GPU Headroom Off and On in the same scene. Include the settings listed under [GPU Headroom evidence](../../engine/docs/COLLECT_DIAGNOSTICS.md#gpu-headroom-evidence).

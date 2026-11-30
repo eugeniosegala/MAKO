@@ -46,6 +46,7 @@ const idle = {
   profile_name: "stream-quality",
   pids: [],
   conflict: false,
+  steam_updated: false,
 };
 beforeEach(() => {
   window.SP_REACT = React;
@@ -135,6 +136,80 @@ test("Steam-updated managed override can still be removed", async () => {
   });
   await waitFor(() =>
     expect((remove as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(remove);
+  await waitFor(() => expect(removeRemotePlayOverride).toHaveBeenCalledOnce());
+});
+test("a Steam update offers a one-click reapply instead of removal", async () => {
+  const onPrepare = vi.fn(async () => undefined);
+  vi.mocked(getRemotePlayStatus).mockResolvedValue({
+    ...idle,
+    managed: true,
+    conflict: true,
+    steam_updated: true,
+    message: "Steam updated its streaming client. Close any streams, then refresh Remote Play to reapply the override.",
+  });
+  render(<RemotePlaySection onPrepare={onPrepare} />);
+  const reapply = await screen.findByRole("button", {
+    name: "Reapply Remote Play Override",
+  });
+  await waitFor(() =>
+    expect((reapply as HTMLButtonElement).disabled).toBe(false),
+  );
+  expect(reapply.parentElement?.className).not.toContain(
+    "Mako_BrandButton--danger",
+  );
+  expect(screen.getByRole("status").textContent).toContain("Needs attention");
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Close any streams, then reapply the override.",
+  );
+  const remove = screen.getByRole("button", {
+    name: "Remove Remote Play Override",
+  });
+  expect(remove.parentElement?.className).toContain("Mako_BrandButton--danger");
+  fireEvent.click(reapply);
+  await waitFor(() => expect(installRemotePlayOverride).toHaveBeenCalledOnce());
+  expect(onPrepare).toHaveBeenCalledOnce();
+  expect(removeRemotePlayOverride).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Reapply Remote Play Override" }),
+    ).toBeNull(),
+  );
+  expect(
+    screen.getAllByRole("button", { name: "Remove Remote Play Override" }),
+  ).toHaveLength(1);
+});
+test("removal stays available when a Steam-updated override cannot be reapplied", async () => {
+  const updated = {
+    ...idle,
+    managed: true,
+    conflict: true,
+    steam_updated: true,
+    message: "Steam updated its streaming client.",
+  };
+  vi.mocked(getRemotePlayStatus).mockResolvedValue(updated);
+  vi.mocked(installRemotePlayOverride).mockResolvedValue({
+    ...updated,
+    success: false,
+    error: "Remote Play requires a working system Python 3.11 or newer",
+  });
+  render(<RemotePlaySection />);
+  const reapply = await screen.findByRole("button", {
+    name: "Reapply Remote Play Override",
+  });
+  await waitFor(() =>
+    expect((reapply as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(reapply);
+  await screen.findByText(/requires a working system Python/);
+  const remove = screen.getByRole("button", {
+    name: "Remove Remote Play Override",
+  });
+  // Both actions wait for the next healthy status poll after a failure.
+  await waitFor(
+    () => expect((remove as HTMLButtonElement).disabled).toBe(false),
+    { timeout: 3000 },
   );
   fireEvent.click(remove);
   await waitFor(() => expect(removeRemotePlayOverride).toHaveBeenCalledOnce());

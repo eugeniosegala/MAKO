@@ -1,8 +1,8 @@
 <p align="center"><img src="mako-fg-banner.webp" width="100%" alt="MAKO FG: video frame interpolation model" /></p>
 
-# MAKO FG V1.24
+# MAKO FG V1.30
 
-**Model card · Version V1.24 (1.24) · Released 2026-11-12**
+**Model card · Version V1.30 (1.30) · Released 2026-11-28**
 
 **Free, non-commercial research release.** Part of the training data is licensed for research and education or non-commercial use only: X4K1000FPS (X-TRAIN, reviewed subset). This model is released free of charge by a non-commercial research project and may not be used commercially.
 
@@ -19,11 +19,13 @@
 
 ## Model description
 
-MAKO FG is a state-of-the-art, very fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games on SteamOS and Linux, developed for [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders. It generates the frames between two consecutive real game frames on the GPU. **3x output is especially strong in this model:** two generated frames share the motion work for each pair of real frames, turning 30 FPS into 90 FPS or 40 FPS into 120 FPS when the game and GPU sustain that rate. It also supports 2x, 4x and other requested output schedules.
+MAKO FG is a state-of-the-art, very fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games on SteamOS and Linux, developed for [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders. It generates the frames between two consecutive real game frames on the GPU. **3x output is especially strong in this model:** two generated frames share the motion work for each pair of real frames, turning 30 FPS into 90 FPS or 40 FPS into 120 FPS when the game and GPU sustain that rate. It also supports 2x, 4x and other requested output schedules, including Adaptive frame generation.
 
-Flow Scale controls motion-analysis resolution, and MAKO FG Mode controls how often motion is solved at 2x and 3x. Together they let players balance motion detail and GPU cost for each game. Reusing motion saves GPU time but can add artifacts when motion changes quickly; static HUD text and crosshairs are preserved by a separate screen-overlay stage.
+**New in V1.30.** Compared with V1.24, V1.30 tracks road markings far more closely during fast forward or backward travel: on a racing circuit at 2x, the painted crossbars land within 5.0 px of their true position on average, against 20.2 px for V1.24. In camera turns it moves scenery that follows the camera along the camera's curved path, and it checks the colours around a character's silhouette against both real frames; in a rendered camera turn, large errors on a moving character's head fall by half at 2x. V1.30 scores higher PSNR on seven of the eight quality suites below and uses less GPU time at 12 of 14 fixed-input settings, up to 24% less at 3x in Balanced at 1440p. Balanced and Performance also reuse reliable motion for longer on steady sequences. On recorded camera paths in Balanced and Performance it uses about 5% more GPU time than V1.24, and procedural third-person turns and a train ride's sleepers at 4x score slightly below V1.24. Fast-moving patterns can still jump by one stripe, and parts of a moving head can still break up during a turn.
 
-The model has 211 learned parameters, under 1 KB of weights. V1.24 timings below cover all four MAKO FG modes at 1440p. The runtime reuses temporary GPU buffers and releases context memory when resources are replaced; working memory depends on resolution and generated-frame capacity, not just weight size.
+Flow Scale controls motion-analysis resolution, and MAKO FG Mode controls how often motion is solved. Together they let players balance motion detail and GPU cost for each game; MAKO defaults to Balanced with Flow Scale at 80%. Reusing motion saves GPU time but can add artifacts when motion changes quickly; static HUD text and crosshairs are preserved by a separate screen-overlay stage.
+
+The model has 211 learned parameters, under 1 KB of weights. V1.30 timings below cover all four MAKO FG modes at 1440p, each next to V1.24 on the same GPU. The runtime reuses temporary GPU buffers and releases context memory when resources are replaced; working memory depends on resolution and generated-frame capacity, not just weight size.
 
 MAKO FG is a free, non-commercial research project. Its training used motion supervision derived from the open-source Practical-RIFE 4.25 lite model, as described in the Training section below. No proprietary or commercial models, or their outputs, were used to train it. Its weights and GPU shaders are available under the non-commercial licence below; the model, runtime and training source code are not published.
 
@@ -67,9 +69,11 @@ MAKO FG also runs standalone. Download the model and the prebuilt runtime from [
 4. Create `mfg::ExternalContext context(model, device_index, half_storage, width, height, source_a, source_b, outputs, timeline, flow_scale, mfg::Encoding::Sdr8)`. It takes ownership of the file descriptors. `half_storage = true` selects half-precision storage, `flow_scale` (0.25 to 1) the motion-analysis resolution.
 5. Keep a timeline value `v`, starting at 1. For each real frame: once the previous frame's generated frames are finished (`context.ready()`), write the frame into source A on even frames and source B on odd frames, signal the timeline to `v` after the write, and call `context.schedule(times, interval)` with the generated times in increasing order between 0 and 1, for example `{0.5f}` for 2x or `{0.25f, 0.5f, 0.75f}` for 4x, and the seconds since the previous real frame (0 when unknown). Frames that generate nothing call `context.schedule({}, interval)`. Generated frame `i` (counting from 1) is in its output image when the timeline reaches `v + i`; then add `times.size() + 1` to `v`. The first frame only primes the model.
 
+Create and keep the context outside the frame loop. The first context compiles GPU pipelines for the selected driver. Keeping the driver's shader cache across launches shortens later starts, including when the resolution changes.
+
 **Motion-estimation frequency**
 
-After creating the context, call `setMotionPeriod(period)` before scheduling frames to select the same motion-estimation frequency as MAKO FG Mode. For example, to match MAKO's default Balanced preset:
+After creating the context, call `setMotionPeriod(period)` before scheduling frames to select the same motion-estimation frequency as MAKO FG Mode. For example, to match MAKO's default Balanced preset, pass `0.8f` as the constructor's `flow_scale` and call:
 
 ```cpp
 context.setMotionPeriod(2);
@@ -78,13 +82,13 @@ context.setMotionPeriod(2);
 | MAKO FG Mode | Standalone call | Motion estimation at 2x and 3x |
 | --- | --- | --- |
 | Quality | `context.setMotionPeriod(1)` | Every real-frame pair |
-| Balanced (MAKO default) | `context.setMotionPeriod(2)` | One pair in two; the other corrected |
-| Performance | `context.setMotionPeriod(3)` | One pair in three; the others corrected |
+| Balanced (MAKO default) | `context.setMotionPeriod(2)` | One pair in two, or fewer on steady motion; the others corrected |
+| Performance | `context.setMotionPeriod(3)` | One pair in three, or fewer on steady motion; the others corrected |
 | Extra Performance | `context.setMotionPeriod(4)` | One pair in four; the others moved forward while frames arrive evenly and corrected otherwise |
 
-The standalone default is `1` (Quality). Change the period between completed batches without recreating the context; `flow_scale` independently controls analysis resolution. Between full solves, the runtime reuses motion and the HUD map but reconstructs every output from the current two real frames. Correction refines reused motion using the new frame (about 60% of a full solve); uncorrected reuse costs about 25% and assumes steady motion. Fast reversals can still show artifacts outside Quality.
+The standalone default is `1` (Quality). Change the period between completed batches without recreating the context; `flow_scale` independently controls analysis resolution. Between full solves, the runtime reuses motion and the HUD map but reconstructs every output from the current two real frames. Correction refines reused motion using the new frame; uncorrected reuse assumes steady motion. At 2x and 3x, Balanced and Performance can correct up to two additional pairs before the next full solve when recent motion estimates agree and real frames arrive evenly. Fast reversals can still show artifacts outside Quality.
 
-Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve; 4× and higher always solve.
+Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough current image detail and a small change between frames, so the cost of a preset depends on the scene as well as the multiplier.
 
 `external.hpp` documents the full contract. Use outside MAKO must follow the licence below, including its non-commercial condition and attribution.
 
@@ -92,12 +96,12 @@ Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four
 
 A compact model: one small learned stage surrounded by fixed, non-learned algorithms.
 
-- **Motion.** A coarse-to-fine search finds how each part of the picture moved between the two real frames. It starts at very low resolution to catch fast camera turns, compares local contrast so dark scenes track well, and at each step keeps the best of a few candidate motions. While frames arrive in sequence it also continues from the previous frame pair's motion, and where the camera is moving it lets the camera's overall motion settle near-ties on detailed surfaces, which keeps repeating patterns such as stair treads, railings and floor grooves from tearing. Scenery that only one real frame shows, near the frame edges, is taken from that frame.
-- **Blending.** A small learned stage blends motion-compensated pixels from the two real frames into each generated frame.
-- **HUD.** A fixed stage keeps screen overlays that stay put, such as HUD text, crosshairs, health bars and subtitles, exactly as in the real frames, so they do not drag or double.
-- **Thin objects.** At 4x and above, a fixed stage places thin moving objects such as blades, poles and wires at each generated time and removes their ghosts.
+- **Motion.** A coarse-to-fine search finds how each part of the picture moved between the two real frames. It starts at very low resolution to catch fast camera turns, compares local contrast so dark scenes track well, and at each step keeps the best of a few candidate motions. While frames arrive in sequence it also continues from the previous frame pair's motion, and where the camera is moving it lets the camera's overall motion settle near-ties on detailed surfaces, which helps keep repeating patterns such as stair treads, railings, road markings and railway sleepers from tearing. It also estimates the camera's motion directly from the picture, which keeps fast turns tracked when a first-person weapon or a HUD that stays put fills much of the view, and moves scenery that follows the camera along the camera's curved path at each generated time. Scenery that only one real frame shows, near the frame edges, is taken from that frame.
+- **Blending.** A small learned stage blends motion-compensated pixels from the two real frames into each generated frame. During fast turns, a separate check compares the colours around a silhouette with both real frames to reduce background colour showing through it.
+- **HUD.** A fixed stage keeps screen overlays that stay put, such as HUD text, crosshairs, health bars and subtitles, in place as the scenery moves behind them, so they do not drag or double. It also holds translucent marks that stay put, such as a shooter's aiming reticle, and shows the moving world through them.
+- **Thin objects.** At 4x and above, a fixed stage places thin moving objects such as blades, poles and wires at each generated time and removes their ghosts. In Balanced and Performance it can skip this search for up to two stable pairs when the last search found no thin detail, so a thin edge that appears during that interval can be missed.
 
-Motion is computed once per solved pair of real frames and shared by every frame generated between them. At 2x and 3x, MAKO FG Mode sets how many pairs solve: every pair, or one in two (the default in MAKO), three or four. Pairs in between move the last motion forward along itself and keep the last HUD map, which frees GPU time and can add artifacts in fast changes of direction; a scene cut makes the next pair solve. Every generated pixel is a blend of pixels from the two real frames: there is no generative image prior, so the model cannot reproduce images from its training data.
+Motion is computed once per solved pair of real frames and shared by every frame generated between them. MAKO FG Mode sets how many pairs solve: every pair, or normally one in two (the default in MAKO), three or four. Pairs in between correct the last motion against the new frame or, in Extra Performance while frames arrive evenly, move it forward along itself, and keep the last HUD map. This frees GPU time and can add artifacts in fast changes of direction and in newly exposed scenery; a scene cut makes the next pair solve. Every generated pixel is a blend of pixels from the two real frames: there is no generative image prior, so the model cannot reproduce images from its training data.
 
 ## Training
 
@@ -126,39 +130,41 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
-V1.24 timings use its released model and runtime on one AMD Steam Machine (RADV NAVI33, Mesa 26.2). Each setting has three runs of 500 measured pairs after 1,000 warmups, with fixed SDR inputs, half storage and FP32 arithmetic. GPU rows report mean time per real-frame pair, including all generated frames and excluding game rendering. This is diagnostic profiling with unknown intervals treated as even cadence, not a live-game benchmark. CPU time covers signalling, preparation and submission on the calling thread.
+V1.30 timings use its released model and runtime on one AMD Steam Machine (RADV NAVI33, Mesa 26.2), with V1.24 measured the same way for comparison. Each setting has three runs of 500 measured pairs after 1,000 warmups, with fixed SDR inputs, half storage and FP32 arithmetic. GPU rows report mean time per real-frame pair, including all generated frames and excluding game rendering. This is diagnostic profiling with unknown intervals treated as even cadence, not a live-game benchmark. CPU time covers signalling, preparation and submission on the calling thread. V1.30 used less GPU time at 12 of 14 fixed-input settings. On four recorded first-person camera paths at 720p and 80% Flow Scale it used 4.7% more than V1.24 across Balanced and Performance at 2x through 5x (geometric mean). At 3x, Balanced took 0.929 ms on V1.30 and 0.833 ms on V1.24.
 
-Image-quality scores use full motion estimation (Quality mode); separate scores for Balanced, Performance and Extra Performance are not available. PSNR compares generated frames with held-out real frames at matching timestamps (higher is better). Recordings run sequentially; other suites use isolated pairs after a still frame. Commercial comparisons used licensed software for measurement only.
+Image-quality scores use full motion estimation (Quality mode) unless the row names Balanced; separate scores for Performance and Extra Performance are not available. PSNR compares generated frames with held-out real or rendered frames at matching timestamps (higher is better). A large-error pixel differs by at least 32 levels in any 8-bit colour channel (lower is better). The four first-person camera paths were recorded again at 120 FPS and replayed in sequence for both releases. The moving-head sequence also keeps frame history. Other rendered scenes use isolated pairs. The original third-person, staircase and shooter recordings from the V1.24 card were unavailable for replay.
 
 | Benchmark | Setting | Metric | Result | Notes |
 | --- | --- | --- | --- | --- |
-| Game scenes captured at high frame rate (4 clips, 240 held-out frames) | 2x | PSNR | 43.46 dB | Camera pans, fast motion and HUD |
-| Game scenes captured at high frame rate (4 clips, 360 held-out frames) | 4x | PSNR | 41.70 dB | Three generated frames per real frame |
-| Recordings of three third-person games (14 clips, 1704 frames) | 2x, each game's Flow Scale (0.8 or 1.0) | PSNR | 37.46 dB | Running, walking, climbing stairs and fast camera turns, recorded in MAKO at 2560x1440 and 60 to 80 FPS. Each real frame is generated from its neighbours, twice the motion of 60 to 120 FPS play |
-| Recordings of a third-person game on a curved staircase (2 clips, 290 frames) | 2x, Flow Scale 0.9 | PSNR | 27.04 dB | Repeating treads and railings while running downstairs; a few frames still tear |
-| Recordings of a first-person shooter (3 clips, 411 frames) | 2x, Flow Scale 0.8 | PSNR | 30.90 dB | Aiming, turning and using a scope; one menu frame right after a scroll shows torn text |
-| WorldCam gameplay recordings (held-out collection) | Between 30 FPS frames | PSNR | 25.06 dB | Compressed 30 FPS recordings with large motion |
-| Game-like rendered 3D scenes (12 scenes, 246 cases) | 2x, Flow Scale 0.8 | PSNR | 28.55 dB | Shooters with aiming HUDs, sword fights, racing, strategy, platforming, weather and menus over live scenes; 29.09 dB at 4x. HUD pixels are off by 6.0 grey levels (0 to 255) on average; a thin aiming reticle over moving scenery, the hardest HUD, by 17.5 |
-| Game scenes through a real-time rendering pipeline (13 scenes, 26 cases at 2560x1440) | 2x, Flow Scale 0.8 | PSNR | 27.38 dB | Temporal anti-aliasing, upscaling, motion blur, bloom, sharpening and grain, as in real-time games; 28.10 dB at 4x. The hardest cases are very fast camera turns, with blurred reflections, glows and close scenery entering at the frame edge |
-| Camera orbits around a character in rendered 3D scenes (3 scenes, 75 cases) | 2x, Flow Scale 0.8 | PSNR | 30.19 dB | A staircase with railings, a grass hillside and a furnished room, turning 2 to 14 degrees per real frame; 24.95 dB at the fastest turn and 30.70 dB at 4x |
-| Third-person camera turns (procedural suite, 5 scenes) | 2x | PSNR | 31.74 dB | A character at the screen centre while the world pans 16 to 80 pixels per real frame; 32.45 dB at 4x |
-| Thin moving objects (procedural suite, 8 scenes) | 2x | PSNR | 38.04 dB | Swinging blade, counter-panning pole, wire, turning handle and fast fence; 38.29 dB at 4x with the thin-object stage |
-| Complete GPU time per real-frame pair | 1280x720, 2x, Quality, Flow Scale 1.0 | Mean | 0.55 ms | -- |
-| Complete GPU time per real-frame pair | 1280x720, 4x, Quality, Flow Scale 1.0 | Mean | 0.95 ms | -- |
-| Complete GPU time per real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Mean | 0.58 ms | -- |
-| Complete GPU time per real-frame pair | 1920x1080, 2x, Quality, Flow Scale 1.0 | Mean | 0.97 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 1.0 | Mean | 1.61 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 4x, Quality, Flow Scale 1.0 | Mean | 3.15 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 0.8 | Mean | 1.35 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Balanced, Flow Scale 0.8 | Mean | 1.16 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Performance, Flow Scale 0.8 | Mean | 1.08 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Extra Performance, Flow Scale 0.8 | Mean | 0.78 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Quality, Flow Scale 0.8 | Mean | 1.93 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Balanced, Flow Scale 0.8 | Mean | 1.73 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Performance, Flow Scale 0.8 | Mean | 1.65 ms | -- |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Extra Performance, Flow Scale 0.8 | Mean | 1.35 ms | -- |
-| CPU time to prepare and submit a real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Median | 0.046 ms | Calling thread, including signal and MAKO FG hand-off; excludes output wait and profile readback |
-| GPU output versus independent reference implementation | Six test cases, full and half precision | Maximum / mean absolute error | 8.5e-2 / 2.6e-4 | RGB in [0, 1]. One pixel of one small random-texture case differs by 0.085, where a frame-edge decision flips on rounding; every other pixel is within 4e-4. Along 10 consecutive real 2560x1440 staircase frames, each carrying its own motion from pair to pair, GPU and reference frames score within 0.07 dB |
+| Game scenes captured at high frame rate (4 clips, 240 held-out frames) | 2x, 1280x720, Flow Scale 1.0 | PSNR | 44.34 dB | First-person camera pans, fast turns and HUD; V1.24 44.01 dB on the same captures |
+| Game scenes captured at high frame rate (4 clips, 360 held-out frames) | 4x, 1280x720, Flow Scale 1.0 | PSNR | 43.07 dB | Three generated frames per real frame, all scored; V1.24 42.50 dB on the same captures |
+| WorldCam gameplay recordings (held-out collection, 40 targets) | Between 30 FPS frames, Flow Scale 1.0 | PSNR | 25.31 dB | Compressed 30 FPS recordings with large motion; V1.24 25.06 dB |
+| Game-like rendered 3D scenes (12 scenes, 82 pairs) | 2x, Flow Scale 0.8 | PSNR | 28.68 dB | Shooters with aiming HUDs, sword fights, racing, strategy, platforming, weather and menus over live scenes; 29.43 dB at 4x. V1.24 28.55 dB at 2x and 29.09 dB at 4x |
+| Game scenes through a real-time rendering pipeline (13 scenes, 26 cases at 2560x1440) | 2x, Flow Scale 0.8 | PSNR | 28.01 dB | Temporal anti-aliasing, upscaling, motion blur, bloom, sharpening and grain, as in real-time games; 29.02 dB at 4x. V1.24 27.38 dB at 2x and 28.08 dB at 4x |
+| Camera orbits around a character in rendered 3D scenes (3 scenes, 75 cases) | 2x, Flow Scale 0.8 | PSNR | 30.72 dB | A staircase with railings, a grass hillside and a furnished room, turning 2 to 14 degrees per real frame while scenery crosses the character's silhouette; 31.57 dB at 4x. V1.24 30.19 dB at 2x and 30.83 dB at 4x |
+| Third-person camera turns (procedural suite, 5 scenes) | 2x, Flow Scale 1.0 | PSNR | 31.37 dB | A character at the screen centre while the world pans 16 to 80 pixels per real frame, including a fast turn past foreground objects; 32.49 dB at 4x. V1.24 31.74 dB at 2x and 32.69 dB at 4x |
+| Thin moving objects (procedural suite, 8 scenes) | 2x, Flow Scale 1.0 | PSNR | 38.66 dB | Swinging blade, counter-panning pole, wire, turning handle and fast fence, excluding the flat control; 38.93 dB at 4x with the thin-object stage. V1.24 38.04 dB at 2x and 38.74 dB at 4x |
+| Racing circuit, start/finish straight | 2x, 3840x2160, Flow Scale 1.0 | Mean crossbar position error | 5.02 px | V1.24 20.24 px on 65 targets, measured at 960x540. On a second lap (32 targets), V1.30 averaged 5.60 px and V1.24 averaged 11.30 px. |
+| Blender train ride, visible sleepers | 4x, 30 to 120 FPS, 1280x720 | Large-error pixels | 7.22% | V1.24 6.73%. All 36 generated frames are included, weighted by visible sleeper area. |
+| Blender character moving across a camera turn | 2x and 4x, Balanced, Flow Scale 0.8 | Large-error head pixels | 24.42% / 40.30% | V1.24 48.54% / 54.23%. Source rates were 60 and 30 FPS, respectively, for 120 FPS output. |
+| Complete GPU time per real-frame pair | 1280x720, 2x, Quality, Flow Scale 1.0 | Mean | 0.643 ms | V1.24 0.638 ms. |
+| Complete GPU time per real-frame pair | 1280x720, 4x, Quality, Flow Scale 1.0 | Mean | 1.07 ms | V1.24 1.14 ms. |
+| Complete GPU time per real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Mean | 0.74 ms | V1.24 0.72 ms. |
+| Complete GPU time per real-frame pair | 1920x1080, 2x, Quality, Flow Scale 1.0 | Mean | 1.11 ms | V1.24 1.13 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 1.0 | Mean | 1.72 ms | V1.24 1.84 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 4x, Quality, Flow Scale 1.0 | Mean | 2.77 ms | V1.24 3.25 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 0.8 | Mean | 1.24 ms | V1.24 1.35 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Balanced, Flow Scale 0.8 | Mean | 1.03 ms | V1.24 1.15 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Performance, Flow Scale 0.8 | Mean | 0.88 ms | V1.24 1.08 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Extra Performance, Flow Scale 0.8 | Mean | 0.65 ms | V1.24 0.79 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Quality, Flow Scale 0.8 | Mean | 1.66 ms | V1.24 1.91 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Balanced, Flow Scale 0.8 | Mean | 1.30 ms | V1.24 1.71 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Performance, Flow Scale 0.8 | Mean | 1.28 ms | V1.24 1.63 ms. |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Extra Performance, Flow Scale 0.8 | Mean | 1.05 ms | V1.24 1.34 ms. |
+| CPU time to prepare and submit a real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Median | 0.094 ms | Calling thread, including signal and MAKO FG hand-off; excludes output wait and profile readback. V1.24 0.080 ms |
+| GPU time on four recorded first-person camera paths | 1280x720, 2x / 3x / 4x / 5x, Balanced, Flow Scale 0.8 | Mean per real-frame pair | 0.633 / 0.932 / 1.459 / 1.816 ms | In a separate paired run on the same paths, Balanced at 4x took 1.446 ms on V1.30 and 1.477 ms on V1.24. The preceding V1.30 build measured 5.8% less GPU time than V1.24 across both presets. The current matched comparison measured 4.7% more. At 3x, Balanced took 0.929 ms and 0.833 ms, respectively. |
+| Live first-person scene running through MAKO | 1280x720, 4x, Balanced, Flow Scale 0.8 | Source / presented frame rate | 29.93 / 119.74 FPS | The renderer reported 1,362 generated frames presented and zero skipped across 15 measurement windows. |
+| GPU output versus independent reference implementation | Six test cases, full and half precision | Worst maximum / mean absolute RGB error | 0.29909 / 0.000184 | Full precision. V1.24 measured 0.08512 / 0.000262 on RGB in [0, 1]. In half storage V1.30 measured 0.45045 / 0.037166 and V1.24 measured 0.52950 / 0.086867. Both releases exceeded the strict tolerance on random textures. |
 
 ## Licence and terms
 
@@ -193,7 +199,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-First public release of MAKO FG: open-weight Frame Generation for SteamOS and Linux, with a standalone runtime for other non-commercial software. Includes Quality, Balanced, Performance and Extra Performance modes, SDR/HDR support, and Fixed or Adaptive generation.
+V1.30 improves tracking on repeating road markings and reduces background colour breaking through moving characters. Balanced and Performance reuse reliable motion on steady sequences. The evaluation compares image quality and complete frame-generation cost with V1.24.
 
 ## Files and integrity
 

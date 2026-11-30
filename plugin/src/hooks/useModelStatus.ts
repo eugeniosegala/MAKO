@@ -4,11 +4,8 @@ import {
   checkFrameGenerationModel,
   type ModelStatusResult,
 } from "../api/makoApi";
-import {
-  SCALING_METHOD_LS1,
-  SCALING_METHOD_LS1_PERFORMANCE,
-  type ConfigurationData,
-} from "../config/configSchema";
+import type { ConfigurationData } from "../config/configSchema";
+import { selectedLosslessModels } from "../config/losslessModelSelection";
 import { effectiveScalingMethod } from "../config/ultraPerformancePreset";
 import {
   MODEL_STATUS_DEBOUNCE_MS,
@@ -38,22 +35,15 @@ async function inspect(action: () => Promise<ModelStatusResult>) {
 export function useModelStatus(
   config: ConfigurationData,
   enabled: boolean,
+  editor?: readonly [profileName: string, powerMode?: string],
 ): ModelStatuses {
   const method = effectiveScalingMethod(config);
-  const ls1 =
-    enabled &&
-    !config.disable_mako &&
-    config.scaling_enabled &&
-    (method === SCALING_METHOD_LS1 ||
-      method === SCALING_METHOD_LS1_PERFORMANCE);
-  const lsfg =
-    config.frame_generation_model !== "mako-fg" &&
-    enabled &&
-    !config.disable_mako &&
-    config.frame_generation_provisioned &&
-    config.frame_generation_enabled;
+  const selected = selectedLosslessModels(config);
+  const ls1 = enabled && selected.scaling;
+  const lsfg = enabled && selected.frameGeneration;
   const allowFp16 = lsfg && config.allow_fp16;
   const key = JSON.stringify([
+    editor,
     config.dll,
     ls1,
     method,
@@ -66,6 +56,7 @@ export function useModelStatus(
   >(null);
 
   useEffect(() => {
+    setResult(null);
     if (!ls1 && !lsfg) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;

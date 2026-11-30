@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "repository": "eugeniosegala/vkBasalt",
-  "tag": "mako-v0.3.2.10-24",
-  "source_commit": "fdd9c7af0b66b0b988b59ab8923b6f8b68a5f268",
+  "tag": "mako-v0.3.2.10-25",
+  "source_commit": "203ec2e1c365d0ff2c913736896546baa09c4e04",
   "upstream_commit": "4f97f09ffe91900e6ca136cc26cf7966f8f6970d",
-  "asset": "vkBasalt-mako-v0.3.2.10-24-linux-x86.tar.xz",
-  "url": "https://github.com/eugeniosegala/vkBasalt/releases/download/mako-v0.3.2.10-24/vkBasalt-mako-v0.3.2.10-24-linux-x86.tar.xz",
-  "sha256": "3ac7a8cd41697c4aa055ed020b0c41be9eacae821e43591912e48f0def3a1acb",
+  "asset": "vkBasalt-mako-v0.3.2.10-25-linux-x86.tar.xz",
+  "url": "https://github.com/eugeniosegala/vkBasalt/releases/download/mako-v0.3.2.10-25/vkBasalt-mako-v0.3.2.10-25-linux-x86.tar.xz",
+  "sha256": "97e9b248740df60ff1fbd98cb93341329e192763e24f85dfa8a7c00dc819627b",
   "vulkan_headers_revision": "v1.4.365",
   "vulkan_headers_commit": "c46850864f4661461b0f6cb9922c058ffea4915e",
   "vulkan_api_version": "1.4.365"

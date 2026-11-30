@@ -99,6 +99,40 @@ SCALING_METHOD_VALUES = (
     SCALING_METHOD_LS1,
     SCALING_METHOD_LS1_PERFORMANCE,
 )
+OVERLAY_STYLE_RECTANGLE = "rectangle"
+OVERLAY_STYLE_BAR = "bar"
+OVERLAY_STYLE_FPS_ONLY = "fps-only"
+OVERLAY_STYLE_VALUES = (OVERLAY_STYLE_RECTANGLE, OVERLAY_STYLE_BAR, OVERLAY_STYLE_FPS_ONLY)
+OVERLAY_BAR_POSITION_TOP = "top"
+OVERLAY_BAR_POSITION_BOTTOM = "bottom"
+OVERLAY_BAR_POSITION_VALUES = (OVERLAY_BAR_POSITION_TOP, OVERLAY_BAR_POSITION_BOTTOM)
+OVERLAY_POSITION_TOP_LEFT = "top-left"
+OVERLAY_POSITION_TOP_CENTER = "top-center"
+OVERLAY_POSITION_TOP_RIGHT = "top-right"
+OVERLAY_POSITION_CENTER = "center"
+OVERLAY_POSITION_BOTTOM_LEFT = "bottom-left"
+OVERLAY_POSITION_BOTTOM_CENTER = "bottom-center"
+OVERLAY_POSITION_BOTTOM_RIGHT = "bottom-right"
+OVERLAY_POSITION_VALUES = (
+    OVERLAY_POSITION_TOP_LEFT,
+    OVERLAY_POSITION_TOP_CENTER,
+    OVERLAY_POSITION_TOP_RIGHT,
+    OVERLAY_POSITION_CENTER,
+    OVERLAY_POSITION_BOTTOM_LEFT,
+    OVERLAY_POSITION_BOTTOM_CENTER,
+    OVERLAY_POSITION_BOTTOM_RIGHT,
+)
+OVERLAY_SIZE_SMALL = "small"
+OVERLAY_SIZE_MEDIUM = "medium"
+OVERLAY_SIZE_LARGE = "large"
+OVERLAY_SIZE_VALUES = (
+    OVERLAY_SIZE_SMALL,
+    OVERLAY_SIZE_MEDIUM,
+    OVERLAY_SIZE_LARGE,
+)
+OVERLAY_OPACITY_MIN = 10
+OVERLAY_OPACITY_MAX = 100
+OVERLAY_OPACITY_STEP = 5
 FIXED_MULTIPLIER_MIN = 2
 FIXED_MULTIPLIER_UI_MIN = FIXED_MULTIPLIER_MIN
 FIXED_MULTIPLIER_UI_MAX = 5
@@ -412,6 +446,49 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "location": "toml"
     },
 
+    # Opt-in diagnostics drawn by MAKO Renderer; Off leaves presentation unchanged.
+    "overlay": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": False,
+        "description": "live MAKO Overlay with frame rates, frame times, model, scaling, shader and GPU details",
+        "location": "toml"
+    },
+
+    "overlay_style": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": OVERLAY_STYLE_RECTANGLE,
+        "description": "live MAKO Overlay style (rectangle, bar or fps-only)",
+        "location": "toml"
+    },
+
+    "overlay_bar_position": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": OVERLAY_BAR_POSITION_TOP,
+        "description": "screen edge for the horizontal MAKO Overlay bar (top or bottom)",
+        "location": "toml"
+    },
+
+    "overlay_position": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": OVERLAY_POSITION_TOP_LEFT,
+        "description": "position of the rectangular MAKO Overlay (top-left, top-center, top-right, center, bottom-left, bottom-center or bottom-right)",
+        "location": "toml"
+    },
+
+    "overlay_size": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": OVERLAY_SIZE_MEDIUM,
+        "description": "live MAKO Overlay size: small, medium or large",
+        "location": "toml"
+    },
+
+    "overlay_opacity": {
+        "fieldType": ConfigFieldType.INTEGER,
+        "default": OVERLAY_OPACITY_MAX,
+        "description": "live opacity of the entire MAKO Overlay in percent, 10 to 100",
+        "location": "toml"
+    },
+
     "active_in": {
         "fieldType": ConfigFieldType.STRING,
         "default": "",
@@ -551,11 +628,25 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "location": "script"
     },
 
+    "zink_gamescope_composition": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": True,
+        "description": "with Zink, ask Gamescope to composite the game instead of scanning it out directly; restart required",
+        "location": "script"
+    },
+
     "force_alsa_audio": {
         "fieldType": ConfigFieldType.BOOLEAN,
         "default": False,
         "description": "may improve compatibility with modes such as Zink and reduce audio stuttering or sudden loud sounds; restart required",
         "location": "script"
+    },
+
+    "anti_lag": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": False,
+        "description": "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead and starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart",
+        "location": "profile"
     }
 }
 

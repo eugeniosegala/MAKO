@@ -196,8 +196,11 @@ struct GamescopeScalingSurface::Impl {
         "gamescope_swapchain", 2, 7, contentRequests.data(), 5, contentEvents.data(),
     };
 
+    struct Surface;
     struct Content {
         Impl* owner{};
+        // The surface that owns this swapchain; it outlives its contents.
+        Surface* surfaceState{};
         wl_proxy* proxy{};
         bool retired{};
         bool hdr{};
@@ -222,6 +225,9 @@ struct GamescopeScalingSurface::Impl {
     struct Surface {
         Impl* owner{};
         wl_proxy* surface{};
+        // Gamescope 3.16 sends refresh_cycle only when the surface's cycle
+        // changes, never to a swapchain created later on the same surface.
+        uint64_t legacyRefreshCycleNs{};
         VkInstance instance{VK_NULL_HANDLE};
         PFN_vkGetInstanceProcAddr next{};
         Display* xlibDisplay{};
@@ -658,8 +664,13 @@ struct GamescopeScalingSurface::Impl {
     }
     static void refreshCycle(void* data, wl_proxy*, uint32_t hi, uint32_t lo) {
         auto& content = *static_cast<Content*>(data);
-        if (content.timingVersion == 1 && content.timing)
+        // Gamescope sends this to the swapchains of one surface, including its
+        // frame limiter. Version two owns the cycle through timing_properties.
+        if (content.timingVersion == 1) {
             content.refreshCycleNs = (uint64_t{hi} << 32) | lo;
+            if (content.surfaceState)
+                content.surfaceState->legacyRefreshCycleNs = content.refreshCycleNs;
+        }
     }
     static void presentTiming(void* data, wl_proxy*, uint32_t serialHi, uint32_t serialLo,
             uint32_t queueHi, uint32_t queueLo, uint32_t latchHi, uint32_t latchLo,
@@ -952,6 +963,12 @@ bool GamescopeScalingSurface::createSwapchain(
     content->compositorPresentMode = compositorPresentMode;
     content->refreshHz = refreshHz;
     content->timingVersion = impl->factoryVersion;
+    content->presentTimeline.enableNativeLatchPlacement();
+    content->surfaceState = &state;
+    // A recreated swapchain (resolution, HDR or out-of-date) receives no new
+    // legacy cycle until the limit changes, so it starts from the surface's.
+    if (content->timingVersion == 1)
+        content->refreshCycleNs = state.legacyRefreshCycleNs;
     if (present_diagnostics::enabled()) {
         content->timing = std::make_unique<present_diagnostics::BridgePresentTiming>(
             content->timingVersion >= 2);
@@ -1369,7 +1386,9 @@ VkResult GamescopeScalingSurface::preparePresent(
         const size_t outputBatchSize, const bool generationEnabled,
         const std::optional<uint64_t> sourceFrameSerial,
         std::optional<std::chrono::steady_clock::time_point>* const scheduledDeadline,
-        const std::optional<std::chrono::steady_clock::time_point> sourceDeadline) {
+        const std::optional<std::chrono::steady_clock::time_point> sourceDeadline,
+        std::optional<bool>* const generatedLeadReady,
+        const bool followLimiterCycle) {
     std::unique_lock lock(impl->mutex);
     auto found = impl->surfaces.find(surface);
     if (found == impl->surfaces.end())
@@ -1396,30 +1415,47 @@ VkResult GamescopeScalingSurface::preparePresent(
         double outputRate = OrderedPresentTimeline::validRate(outputFps)
             ? outputFps : content->second->refreshHz;
         double refreshRate = content->second->refreshHz;
+        // Unknown/variable sentinels cannot be converted into a clock.
+        const auto validCycle = [](const uint64_t ns) {
+            return ns >= 1000000 && ns <= 1000000000;
+        };
+        const auto cycle = content->second->refreshCycleNs;
         if (content->second->timingVersion >= 2) {
             // Properties are swapchain-local and include compositor limiting.
-            // Unknown/variable sentinels cannot be converted into a clock.
-            const auto validCycle = [](const uint64_t ns) {
-                return ns >= 1000000 && ns <= 1000000000;
-            };
-            const auto cycle = content->second->refreshCycleNs;
             const auto interval = content->second->refreshIntervalNs;
             if (validCycle(interval))
                 refreshRate = 1e9 / static_cast<double>(interval);
-            if (validCycle(cycle) && (!validCycle(interval) || cycle >= interval))
+            // Adaptive generated output keeps refresh spacing, as on
+            // version one: under a Steam limit equal to MAKO's cap its
+            // recovery re-tries generation the limit cannot use, and paced
+            // by the limiter cycle each try stalled the source 170-200 ms
+            // about every 0.6 s on Gamescope 3.17 (26.9 instead of 30 FPS).
+            if (validCycle(cycle) && (!validCycle(interval) || cycle >= interval) &&
+                    (followLimiterCycle || !generationEnabled))
                 outputRate = std::min(outputRate, 1e9 / static_cast<double>(cycle));
+        } else if (followLimiterCycle && generationEnabled && validCycle(cycle)) {
+            // The legacy cycle also includes Gamescope's frame limiter, such as
+            // 16.7 ms for a 60 FPS limit at 120 Hz. Spacing a Fixed plan's
+            // outputs by the panel refresh put both outputs of a 2x pair in
+            // one limited frame, and Gamescope discarded the first whenever
+            // its queue was empty. Adaptive keeps refresh spacing: its
+            // recovery re-tries generation that a limit equal to its cap
+            // cannot use, and each try then cost whole limited frames, about
+            // 200 ms of source stall every 1.3 s. A shorter cycle cannot
+            // raise the refresh ceiling.
+            outputRate = std::min(outputRate, 1e9 / static_cast<double>(cycle));
         }
         slot = content->second->presentTimeline.schedule(
             now, outputRate, refreshRate, outputBatchSize, generationEnabled, sourceDeadline);
         if (!slot)
             return impl->failure(*found->second, content->second.get(), surface, swapchain,
                 VK_ERROR_SURFACE_LOST_KHR, "invalid-timeline", "present");
-        if (slot->realignment > OrderedPresentTimeline::Clock::duration::zero() &&
+        if (slot->realignmentStarted > OrderedPresentTimeline::Clock::duration::zero() &&
                 present_diagnostics::enabled()) {
             std::cerr << "MAKO Renderer: present diagnostics: operation=gamescope-bridge-realign"
                       << " bridge=" << content->second->diagnosticId
                       << " removed_ms=" << std::chrono::duration<double, std::milli>(
-                            slot->realignment).count()
+                            slot->realignmentStarted).count()
                       << " refresh_hz=" << refreshRate
                       << " timing_protocol=" << content->second->timingVersion << '\n';
         }
@@ -1500,5 +1536,8 @@ VkResult GamescopeScalingSurface::preparePresent(
     if (scheduledDeadline)
         *scheduledDeadline = slot
             ? std::optional{slot->presentAt} : std::nullopt;
+    if (generatedLeadReady)
+        *generatedLeadReady = slot
+            ? std::optional{slot->generatedLeadReady} : std::nullopt;
     return VK_SUCCESS;
 }

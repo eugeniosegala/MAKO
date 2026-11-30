@@ -12,6 +12,8 @@ namespace ls {
         bool disable_hdr_exposure{true};
         bool disable_steam_overlay{true};
         bool enable_zink{false};
+        /// With Zink, ask Gamescope to composite instead of scanning out directly.
+        bool zink_gamescope_composition{true};
         bool force_alsa_audio{false};
     };
 

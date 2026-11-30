@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include <array>
+#include <span>
+#include <string>
 #include <optional>
 #include <string_view>
 
@@ -13,13 +14,13 @@ namespace mako::cli::i18n {
         PortugueseBrazil,
         PortuguesePortugal,
         Spanish,
-    };
-
-    inline constexpr std::array supported_language_codes{
-        std::string_view{"en"},
-        std::string_view{"pt-BR"},
-        std::string_view{"pt-PT"},
-        std::string_view{"es"},
+        ChineseTaiwan,
+        Korean,
+        Japanese,
+        Ukrainian,
+        ChineseSimplified,
+        German,
+        Russian,
     };
 
     struct Strings {
@@ -46,10 +47,17 @@ namespace mako::cli::i18n {
         std::string_view debug_image_read_failed;
     };
 
+    struct Catalog {
+        Language language;
+        std::string_view code;
+        const Strings& messages;
+    };
+
+    [[nodiscard]] std::span<const Catalog> supported_languages() noexcept;
+    [[nodiscard]] std::string language_choices();
     [[nodiscard]] const Strings& strings(Language language) noexcept;
     [[nodiscard]] std::optional<Language> language_from_code(
         std::string_view code
     ) noexcept;
-    [[nodiscard]] std::string_view code(Language language) noexcept;
 
 }

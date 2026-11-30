@@ -60,6 +60,7 @@ printf '%s\\n' "$@" > "$(dirname "$0")/build-args.txt"
                      self.engine / 'scripts/mako-fg-package.py')
         self.release('1.7', 'synthetic active MAKO FG weights')
         self.write(self.engine / "scripts/mako-vrr-lease", "#!/bin/sh\nexit 0\n", executable=True)
+        self.write(self.engine / "scripts/mako-launch", "#!/bin/sh\n# new launcher\nexit 0\n", executable=True)
         self.write(self.engine / "vkbasalt-fixture/bin/mako-shader-tool", "#!/bin/sh\n# new shader tool\nexit 0\n", executable=True)
         self.built_cli = self.engine / "build/steamos-dev/mako-cli" / paths.CLI_FILENAME
         self.installed_cli = self.home / paths.CLI_DIR / paths.CLI_FILENAME
@@ -239,6 +240,8 @@ shutil.copytree(source, sys.argv[sys.argv.index('--stage-native') + 1], dirs_exi
         release = self.engine / "models/mako-fg/V1.7"
         self.write(release / "runtime/x64/bin/mako-fg-host", "synthetic FG host")
         self.write(release / "version.json", '{"version": "1.7"}')
+        self.write(release / "MODEL_CARD.md", "# MAKO FG V1.7")
+        self.write(release / "mako-fg-banner.webp", "test artwork")
         result = self.deploy(64)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         receipt = read_development_receipt(
@@ -246,6 +249,11 @@ shutil.copytree(source, sys.argv[sys.argv.index('--stage-native') + 1], dirs_exi
         for relative in ("mako-fg-host", "version.json", "model/weights.bin"):
             installed = self.library_dir("decky", 64) / "mako-fg" / relative
             self.assertEqual(receipt["files"][str(installed)], selection.sha256(installed))
+
+        docs = self.library_dir("decky", 64).parent / paths.MAKO_FG_DOC_DIR
+        for name in ("MODEL_CARD.md", "mako-fg-banner.webp"):
+            self.assertEqual((docs / name).read_bytes(), (release / name).read_bytes())
+            self.assertEqual(receipt["files"][str(docs / name)], selection.sha256(release / name))
 
     def test_new_package_drops_receipts_for_previously_deployed_files(self):
         self.prepare("decky")
@@ -266,6 +274,36 @@ shutil.copytree(source, sys.argv[sys.argv.index('--stage-native') + 1], dirs_exi
         self.assertEqual((self.home / ".local/bin/mako-ui").read_bytes(), built_ui.read_bytes())
         self.assertIn("verified installed Qt app", result.stdout)
         self.assertIn("--with-ui", (self.engine / "scripts/build-args.txt").read_text())
+        # The app prefers the tools beside it. They link to the active owner's
+        # copies, from which mako-cli finds mako-fg-host.
+        beside = self.home / ".local/bin"
+        for name in (paths.CLI_FILENAME, paths.SHADER_TOOL_FILENAME, paths.VRR_LEASE_FILENAME):
+            self.assertTrue((beside / name).is_symlink(), name)
+            self.assertEqual((beside / name).resolve(), (self.selected_bin / name).resolve(), name)
+        self.assertEqual((beside / paths.CLI_FILENAME).read_bytes(), self.built_cli.read_bytes())
+        self.assertEqual((beside / paths.VRR_LEASE_FILENAME).read_bytes(),
+                         (self.engine / "scripts/mako-vrr-lease").read_bytes())
+        self.assertEqual((beside / "mako-launch").read_bytes(),
+                         (self.engine / "scripts/mako-launch").read_bytes())
+        self.assertEqual(sorted(path.name for path in beside.glob(".*.link")), [])
+
+    def test_qt_deploy_beside_a_standalone_renderer_keeps_its_files(self):
+        self.prepare("standalone")
+        self.write(self.engine / "build/steamos-dev/mako-ui/mako-ui", "#!/bin/sh\nexit 0\n", executable=True)
+        result = self.deploy(64, "--ui")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        cli = self.home / ".local/bin" / paths.CLI_FILENAME
+        self.assertFalse(cli.is_symlink())
+        self.assertEqual(cli.read_bytes(), self.built_cli.read_bytes())
+
+    def test_qt_deploy_without_a_shader_tool_retires_the_copy_beside_the_app(self):
+        self.prepare("decky")
+        self.write(self.engine / "build/steamos-dev/mako-ui/mako-ui", "#!/bin/sh\nexit 0\n", executable=True)
+        (self.engine / "vkbasalt-fixture/bin/mako-shader-tool").unlink()
+        result = self.deploy(64, "--ui")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.home / ".local/bin" / paths.SHADER_TOOL_FILENAME).exists())
+        self.assertFalse((self.selected_bin / paths.SHADER_TOOL_FILENAME).exists())
 
     def test_tool_verification_ignores_a_matching_inactive_cli(self):
         self.prepare("standalone")

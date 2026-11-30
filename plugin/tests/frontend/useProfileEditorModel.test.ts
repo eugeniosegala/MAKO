@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   deleteProfile: vi.fn(),
   getProfiles: vi.fn(),
   renameProfile: vi.fn(),
+  resetProfileConfig: vi.fn(),
   setCurrentProfile: vi.fn(),
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("../../src/api/makoApi", () => ({
   deleteProfile: mocks.deleteProfile,
   getProfiles: mocks.getProfiles,
   renameProfile: mocks.renameProfile,
+  resetProfileConfig: mocks.resetProfileConfig,
   setCurrentProfile: mocks.setCurrentProfile,
 }));
 vi.mock("../../src/utils/toastUtils", () => ({
@@ -171,7 +173,7 @@ describe("profile editor model", () => {
     expect(mocks.captureGameProfile).not.toHaveBeenCalled();
   });
 
-  test.each(["create", "rename", "delete", "capture"])(
+  test.each(["create", "rename", "reset", "delete", "capture"])(
     "%s waits for pending settings before mutating profiles",
     async (operation) => {
       let finishSave!: () => void;
@@ -196,9 +198,11 @@ describe("profile editor model", () => {
           ? mocks.createProfile
           : operation === "rename"
             ? mocks.renameProfile
-            : operation === "delete"
-              ? mocks.deleteProfile
-              : mocks.captureGameProfile;
+            : operation === "reset"
+              ? mocks.resetProfileConfig
+              : operation === "delete"
+                ? mocks.deleteProfile
+                : mocks.captureGameProfile;
       mutation.mockResolvedValue({
         success: true,
         profile_name: "game-123",
@@ -211,9 +215,11 @@ describe("profile editor model", () => {
             ? result.current.createSelectedProfile("copy")
             : operation === "rename"
               ? result.current.renameSelectedProfile("renamed")
-              : operation === "delete"
-                ? result.current.deleteSelectedProfile()
-                : result.current.saveRunningGame();
+              : operation === "reset"
+                ? result.current.resetSelectedProfile()
+                : operation === "delete"
+                  ? result.current.deleteSelectedProfile()
+                  : result.current.saveRunningGame();
       });
       expect(result.current.isLoading).toBe(true);
       expect(mutation).not.toHaveBeenCalled();
@@ -224,6 +230,44 @@ describe("profile editor model", () => {
       expect(mutation).toHaveBeenCalledOnce();
     },
   );
+
+  test("resets the running profile in place and reloads only the editor", async () => {
+    const onProfileChange = vi.fn();
+    const onProfileReset = vi.fn(async () => undefined);
+    mocks.resetProfileConfig.mockResolvedValue({ success: true });
+    const { result } = renderHook(() =>
+      useProfileEditorModel({
+        editingProfile: "game-123",
+        onProfileChange,
+        onProfileReset,
+        mainRunningApp: { appid: 123, display_name: "Test Game" } as never,
+      }),
+    );
+    await waitFor(() => expect(result.current.profileOptions).toHaveLength(2));
+    await act(() => result.current.resetSelectedProfile());
+    expect(mocks.resetProfileConfig).toHaveBeenCalledWith("game-123");
+    expect(onProfileReset).toHaveBeenCalledWith("game-123");
+    expect(onProfileChange).not.toHaveBeenCalled();
+    expect(mocks.setCurrentProfile).not.toHaveBeenCalled();
+    expect(result.current.selectedProfile).toBe("game-123");
+    expect(mocks.showSuccessToast).toHaveBeenCalledWith(
+      "Profile reset to defaults",
+      "Test Game",
+    );
+
+    mocks.resetProfileConfig.mockResolvedValue({
+      success: false,
+      error: "write failed",
+    });
+    onProfileReset.mockClear();
+    await act(() => result.current.resetSelectedProfile());
+    expect(onProfileReset).not.toHaveBeenCalled();
+    expect(mocks.showErrorToast).toHaveBeenCalledWith(
+      "Could not reset profile",
+      "Error: write failed",
+    );
+    expect(result.current.isLoading).toBe(false);
+  });
 
   test("a failed preparation prevents profile creation", async () => {
     const { result } = renderHook(() =>

@@ -7,6 +7,7 @@ import { EMPTY_RUNTIME_SCALING_UI_STATE } from "../../src/utils/runtimeScalingUt
 const state = vi.hoisted(() => ({
   installed: true,
   updateRequired: false,
+  liveLs1Fallback: false,
   save: vi.fn(),
   saveChanges: vi.fn(async () => undefined),
 }));
@@ -109,14 +110,29 @@ vi.mock("../../src/hooks/useMakoHooks", () => ({
     installationGeneration: 0,
   }),
   useDllDetection: () => ({
-    dllDetected: false,
-    dllMissing: true,
+    dllDetected: state.liveLs1Fallback,
+    dllMissing: !state.liveLs1Fallback,
   }),
   useMakoConfig: () => ({
-    config: { ...getDefaults(), frame_generation_model: "lossless-scaling" },
+    configProfile: "mako",
+    config: {
+      ...getDefaults(),
+      ...(state.liveLs1Fallback
+        ? { scaling_enabled: true, scaling_method: "ls1" }
+        : { frame_generation_model: "lossless-scaling" }),
+    },
     isConfigLoading: false,
   }),
-  useRuntimeScalingStatus: () => EMPTY_RUNTIME_SCALING_UI_STATE,
+  useRuntimeScalingStatus: () =>
+    state.liveLs1Fallback
+      ? {
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          scalingActive: true,
+          requestedMethod: "ls1",
+          activeMethod: "mako",
+          fallbackReason: "ls1-runtime-unavailable",
+        }
+      : EMPTY_RUNTIME_SCALING_UI_STATE,
 }));
 vi.mock("../../src/hooks/useModelStatus", () => ({
   useModelStatus: () => ({}),
@@ -161,19 +177,10 @@ vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
 }));
 vi.mock("../../src/components/ContentNotices", () => ({
   ContentNotices: ({
-    modelStatus,
     engineUpdateRequired,
   }: {
-    modelStatus: { dllMissing: boolean };
     engineUpdateRequired: boolean;
-  }) => (
-    <>
-      {modelStatus.dllMissing && (
-        <div role="alert">MAKO Scaler and Shaders are still available</div>
-      )}
-      {engineUpdateRequired && <div>MAKO Renderer update required</div>}
-    </>
-  ),
+  }) => (engineUpdateRequired ? <div>MAKO Renderer update required</div> : null),
 }));
 vi.mock("../../src/components/ProfileManagement", () => ({
   ProfileManagement: () => <div>Profile editor</div>,
@@ -231,15 +238,36 @@ afterEach(() => {
   cleanup();
   state.installed = true;
   state.updateRequired = false;
+  state.liveLs1Fallback = false;
   state.save.mockClear();
   state.saveChanges.mockClear();
 });
 
-test("missing Lossless Scaling keeps the saved model and warns without a manual action", () => {
+test("missing Lossless Scaling warns above the feature tabs without changing the saved model", () => {
   render(<Content />);
+  const warning = screen.getByRole("alert");
+  const tabs = screen.getByRole("tablist", { name: "Image Processing" });
+  expect(
+    screen.getByText("Profile editor").compareDocumentPosition(warning) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(warning.parentElement?.nextElementSibling?.contains(tabs)).toBe(true);
+  fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
+  expect(screen.getByRole("alert")).toBe(warning);
   expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();
   expect(state.saveChanges).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert")).toBeTruthy();
+});
+
+test("a runtime-only scaling fallback leaves the saved LS1 selection available", () => {
+  state.liveLs1Fallback = true;
+  render(<Content />);
+  fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
+  expect(
+    screen.getByRole<HTMLOptionElement>("option", { name: "LS1 Quality" })
+      .selected,
+  ).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(state.saveChanges).not.toHaveBeenCalled();
 });
 
 test.each([false, true])(

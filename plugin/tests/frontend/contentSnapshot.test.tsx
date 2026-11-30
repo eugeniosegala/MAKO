@@ -265,7 +265,7 @@ test("a reopened panel starts from the layout it last showed", async () => {
   mocks.checkGate = check.promise;
   mocks.loadGate = load.promise;
   render(<Content />);
-  expect(screen.getByText("Hello from the MAKO Team!")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Support MAKO" })).toBeTruthy();
   expect(screen.getByText("Editing game-123")).toBeTruthy();
   expect(screen.getByText("Target 45")).toBeTruthy();
   expect(screen.queryByText("Install Renderer")).toBeNull();
@@ -306,7 +306,8 @@ test("removing the Renderer forgets the panel", async () => {
   mocks.checkGate = gate().promise;
   render(<Content />);
   expect(screen.getByText("Install Renderer")).toBeTruthy();
-  expect(screen.queryByText("Hello from the MAKO Team!")).toBeNull();
+  expect(screen.getByRole("button", { name: "Support MAKO" })).toBeTruthy();
+  expect(screen.queryByText("Editing game-123")).toBeNull();
 });
 
 test("installing forgets the old panel and remembers the new one", async () => {

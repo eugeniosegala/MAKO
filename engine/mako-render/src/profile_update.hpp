@@ -204,37 +204,6 @@ namespace mako::layer {
         return activeMultiplier - 1;
     }
 
-    /// Project a requested profile onto the GPU resources already owned by a
-    /// live swapchain. Root retains the unmodified requested profile for the
-    /// requested recreation; the existing context can still apply unrelated
-    /// live-safe fields without changing scaler allocation, optical-flow
-    /// dimensions, or the selected frame-generation model.
-    [[nodiscard]] inline ls::GameConf maskRecreatedProfileResourcesForLiveUpdate(
-            const ls::GameConf& current,
-            const ls::GameConf& requested,
-            const bool generatedFrameCapacityPending = false) {
-        auto live = requested;
-        live.scaling_enabled = current.scaling_enabled;
-        live.swapchain_image_count_compatibility =
-            current.swapchain_image_count_compatibility;
-        live.mailbox_presentation_compatibility =
-            current.mailbox_presentation_compatibility;
-        live.scaling_method = current.scaling_method;
-        live.scaling_factor = current.scaling_factor;
-        live.scaling_supersampling = current.scaling_supersampling;
-        live.scaling_sharpness = current.scaling_sharpness;
-        live.hdr_quality = current.hdr_quality;
-        live.flow_scale = current.flow_scale;
-        live.mako_fg_mode = current.mako_fg_mode;
-        live.performance_mode = current.performance_mode;
-        if (generatedFrameCapacityPending) {
-            live.adaptive = current.adaptive;
-            live.multiplier = current.multiplier;
-            live.adaptive_max_multiplier = current.adaptive_max_multiplier;
-        }
-        return live;
-    }
-
     /// Model settings a private FG context opens with. Swapchain creation and
     /// live replacement share this, so neither can drop a setting and every
     /// setting joins the comparison that coalesces replacement requests.
@@ -257,6 +226,17 @@ namespace mako::layer {
             .reducedHdrPrecision = ls::hdrApproximateGeneration(profile.hdr_quality),
             .motionPeriod = ls::makoFgMotionPeriod(ls::effectiveMakoFgMode(profile)),
         };
+    }
+
+    /// Settings for opening a context at the swapchain's generation extent,
+    /// including MAKO FG's resolution-relative Flow Scale. The profile-only
+    /// form compares requests within one swapchain, whose extent is fixed.
+    [[nodiscard]] inline FrameGenerationContextSettings
+    frameGenerationContextSettings(const ls::GameConf& profile,
+            const uint32_t width, const uint32_t height) {
+        auto settings = frameGenerationContextSettings(profile);
+        settings.flow = 1.0F / ls::appliedFlowScale(profile, width, height);
+        return settings;
     }
 
     struct RecreatedProfileResourceKey {
@@ -626,16 +606,27 @@ namespace mako::layer {
 
     /// A desktop compositor gives MAKO neither refresh feedback nor an output
     /// clock, so ordered FIFO shows a generated batch on consecutive refreshes.
-    /// Fixed and Adaptive spread it across the measured source interval there
-    /// instead. Any Gamescope signal keeps the Gamescope pacing paths, and
-    /// Dynamic Cadence Recovery keeps its unspaced native measurement.
+    /// Ordered Gamescope FIFO does the same for an application that paces
+    /// itself below half the refresh: 30 FPS x2 at 120 Hz arrives as 8.3/25 ms
+    /// pairs. Fixed and Adaptive spread the batch across the measured source
+    /// interval there instead, unless a compositor output clock, a cap
+    /// interval or a Smooth Cadence FIFO handoff already owns its timing.
+    /// Gamescope needs a known refresh and the window's X Present completion
+    /// times to step outputs by whole refreshes; without both it keeps its
+    /// existing pacing. Dynamic Cadence Recovery measures through native
+    /// probes that present real frames only, which spacing never holds.
     [[nodiscard]] inline bool sourceIntervalSpacingApplies(
             const ls::GameConf& profile, const bool orderedFifoTransport,
             const bool gamescopeSession,
             const std::optional<uint32_t> gamescopeRefreshHz,
-            const bool compositorOutputTiming) {
-        return orderedFifoTransport && !gamescopeSession && !gamescopeRefreshHz &&
-            !compositorOutputTiming && !dynamicCadenceRecoveryEnabled(profile) &&
+            const bool compositorOutputTiming,
+            const bool smoothCadenceFifoHandoff = false,
+            const bool displayCompletionTimes = false) {
+        const bool refreshKnown = gamescopeRefreshHz && *gamescopeRefreshHz > 0;
+        return orderedFifoTransport &&
+            ((refreshKnown && displayCompletionTimes) ||
+                (!gamescopeSession && !gamescopeRefreshHz)) &&
+            !compositorOutputTiming && !smoothCadenceFifoHandoff &&
             effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz);
     }
 
@@ -754,6 +745,21 @@ namespace mako::layer {
             !scheduler.discontinuityRecoveryActive;
     }
 
+    /// Fractional's held-source native probe pauses an accepted VRR
+    /// FIFO handoff for its few native frames. That is a planned measurement,
+    /// not a failed FIFO pacing trial, so it must not start a retry cooldown.
+    /// Dynamic Cadence Recovery profiles never hand off, so any native probe
+    /// on this path is the held-source probe.
+    [[nodiscard]] inline bool fractionalNativeProbeHandoffPause(
+            const ls::GameConf& profile,
+            const AdaptiveSchedulerSnapshot& scheduler,
+            const std::optional<size_t> activeGenerationLimit) {
+        return profile.adaptive && !profile.adaptive_auto_base_fps_cap &&
+            !profile.dynamic_cadence_recovery &&
+            scheduler.nativeCadenceProbeActive &&
+            activeGenerationLimit.has_value();
+    }
+
     /// Integer-cadence base-cap refinement is limited to the same ordered,
     /// target-matched Steady path as the FIFO handoff. Fractional Adaptive,
     /// HDR transport, recovery, and unmatched displays retain their existing
@@ -858,6 +864,14 @@ namespace mako::layer {
         bool nearTargetNativePreference{false};
         bool qualifyTargetNativeCadence{false};
         bool dynamicCadenceRecovery{false};
+        // Adaptive may test a lower rung when MAKO's own full FIFO or
+        // automatic integer cap holds the source, and Fractional may probe
+        // native cadence from a held 2x. Fixed keeps its workload.
+        bool fifoHeldSourceRecovery{false};
+        // Fractional's explicit Real Frame Priority or manual Base FPS Cap;
+        // 0 without one and for Steady. A held-source probe needs room
+        // below it for the rise it must confirm.
+        double fractionalSourceCapFps{0.0};
         float dynamicCadenceProbeIntervalSeconds{
             ls::GameConfDefaults::dynamicCadenceProbeIntervalSeconds
         };
@@ -911,6 +925,9 @@ namespace mako::layer {
                     fractionalNativePresentationEligible(profile),
                 .dynamicCadenceRecovery =
                     dynamicCadenceRecoveryEnabled(profile),
+                .fifoHeldSourceRecovery = true,
+                .fractionalSourceCapFps = profile.adaptive_auto_base_fps_cap
+                    ? 0.0 : effectiveBaseFpsCap(profile, gamescopeRefreshHz),
                 .dynamicCadenceProbeIntervalSeconds =
                     profile.dynamic_cadence_probe_interval_seconds,
             };
@@ -953,9 +970,12 @@ namespace mako::layer {
         double baseFpsCap = effectiveBaseFpsCap(profile, refreshHz);
         if (gpuHeadroomCap > 0.0)
             baseFpsCap = baseFpsCap > 0.0 ? std::min(baseFpsCap, gpuHeadroomCap) : gpuHeadroomCap;
+        // A held native exit presents real frames on the generated timeline
+        // so they rebuild its readiness lead before generated output resumes.
         const bool nativeAutomatic = fractionalNativePresentationEligible(profile) &&
             scheduler.phase == AdaptiveSchedulerPhase::NearTargetNative &&
-            scheduler.generationLimit == 0;
+            scheduler.generationLimit == 0 &&
+            !scheduler.nearTargetNativeExitPending;
         const bool generatedTimeline =
             effectiveFrameGenerationEnabled(profile, refreshHz) && !nativeAutomatic;
         double outputFps = static_cast<double>(refreshHz.value_or(0));

@@ -19,6 +19,7 @@ namespace {
     struct Observed {
         uint32_t modules{}, moduleDestructions{}, pipelines{}, pipelineDestructions{};
         uint32_t layouts{}, layoutDestructions{}, descriptors{}, barriers{}, dispatches{};
+        uint32_t pushConstantBytes{};
         uint32_t failPipeline{};
         std::vector<VkPipeline> bound;
     } observed;
@@ -46,7 +47,13 @@ namespace {
             *layout = handle<VkDescriptorSetLayout>(); return VK_SUCCESS;
         };
         df.DestroyDescriptorSetLayout = [](VkDevice, VkDescriptorSetLayout, const VkAllocationCallbacks*) {};
-        df.CreatePipelineLayout = [](VkDevice, const VkPipelineLayoutCreateInfo*, const VkAllocationCallbacks*, VkPipelineLayout* layout) {
+        df.CreatePipelineLayout = [](VkDevice, const VkPipelineLayoutCreateInfo* info, const VkAllocationCallbacks*, VkPipelineLayout* layout) {
+            if (info->pushConstantRangeCount) {
+                const auto& range = info->pPushConstantRanges[0];
+                require(info->pushConstantRangeCount == 1 && range.offset == 0 &&
+                        range.stageFlags == VK_SHADER_STAGE_COMPUTE_BIT, "unexpected compute push constant range");
+                observed.pushConstantBytes = range.size;
+            }
             *layout = handle<VkPipelineLayout>(++observed.layouts); return VK_SUCCESS;
         };
         df.DestroyPipelineLayout = [](VkDevice, VkPipelineLayout, const VkAllocationCallbacks*) {
@@ -104,6 +111,7 @@ int main() {
                 vk::Shader shader(std::move(initial));
                 require(observed.modules == observed.moduleDestructions,
                     "shader modules retained after pipeline construction");
+                require(observed.pushConstantBytes == 0, "shader added unrequested push constants");
                 const vk::DescriptorPool pool(vk, {.sets = 1});
                 const vk::DescriptorSet set(vk, pool, shader, {}, {}, {}, {});
                 const vk::CommandBuffer cmd(vk);
@@ -120,6 +128,12 @@ int main() {
             require(observed.pipelines == observed.pipelineDestructions &&
                     observed.layouts == observed.layoutDestructions,
                 "moved shader did not release every pipeline/layout exactly once");
+        }
+        {
+            observed = {};
+            const uint32_t words[]{0};
+            const vk::Shader shader(vk, words, 0, 2, 0, 0, sizeof(uint32_t));
+            require(observed.pushConstantBytes == sizeof(uint32_t), "overlay opacity does not fit the pipeline layout");
         }
         for (uint32_t failure : {1U, 2U}) {
             observed = {.failPipeline = failure};

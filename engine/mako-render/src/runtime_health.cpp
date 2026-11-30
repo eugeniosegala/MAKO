@@ -248,30 +248,100 @@ RuntimeHealthSample readRuntimeHealth(const RuntimeHealthPaths& paths) {
     sample.cpu0MaxFrequencyKhz = readNumber<uint64_t>(cpu0 / "scaling_max_freq");
 
     if (paths.gpu) {
-        const auto device = paths.sys / "dev/char" /
-            (std::to_string(paths.gpu->major) + ':' + std::to_string(paths.gpu->minor)) / "device";
-        sample.gpuBusyPercent = readGpuBusyPercent(paths);
-        sample.vramUsedBytes = readNumber<uint64_t>(device / "mem_info_vram_used");
-        sample.vramTotalBytes = readNumber<uint64_t>(device / "mem_info_vram_total");
-        sample.gttUsedBytes = readNumber<uint64_t>(device / "mem_info_gtt_used");
-        sample.gttTotalBytes = readNumber<uint64_t>(device / "mem_info_gtt_total");
-        if (const auto sensor = hwmon(device)) {
-            sample.temperatureMc = readNumber<int64_t>(*sensor / "temp1_input");
-            sample.criticalTemperatureMc = readNumber<int64_t>(*sensor / "temp1_crit");
-            sample.gpuFrequencyHz = readNumber<uint64_t>(*sensor / "freq1_input");
-            sample.gpuMemoryFrequencyHz = readNumber<uint64_t>(*sensor / "freq2_input");
-            if (sample.gpuFrequencyHz)
-                sample.gpuClockSource = RuntimeHealthSample::ClockSource::Hwmon;
-            sample.powerUw = readNumber<uint64_t>(*sensor / "power1_average");
-            sample.powerCapUw = readNumber<uint64_t>(*sensor / "power1_cap");
-        }
-        if (!sample.gpuFrequencyHz) {
-            sample.gpuFrequencyHz = activeClock(device / "pp_dpm_sclk");
-            if (sample.gpuFrequencyHz)
-                sample.gpuClockSource = RuntimeHealthSample::ClockSource::Dpm;
-        }
+        const auto gpu = readGpuTelemetry(paths);
+        sample.gpuBusyPercent = gpu.busyPercent;
+        sample.vramUsedBytes = gpu.vramUsedBytes;
+        sample.vramTotalBytes = gpu.vramTotalBytes;
+        sample.gttUsedBytes = gpu.gttUsedBytes;
+        sample.gttTotalBytes = gpu.gttTotalBytes;
+        sample.temperatureMc = gpu.temperatureMc;
+        sample.criticalTemperatureMc = gpu.criticalTemperatureMc;
+        sample.gpuFrequencyHz = gpu.frequencyHz;
+        sample.gpuMemoryFrequencyHz = gpu.memoryFrequencyHz;
+        sample.gpuClockSource = gpu.clockSource;
+        sample.powerUw = gpu.powerUw;
+        sample.powerCapUw = gpu.powerCapUw;
     }
     return sample;
+}
+
+GpuTelemetry readGpuTelemetry(const RuntimeHealthPaths& paths) {
+    GpuTelemetry telemetry;
+    if (!paths.gpu)
+        return telemetry;
+    const auto device = paths.sys / "dev/char" /
+        (std::to_string(paths.gpu->major) + ':' + std::to_string(paths.gpu->minor)) / "device";
+    telemetry.busyPercent = readGpuBusyPercent(paths);
+    telemetry.vramUsedBytes = readNumber<uint64_t>(device / "mem_info_vram_used");
+    telemetry.vramTotalBytes = readNumber<uint64_t>(device / "mem_info_vram_total");
+    telemetry.gttUsedBytes = readNumber<uint64_t>(device / "mem_info_gtt_used");
+    telemetry.gttTotalBytes = readNumber<uint64_t>(device / "mem_info_gtt_total");
+    if (const auto sensor = hwmon(device)) {
+        telemetry.temperatureMc = readNumber<int64_t>(*sensor / "temp1_input");
+        telemetry.criticalTemperatureMc = readNumber<int64_t>(*sensor / "temp1_crit");
+        telemetry.frequencyHz = readNumber<uint64_t>(*sensor / "freq1_input");
+        telemetry.memoryFrequencyHz = readNumber<uint64_t>(*sensor / "freq2_input");
+        if (telemetry.frequencyHz)
+            telemetry.clockSource = RuntimeHealthSample::ClockSource::Hwmon;
+        telemetry.powerUw = readNumber<uint64_t>(*sensor / "power1_average");
+        telemetry.powerCapUw = readNumber<uint64_t>(*sensor / "power1_cap");
+    }
+    if (!telemetry.frequencyHz) {
+        telemetry.frequencyHz = activeClock(device / "pp_dpm_sclk");
+        if (telemetry.frequencyHz)
+            telemetry.clockSource = RuntimeHealthSample::ClockSource::Dpm;
+    }
+    return telemetry;
+}
+
+std::optional<CpuTicks> readCpuTicks(const RuntimeHealthPaths& paths) {
+    const auto stat = readFile(paths.proc / "stat");
+    if (!stat || !stat->starts_with("cpu "))
+        return {};
+    // user nice system idle iowait irq softirq steal; guest time is already
+    // included in user and nice, so later columns are deliberately ignored.
+    const auto parse = [](const std::string_view line) -> std::optional<SystemCpuTicks> {
+        std::istringstream values{std::string(line)};
+        values.imbue(std::locale::classic());
+        SystemCpuTicks ticks;
+        std::string value;
+        int index = 0;
+        for (; index < 8 && values >> value; ++index) {
+            const auto parsed = number<uint64_t>(value);
+            if (!parsed || *parsed > std::numeric_limits<uint64_t>::max() - ticks.total)
+                return {};
+            ticks.total += *parsed;
+            if (index != 3 && index != 4)
+                ticks.busy += *parsed;
+        }
+        return index >= 4 && ticks.total > 0 ? std::optional(ticks) : std::nullopt;
+    };
+    CpuTicks ticks;
+    std::string_view remaining(*stat);
+    bool first = true;
+    while (!remaining.empty()) {
+        const auto newline = remaining.find('\n');
+        const auto line = remaining.substr(0, newline);
+        if (first) {
+            const auto total = parse(line.substr(4));
+            if (!total)
+                return {};
+            ticks.total = *total;
+            first = false;
+        } else if (line.starts_with("cpu") && line.size() > 3 &&
+                line[3] >= '0' && line[3] <= '9') {
+            const auto space = line.find(' ');
+            if (space != line.npos && ticks.cores.size() < 1024)
+                if (const auto core = parse(line.substr(space + 1)))
+                    ticks.cores.push_back(*core);
+        } else if (!line.starts_with("cpu")) {
+            break; // Per-core lines directly follow the aggregate line.
+        }
+        if (newline == remaining.npos)
+            break;
+        remaining.remove_prefix(newline + 1);
+    }
+    return ticks;
 }
 
 std::optional<uint64_t> readGpuBusyPercent(const RuntimeHealthPaths& paths) {

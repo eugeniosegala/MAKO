@@ -166,8 +166,17 @@ def generate_script_generation() -> str:
                     f'{ZINK_RADV_DEBUG_VALUE}" ;;\','
                 )
                 lines.append('                "esac",')
-                lines.append(f'                "export {ZINK_COMPOSITE_FORCE_ENV}=1",')
                 lines.append('            ])')
+                # Composition is on by default. Turning it off unsets any
+                # inherited request so the profile's choice always wins.
+                lines.append('            if config.get("zink_gamescope_composition", True):')
+                lines.append(f'                lines.append("export {ZINK_COMPOSITE_FORCE_ENV}=1")')
+                lines.append('            else:')
+                lines.append(f'                lines.append("unset {ZINK_COMPOSITE_FORCE_ENV}")')
+            elif field_name == "zink_gamescope_composition":
+                # Emitted inside the enable_zink block above; it has no
+                # meaning without Zink.
+                continue
             elif field_name == "force_alsa_audio":
                 # SDL honours the native ALSA driver. Wine/Proton honours the
                 # DLL override while retaining any caller-provided overrides.

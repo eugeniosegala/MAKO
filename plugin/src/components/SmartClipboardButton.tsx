@@ -4,7 +4,14 @@ import { DEFAULT_STEAM_LAUNCH_OPTION, getLaunchOption } from "../api/makoApi";
 import { useClipboardFeedback } from "../hooks/useClipboardFeedback";
 import t from "../i18n/i18n";
 
-export function SmartClipboardButton() {
+interface SmartClipboardButtonProps {
+  /** Space above the button; the first button in a group sits further from the text. */
+  marginTop?: string;
+}
+
+export function SmartClipboardButton({
+  marginTop = "16px",
+}: SmartClipboardButtonProps = {}) {
   const getLaunchOptionText = async (): Promise<string> => {
     try {
       const result = await getLaunchOption();
@@ -18,7 +25,10 @@ export function SmartClipboardButton() {
 
   return (
     <PanelSectionRow>
-      <div className="Mako_BrandButton" style={{ marginTop: "16px" }}>
+      <div
+        className="Mako_BrandButton Mako_BrandButton--compact"
+        style={{ marginTop }}
+      >
         <ButtonItem
           layout="below"
           bottomSeparator="none"

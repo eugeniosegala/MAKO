@@ -3,7 +3,10 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <istream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -41,6 +44,23 @@ namespace mako::cli::quality {
             text.remove_prefix(end + 1);
         } while (true);
         return frames;
+    }
+
+    inline std::vector<int64_t> readSequenceTimes(std::istream& input, size_t frames) {
+        std::vector<int64_t> times;
+        std::string line;
+        while (std::getline(input, line)) {
+            int64_t time{};
+            const auto end = line.data() + line.size();
+            const auto value = std::from_chars(line.data(), end, time);
+            if (value.ec != std::errc{} || value.ptr != end || time < 0 ||
+                    times.size() == frames || (!times.empty() && time <= times.back()))
+                throw std::invalid_argument("expected ordered nanosecond source timestamps");
+            times.push_back(time);
+        }
+        if (!input.eof() || times.size() != frames)
+            throw std::invalid_argument("source timestamp count differs from sequence plan");
+        return times;
     }
 
     inline float sequenceSceneTime(const size_t sourceFrame) {

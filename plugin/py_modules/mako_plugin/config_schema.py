@@ -6,7 +6,6 @@ import logging
 import re
 import tomllib
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Dict, TypedDict, Union, NotRequired, cast
 
 from shared_config import (
@@ -35,10 +34,15 @@ from shared_config import (
     PROFILE_KIND_GAME,
     PROFILE_KIND_MANUAL,
     PROFILE_KIND_PROCESS,
-    PROFILE_KIND_VALUES,
     SCALING_FACTOR_MAX,
     SCALING_FACTOR_MIN,
     SCALING_METHOD_VALUES,
+    OVERLAY_OPACITY_MAX,
+    OVERLAY_OPACITY_MIN,
+    OVERLAY_STYLE_VALUES,
+    OVERLAY_BAR_POSITION_VALUES,
+    OVERLAY_POSITION_VALUES,
+    OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MAX,
     SCALING_SHARPNESS_MIN,
     TARGET_FPS_MAX,
@@ -51,7 +55,7 @@ from shared_config import (
     ConfigFieldType,
     get_defaults,
 )
-from .config_schema_generated import ConfigurationData, ConfigurationPatch, get_script_generation_logic
+from .config_schema_generated import ConfigurationData, ConfigurationPatch
 
 
 @dataclass
@@ -84,7 +88,6 @@ PROFILE_TOML_FIELDS = {
     if definition["location"] in {"toml", "profile"}
 }
 CONFIG_FORMAT_VERSION = 2
-LEGACY_CONFIG_FORMAT_VERSION = 1
 CURRENT_PROFILE_COMMENT_KEY = "decky-current-profile"
 CURRENT_PROFILE_COMMENT = re.compile(
     rf'^\s*#\s*{re.escape(CURRENT_PROFILE_COMMENT_KEY)}\s*=\s*"([^"]+)"\s*$'
@@ -93,6 +96,8 @@ CURRENT_PROFILE_COMMENT = re.compile(
 
 POWER_PROFILE_FIELDS = PROFILE_TOML_FIELDS - {"active_in"}
 POWER_MODES = ("handheld", "docked")
+# Resetting a profile keeps its process matching and the fields all profiles share.
+PROFILE_RESET_PRESERVED_FIELDS = GLOBAL_SECTION_FIELDS | {"active_in"}
 
 
 class PowerProfileSettings(TypedDict):
@@ -157,10 +162,6 @@ class ConfigurationManager:
         return list(CONFIG_SCHEMA)
 
     @staticmethod
-    def get_field_types() -> Dict[str, ConfigFieldType]:
-        return {name: field.field_type for name, field in CONFIG_SCHEMA.items()}
-
-    @staticmethod
     def validate_config(config: Dict[str, Any]) -> ConfigurationData:
         """Return current-schema values and deliberately discard unknown keys.
 
@@ -172,6 +173,13 @@ class ConfigurationManager:
         raw_headroom = config.get("gpu_headroom_percent", 0)
         if isinstance(raw_headroom, bool) or (isinstance(raw_headroom, float) and not raw_headroom.is_integer()):
             raise ValueError("gpu_headroom_percent must be 0, 5, 10, 15 or 20")
+        # The Renderer rejects a fractional opacity, so do not truncate one.
+        raw_opacity = config.get("overlay_opacity", OVERLAY_OPACITY_MAX)
+        if isinstance(raw_opacity, bool) or (isinstance(raw_opacity, float) and not raw_opacity.is_integer()):
+            raise ValueError(
+                "overlay_opacity must be an integer between "
+                f"{OVERLAY_OPACITY_MIN} and {OVERLAY_OPACITY_MAX}"
+            )
         for name, field in CONFIG_SCHEMA.items():
             value = config.get(name, field.default)
             if field.field_type == ConfigFieldType.BOOLEAN:
@@ -285,6 +293,30 @@ class ConfigurationManager:
                 "'ls1-performance'"
             )
         validated["scaling_method"] = scaling_method
+        overlay_style = validated["overlay_style"].strip().lower()
+        if overlay_style not in OVERLAY_STYLE_VALUES:
+            raise ValueError("overlay_style must be 'rectangle', 'bar' or 'fps-only'")
+        validated["overlay_style"] = overlay_style
+        overlay_bar_position = validated["overlay_bar_position"].strip().lower()
+        if overlay_bar_position not in OVERLAY_BAR_POSITION_VALUES:
+            raise ValueError("overlay_bar_position must be 'top' or 'bottom'")
+        validated["overlay_bar_position"] = overlay_bar_position
+        overlay_position = validated["overlay_position"].strip().lower()
+        if overlay_position not in OVERLAY_POSITION_VALUES:
+            raise ValueError(
+                "overlay_position must be 'top-left', 'top-center', 'top-right', "
+                "'center', 'bottom-left', 'bottom-center', or 'bottom-right'"
+            )
+        validated["overlay_position"] = overlay_position
+        overlay_size = validated["overlay_size"].strip().lower()
+        if overlay_size not in OVERLAY_SIZE_VALUES:
+            raise ValueError("overlay_size must be 'small', 'medium', or 'large'")
+        validated["overlay_size"] = overlay_size
+        if not OVERLAY_OPACITY_MIN <= validated["overlay_opacity"] <= OVERLAY_OPACITY_MAX:
+            raise ValueError(
+                "overlay_opacity must be between "
+                f"{OVERLAY_OPACITY_MIN} and {OVERLAY_OPACITY_MAX}"
+            )
         if not (
             SCALING_SHARPNESS_MIN
             <= validated["scaling_sharpness"]
@@ -437,31 +469,6 @@ class ConfigurationManager:
         return "\n".join(lines) + "\n"
 
     @staticmethod
-    def _profile_data_from_previous_schema(data: Dict[str, Any]) -> ProfileData:
-        old_global = data.get("global", {})
-        global_config = {
-            "dll": old_global.get("dll", ""),
-            "allow_fp16": not bool(old_global.get("no_fp16", False)),
-        }
-        profiles: Dict[str, ConfigurationData] = {}
-        for game in data.get("game", []):
-            name = str(game.get("exe", DEFAULT_PROFILE_NAME))
-            migrated_profile = dict(game)
-            migrated_profile["multiplier"] = max(
-                FIXED_MULTIPLIER_MIN,
-                int(migrated_profile.get(
-                    "multiplier", FIXED_MULTIPLIER_MIN
-                )),
-            )
-            profiles[name] = ConfigurationManager._config_from_profile(migrated_profile, global_config)
-        if not profiles:
-            profiles[DEFAULT_PROFILE_NAME] = ConfigurationManager.get_defaults()
-        current = str(old_global.get("current_profile", DEFAULT_PROFILE_NAME))
-        if current not in profiles:
-            current = next(iter(profiles))
-        return ProfileData(current_profile=current, profiles=profiles, global_config=global_config)
-
-    @staticmethod
     def parse_toml_content_multi_profile(content: str) -> ProfileData:
         """Parse supported config data without rewriting the source file.
 
@@ -469,8 +476,6 @@ class ConfigurationManager:
         only when a MAKO editor or migration later writes canonical config.
         """
         data = tomllib.loads(content)
-        if data.get("version") == LEGACY_CONFIG_FORMAT_VERSION:
-            return ConfigurationManager._profile_data_from_previous_schema(data)
         if data.get("version") != CONFIG_FORMAT_VERSION:
             raise ValueError("unsupported MAKO Renderer configuration version")
         global_config = dict(data.get("global", {}))

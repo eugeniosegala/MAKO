@@ -35,6 +35,76 @@ namespace {
             std::exit(1);
         }
     }
+
+    void generatedPresentBatchTests() {
+        constexpr size_t outputs = 3;
+        constexpr uint64_t firstOutput = 11;
+        for (const bool preacquired : {false, true}) {
+            for (size_t rejected = 0; rejected < outputs; ++rejected) {
+                GeneratedPresentBatch batch{outputs, preacquired};
+                while (batch.needsCopy()) {
+                    const auto result = batch.copied == rejected
+                        ? VK_ERROR_OUT_OF_DATE_KHR : VK_SUBOPTIMAL_KHR;
+                    expect(batch.recordPresent(result), "a queued present lost its copy");
+                }
+                const size_t expected = preacquired ? outputs : rejected + 1;
+                expect(batch.copied == expected && batch.accepted == expected - 1 &&
+                    batch.rejectedPass == rejected,
+                    "recreation must return every held image and stop further acquisitions");
+                expect(batch.nextSourceTimeline(firstOutput + batch.copied) == firstOutput + outputs,
+                    "recreation reused a timeline value already scheduled by the backend");
+                for (auto result : {VK_SUCCESS, VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR})
+                    expect(resultAfterPresentRejection(batch.rejection, result) == VK_ERROR_OUT_OF_DATE_KHR,
+                        "the application lost the generated image's recreation request");
+                expect(resultAfterPresentRejection(batch.rejection, VK_ERROR_DEVICE_LOST) == VK_ERROR_DEVICE_LOST,
+                    "recreation masked an original present failure");
+            }
+        }
+        for (size_t acquired = 0; acquired < outputs; ++acquired) {
+            GeneratedPresentBatch batch{outputs, false};
+            for (size_t i = 0; i < acquired; ++i)
+                expect(batch.recordPresent(VK_SUCCESS), "successful generated present was dropped");
+            expect(batch.recordRejection(VK_ERROR_OUT_OF_DATE_KHR), "acquire rejection was dropped");
+            expect(!batch.needsCopy() && batch.copied == acquired && batch.accepted == acquired &&
+                batch.rejectedPass == acquired &&
+                batch.nextSourceTimeline(firstOutput + acquired) == firstOutput + outputs,
+                "a rejected acquire must drain all scheduled work without consuming an image");
+        }
+        GeneratedPresentBatch held{outputs, true};
+        while (held.needsCopy())
+            expect(held.recordPresent(VK_ERROR_OUT_OF_DATE_KHR), "rejection lost a held image");
+        expect(held.rejectedPass == 0 && held.accepted == 0 && held.copied == outputs,
+            "repeated rejections must retain the first rejection and return every held image");
+
+        const std::array queuedRejections{
+            VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT,
+#ifdef VK_EXT_present_timing
+            VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT,
+#endif
+            VK_ERROR_OUT_OF_DATE_KHR, VK_ERROR_SURFACE_LOST_KHR
+        };
+        for (size_t i = 0; i < queuedRejections.size(); ++i) {
+            const auto error = queuedRejections[i];
+            GeneratedPresentBatch partial{outputs, false};
+            expect(presentFenceWillSignal(error) && partial.recordPresent(error) &&
+                !partial.needsCopy() && partial.copied == 1 && partial.accepted == 0 &&
+                resultAfterPresentRejection(partial.rejection, VK_SUCCESS) == error,
+                "queued WSI rejections must drain the batch and preserve the driver's error");
+            for (size_t j = 0; j < queuedRejections.size(); ++j) {
+                expect(resultAfterPresentRejection(error, queuedRejections[j]) ==
+                    queuedRejections[std::max(i, j)], "a later present masked a higher priority rejection");
+            }
+        }
+
+        GeneratedPresentBatch normal{outputs, false};
+        expect(!normal.recordPresent(VK_ERROR_DEVICE_LOST) && normal.copied == 0,
+            "a failed queue operation consumed a copy");
+        while (normal.needsCopy())
+            expect(normal.recordPresent(VK_SUCCESS), "failed to accept a normal generated present");
+        expect(!normal.rejectedPass && normal.accepted == outputs &&
+            resultAfterPresentRejection(normal.rejection, VK_SUBOPTIMAL_KHR) == VK_SUBOPTIMAL_KHR,
+            "successful delivery must preserve the original present result");
+    }
     uint32_t pendingTimings = 0;
     uint32_t timingCalls = 0;
     bool timingQueryFails = false;
@@ -152,6 +222,7 @@ namespace {
 }
 
 int main() {
+    generatedPresentBatchTests();
     {
         auto query = queryPresentationInstanceExtensions(enumerateLoaderExtensions);
         expect(query.result == VK_SUCCESS && query.properties.size() == 1,
@@ -286,6 +357,12 @@ int main() {
     expect(rendererOwnsDisplayTiming(completionPacedDevice, true, true),
         "disabled completion features disabled asynchronous WSI timing");
 #endif
+    // EGL frame callbacks pace a native Wayland Zink source outside Vulkan.
+    expect(rendererOwnsSurfaceTiming(true, false) &&
+            !rendererOwnsSurfaceTiming(true, true) &&
+            !rendererOwnsSurfaceTiming(false, false) &&
+            !rendererOwnsSurfaceTiming(false, true),
+        "WSI timestamps fed a frame-callback-paced source or ignored the device decision");
     for (const uint32_t pending : {0U, 1U, 127U, 128U, 10000U}) {
         pendingTimings = pending;
         timingCalls = 0;

@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -92,6 +94,91 @@ namespace ls {
         if (value == "follow-steam") return GamescopeVrrMode::FollowSteam;
         if (value == "on") return GamescopeVrrMode::On;
         if (value == "off") return GamescopeVrrMode::Off;
+        return std::nullopt;
+    }
+
+    /// Layout of the MAKO Overlay.
+    enum class OverlayStyle : uint8_t { Rectangle, Bar, FpsOnly };
+
+    [[nodiscard]] constexpr const char* overlayStyleName(OverlayStyle value) noexcept {
+        switch (value) {
+            case OverlayStyle::Rectangle: return "rectangle";
+            case OverlayStyle::Bar: return "bar";
+            case OverlayStyle::FpsOnly: return "fps-only";
+        }
+        return "rectangle";
+    }
+
+    [[nodiscard]] constexpr std::optional<OverlayStyle> overlayStyleFromName(std::string_view value) noexcept {
+        if (value == "rectangle") return OverlayStyle::Rectangle;
+        if (value == "bar") return OverlayStyle::Bar;
+        if (value == "fps-only") return OverlayStyle::FpsOnly;
+        return std::nullopt;
+    }
+
+    /// Screen edge for the horizontal MAKO Overlay bar.
+    enum class OverlayBarPosition : uint8_t { Top, Bottom };
+
+    [[nodiscard]] constexpr const char* overlayBarPositionName(OverlayBarPosition value) noexcept {
+        return value == OverlayBarPosition::Bottom ? "bottom" : "top";
+    }
+
+    [[nodiscard]] constexpr std::optional<OverlayBarPosition> overlayBarPositionFromName(std::string_view value) noexcept {
+        if (value == "top") return OverlayBarPosition::Top;
+        if (value == "bottom") return OverlayBarPosition::Bottom;
+        return std::nullopt;
+    }
+
+    /// Where the MAKO Overlay panel sits: a screen corner, the centre of the
+    /// top or bottom edge, or the centre of the screen.
+    enum class OverlayPosition : uint8_t {
+        TopLeft, TopCenter, TopRight, Center, BottomLeft, BottomCenter, BottomRight,
+    };
+
+    [[nodiscard]] constexpr const char* overlayPositionName(
+            OverlayPosition position) noexcept {
+        switch (position) {
+            case OverlayPosition::TopLeft: return "top-left";
+            case OverlayPosition::TopCenter: return "top-center";
+            case OverlayPosition::TopRight: return "top-right";
+            case OverlayPosition::Center: return "center";
+            case OverlayPosition::BottomLeft: return "bottom-left";
+            case OverlayPosition::BottomCenter: return "bottom-center";
+            case OverlayPosition::BottomRight: return "bottom-right";
+        }
+        return "top-left";
+    }
+
+    [[nodiscard]] constexpr std::optional<OverlayPosition>
+    overlayPositionFromName(std::string_view value) noexcept {
+        if (value == "top-left") return OverlayPosition::TopLeft;
+        if (value == "top-center") return OverlayPosition::TopCenter;
+        if (value == "top-right") return OverlayPosition::TopRight;
+        if (value == "center") return OverlayPosition::Center;
+        if (value == "bottom-left") return OverlayPosition::BottomLeft;
+        if (value == "bottom-center") return OverlayPosition::BottomCenter;
+        if (value == "bottom-right") return OverlayPosition::BottomRight;
+        return std::nullopt;
+    }
+
+    /// MAKO Overlay text size. Medium, the default, and Small are about 25%
+    /// and 50% smaller than Large.
+    enum class OverlaySize : uint8_t { Small, Medium, Large };
+
+    [[nodiscard]] constexpr const char* overlaySizeName(OverlaySize size) noexcept {
+        switch (size) {
+            case OverlaySize::Small: return "small";
+            case OverlaySize::Medium: return "medium";
+            case OverlaySize::Large: return "large";
+        }
+        return "large";
+    }
+
+    [[nodiscard]] constexpr std::optional<OverlaySize>
+    overlaySizeFromName(std::string_view value) noexcept {
+        if (value == "small") return OverlaySize::Small;
+        if (value == "medium") return OverlaySize::Medium;
+        if (value == "large") return OverlaySize::Large;
         return std::nullopt;
     }
 
@@ -237,6 +324,7 @@ namespace ls {
         static constexpr bool scalingEnabled = false;
         static constexpr bool swapchainImageCountCompatibility = false;
         static constexpr bool mailboxPresentationCompatibility = false;
+        static constexpr bool antiLag = false;
         static constexpr ScalingMethod scalingMethod = ScalingMethod::Mako;
         static constexpr float scalingFactor = 1.5F;
         static constexpr bool scalingSupersampling = false;
@@ -246,11 +334,11 @@ namespace ls {
         static constexpr uint32_t baseFpsCap = 0;
         static constexpr uint32_t gpuHeadroomPercent = 0;
         static constexpr bool adaptive = false;
-        static constexpr bool adaptiveAutoBaseFpsCap = false;
+        static constexpr bool adaptiveAutoBaseFpsCap = true;
         static constexpr AdaptiveFractionalRealFramePriority
             adaptiveFractionalRealFramePriority =
                 AdaptiveFractionalRealFramePriority::Auto;
-        static constexpr uint32_t targetFps = 120;
+        static constexpr uint32_t targetFps = 90;
         static constexpr bool adaptiveTargetRefreshRate = false;
         static constexpr size_t adaptiveMaxMultiplier = 3;
         static constexpr bool adaptiveStableCadence = true;
@@ -264,6 +352,12 @@ namespace ls {
         static constexpr float flowScale = 0.8F;
         static constexpr bool performanceMode = false;
         static constexpr Pacing pacing = Pacing::None;
+        static constexpr bool overlay = false;
+        static constexpr OverlayStyle overlayStyle = OverlayStyle::Rectangle;
+        static constexpr OverlayBarPosition overlayBarPosition = OverlayBarPosition::Top;
+        static constexpr OverlayPosition overlayPosition = OverlayPosition::TopLeft;
+        static constexpr OverlaySize overlaySize = OverlaySize::Medium;
+        static constexpr uint32_t overlayOpacity = 100;
     };
 
     /// ranges accepted by the Renderer configuration parser
@@ -292,6 +386,8 @@ namespace ls {
             };
         static constexpr float minimumFlowScale = 0.25F;
         static constexpr float maximumFlowScale = 1.0F;
+        static constexpr uint32_t minimumOverlayOpacityPercent = 10;
+        static constexpr uint32_t maximumOverlayOpacityPercent = 100;
     };
 
     enum class PowerSource : uint8_t { Unknown, Handheld, Docked };
@@ -329,6 +425,9 @@ namespace ls {
         bool mailbox_presentation_compatibility{
             GameConfDefaults::mailboxPresentationCompatibility
         };
+        /// ask the launcher to cut the game's own frame queue (Anti-Lag);
+        /// it applies before the game starts, so the Renderer only reports it
+        bool anti_lag{GameConfDefaults::antiLag};
         /// spatial reconstruction implementation
         ScalingMethod scaling_method{GameConfDefaults::scalingMethod};
         /// ratio between the source and output dimensions when scaling
@@ -380,6 +479,18 @@ namespace ls {
         bool performance_mode{GameConfDefaults::performanceMode};
         /// pacing method
         Pacing pacing{GameConfDefaults::pacing};
+        /// draw the live MAKO Overlay performance panel on presented frames
+        bool overlay{GameConfDefaults::overlay};
+        /// Layout of the MAKO Overlay
+        OverlayStyle overlay_style{GameConfDefaults::overlayStyle};
+        /// Screen edge for the horizontal MAKO Overlay bar
+        OverlayBarPosition overlay_bar_position{GameConfDefaults::overlayBarPosition};
+        /// Position of the rectangular MAKO Overlay
+        OverlayPosition overlay_position{GameConfDefaults::overlayPosition};
+        /// MAKO Overlay text size
+        OverlaySize overlay_size{GameConfDefaults::overlaySize};
+        /// Opacity of the complete MAKO Overlay in percent
+        uint32_t overlay_opacity{GameConfDefaults::overlayOpacity};
         /// Optional handheld/docked settings, in that order. Identity stays shared.
         std::vector<GameConf> power_profiles;
     };
@@ -431,6 +542,34 @@ namespace ls {
             : GameConfDefaults::ultraPerformanceFlowScale;
     }
 
+    /// MAKO FG analyses motion on a grid sized as a fraction of the frame, and
+    /// its search reaches a fixed number of grid cells. Above 2560×1440 pixels
+    /// the same Flow Scale builds a larger grid that follows less of the same
+    /// on-screen motion and costs more, so it is scaled to the grid that the
+    /// setting gives at 1440p. Smaller frames keep it unchanged, and the result
+    /// never drops below the supported Flow Scale floor.
+    [[nodiscard]] inline float makoFgResolutionFlowScale(
+            const float flowScale, const uint32_t width,
+            const uint32_t height) noexcept {
+        constexpr double referencePixels = 2560.0 * 1440.0;
+        const double pixels = static_cast<double>(width) * static_cast<double>(height);
+        if (!(pixels > referencePixels)) return flowScale;
+        const auto scaled = static_cast<float>(
+            static_cast<double>(flowScale) * std::sqrt(referencePixels / pixels));
+        return std::min(flowScale, std::max(scaled, GameConfLimits::minimumFlowScale));
+    }
+
+    /// Flow Scale a private FG context opens with for its frame size. MAKO FG
+    /// follows its resolution rule; Lossless Scaling uses the profile value.
+    [[nodiscard]] inline float appliedFlowScale(
+            const GameConf& profile, const uint32_t width,
+            const uint32_t height) noexcept {
+        const float flowScale = effectiveFlowScale(profile);
+        return profile.frame_generation_model == FrameGenerationModel::MakoFg
+            ? makoFgResolutionFlowScale(flowScale, width, height)
+            : flowScale;
+    }
+
     /// MAKO FG mode for backend construction after applying presets. Ultra
     /// Performance raises it to at least Performance; other models use neither.
     [[nodiscard]] constexpr MakoFgMode effectiveMakoFgMode(
@@ -448,13 +587,6 @@ namespace ls {
         if (profile.frame_generation_model == FrameGenerationModel::MakoFg)
             return false;
         return profile.ultra_performance || profile.performance_mode;
-    }
-
-    /// The global precision choice takes precedence over every profile preset.
-    [[nodiscard]] constexpr bool effectiveAllowFp16(
-            const GlobalConf& global, const GameConf& profile) noexcept {
-        static_cast<void>(profile);
-        return global.allow_fp16;
     }
 
     /// Scheduler duration represented by the public fractional-seconds value.

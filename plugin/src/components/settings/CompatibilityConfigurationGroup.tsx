@@ -10,6 +10,7 @@ import {
   GAMESCOPE_WSI_COMPATIBILITY,
   MAILBOX_PRESENTATION_COMPATIBILITY,
   SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY,
+  ZINK_GAMESCOPE_COMPOSITION,
 } from "../../config/configSchema";
 import { dynamicCadenceRecoveryChanges } from "../../config/fractionalAdaptivePreset";
 import t from "../../i18n/i18n";
@@ -292,8 +293,32 @@ export function CompatibilityConfigurationGroup({
               )}
               checked={config.enable_zink}
               onChange={(value) => onConfigChange(ENABLE_ZINK, value)}
+              bottomSeparator={config.enable_zink ? "none" : undefined}
             />
           </PanelSectionRow>
+
+          {config.enable_zink && (
+            <PanelSectionRow>
+              <ToggleField
+                label={
+                  <MakoRestartLabel
+                    label={t(
+                      "CONFIG_ZINK_GAMESCOPE_COMPOSITION",
+                      "Gamescope Composition (Restart)",
+                    )}
+                  />
+                }
+                description={t(
+                  "CONFIG_ZINK_GAMESCOPE_COMPOSITION_DESC",
+                  "On avoids the tearing or black bands some displays show when Gamescope scans Zink games out directly. Off allows direct scanout, which uses less GPU. Test per game.",
+                )}
+                checked={config.zink_gamescope_composition}
+                onChange={(value) =>
+                  onConfigChange(ZINK_GAMESCOPE_COMPOSITION, value)
+                }
+              />
+            </PanelSectionRow>
+          )}
 
           <PanelSectionRow>
             <ToggleField

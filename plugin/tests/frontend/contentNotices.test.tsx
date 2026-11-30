@@ -4,6 +4,18 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@decky/ui", () => ({
   Navigation: { NavigateToExternalWeb: vi.fn() },
+  showModal: vi.fn(),
+  ConfirmModal: ({
+    strTitle,
+    strDescription,
+    strOKButtonText,
+    onOK,
+  }: import("@decky/ui").ConfirmModalProps) => (
+    <div role="dialog" aria-label={String(strTitle)}>
+      {strDescription}
+      <button onClick={onOK}>{strOKButtonText}</button>
+    </div>
+  ),
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -25,8 +37,14 @@ vi.mock("@decky/ui", () => ({
     children,
     onClick,
     disabled,
-  }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button onClick={onClick} disabled={disabled}>
+    bottomSeparator,
+  }: React.ButtonHTMLAttributes<HTMLButtonElement> &
+    Pick<import("@decky/ui").ButtonItemProps, "bottomSeparator">) => (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      data-bottom-separator={bottomSeparator ?? "default"}
+    >
       {children}
     </button>
   ),
@@ -35,20 +53,14 @@ vi.mock("../../src/components/MakoInstallCountdown", () => ({
   MakoInstallCompletion: () => <span>Install complete</span>,
 }));
 vi.mock("../../src/components/MakoUi", () => ({
-  MakoInlineTip: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  makoDialogButtonStyle: () => ({}),
   MakoCompactSpinner: () => <span>Working</span>,
-  makoPanelDivider: "1px solid",
-  makoPanelStyle: {},
 }));
 vi.mock("../../src/i18n/i18n", () => ({
   default: (_key: string, fallback: string) => fallback,
 }));
 
 import { ContentNotices } from "../../src/components/ContentNotices";
-import { Navigation } from "@decky/ui";
+import { Navigation, showModal } from "@decky/ui";
 import type { LocalDevelopmentBuildInfo } from "../../src/config/devBuildInfo";
 
 afterEach(cleanup);
@@ -73,7 +85,6 @@ const developmentBuildInfo: LocalDevelopmentBuildInfo = {
 const baseProps = {
   developmentBuildInfo: null,
   mainRunningApp: undefined,
-  showWelcome: false,
   engineUpdateRequired: false,
   installedEngineVersion: undefined,
   expectedEngineVersion: undefined,
@@ -87,109 +98,6 @@ const baseProps = {
 describe("content status notices", () => {
   beforeEach(() => {
     window.SP_REACT = React;
-    localStorage.clear();
-  });
-
-  test("shows one top warning for confirmed model failures and opens updates without installing", () => {
-    const { rerender } = render(
-      <ContentNotices
-        {...baseProps}
-        showWelcome={true}
-        modelStatus={{
-          ls1: { compatible: false, reason: "ls1-unavailable" },
-          lsfg: { compatible: false, reason: "lsfg-unavailable" },
-        }}
-      />,
-    );
-    const warning = screen.getByRole("alert");
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(
-      warning.contains(
-        screen.getByRole("button", { name: "Check for MAKO Decky updates" }),
-      ),
-    ).toBe(true);
-    expect(warning.textContent).toContain("LS1 unavailable for this model");
-    expect(warning.textContent).toContain(
-      "Frame Generation unavailable for this model/precision",
-    );
-    expect(warning.compareDocumentPosition(screen.getByRole("note")) & 4).toBe(
-      4,
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Check for MAKO Decky updates" }),
-    );
-    expect(Navigation.NavigateToExternalWeb).toHaveBeenCalledWith(
-      "https://github.com/eugeniosegala/MAKO/releases/latest",
-    );
-    expect(baseProps.onInstall).not.toHaveBeenCalled();
-    rerender(
-      <ContentNotices
-        {...baseProps}
-        modelStatus={{
-          ls1: { compatible: true, reason: null },
-          lsfg: { compatible: null, reason: "inspection-unavailable" },
-        }}
-      />,
-    );
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain(
-      "Unverified selections are unchanged.",
-    );
-    expect(
-      screen.queryByRole("button", { name: "Check for MAKO Decky updates" }),
-    ).toBeNull();
-    rerender(
-      <ContentNotices {...baseProps} modelStatus={{ ls1: null, lsfg: null }} />,
-    );
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  test("a missing DLL explains automatic MAKO use without a manual model action", () => {
-    const { rerender } = render(
-      <ContentNotices
-        {...baseProps}
-        modelStatus={{
-          lsfg: { compatible: false, reason: "dll-unavailable" },
-        }}
-      />,
-    );
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Lossless Scaling unavailable.",
-    );
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Unavailable models switch to MAKO automatically.",
-    );
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Shaders remain available.",
-    );
-    expect(screen.queryByText("Check for MAKO Decky updates")).toBeNull();
-    expect(screen.getByRole("alert").querySelector("button")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();
-    expect(Navigation.NavigateToExternalWeb).not.toHaveBeenCalled();
-    rerender(
-      <ContentNotices
-        {...baseProps}
-        modelStatus={{ dllMissing: true, ls1RuntimeFallback: true }}
-      />,
-    );
-    expect(screen.getByRole("alert").textContent).not.toContain(
-      "MAKO Scaler active",
-    );
-    rerender(
-      <ContentNotices
-        {...baseProps}
-        modelStatus={{
-          ls1: { compatible: true, reason: null },
-          ls1RuntimeFallback: true,
-        }}
-      />,
-    );
-    expect(screen.getByRole("alert").textContent).toContain(
-      "MAKO Scaler active",
-    );
-    expect(screen.getByRole("alert").textContent).not.toContain(
-      "LSFG model check failed",
-    );
   });
 
   test("retains development identity and reveals deployment details on demand", () => {
@@ -235,7 +143,11 @@ describe("content status notices", () => {
     expect(screen.getByText("MAKO Renderer update required")).toBeTruthy();
     expect(screen.getByText(/This plugin expects:\s*2\.1\.0/)).toBeTruthy();
     expect(screen.queryByText(/differ from this plugin's copies/)).toBeNull();
-    fireEvent.click(screen.getByText("Update MAKO Renderer"));
+    const updateButton = screen.getByRole("button", {
+      name: "Update MAKO Renderer",
+    });
+    expect(updateButton.getAttribute("data-bottom-separator")).toBe("none");
+    fireEvent.click(updateButton);
     expect(onInstall).toHaveBeenCalledOnce();
 
     rerender(
@@ -287,79 +199,52 @@ describe("content status notices", () => {
     expect(screen.getByText("Update MAKO Renderer")).toBeTruthy();
   });
 
-  test("shows concise restart guidance and remembers when tips are collapsed", () => {
-    const { unmount } = render(
-      <ContentNotices {...baseProps} showWelcome={true} />,
-    );
+  test("opens the support dialog before offering Ko-fi by link or QR code", () => {
+    render(<ContentNotices {...baseProps} />);
+    expect(screen.queryByRole("figure")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Support MAKO" }));
+    expect(Navigation.NavigateToExternalWeb).not.toHaveBeenCalled();
 
-    expect(screen.getByText("🦈")).toBeTruthy();
-    expect(screen.getByText("Hello from the MAKO Team!")).toBeTruthy();
-    expect(screen.queryByText(/Here's a few tips/)).toBeNull();
-    const welcome = screen.getByRole("note");
-    expect(welcome.textContent).toContain("Many settings apply live.");
-    expect(welcome.textContent).toContain(
-      "Options marked Restart require a game restart.",
+    render(<>{vi.mocked(showModal).mock.calls[0][0]}</>);
+    const dialog = screen.getByRole("dialog", { name: "Support MAKO" });
+    expect(dialog.textContent).toContain(
+      "Your support funds development, bug fixes, GPU compute for training and evaluating models, and testing on real hardware.",
     );
-    expect(welcome.textContent).toContain(
-      "Game resolution and scaling changes can affect performance.",
+    const qr = screen.getByRole("figure");
+    expect(qr.textContent).toContain("Scan to open Ko-fi on your device.");
+    expect(qr.querySelector("img")?.src).toMatch(/^data:image\/png;base64,/);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Or open Ko-fi manually" }),
     );
-    expect(welcome.textContent).toContain(
-      "If anything looks or feels wrong after several changes, restart the game for a clean new session.",
+    expect(Navigation.NavigateToExternalWeb).toHaveBeenCalledWith(
+      "https://ko-fi.com/eugeniosegala",
     );
-    const finalTip = screen.getByText(
-      /check the release page for MAKO updates\.$/,
-    );
-    const underlinedPhrases = Array.from(welcome.querySelectorAll("span"))
-      .filter((element) => element.style.textDecorationLine === "underline")
-      .map((element) => element.textContent);
-    expect(underlinedPhrases).toEqual([
-      "looks or feels wrong",
-      "several changes",
-      "restart the game for a clean new session.",
-    ]);
-
-    const collapseButton = screen.getByRole("button", { name: "Hide tips" });
-    expect(collapseButton.getAttribute("aria-expanded")).toBe("true");
-    expect(collapseButton.parentElement?.style.justifyContent).toBe("center");
-    expect(
-      finalTip.compareDocumentPosition(collapseButton) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-    fireEvent.click(collapseButton);
-
-    expect(localStorage.getItem("mako-welcome-tips-collapsed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Show tips" })).toBeTruthy();
-    expect(screen.queryByText(/Here's a few tips/)).toBeNull();
-    expect(screen.queryByText(/Every game is different/)).toBeNull();
-
-    unmount();
-    render(<ContentNotices {...baseProps} showWelcome={true} />);
-    expect(screen.getByRole("button", { name: "Show tips" })).toBeTruthy();
   });
 
-  test("places guidance between development identity and the running game", () => {
+  test("places support between development identity and the running game", () => {
     render(
       <ContentNotices
         {...baseProps}
         developmentBuildInfo={developmentBuildInfo}
         mainRunningApp={{ appid: 123, display_name: "Test Game" } as never}
-        showWelcome={true}
       />,
     );
 
     const development = screen.getByText("🧪 Local development deployment");
-    const welcome = screen.getByRole("note");
+    const support = screen.getByRole("button", { name: "Support MAKO" });
     const running = screen.getByText("Test Game").parentElement;
 
     expect(
-      development.compareDocumentPosition(welcome) &
+      development.compareDocumentPosition(support) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     expect(
-      welcome.compareDocumentPosition(running!) &
+      support.compareDocumentPosition(running!) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    expect(welcome.style.marginTop).toBe("8px");
+    expect(
+      support.closest<HTMLElement>(".Mako_BrandButton")?.style.marginTop,
+    ).toBe("8px");
     expect(running?.style.marginTop).toBe("8px");
   });
 });

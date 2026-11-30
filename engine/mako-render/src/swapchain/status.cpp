@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
+#include "../anti_lag.hpp"
 #include "swapchain/swapchain.hpp"
 
 #include <algorithm>
@@ -12,6 +13,71 @@
 using namespace mako;
 using namespace mako::layer;
 
+Swapchain::LiveStatusFacts Swapchain::liveStatusFacts() const {
+    LiveStatusFacts facts;
+    facts.generationStopped = this->recoveryState.lostBackendStopped;
+    facts.frameGenerationActive = effectiveFrameGenerationEnabled(
+        this->profile, this->gamescopeRefreshHz
+    ) && !this->destinationImages.empty() && !facts.generationStopped;
+    if (this->info.variableSurface &&
+            this->info.gamescopePresentationTarget &&
+            this->info.applicationExtent.width > 0 &&
+            this->info.applicationExtent.height > 0) {
+        facts.nonSupersamplingFactorCeiling = std::clamp(
+            std::min(
+                static_cast<double>(
+                    this->info.gamescopePresentationTarget->width
+                ) / this->info.applicationExtent.width,
+                static_cast<double>(
+                    this->info.gamescopePresentationTarget->height
+                ) / this->info.applicationExtent.height
+            ),
+            static_cast<double>(ls::GameConfLimits::minimumScalingFactor),
+            static_cast<double>(ls::GameConfLimits::maximumScalingFactor)
+        );
+    }
+    facts.effectiveSpatialFactor =
+        this->info.applicationExtent.width > 0 &&
+            this->info.applicationExtent.height > 0
+        ? std::min(
+            static_cast<double>(this->info.extent.width) /
+                this->info.applicationExtent.width,
+            static_cast<double>(this->info.extent.height) /
+                this->info.applicationExtent.height
+        )
+        : 1.0;
+    facts.supersamplingActive = this->spatialScaler &&
+        this->profile.scaling_supersampling &&
+        this->info.gamescopePresentationTarget &&
+        (this->info.extent.width >
+            this->info.gamescopePresentationTarget->width ||
+         this->info.extent.height >
+            this->info.gamescopePresentationTarget->height);
+    const auto& requestedSpatialProfile =
+        this->runtimeStatusState.requestedProfile;
+    const bool scalingRequested = requestedSpatialProfile.scaling_enabled;
+    facts.spatialInactiveReason =
+        spatialScalingRuntimeInactiveReason(
+            this->spatialScaler.has_value(),
+            scalingRequested,
+            requestedSpatialProfile.scaling_factor,
+            this->info.spatialScalingInactiveReason
+        );
+    constexpr double factorComparisonTolerance = 0.005;
+    facts.displayCeilingOwnsConstraint =
+        !requestedSpatialProfile.scaling_supersampling &&
+        facts.nonSupersamplingFactorCeiling &&
+        requestedSpatialProfile.scaling_factor >
+            *facts.nonSupersamplingFactorCeiling + factorComparisonTolerance;
+    facts.memoryConstraintApplies = this->spatialScaler &&
+        scalingRequested &&
+        this->info.spatialScalingMemoryConstrained &&
+        requestedSpatialProfile.scaling_factor >
+            facts.effectiveSpatialFactor + factorComparisonTolerance &&
+        !facts.displayCeilingOwnsConstraint;
+    return facts;
+}
+
 void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
     const auto frameGenerationPhase = this->frameGenerationTransition.phase();
     const auto spatialPhase = this->spatialTransition.phase();
@@ -20,8 +86,12 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
     };
 
     const bool generationStopped = this->recoveryState.lostBackendStopped;
+    const auto& state = this->runtimeStatusState;
+    const bool generationRequested = state.requestedProfile.frame_generation_provisioned &&
+        state.requestedProfile.frame_generation_enabled;
+    const auto& error = generationRequested && !state.error ? state.backendInitializationError : state.error;
     RuntimeApplicationPhase phase = RuntimeApplicationPhase::Active;
-    if (this->runtimeStatusState.error || generationStopped ||
+    if (error || generationStopped ||
             eitherPhase(PrivateResourceTransitionPhase::Failed)) {
         phase = RuntimeApplicationPhase::Failed;
     } else if (this->runtimeStatusState.processRestartPending) {
@@ -36,73 +106,15 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
         phase = RuntimeApplicationPhase::Debouncing;
     }
 
-    std::optional<double> nonSupersamplingFactorCeiling;
-    if (this->info.variableSurface &&
-            this->info.gamescopePresentationTarget &&
-            this->info.applicationExtent.width > 0 &&
-            this->info.applicationExtent.height > 0) {
-        nonSupersamplingFactorCeiling = std::clamp(
-            std::min(
-                static_cast<double>(
-                    this->info.gamescopePresentationTarget->width
-                ) / this->info.applicationExtent.width,
-                static_cast<double>(
-                    this->info.gamescopePresentationTarget->height
-                ) / this->info.applicationExtent.height
-            ),
-            static_cast<double>(ls::GameConfLimits::minimumScalingFactor),
-            static_cast<double>(ls::GameConfLimits::maximumScalingFactor)
-        );
-    }
-    const double effectiveSpatialFactor =
-        this->info.applicationExtent.width > 0 &&
-            this->info.applicationExtent.height > 0
-        ? std::min(
-            static_cast<double>(this->info.extent.width) /
-                this->info.applicationExtent.width,
-            static_cast<double>(this->info.extent.height) /
-                this->info.applicationExtent.height
-        )
-        : 1.0;
-    const bool supersamplingActive = this->spatialScaler &&
-        this->profile.scaling_supersampling &&
-        this->info.gamescopePresentationTarget &&
-        (this->info.extent.width >
-            this->info.gamescopePresentationTarget->width ||
-         this->info.extent.height >
-            this->info.gamescopePresentationTarget->height);
-    const auto& requestedSpatialProfile =
-        this->runtimeStatusState.requestedProfile;
-    const bool scalingRequested = requestedSpatialProfile.scaling_enabled;
-    const char* const spatialInactiveReason =
-        spatialScalingRuntimeInactiveReason(
-            this->spatialScaler.has_value(),
-            scalingRequested,
-            requestedSpatialProfile.scaling_factor,
-            this->info.spatialScalingInactiveReason
-        );
-    constexpr double factorComparisonTolerance = 0.005;
-    const bool displayCeilingOwnsConstraint =
-        !requestedSpatialProfile.scaling_supersampling &&
-        nonSupersamplingFactorCeiling &&
-        requestedSpatialProfile.scaling_factor >
-            *nonSupersamplingFactorCeiling + factorComparisonTolerance;
-    const bool memoryConstraintApplies = this->spatialScaler &&
-        scalingRequested &&
-        this->info.spatialScalingMemoryConstrained &&
-        requestedSpatialProfile.scaling_factor >
-            effectiveSpatialFactor + factorComparisonTolerance &&
-        !displayCeilingOwnsConstraint;
-    this->runtimeStatusPublisher.publish(RuntimeStatusRecord{
+    const auto facts = this->liveStatusFacts();
+    RuntimeStatusRecord record{
         .phase = phase,
         .reason = std::string(reason),
         .stateRevision = this->runtimeStatusState.stateRevision,
         .requestedProfile = this->runtimeStatusState.requestedProfile,
         .appliedProfile = this->profile,
         .appliedGeneratedCapacity = this->destinationImages.size(),
-        .frameGenerationActive = effectiveFrameGenerationEnabled(
-            this->profile, this->gamescopeRefreshHz
-        ) && !this->destinationImages.empty() && !generationStopped,
+        .frameGenerationActive = facts.frameGenerationActive,
         // Only a profile that asked for Frame Generation needs the reason.
         .frameGenerationUnavailableReason =
             this->info.frameGenerationSurfaceUnavailable &&
@@ -121,11 +133,11 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
         .spatialScalingActivationSupported =
             this->info.spatialScalingActivationSupported,
         .spatialScalingInactiveReason =
-            spatialInactiveReason
-                ? std::optional<std::string>{spatialInactiveReason}
+            facts.spatialInactiveReason
+                ? std::optional<std::string>{facts.spatialInactiveReason}
                 : std::nullopt,
         .spatialScalingConstraintReason =
-            memoryConstraintApplies
+            facts.memoryConstraintApplies
             ? std::optional<std::string>{
                 spatialScalingInactiveReasonName(
                     SpatialScalingInactiveReason::
@@ -147,13 +159,13 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
         .spatialActiveMethod = this->spatialScaler
             ? this->spatialScaler->activeMethod()
             : ls::ScalingMethod::Native,
-        .spatialEffectiveFactor = effectiveSpatialFactor,
+        .spatialEffectiveFactor = facts.effectiveSpatialFactor,
         .spatialPipeline = this->spatialScaler
             ? spatialFramePipelinePlacementName(
                 this->spatialFramePipelinePlacement
             )
             : "inactive",
-        .spatialSupersamplingActive = supersamplingActive,
+        .spatialSupersamplingActive = facts.supersamplingActive,
         .spatialFallbackReason = this->spatialScaler &&
                 !this->spatialScaler->fallbackReason().empty()
             ? std::optional<std::string>{
@@ -161,12 +173,130 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
             }
             : std::nullopt,
         .nonSupersamplingFactorCeiling =
-            nonSupersamplingFactorCeiling,
-        .error = generationStopped && !this->runtimeStatusState.error
+            facts.nonSupersamplingFactorCeiling,
+        .error = generationStopped && !error
             ? std::optional<std::string>{
                 "Frame generation stopped after repeated failures; "
                 "restart the game"
             }
-            : this->runtimeStatusState.error,
-    });
+            : error,
+    };
+    if (state.backendInitializationError)
+        record.clearAppliedFrameGenerationBackend();
+    this->runtimeStatusPublisher.publish(record);
+}
+
+namespace {
+    OverlayAdaptiveActivity overlayActivity(const AdaptiveSchedulerSnapshot& snapshot) noexcept {
+        if (snapshot.discontinuityRecoveryActive)
+            return OverlayAdaptiveActivity::Recovering;
+        if (snapshot.nativeCadenceProbeActive)
+            return OverlayAdaptiveActivity::NativeCheck;
+        if (snapshot.rampEvaluationActive)
+            return OverlayAdaptiveActivity::Testing;
+        switch (snapshot.phase) {
+            case AdaptiveSchedulerPhase::Uninitialized: return OverlayAdaptiveActivity::Starting;
+            case AdaptiveSchedulerPhase::HistoryWarmup: return OverlayAdaptiveActivity::WarmingUp;
+            case AdaptiveSchedulerPhase::Stabilizing: return OverlayAdaptiveActivity::Settling;
+            case AdaptiveSchedulerPhase::DiscontinuityRecovery: return OverlayAdaptiveActivity::Recovering;
+            case AdaptiveSchedulerPhase::RescueMeasurement: return OverlayAdaptiveActivity::Measuring;
+            case AdaptiveSchedulerPhase::RearmCooldown: return OverlayAdaptiveActivity::CoolingDown;
+            case AdaptiveSchedulerPhase::RampEvaluation: return OverlayAdaptiveActivity::Testing;
+            case AdaptiveSchedulerPhase::StableCadence: return OverlayAdaptiveActivity::EvenCadence;
+            case AdaptiveSchedulerPhase::Active: return OverlayAdaptiveActivity::Active;
+            case AdaptiveSchedulerPhase::NativeCadenceProbe: return OverlayAdaptiveActivity::NativeCheck;
+            case AdaptiveSchedulerPhase::NearTargetNative: return OverlayAdaptiveActivity::Native;
+        }
+        return OverlayAdaptiveActivity::Active;
+    }
+}
+
+PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
+    // Share Decky Live Status's facts so the two never disagree.
+    const auto facts = this->liveStatusFacts();
+    const bool effectiveGeneration = effectiveFrameGenerationEnabled(
+        this->profile, this->gamescopeRefreshHz);
+    std::optional<std::string_view> unavailable;
+    if (this->info.frameGenerationSurfaceUnavailable)
+        unavailable = "offscreen window";
+    else if (facts.generationStopped)
+        unavailable = "stopped after repeated failures";
+    else if (!this->colorPipeline.generationSupported)
+        unavailable = "unsupported colour format";
+    else if (this->profile.frame_generation_provisioned && !this->instance)
+        unavailable = "backend not loaded";
+    const auto& requested = this->runtimeStatusState.requestedProfile;
+    // The saved model differs from the running one either because it could
+    // not start (fallback) or because the backend changes only at restart.
+    std::optional<ls::FrameGenerationModel> modelPending;
+    if (requested.frame_generation_model != this->profile.frame_generation_model &&
+            requested.frame_generation_model != this->frameGenerationModelFallbackFrom)
+        modelPending = requested.frame_generation_model;
+    const auto generationExtent = this->frameGenerationResourceExtent();
+    const float appliedFlowScale = ls::appliedFlowScale(
+        this->profile, generationExtent.width, generationExtent.height);
+    PerformanceOverlayStatus status{
+        // The overlay worker swaps in MAKO Decky's friendly name.
+        .profileName = this->profile.name,
+        .frameGenerationProvisioned = this->profile.frame_generation_provisioned,
+        .frameGenerationEnabled = this->profile.frame_generation_enabled,
+        .frameGenerationActive = facts.frameGenerationActive && !this->steamMenuSuspended,
+        .frameGenerationPaused = this->profile.frame_generation_enabled &&
+            (!effectiveGeneration || this->steamMenuSuspended),
+        .frameGenerationUnavailable = unavailable,
+        .model = this->profile.frame_generation_model,
+        .makoFgMode = ls::effectiveMakoFgMode(this->profile),
+        .lighterModel = ls::effectivePerformanceMode(this->profile),
+        .ultraPerformance = this->profile.ultra_performance,
+        .flowScale = ls::effectiveFlowScale(this->profile),
+        .appliedFlowScale = appliedFlowScale != ls::effectiveFlowScale(this->profile)
+            ? std::optional{appliedFlowScale} : std::nullopt,
+        .adaptive = this->profile.adaptive,
+        .adaptiveSteady = this->profile.adaptive_auto_base_fps_cap,
+        .smoothCadence = this->profile.adaptive_stable_cadence,
+        .realFramePriority = this->profile.adaptive_fractional_real_frame_priority,
+        .targetFollowsRefresh = this->profile.adaptive_target_refresh_rate,
+        .cadenceRecovery = this->profile.dynamic_cadence_recovery,
+        .antiLag = antiLagOverlayLabel(this->profile.anti_lag),
+        .multiplier = this->profile.multiplier,
+        .targetFps = this->profile.target_fps,
+        .adaptiveMaxMultiplier = this->profile.adaptive_max_multiplier,
+        .liveCapFps = this->overlayLiveCapFps,
+        .liveCapSource = this->overlayLiveCapSource,
+        .gpuHeadroomPercent = effectiveGeneration ? this->profile.gpu_headroom_percent : 0,
+        .gpuHeadroomLimiting = this->gpuHeadroomResult.capFps > 0,
+        .modelFallbackFrom = this->frameGenerationModelFallbackFrom,
+        .modelPending = modelPending,
+        .restartPending = this->runtimeStatusState.processRestartPending,
+        .recreationPending = this->runtimeStatusState.swapchainRecreationPending,
+        .scalingEnabled = this->profile.scaling_enabled,
+        .scalingActive = this->spatialScaler.has_value(),
+        .scalingMethod = this->spatialScaler
+            ? this->spatialScaler->activeMethod() : ls::effectiveScalingMethod(this->profile),
+        .scalingFactor = facts.effectiveSpatialFactor,
+        .sourceExtent = this->info.applicationExtent,
+        .outputExtent = this->info.extent,
+        .scalingInactiveReason = facts.spatialInactiveReason
+            ? std::optional<std::string_view>{facts.spatialInactiveReason} : std::nullopt,
+        .refreshHz = this->gamescopeRefreshHz,
+        .gamescope = this->gamescopeDetected || this->info.gamescopeSession,
+        .variableRefresh = this->gamescopePresentationFeedback.variableRefreshRequested(),
+        .presentMode = this->info.presentMode,
+        .encoding = this->colorPipeline.encoding,
+    };
+    if (this->adaptiveScheduler && this->profile.adaptive) {
+        const auto snapshot = this->adaptiveScheduler->snapshot();
+        status.adaptiveActivity = overlayActivity(snapshot);
+        status.adaptiveCeiling = snapshot.generationLimit + 1;
+    }
+    if (this->spatialScaler && !this->spatialScaler->fallbackReason().empty() &&
+            this->spatialScaler->requestedMethod() != this->spatialScaler->activeMethod()) {
+        status.scalingFallbackFrom = this->spatialScaler->requestedMethod();
+        status.scalingFallbackReason = std::string(this->spatialScaler->fallbackReason());
+    }
+    if (facts.displayCeilingOwnsConstraint || facts.memoryConstraintApplies) {
+        status.scalingRequestedFactor = requested.scaling_factor;
+        status.scalingLimitedByMemory = facts.memoryConstraintApplies;
+    }
+    return status;
 }

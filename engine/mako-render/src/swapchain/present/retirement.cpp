@@ -47,6 +47,7 @@ VkResult Swapchain::queuePresentWithRetirementFence(
                 fractionalNativePresentationEligible(this->profile)
             ? this->adaptiveScheduler->snapshot() : AdaptiveSchedulerSnapshot{},
         this->gpuHeadroomResult.capFps);
+    this->generatedLeadReady.reset();
     VkPresentTimeGOOGLE presentTime{};
     VkPresentTimesInfoGOOGLE presentTimes{
         .sType = VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE,
@@ -90,6 +91,7 @@ VkResult Swapchain::queuePresentWithRetirementFence(
             std::this_thread::sleep_until(slot->submitAt);
             if (this->presentTiming.prepare(slot->presentAt, this->wsiPresentTimeline, timing, timingId)) {
                 this->orderedPresentationDeadline = slot->presentAt;
+                this->generatedLeadReady = slot->generatedLeadReady;
                 presentInfo.pNext = &timings;
             }
         }
@@ -107,6 +109,7 @@ VkResult Swapchain::queuePresentWithRetirementFence(
             outputPolicy.generatedTimeline, this->outputSourceDeadline);
         if (slot) {
             this->orderedPresentationDeadline = slot->presentAt;
+            this->generatedLeadReady = slot->generatedLeadReady;
             // Google timing creates feedback even when diagnostics are off.
             // Drain our namespace in bounded batches so old WSI versions
             // cannot retain a history proportional to session length.
@@ -132,6 +135,22 @@ VkResult Swapchain::queuePresentWithRetirementFence(
         }
     }
     this->lastLowerPresentRetirementProtected = false;
+    // The MAKO Overlay copies its panel after the frame's own work. Its copy
+    // consumes the frame's wait semaphores, so every later step waits on the
+    // overlay semaphore instead, including rejected-present cleanup.
+    VkSemaphore overlayReady = VK_NULL_HANDLE;
+    if (this->performanceOverlay && presentInfo.swapchainCount == 1 &&
+            presentInfo.pImageIndices) {
+        overlayReady = this->performanceOverlay->prepare(vk, queue,
+            presentInfo.pImageIndices[0],
+            std::span<const VkSemaphore>(presentInfo.pWaitSemaphores,
+                presentInfo.waitSemaphoreCount),
+            this->overlayGeneratedPresent);
+        if (overlayReady != VK_NULL_HANDLE) {
+            presentInfo.waitSemaphoreCount = 1;
+            presentInfo.pWaitSemaphores = &overlayReady;
+        }
+    }
     // The protocol mode applies to one surface commit. Preparing only the
     // application's outer present would leave the remaining generated/real
     // outputs unannotated and allow the compositor to replace them.
@@ -143,7 +162,9 @@ VkResult Swapchain::queuePresentWithRetirementFence(
                     this->gamescopeRefreshHz.value_or(0),
                     this->bridgeOutputBatchSize, outputPolicy.generatedTimeline,
                     this->frameState.realFrameIndex,
-                    &this->orderedPresentationDeadline, this->outputSourceDeadline);
+                    &this->orderedPresentationDeadline, this->outputSourceDeadline,
+                    &this->generatedLeadReady,
+                    !this->profile.adaptive && !this->profile.dynamic_cadence_recovery);
             if (prepared != VK_SUCCESS)
                 return completeRejectedPresent(vk.df().QueueSubmit,
                     queue, presentInfo, prepared);
@@ -273,14 +294,19 @@ bool Swapchain::waitForPresentRetirement(
     return true;
 }
 
-VkResult Swapchain::retireAcquiredImagesAndPresent(const vk::Vulkan& vk,
-        const VkQueue queue, const VkSwapchainKHR swapchain,
-        const void* nextChain, const uint32_t originalImageIndex,
-        const std::span<const VkSemaphore> applicationWaitSemaphores,
-        const std::span<const uint32_t> acquiredImageIndices,
-        const VkImage originalImage) {
-    if (acquiredImageIndices.empty())
-        throw ls::error("attempted to retire an empty acquired-image batch");
+VkResult Swapchain::retireAcquiredImagesAndPresent(const PresentInvocation& invocation,
+        const PresentationFramePlan& plan, const std::string_view reason) {
+    if (!preacquiredImagesRequireRetirement(
+            plan.generatedImagesPreacquired, plan.admittedGeneratedFrameCount))
+        return this->presentNativeFrame(invocation);
+    if (invocation.originalPresentDeadline)
+        invocation.waitForOutput(*invocation.originalPresentDeadline);
+
+    const auto& vk = invocation.vk;
+    const uint32_t originalImageIndex = invocation.imageIndex;
+    const VkImage originalImage = this->info.images.at(originalImageIndex);
+    const auto acquiredImageIndices = std::span{plan.preacquiredGeneratedImages}
+        .first(plan.admittedGeneratedFrameCount);
 
     VkSemaphore spatialScalingReady = VK_NULL_HANDLE;
     if (this->spatialScaler) {
@@ -290,25 +316,20 @@ VkResult Swapchain::retireAcquiredImagesAndPresent(const vk::Vulkan& vk,
         this->prepareSpatialScalingPass(vk, scalingPass);
         this->recordSpatialScalingPass(vk, scalingPass, originalImage);
         scalingPass.commandBuffer.submit(
-            vk, applicationWaitSemaphores, VK_NULL_HANDLE, 0,
+            vk, invocation.waitSemaphores, VK_NULL_HANDLE, 0,
             std::array{scalingPass.readySemaphore.handle()},
-            VK_NULL_HANDLE, 0, scalingPass.completionFence.handle(), queue
+            VK_NULL_HANDLE, 0, scalingPass.completionFence.handle(), invocation.queue
         );
         scalingPass.completionInFlight = true;
         spatialScalingReady = scalingPass.readySemaphore.handle();
     }
 
     this->renderFence->reset(vk);
-    const size_t semaphoreBase = (
-        this->frameState.sequenceIndex + acquiredImageIndices.size() + 1
-    ) % this->postCopySemaphores.size();
+    const VkSemaphore originalReady = this->presentReadyByImage.at(originalImageIndex).handle();
 
     for (size_t i = 0; i < acquiredImageIndices.size(); ++i) {
         const bool first = i == 0;
         const bool last = i + 1 == acquiredImageIndices.size();
-        const size_t semaphoreIndex =
-            (semaphoreBase + i) % this->postCopySemaphores.size();
-        auto& pcs = this->postCopySemaphores.at(semaphoreIndex);
         auto& pass = this->passes.at(i);
         const auto acquiredImage = this->info.images.at(
             acquiredImageIndices[i]
@@ -369,71 +390,58 @@ VkResult Swapchain::retireAcquiredImagesAndPresent(const vk::Vulkan& vk,
                 waits.push_back(spatialScalingReady);
             } else {
                 waits.insert(
-                    waits.end(), applicationWaitSemaphores.begin(),
-                    applicationWaitSemaphores.end()
+                    waits.end(), invocation.waitSemaphores.begin(),
+                    invocation.waitSemaphores.end()
                 );
             }
         } else {
-            const size_t previousSemaphoreIndex =
-                (semaphoreBase + i - 1) % this->postCopySemaphores.size();
-            waits.push_back(
-                this->postCopySemaphores.at(previousSemaphoreIndex)
-                    .second.handle()
-            );
+            waits.push_back(this->passes.at(i - 1).copyComplete.handle());
         }
         commandBuffer.submit(
             vk, waits, VK_NULL_HANDLE, 0,
-            std::array{pcs.first.handle(), pcs.second.handle()},
+            std::array{this->presentReadyByImage.at(acquiredImageIndices[i]).handle(),
+                last ? originalReady : pass.copyComplete.handle()},
             VK_NULL_HANDLE, 0,
             last ? this->renderFence->handle() : VK_NULL_HANDLE
         );
     }
     this->frameState.renderFenceInFlight = true;
 
-    for (size_t i = 0; i < acquiredImageIndices.size(); ++i) {
-        const size_t semaphoreIndex =
-            (semaphoreBase + i) % this->postCopySemaphores.size();
-        const VkSemaphore waitSemaphore =
-            this->postCopySemaphores.at(semaphoreIndex).first.handle();
-        const uint32_t acquiredImageIndex = acquiredImageIndices[i];
+    GeneratedPresentBatch batch{acquiredImageIndices.size(), true};
+    for (const uint32_t acquiredImageIndex : acquiredImageIndices) {
+        const VkSemaphore waitSemaphore = this->presentReadyByImage.at(acquiredImageIndex).handle();
         const VkPresentInfoKHR acquiredPresentInfo{
             .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
             .pNext = nullptr,
             .waitSemaphoreCount = 1,
             .pWaitSemaphores = &waitSemaphore,
             .swapchainCount = 1,
-            .pSwapchains = &swapchain,
+            .pSwapchains = &invocation.swapchain,
             .pImageIndices = &acquiredImageIndex,
         };
         const auto acquiredResult = this->queuePresentWithRetirementFence(
-            vk, queue, acquiredPresentInfo
+            vk, invocation.queue, acquiredPresentInfo
         );
-        if (acquiredResult != VK_SUCCESS &&
-                acquiredResult != VK_SUBOPTIMAL_KHR) {
+        if (!batch.recordPresent(acquiredResult)) {
             throw ls::vulkan_error(
                 acquiredResult, "vkQueuePresentKHR() failed"
             );
         }
     }
 
-    const size_t lastSemaphoreIndex = (
-        semaphoreBase + acquiredImageIndices.size() - 1
-    ) % this->postCopySemaphores.size();
-    const VkSemaphore originalWaitSemaphore =
-        this->postCopySemaphores.at(lastSemaphoreIndex).second.handle();
     const VkPresentInfoKHR originalPresentInfo{
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-        .pNext = nextChain,
+        .pNext = invocation.nextChain,
         .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &originalWaitSemaphore,
+        .pWaitSemaphores = &originalReady,
         .swapchainCount = 1,
-        .pSwapchains = &swapchain,
+        .pSwapchains = &invocation.swapchain,
         .pImageIndices = &originalImageIndex,
     };
     const auto result = this->queuePresentWithRetirementFence(
-        vk, queue, originalPresentInfo
+        vk, invocation.queue, originalPresentInfo
     );
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
+    if (!presentFenceWillSignal(result))
         throw ls::vulkan_error(result, "vkQueuePresentKHR() failed");
 
     if (presentDiagnosticsEnabled()) {
@@ -441,8 +449,8 @@ VkResult Swapchain::retireAcquiredImagesAndPresent(const vk::Vulkan& vk,
                      "operation=retire-acquired-images"
                   << " context=" << this->diagnosticsState.contextId
                   << " images=" << acquiredImageIndices.size()
-                  << " reason=backend-schedule-failure\n";
+                  << " reason=" << reason << '\n';
     }
     this->frameState.realFrameIndex++;
-    return result;
+    return resultAfterPresentRejection(batch.rejection, result);
 }

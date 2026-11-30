@@ -37,6 +37,9 @@ class PluginLifecycleTests(unittest.TestCase):
             migrate_profile_metadata_if_needed=lambda: calls.append(
                 "profile-metadata"
             ) or False,
+            migrate_captured_aliases_if_needed=lambda: calls.append(
+                "captured-aliases"
+            ) or False,
             migrate_launch_script_if_needed=lambda: calls.append(
                 "launch-script"
             ) or False,
@@ -68,6 +71,9 @@ class PluginLifecycleTests(unittest.TestCase):
         plugin.remote_play_service = SimpleNamespace(
             refresh_installed_payload=lambda: calls.append("remote-play-payload") or False,
         )
+        plugin.mako_fg_shader_service = SimpleNamespace(
+            start_preparation=AsyncMock(side_effect=lambda: calls.append("mako-fg-shaders")),
+        )
         async def inline(function, *arguments):
             return function(*arguments)
         with patch("py_modules.mako_plugin.plugin.asyncio.to_thread", inline):
@@ -77,12 +83,14 @@ class PluginLifecycleTests(unittest.TestCase):
 
         self.assertEqual(calls, [
             "profile-metadata",
+            "captured-aliases",
             "launch-script",
             "standalone-adoption",
             "gamescope-wsi-manifest",
             "postprocess-manifests",
             "diagnostics-helper",
             "remote-play-payload",
+            "mako-fg-shaders",
         ])
 
     def test_main_stops_before_migrations_on_unsupported_host(self):
@@ -111,10 +119,12 @@ class PluginLifecycleTests(unittest.TestCase):
                 "disabled_apps": ["org.example.Game"],
             },
         )
+        plugin.mako_fg_shader_service = SimpleNamespace(start_preparation=AsyncMock())
 
         asyncio.run(plugin._main())
         plugin._start_flatpak_vrr_monitor.assert_not_called()
         plugin._start_frame_recording_shortcut.assert_not_called()
+        plugin.mako_fg_shader_service.start_preparation.assert_not_awaited()
 
         self.assertEqual(calls, [
             "host-passthrough",

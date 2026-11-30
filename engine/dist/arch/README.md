@@ -4,7 +4,7 @@ Install `mako-renderer-bin` for a system-wide MAKO Renderer on writable x86_64 A
 
 ## Contents
 
-The package includes the CLI, launcher, Qt UI, diagnostics helper, and 64-bit/32-bit Vulkan layers under `/usr`. Use pacman to manage these files; the user-local archive installer is not included. Maintainers can find the [payload layout and checks](../../docs/BUILDING-FROM-SOURCE.md#arch-package-maintenance) in the build guide.
+The package includes the CLI, launcher, Qt UI, diagnostics helper, Remote Play and Gamescope helpers, and 64-bit/32-bit Vulkan layers under `/usr`. Use pacman to manage these files; the user-local archive installer is not included. Maintainers can find the [payload layout and checks](../../docs/BUILDING-FROM-SOURCE.md#arch-package-maintenance) in the build guide.
 
 ## Install the release package
 
@@ -32,7 +32,7 @@ Installing the package does not activate MAKO for every game. Open **MAKO Render
 mako-ui
 ```
 
-Create or select a game profile and configure Frame Generation, Scaling, and/or Shaders. Only the optional Lossless Scaling frame generation model and LS1 scaling require a lawful user-supplied `Lossless.dll`; MAKO FG, the open MAKO Scaler, and bundled shaders do not. LS1 and DirectX-only LSFG models additionally need the optional `vkd3d` dependency, plus `lib32-vkd3d` for 32-bit games. Native SPIR-V LSFG models do not need the translator. For a native Steam or Proton game, add this under **Steam Properties > General > Launch Options**:
+Create or select a game profile and configure Frame Generation, Scaling, and/or Shaders. Only the optional Lossless Scaling frame generation model and LS1 scaling require a lawful user-supplied `Lossless.dll`; MAKO FG, the open MAKO Scaler, and bundled shaders do not. LS1 and DirectX-only LSFG models additionally need the optional `vkd3d` dependency, plus `lib32-vkd3d` for 32-bit games. Native SPIR-V LSFG models do not need the translator. Native Steam Remote Play and the per-game Gamescope VRR and Zink composition overrides run Python helpers, so they need the optional `python` dependency. For a native Steam or Proton game, add this under **Steam Properties > General > Launch Options**:
 
 ```text
 /usr/bin/mako-launch %command%

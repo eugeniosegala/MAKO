@@ -5,7 +5,6 @@
 #include "mako-common/helpers/errors.hpp"
 #include "mako-common/helpers/file_descriptors.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -79,15 +78,12 @@ SwapchainColorPipeline Swapchain::surfaceColorPipeline(
 }
 
 SwapchainColorPipeline Swapchain::initialColorPipeline(
-        const VkFormat format, const VkColorSpaceKHR colorSpace,
+        const SwapchainInfo& info,
         const std::optional<bool> gamescopeHdrActive,
         const bool gamescopeDetected,
-        const bool hdrExposureDisabled,
-        const bool frameGenerationSurfaceUnavailable) {
-    auto pipeline = classifySwapchainColor(
-        format, colorSpace, gamescopeHdrActive.value_or(false)
-    );
-    if (frameGenerationSurfaceUnavailable)
+        const bool hdrExposureDisabled) {
+    auto pipeline = info.classifyColor(gamescopeHdrActive.value_or(false));
+    if (info.frameGenerationSurfaceUnavailable)
         return surfaceColorPipeline(std::move(pipeline), true);
     if (hdrExposureDisabled && pipeline.hdr) {
         pipeline.generationSupported = false;
@@ -144,24 +140,16 @@ void Swapchain::ensureFrameGenerationExecutionResources(
     if (!this->renderFence.has_value())
         this->renderFence.emplace(vk);
 
-    // These objects are WSI-facing and intentionally remain stable while the
-    // full-resolution images and backend context are replaced. Preallocating
-    // four pass slots avoids retiring binary semaphores that may still be
-    // referenced by a previously queued presentation.
+    // Execution and WSI resources outlive private backend replacements.
     while (this->passes.size() < GeneratedFramePlan::capacity) {
         this->passes.emplace_back(RenderPass{
             .commandBuffer = vk::CommandBuffer(vk),
             .acquireSemaphore = vk::Semaphore(vk),
+            .copyComplete = vk::Semaphore(vk),
         });
     }
-    const size_t semaphoreFrames = std::max(
-        this->info.images.size(), GeneratedFramePlan::capacity + 2
-    );
-    while (this->postCopySemaphores.size() < semaphoreFrames) {
-        this->postCopySemaphores.emplace_back(
-            vk::Semaphore(vk), vk::Semaphore(vk)
-        );
-    }
+    while (this->presentReadyByImage.size() < this->info.images.size())
+        this->presentReadyByImage.emplace_back(vk);
 }
 
 Swapchain::FrameGenerationResources
@@ -210,7 +198,8 @@ Swapchain::buildFrameGenerationResources(const vk::Vulkan& vk,
     int syncFd{-1};
     ls::FileDescriptorScope syncScope{{&syncFd, 1}};
     resources.syncSemaphore.emplace(vk, 0, std::nullopt, &syncFd);
-    const auto contextSettings = frameGenerationContextSettings(resourceProfile);
+    const auto contextSettings = frameGenerationContextSettings(
+        resourceProfile, extent.width, extent.height);
     resources.context = ls::owned_ptr<ls::R<backend::Context>>(
         new ls::R<backend::Context>(backendInstance.openContext(
             (sourceScope.release(), std::pair{sourceFds[0], sourceFds[1]}),
@@ -274,6 +263,7 @@ void Swapchain::commitFrameGenerationResources(
     this->smoothCadencePacerHandoff.reset();
     this->cappedFifoBacklogDrain.reset();
     this->lastGeneratedAcquireWait.reset();
+    this->lastRenderFenceWait.reset();
     this->configuredFixedGeneratedFrames = fixedGeneratedFrameCount(
         this->profile.multiplier, this->destinationImages.size()
     );
@@ -398,10 +388,9 @@ bool Swapchain::applyPendingColorPipeline(const vk::Vulkan& vk) {
         }
     }
 
-    auto desiredPipeline = surfaceColorPipeline(classifySwapchainColor(
-        this->info.format, this->info.colorSpace,
-        *this->colorTransitionState.pendingGamescopeHdrActive
-    ), this->info.frameGenerationSurfaceUnavailable);
+    auto desiredPipeline = surfaceColorPipeline(
+        this->info.classifyColor(*this->colorTransitionState.pendingGamescopeHdrActive),
+        this->info.frameGenerationSurfaceUnavailable);
     try {
         this->rebuildPrivateResources(
             vk, std::move(desiredPipeline), this->profile
@@ -564,6 +553,10 @@ bool Swapchain::applyPendingFrameGenerationResources(
     std::cerr << "MAKO Renderer: frame-generation resources changed live: "
               << "generated_capacity=" << this->destinationImages.size()
               << "; flow_scale=" << ls::effectiveFlowScale(this->profile)
+              << "; applied_flow_scale="
+              << ls::appliedFlowScale(this->profile,
+                     this->frameGenerationResourceExtent().width,
+                     this->frameGenerationResourceExtent().height)
               << "; mako_fg_mode="
               << ls::makoFgModeName(ls::effectiveMakoFgMode(this->profile))
               << "; lighter_model="
@@ -867,9 +860,8 @@ bool Swapchain::updateGamescopeHdrState(
             this->spatialScaler.has_value())) {
         return false;
     }
-    const auto desiredPipeline = surfaceColorPipeline(classifySwapchainColor(
-        this->info.format, this->info.colorSpace, active
-    ), this->info.frameGenerationSurfaceUnavailable);
+    const auto desiredPipeline = surfaceColorPipeline(
+        this->info.classifyColor(active), this->info.frameGenerationSurfaceUnavailable);
     if (!this->colorTransitionState.pendingGamescopeHdrActive &&
             desiredPipeline.name == this->colorPipeline.name &&
             desiredPipeline.generationSupported ==

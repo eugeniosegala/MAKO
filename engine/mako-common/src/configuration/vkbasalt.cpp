@@ -58,6 +58,31 @@ const std::map<std::string_view, std::string_view> SHADER_EFFECTS{
     {"levels_plus", "makoLevelsPlus"},
 };
 
+// English display names shared with MAKO Decky's CONFIG_VKBASALT_SHADER_*
+// labels; a Decky contract test keeps the two lists identical.
+const std::map<std::string_view, std::string_view> SHADER_LABELS{
+    {"vibrance", "Vibrance"},
+    {"curves", "Curves"},
+    {"deband", "Deband"},
+    {"technicolor", "Technicolor"},
+    {"sepia", "Sepia"},
+    {"monochrome", "Monochrome"},
+    {"vignette", "Vignette"},
+    {"hdr_look", "HDR Look (SDR)"},
+    {"clarity", "Clarity"},
+    {"levels_plus", "Levels Plus"},
+    {"colourfulness", "Colourfulness"},
+    {"technicolor2", "Technicolor 2"},
+    {"dpx", "DPX / Cineon"},
+    {"bleach_bypass", "Bleach Bypass"},
+    {"noir", "Noir"},
+    {"film_grain", "Film Grain"},
+    {"cartoon", "Cartoon"},
+    {"nostalgia", "Nostalgia"},
+    {"chromatic_aberration", "Chromatic Aberration"},
+    {"crop_stretch", "Crop & Stretch"},
+};
+
 const std::map<std::string_view, std::string_view> SHADER_FILES{
     {"makoVibrance", "Vibrance.fx"},
     {"makoCurves", "Curves.fx"},
@@ -306,9 +331,7 @@ std::vector<ls::VkBasaltCustomShader> ls::customVkBasaltShaders(const std::strin
     return result;
 }
 
-std::string ls::vkBasaltShaderSelection(const std::string_view content, const VkBasaltConf& settings) {
-    if (settings.manage_custom_shaders) return settings.shader;
-    const auto custom = customVkBasaltShaders(content);
+std::vector<std::string> ls::vkBasaltEffects(const std::string_view content) {
     std::string effects;
     std::istringstream input{std::string(content)};
     static const std::regex assignment(R"(^\s*effects\s*=\s*(.*)$)");
@@ -317,9 +340,32 @@ std::string ls::vkBasaltShaderSelection(const std::string_view content, const Vk
         std::smatch match;
         if (std::regex_match(line, match, assignment)) effects = configValue(match[1].str());
     }
+    return splitEffects(effects);
+}
+
+std::string ls::vkBasaltEffectLabel(const std::string_view effect) {
+    const auto lowered = lowercase(std::string(effect));
+    if (contains(SHARPENING, lowered) || contains(ANTIALIASING, lowered)) {
+        auto upper = lowered;
+        std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) {
+            return static_cast<char>(std::toupper(c));
+        });
+        return upper;
+    }
+    for (const auto& [id, managed] : SHADER_EFFECTS)
+        if (lowered == lowercase(std::string(managed))) {
+            const auto label = SHADER_LABELS.find(id);
+            return std::string(label == SHADER_LABELS.end() ? id : label->second);
+        }
+    return std::string(effect);
+}
+
+std::string ls::vkBasaltShaderSelection(const std::string_view content, const VkBasaltConf& settings) {
+    if (settings.manage_custom_shaders) return settings.shader;
+    const auto custom = customVkBasaltShaders(content);
     std::vector<std::string> selected;
     bool hasCustom = false;
-    for (const auto& effect : splitEffects(effects)) {
+    for (const auto& effect : vkBasaltEffects(content)) {
         for (const auto& [id, managed] : SHADER_EFFECTS)
             if (lowercase(effect) == lowercase(std::string(managed)))
                 selected.emplace_back(id);

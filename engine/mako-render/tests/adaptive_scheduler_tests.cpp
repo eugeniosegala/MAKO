@@ -15,11 +15,13 @@
 #include <cstdlib>
 #include <deque>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -329,7 +331,10 @@ namespace {
                 const bool nearTargetNativePreference = true,
                 const bool automaticBaseFpsCap = false,
                 const bool validateIntegerPacing = false,
-                const bool qualifyTargetNativeCadence = false) :
+                const bool qualifyTargetNativeCadence = false,
+                const bool fifoHeldSourceRecovery = false,
+                const double fractionalSourceCapFps = 0.0,
+                const bool antiLagApplied = false) :
             scheduler(
                 AdaptiveSchedulerConfig{
                     .targetFps = targetFps,
@@ -341,9 +346,12 @@ namespace {
                         nearTargetNativePreference,
                     .qualifyTargetNativeCadence = qualifyTargetNativeCadence,
                     .validateIntegerPacing = validateIntegerPacing,
+                    .fifoHeldSourceRecovery = fifoHeldSourceRecovery,
+                    .fractionalSourceCapFps = fractionalSourceCapFps,
                     .dynamicCadenceRecovery = dynamicCadenceRecovery,
                     .dynamicCadenceProbeInterval =
                         dynamicCadenceProbeInterval,
+                    .antiLagApplied = antiLagApplied,
                     .displayRefreshFps = displayRefreshFps,
                     .recoveryPolicy = recoveryPolicy,
                 },
@@ -1554,6 +1562,112 @@ namespace {
                         AdaptiveSchedulerPhase::Stabilizing &&
                     !harness.scheduler.snapshot().nearTargetNativePreference,
                 "native preference took ownership from cadence stabilization");
+        }
+    }
+
+    void testNearTargetNativeExitWaitsForPresentationLead() {
+        // Native output released presentation's generated readiness lead.
+        // Leaving native keeps planning real frames alone while presentation
+        // rebuilds it, so the first generated batch has its full lead without
+        // a held image. Presentation without an owned clock, a lead already in
+        // place and a stalled rebuild must not delay generation further.
+        // Only Fractional Automatic presentation releases the generated lead.
+        const auto automatic = [](const bool stableCadence = false) {
+            return Harness(120, 2, stableCadence,
+                AdaptiveRecoveryPolicy::ConservativeHdr, false,
+                ls::dynamicCadenceProbeIntervalDuration(
+                    ls::GameConfDefaults::dynamicCadenceProbeIntervalSeconds),
+                std::nullopt, true, false, false, true);
+        };
+        const auto enterNative = [](Harness& harness) {
+            harness.start();
+            harness.runAtFps(119.0, 8s);
+            require(harness.scheduler.snapshot().nearTargetNativePreference &&
+                    harness.scheduler.snapshot().validatedGenerationLimit == 0,
+                "precondition failed: 119 FPS did not prefer native");
+        };
+        const auto exitFrames = [](Harness& harness, const size_t maximumFrames) {
+            for (size_t frame = 0; frame < maximumFrames; ++frame) {
+                const auto plan = harness.frameAtFps(80.0);
+                if (harness.scheduler.snapshot().nearTargetNativeExitPending) {
+                    require(plan.empty() &&
+                            harness.scheduler.snapshot().nearTargetNativePreference,
+                        "a held native exit planned generated output");
+                    return frame;
+                }
+                if (!harness.scheduler.snapshot().nearTargetNativePreference)
+                    return frame;
+            }
+            return maximumFrames;
+        };
+
+        auto rebuilt = automatic();
+        enterNative(rebuilt);
+        rebuilt.scheduler.observeGeneratedLeadReady(false);
+        exitFrames(rebuilt, 400);
+        require(rebuilt.scheduler.snapshot().nearTargetNativeExitPending &&
+                rebuilt.diagnostics.count("adaptive-near-target-native-exit-held") == 1 &&
+                rebuilt.diagnostics.count("adaptive-near-target-native-disabled") == 0,
+            "native exit did not wait for presentation's lead");
+        for (size_t frame = 0; frame < 16; ++frame) {
+            const auto plan = rebuilt.frameAtFps(80.0);
+            require(plan.empty() && rebuilt.scheduler.snapshot().nearTargetNativeExitPending,
+                "native exit stopped waiting before presentation rebuilt its lead");
+        }
+        rebuilt.scheduler.observeGeneratedLeadReady(true);
+        rebuilt.frameAtFps(80.0);
+        require(!rebuilt.scheduler.snapshot().nearTargetNativePreference &&
+                !rebuilt.scheduler.snapshot().nearTargetNativeExitPending &&
+                rebuilt.diagnostics.count("adaptive-near-target-native-disabled") == 1,
+            "native exit did not complete once presentation's lead was ready");
+        rebuilt.runAtFps(80.0, 2500ms);
+        require(rebuilt.scheduler.snapshot().validatedGenerationLimit == 1,
+            "generation did not resume after the presentation lead was rebuilt");
+
+        auto stalled = automatic();
+        enterNative(stalled);
+        stalled.scheduler.observeGeneratedLeadReady(false);
+        exitFrames(stalled, 400);
+        require(stalled.scheduler.snapshot().nearTargetNativeExitPending,
+            "precondition failed: stalled rebuild did not hold the native exit");
+        stalled.runAtFps(80.0, 550ms);
+        require(!stalled.scheduler.snapshot().nearTargetNativePreference &&
+                stalled.diagnostics.count("adaptive-near-target-native-disabled") == 1,
+            "a stalled presentation rebuild kept native output past its bound");
+
+        for (const std::optional<bool> ready : {std::optional<bool>{}, std::optional<bool>{true}}) {
+            auto immediate = automatic();
+            enterNative(immediate);
+            immediate.scheduler.observeGeneratedLeadReady(ready);
+            exitFrames(immediate, 400);
+            require(!immediate.scheduler.snapshot().nearTargetNativePreference &&
+                    immediate.diagnostics.count("adaptive-near-target-native-exit-held") == 0 &&
+                    immediate.diagnostics.count("adaptive-near-target-native-disabled") == 1,
+                "native exit waited without a lead to rebuild");
+        }
+
+        // A recovered game cancels the held exit and stays native.
+        auto recovered = automatic();
+        enterNative(recovered);
+        recovered.scheduler.observeGeneratedLeadReady(false);
+        exitFrames(recovered, 400);
+        require(recovered.scheduler.snapshot().nearTargetNativeExitPending,
+            "precondition failed: recovery case did not hold the native exit");
+        recovered.runAtFps(119.0, 300ms);
+        require(recovered.scheduler.snapshot().nearTargetNativePreference &&
+                !recovered.scheduler.snapshot().nearTargetNativeExitPending,
+            "a recovered native cadence kept rebuilding the generated lead");
+
+        // Steady and explicit priorities keep the generated timeline while the
+        // scheduler prefers native; their exits must never wait.
+        for (const bool stableCadence : {false, true}) {
+            Harness kept(120, 2, stableCadence);
+            enterNative(kept);
+            kept.scheduler.observeGeneratedLeadReady(false);
+            exitFrames(kept, 400);
+            require(!kept.scheduler.snapshot().nearTargetNativePreference &&
+                    kept.diagnostics.count("adaptive-near-target-native-exit-held") == 0,
+                "a profile without native presentation waited to leave native preference");
         }
     }
 
@@ -2918,6 +3032,104 @@ namespace {
             "rejected 3x workload did not retain the proven 2x level");
     }
 
+    void testFirstRungReachingTargetAcceptsNearTie() {
+        // Death Stranding at a 120 FPS target ran 97 FPS natively. Its 2x
+        // trial delivered 120 FPS at 74 real FPS: 22.7 more outputs for 23.2
+        // fewer real frames. A first rung that delivers the target is kept
+        // within 2% of target; costlier trades and trials that miss the
+        // target still return to native.
+        const auto trial = [](const double trialFps,
+                const bool fractionalAutomatic = true,
+                const bool stableCadence = false,
+                const bool steady = false, const double nativeFps = 97.0) {
+            Harness harness(120, 3, stableCadence, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, ls::dynamicCadenceProbeIntervalDuration(
+                    ls::GameConfDefaults::dynamicCadenceProbeIntervalSeconds),
+                std::nullopt, true, steady, false, fractionalAutomatic);
+            harness.start();
+            while (!harness.scheduler.snapshot().rampEvaluationActive)
+                harness.frameAtFps(nativeFps);
+            require(harness.scheduler.snapshot().generationLimit == 1,
+                "precondition failed: the first generated rung did not start");
+            while (harness.scheduler.snapshot().rampEvaluationActive)
+                harness.frameAtFps(trialFps);
+            const auto* result = harness.diagnostics.last("ramp-result");
+            require(result && result->testedLimit == 1,
+                "the first generated rung was not evaluated");
+            return std::pair{result->accepted,
+                harness.scheduler.snapshot().validatedGenerationLimit};
+        };
+        const auto [nearTie, nearTieLimit] = trial(74.0);
+        require(nearTie && nearTieLimit == 1,
+            "a first rung that delivered the target lost on a near tie");
+        // 97 -> 70 costs 27 real FPS for 23 outputs: beyond the tolerance.
+        const auto [costly, costlyLimit] = trial(70.0);
+        require(!costly && costlyLimit == 0,
+            "a first rung costing more than the tolerance was accepted");
+        // 97 -> 55 delivers 110 FPS, short of the target.
+        const auto [short_, shortLimit] = trial(55.0);
+        require(!short_ && shortLimit == 0,
+            "a first rung that missed the target was accepted");
+        // Only Fractional Automatic presents native output instead; Steady
+        // and explicit priorities keep the exact real-frame comparison.
+        for (const bool stableCadence : {false, true}) {
+            const auto [kept, keptLimit] = trial(74.0, false, stableCadence);
+            require(!kept && keptLimit == 0,
+                "the near tie changed a profile without native presentation");
+            // Steady at 91 native FPS: 2x at its 60 FPS cap gains 29 outputs
+            // for 31 real frames, inside the tolerance but still rejected.
+            const auto [steady, steadyLimit] = trial(60.0, false, stableCadence,
+                true, 91.0);
+            require(!steady && steadyLimit == 0,
+                "the near tie changed Steady's first rung");
+        }
+    }
+
+    void testFirstRungCountsRealFramesPlannedAlone() {
+        // The presentation owner reports a real frame planned alone through
+        // reportNativeFramePresented(), not as an empty generated delivery.
+        // A Fractional 2x trial from 97 to 74 real FPS presents about two in
+        // five real frames that way. Ryse: Son of Rome's 24 Nov trials never
+        // completed their target sample, so the near tie could not apply
+        // and the game stayed native through 15- and 30-second cooldowns.
+        const auto trial = [](const double trialFps, const bool production) {
+            Harness harness(120, 3, false, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, ls::dynamicCadenceProbeIntervalDuration(
+                    ls::GameConfDefaults::dynamicCadenceProbeIntervalSeconds),
+                std::nullopt, true, false, false, true);
+            harness.start();
+            while (!harness.scheduler.snapshot().rampEvaluationActive)
+                harness.frameAtFps(97.0);
+            size_t planned = 0;
+            size_t alone = 0;
+            while (harness.scheduler.snapshot().rampEvaluationActive) {
+                const auto plan = harness.frameAtFps(trialFps, false,
+                    !production);
+                planned++;
+                if (!production)
+                    continue;
+                if (plan.empty()) {
+                    alone++;
+                    harness.scheduler.reportNativeFramePresented();
+                } else {
+                    harness.scheduler.reportGeneratedFrameDelivery({
+                        plan.size(), plan.size(),
+                    });
+                }
+            }
+            require(!production || alone * 5 >= planned,
+                "precondition failed: the trial planned no real frame alone");
+            const auto* result = harness.diagnostics.last("ramp-result");
+            require(result && result->testedLimit == 1,
+                "the first generated rung was not evaluated");
+            return result->accepted;
+        };
+        require(trial(74.0, true) && trial(74.0, false),
+            "real frames planned alone kept a Fractional trial incomplete");
+        require(!trial(70.0, true),
+            "counting real frames planned alone accepted a costlier trial");
+    }
+
     void testHigherPromotionPrefersMeasuredTarget() {
         for (const uint32_t target : {60U, 120U, 144U, 240U}) {
             for (const size_t multiplier : {3U, 4U, 5U}) {
@@ -3858,6 +4070,1728 @@ namespace {
                 }
             }
         }
+    }
+
+    struct HeldSourceRun {
+        double lateBaseFps{0.0};
+        double lateOutputFps{0.0};
+        double lateWaitShare{0.0};
+        size_t generatedFrames{0};
+        size_t heldProbes{0};
+        size_t acceptedProbes{0};
+        size_t rejectedProbes{0};
+        size_t otherProbes{0};
+        // Native cadence probes started by Fractional held-source evidence,
+        // and the outcomes of all native probes.
+        size_t nativeProbes{0};
+        size_t nativeRecovered{0};
+        size_t nativeRejected{0};
+        // Of those, probes started only on a window's mean batch timing and
+        // their rejections at its stricter confirmation.
+        size_t nativeAverageProbes{0};
+        size_t nativeAverageRejected{0};
+        // Native checks started by the settled first-rung cost check, those
+        // that fell back to native output and those that kept the rung.
+        size_t settledChecks{0};
+        size_t settledFallbacks{0};
+        size_t settledRetained{0};
+        // Late source time in intervals of at least 45 ms (a 20 FPS rung).
+        double lateSlowSeconds{0.0};
+        // Late frames presented under the Smooth Cadence FIFO handoff.
+        double lateHandoffShare{0.0};
+        // Late refreshes that found no queued output (repeated frames).
+        size_t lateRepeats{0};
+        // Standard deviation of how far the game's content time advances
+        // between consecutive refreshes, repeated refreshes counting as no
+        // advance: 0 for perfectly even motion.
+        double lateMotionStdDevMs{0.0};
+        // Fractional held-lift steps and their outcomes.
+        size_t lifts{0};
+        size_t liftsRejected{0};
+        size_t liftsSettled{0};
+        size_t intervalPlacements{0};
+    };
+
+    // Direct ordered FIFO, by default without refresh feedback as on
+    // Gamescope with HDR exposure disabled: each private acquire waits for a
+    // free image, and the display retires one output per refresh. The source
+    // renders at its own rate, then the configured Adaptive cap paces it.
+    // A known refresh adds Steady Smooth Cadence's automatic target/N cap.
+    // Optionally, Gamescope reports active VRR to the production Smooth
+    // Cadence FIFO handoff, and MAKO's owned output timeline reports the
+    // last queued presentation deadline. With presentBlocks, each ordered
+    // present returns only when its output reaches the display, as through
+    // Gamescope, and the application pipelines its next frame like DXVK:
+    // it presents at its own rate unless MAKO's batch is still presenting.
+    // A nonzero sourcePipelineDepth instead models a game thread that runs
+    // that many frames ahead of its presenting thread (DXVK's maximum frame
+    // latency): each frame starts once the present that many frames earlier
+    // returned, and reaches MAKO when ready and MAKO's previous call is done.
+    // With releaseOnDisplay, it starts once that earlier real frame has been
+    // displayed instead, as VKD3D-Proton's frame-latency wait does.
+    HeldSourceRun runDirectFifoHeldSource(ls::GameConf profile,
+            const std::function<double(double)>& sourceFps,
+            const double endSeconds, const double lateFromSeconds,
+            const bool reportPrivateWait = true,
+            const std::optional<bool> fifoHeldSourceRecovery = std::nullopt,
+            const std::optional<uint32_t> knownRefreshHz = std::nullopt,
+            const bool vrrHandoff = false,
+            const bool reportQueuedDeadline = false,
+            const bool presentBlocks = false,
+            const std::function<double(double)>& renderFenceShare = {},
+            const size_t sourcePipelineDepth = 0,
+            const double headroomCapFps = 0.0,
+            const AdaptiveRecoveryPolicy recoveryPolicy =
+                AdaptiveRecoveryPolicy::OrderedSdr,
+            const std::optional<uint32_t> displayRefreshHz = std::nullopt,
+            const bool reportLayerShare = false,
+            const bool releaseOnDisplay = false,
+            const double generatedGpuSeconds = 0.0) {
+        using Clock = AdaptiveScheduler::Clock;
+        const auto at = [](const double seconds) {
+            return TimePoint{} + std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(seconds));
+        };
+        const auto seconds = [](const TimePoint time) {
+            return std::chrono::duration<double>(time.time_since_epoch()).count();
+        };
+        // The display runs at its own refresh, which MAKO may not know (as
+        // on the desktop); by default it is the known refresh or 60 Hz.
+        const double refresh = 1.0 / static_cast<double>(
+            displayRefreshHz.value_or(knownRefreshHz.value_or(60)));
+        constexpr size_t images = 6;
+        profile.frame_generation_provisioned = true;
+        profile.frame_generation_enabled = true;
+        profile.adaptive = true;
+        const auto policy = generationSchedulerPolicy(profile, knownRefreshHz);
+        require(policy.has_value(), "Adaptive scheduler policy is absent");
+        Harness harness(policy->targetFps, policy->maximumMultiplier,
+            policy->stableCadence, recoveryPolicy,
+            policy->dynamicCadenceRecovery, 2s, knownRefreshHz,
+            policy->nearTargetNativePreference,
+            profile.adaptive_auto_base_fps_cap,
+            policy->stableCadence && adaptiveTargetMatchesRefresh(
+                policy->targetFps, knownRefreshHz),
+            policy->qualifyTargetNativeCadence,
+            fifoHeldSourceRecovery.value_or(policy->fifoHeldSourceRecovery),
+            policy->fractionalSourceCapFps);
+        harness.start();
+        RealFramePacer pacer;
+        SmoothCadenceBaseCap integerCap;
+        SmoothCadencePacerHandoff handoff;
+        GamescopePresentationFeedback vrrFeedback;
+        vrrFeedback.vrrEnabled = true;
+        vrrFeedback.vrrCapable = true;
+        vrrFeedback.vrrActive = true;
+        size_t lateHandoffFrames = 0;
+        std::deque<double> fifo;
+        std::optional<double> lastDisplay;
+        size_t lateRepeats = 0;
+        // With a generated-frame GPU cost, a pipelined game shares one GPU
+        // with MAKO: each generated frame delays the game's next frame and
+        // cannot be displayed before it is rendered.
+        double gpuFree = 0.0;
+        double generatedReady = 0.0;
+        const auto retire = [&](const double now) {
+            while (!fifo.empty() && fifo.front() <= now + 1e-9)
+                fifo.pop_front();
+        };
+        const auto enqueue = [&](const double now) {
+            retire(now);
+            const double nextRefresh =
+                (std::floor(now / refresh + 1e-8) + 1) * refresh;
+            double display = fifo.empty() ? nextRefresh
+                : std::max(nextRefresh, fifo.back() + refresh);
+            if (generatedReady > display)
+                display = std::ceil(generatedReady / refresh - 1e-8) * refresh;
+            if (lastDisplay && now >= lateFromSeconds &&
+                    display > *lastDisplay + refresh * 1.5)
+                lateRepeats += static_cast<size_t>(std::lround(
+                    (display - *lastDisplay) / refresh)) - 1;
+            lastDisplay = display;
+            fifo.push_back(display);
+        };
+        double now = seconds(harness.now);
+        std::deque<double> presentReturns;
+        double gameThreadFree = now;
+        // The presenting thread's share of each interval inside MAKO, from
+        // one present call's entry to the next, as the layer measures it.
+        std::optional<double> previousEntry;
+        double previousReturn = now;
+        // Each late output's display time and the content time it shows.
+        std::vector<std::pair<double, double>> motion;
+        double previousContent = now;
+        std::optional<Clock::duration> lastWait;
+        double previousCadence = now;
+        HeldSourceRun result;
+        size_t lateFrames = 0;
+        size_t lateOutputs = 0;
+        double lateWait = 0.0;
+        double lastSourceCall = now;
+        while (now < endSeconds) {
+            double frameContent = now;
+            if (sourcePipelineDepth > 0) {
+                double start = gameThreadFree;
+                if (presentReturns.size() >= sourcePipelineDepth)
+                    start = std::max(start, presentReturns[
+                        presentReturns.size() - sourcePipelineDepth]);
+                if (generatedGpuSeconds > 0.0) {
+                    gameThreadFree = std::max(start, gpuFree) +
+                        1.0 / sourceFps(start);
+                    gpuFree = gameThreadFree;
+                } else {
+                    gameThreadFree = start + 1.0 / sourceFps(start);
+                }
+                frameContent = start;
+                now = std::max(now, gameThreadFree);
+            } else if (presentBlocks) {
+                now = std::max(now,
+                    lastSourceCall + 1.0 / sourceFps(lastSourceCall));
+            } else {
+                now += 1.0 / sourceFps(now);
+            }
+            const auto snapshot = harness.scheduler.snapshot();
+            // The presentation owner's order: qualify the automatic integer
+            // cap, then sleep in whichever cap applies.
+            const auto capDecision = integerCap.update(at(now),
+                smoothCadenceBaseCapEligible(profile, true, false,
+                    knownRefreshHz),
+                profile.target_fps, {
+                    .validatedGenerationLimit =
+                        snapshot.validatedGenerationLimit,
+                    .stableCadenceLimit = snapshot.stableCadenceLimit,
+                    .smoothedBaseFps = snapshot.smoothedBaseFps,
+                    .rampEvaluationActive = snapshot.rampEvaluationActive,
+                    .efficiencyProbeGenerationLimit =
+                        snapshot.efficiencyProbeGenerationLimit,
+                    .rearmRequired = snapshot.rearmRequired,
+                    .discontinuityRecoveryActive =
+                        snapshot.discontinuityRecoveryActive,
+                });
+            if (capDecision.changed)
+                pacer.reset();
+            std::optional<size_t> handoffLimit;
+            if (vrrHandoff) {
+                const auto eligible = smoothCadencePacerHandoffGenerationLimit(
+                    profile, true, false, knownRefreshHz, snapshot,
+                    vrrFeedback, handoff.activeGenerationLimit());
+                const bool nativeProbePause = !eligible &&
+                    fractionalNativeProbeHandoffPause(profile, snapshot,
+                        handoff.activeGenerationLimit());
+                const auto decision = handoff.update(at(now), eligible,
+                    nativeProbePause, knownRefreshHz);
+                if (decision.changed)
+                    pacer.reset();
+                handoffLimit = decision.generationLimit;
+            }
+            const double arrival = now;
+            if (sourcePipelineDepth == 0)
+                frameContent = arrival;
+            // GPU Headroom lowers any cap, as in the presentation owner.
+            double capFps = handoffLimit
+                ? 0.0
+                : capDecision.framesPerSecond.value_or(effectiveBaseFpsCap(
+                    profile, snapshot, knownRefreshHz));
+            if (headroomCapFps > 0.0)
+                capFps = capFps > 0.0 ? std::min(capFps, headroomCapFps)
+                    : headroomCapFps;
+            now = std::max(now, seconds(pacer.schedule(at(now), capFps,
+                headroomCapFps > 0.0)));
+            const auto capWait = capDecision.framesPerSecond
+                ? std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(now - arrival))
+                : Clock::duration::zero();
+            const double cadence = now;
+            lastSourceCall = cadence;
+            std::optional<double> layerShare;
+            if (reportLayerShare && previousEntry && arrival > *previousEntry)
+                layerShare = (previousReturn - *previousEntry) /
+                    (arrival - *previousEntry);
+            previousEntry = arrival;
+            AdaptiveFramePlan plan;
+            const bool warmup = harness.scheduler.historyWarmupActive();
+            if (warmup)
+                harness.scheduler.consumeHistoryWarmupFrame(at(cadence));
+            else
+                plan = harness.scheduler.planFrame(at(cadence), false,
+                    handoffLimit, integerCap.activeGenerationLimit(),
+                    reportQueuedDeadline && !fifo.empty()
+                        ? std::optional{at(fifo.back())} : std::nullopt,
+                    headroomCapFps, layerShare, lastWait,
+                    reportPrivateWait ? capWait : Clock::duration::zero(),
+                    renderFenceShare
+                        ? std::optional{std::chrono::duration_cast<
+                            Clock::duration>(std::chrono::duration<double>(
+                                renderFenceShare(cadence) *
+                                    (cadence - previousCadence)))}
+                        : std::nullopt);
+            double privateWait = 0.0;
+            double generatedCursor = std::max(gpuFree, cadence);
+            for (size_t i = 0; i < plan.size(); ++i) {
+                if (generatedGpuSeconds > 0.0) {
+                    generatedCursor += generatedGpuSeconds;
+                    generatedReady = generatedCursor;
+                }
+                retire(now);
+                // The application holds the original image while MAKO
+                // acquires each generated output from the pool.
+                if (fifo.size() + 1 >= images) {
+                    const double begin = now;
+                    now = std::max(now, fifo.front());
+                    retire(now);
+                    privateWait += now - begin;
+                }
+                enqueue(now);
+                if (cadence >= lateFromSeconds)
+                    motion.emplace_back(fifo.back(), previousContent +
+                        static_cast<double>(plan[i]) *
+                            (frameContent - previousContent));
+                if (presentBlocks)
+                    now = std::max(now, fifo.back());
+                now += 0.0001;
+            }
+            if (generatedGpuSeconds > 0.0)
+                gpuFree = std::max(gpuFree, generatedCursor);
+            enqueue(now);
+            generatedReady = 0.0;
+            const double realDisplay = fifo.back();
+            if (cadence >= lateFromSeconds)
+                motion.emplace_back(realDisplay, frameContent);
+            previousContent = frameContent;
+            if (presentBlocks)
+                now = std::max(now, fifo.back());
+            now += 0.0001;
+            // As the presentation owner: a frame planned alone reports only
+            // its one-output batch, never a generated delivery.
+            if (!warmup && plan.empty())
+                harness.scheduler.reportNativeFramePresented();
+            else if (!warmup)
+                harness.scheduler.reportGeneratedFrameDelivery(
+                    {plan.size(), plan.size()});
+            previousReturn = now;
+            if (sourcePipelineDepth > 0) {
+                presentReturns.push_back(releaseOnDisplay ? realDisplay : now);
+                if (presentReturns.size() > sourcePipelineDepth)
+                    presentReturns.pop_front();
+            }
+            if (cadence >= lateFromSeconds) {
+                if (cadence - previousCadence >= 0.045)
+                    result.lateSlowSeconds += cadence - previousCadence;
+                ++lateFrames;
+                lateHandoffFrames += handoffLimit.has_value();
+                lateOutputs += plan.size() + 1;
+                lateWait += privateWait;
+                result.generatedFrames = std::max(
+                    result.generatedFrames, plan.size());
+            }
+            previousCadence = cadence;
+            lastWait = reportPrivateWait
+                ? std::optional{std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(privateWait))}
+                : std::nullopt;
+        }
+        for (const auto& event : harness.diagnostics.events) {
+            if (event.operation == "adaptive-efficiency-probe") {
+                if (event.reason == "fifo-held-source" ||
+                        event.reason == "cap-held-source")
+                    ++result.heldProbes;
+                else
+                    ++result.otherProbes;
+            } else if (event.operation == "adaptive-efficiency-probe-accepted") {
+                ++result.acceptedProbes;
+            } else if (event.operation == "adaptive-efficiency-probe-rejected") {
+                ++result.rejectedProbes;
+            } else if (event.operation == "fractional-held-lift") {
+                ++result.lifts;
+            } else if (event.operation == "fractional-held-lift-rejected") {
+                ++result.liftsRejected;
+            } else if (event.operation == "fractional-held-lift-settled") {
+                ++result.liftsSettled;
+            } else if (event.operation == "fractional-interval-placement-on") {
+                ++result.intervalPlacements;
+
+            }
+        }
+        for (const auto& probe : harness.diagnostics.nativeProbes) {
+            if (probe.reason == "settled-unpaid-real-frame-cost") {
+                result.settledChecks +=
+                    probe.operation == "dynamic-cadence-probe-start";
+                result.settledFallbacks +=
+                    probe.operation == "dynamic-cadence-recovered";
+                result.settledRetained +=
+                    probe.operation == "dynamic-cadence-probe-rejected";
+            } else if (probe.operation == "dynamic-cadence-probe-start" &&
+                    (probe.reason == "fifo-held-source" ||
+                     probe.reason == "fifo-held-average")) {
+                ++result.nativeProbes;
+                result.nativeAverageProbes +=
+                    probe.reason == "fifo-held-average";
+            } else if (probe.operation == "dynamic-cadence-recovered") {
+                ++result.nativeRecovered;
+            } else if (probe.operation == "dynamic-cadence-probe-rejected") {
+                ++result.nativeRejected;
+                result.nativeAverageRejected +=
+                    probe.reason == "fifo-held-average";
+            }
+        }
+        const double lateSeconds = endSeconds - lateFromSeconds;
+        result.lateBaseFps = static_cast<double>(lateFrames) / lateSeconds;
+        result.lateOutputFps = static_cast<double>(lateOutputs) / lateSeconds;
+        result.lateWaitShare = lateWait / lateSeconds;
+        result.lateRepeats = lateRepeats;
+        std::vector<double> steps;
+        for (size_t i = 1; i < motion.size(); ++i) {
+            const double refreshes = std::max(1.0, std::round(
+                (motion[i].first - motion[i - 1].first) / refresh));
+            for (double repeat = 1.0; repeat < refreshes; repeat += 1.0)
+                steps.push_back(0.0);
+            steps.push_back((motion[i].second - motion[i - 1].second) * 1000.0);
+        }
+        if (!steps.empty()) {
+            double mean = 0.0;
+            for (const double step : steps)
+                mean += step;
+            mean /= static_cast<double>(steps.size());
+            double variance = 0.0;
+            for (const double step : steps)
+                variance += (step - mean) * (step - mean);
+            result.lateMotionStdDevMs = std::sqrt(
+                variance / static_cast<double>(steps.size()));
+        }
+        result.lateHandoffShare = lateFrames > 0
+            ? static_cast<double>(lateHandoffFrames) /
+                static_cast<double>(lateFrames)
+            : 0.0;
+        return result;
+    }
+
+    // Ordinary frame-time variation (+/-20%) lets a scene that uses a
+    // validated 3x rung fill FIFO's spare images; a cap hides it at 2x.
+    // A heavy scene validates 3x first, as in the issue #117 trace.
+    std::function<double(double)> jitteredHeldSourceScenario(
+            const double recoveredFps, const double dipFps = 25.0) {
+        return [seed = uint32_t{117}, recoveredFps, dipFps](
+                const double now) mutable {
+            seed = seed * 1664525u + 1013904223u;
+            const double jitter = 0.8 + 0.4 *
+                static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
+            const double fps = now >= 6.0 && now < 12.0 ? 18.0
+                : now >= 24.0 && now < 32.0 ? dipFps : recoveredFps;
+            return fps / jitter;
+        };
+    }
+
+    // MAKO Gym's jitter phase alternates +/-20% intervals around its rate.
+    // The steady smoothed rate lets Steady's automatic target/N cap qualify.
+    std::function<double(double)> alternatingHeldSourceScenario(
+            const double recoveredFps) {
+        return [longInterval = false, recoveredFps](const double now) mutable {
+            longInterval = !longInterval;
+            const double fps = now >= 10.0 && now < 20.0 ? 18.0
+                : now >= 50.0 && now < 60.0 ? 25.0 : recoveredFps;
+            return fps / (longInterval ? 1.2 : 0.8);
+        };
+    }
+
+    // After the Gym-style heavy scene, a game whose own absolute-cadence
+    // limiter catches up when late, as many in-game FPS caps do.
+    std::function<double(double)> selfLimitedHeldSourceScenario(
+            const double limitFps) {
+        return [limitFps, deadline = 0.0, longInterval = false](
+                const double now) mutable {
+            longInterval = !longInterval;
+            if (now < 30.0) {
+                deadline = now;
+                const double fps = now >= 10.0 && now < 20.0 ? 18.0 : 40.0;
+                return fps / (longInterval ? 1.2 : 0.8);
+            }
+            deadline += 1.0 / limitFps;
+            if (now - deadline > 0.25)
+                deadline = now;
+            return 1.0 / std::max(0.005, deadline - now);
+        };
+    }
+
+    ls::GameConf heldSourceProfile(const bool steady, const bool smooth = false) {
+        ls::GameConf profile;
+        profile.adaptive_auto_base_fps_cap = steady;
+        profile.adaptive_fractional_real_frame_priority =
+            ls::AdaptiveFractionalRealFramePriority::Auto;
+        profile.target_fps = 60;
+        profile.adaptive_max_multiplier = 3;
+        profile.adaptive_stable_cadence = smooth;
+        return profile;
+    }
+
+    std::string describeHeldSourceRun(const HeldSourceRun& run) {
+        return "base=" + std::to_string(run.lateBaseFps) +
+            " output=" + std::to_string(run.lateOutputFps) +
+            " wait_share=" + std::to_string(run.lateWaitShare) +
+            " held_probes=" + std::to_string(run.heldProbes) +
+            " accepted=" + std::to_string(run.acceptedProbes) +
+            " rejected=" + std::to_string(run.rejectedProbes) +
+            " native_probes=" + std::to_string(run.nativeProbes) +
+            " native_recovered=" + std::to_string(run.nativeRecovered) +
+            " native_rejected=" + std::to_string(run.nativeRejected) +
+            " average_probes=" + std::to_string(run.nativeAverageProbes) +
+            " average_rejected=" + std::to_string(run.nativeAverageRejected) +
+            " settled_checks=" + std::to_string(run.settledChecks) +
+            " settled_fallbacks=" + std::to_string(run.settledFallbacks) +
+            " handoff_share=" + std::to_string(run.lateHandoffShare) +
+            " repeats=" + std::to_string(run.lateRepeats) +
+            " motion_sd=" + std::to_string(run.lateMotionStdDevMs) +
+            " lifts=" + std::to_string(run.lifts) +
+            " lift_rejected=" + std::to_string(run.liftsRejected) +
+            " lift_settled=" + std::to_string(run.liftsSettled) +
+            " interval_placements=" + std::to_string(run.intervalPlacements);
+    }
+
+    // Black Mesa, 18 Nov 2026: a heavy scene settles Fractional at 2x. When
+    // it lightens, two outputs per real frame fill ordered FIFO exactly, so
+    // the source stays at half refresh and Smooth Cadence accepts that 2x.
+    std::function<double(double)> twoXHeldSourceScenario(
+            const double recoveredFps, const double heavyFps = 30.0) {
+        return [seed = uint32_t{1118}, recoveredFps, heavyFps](
+                const double now) mutable {
+            seed = seed * 1664525u + 1013904223u;
+            const double jitter = 0.95 + 0.1 *
+                static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
+            const double fps = now >= 10.0 && now < 25.0
+                ? heavyFps : recoveredFps;
+            return fps / jitter;
+        };
+    }
+
+    void testFractionalTwoXHeldSourceProbesNative() {
+        // Smooth Cadence accepts the 2x that MAKO's own FIFO holds at half
+        // refresh, so no plan change can reveal the recovered game. With
+        // known or unknown refresh, one native probe confirms the faster
+        // source and rebases the target clock on it.
+        for (const std::optional<uint32_t> refresh :
+                {std::optional<uint32_t>{}, std::optional<uint32_t>{60}}) {
+            for (const double recovered : {45.0, 50.0, 57.0}) {
+                const auto run = runDirectFifoHeldSource(
+                    heldSourceProfile(false, true),
+                    twoXHeldSourceScenario(recovered), 90.0, 45.0, true,
+                    std::nullopt, refresh);
+                const auto control = runDirectFifoHeldSource(
+                    heldSourceProfile(false, true),
+                    twoXHeldSourceScenario(recovered), 90.0, 45.0, false,
+                    std::nullopt, refresh);
+                require(control.lateBaseFps < 30.5 &&
+                        control.lateWaitShare > 0.3 &&
+                        control.nativeProbes == 0,
+                    "the 2x held-source control no longer holds the source: " +
+                        describeHeldSourceRun(control));
+                require(run.lateBaseFps > recovered * 0.95 &&
+                        run.lateOutputFps > 59.5 && run.nativeProbes == 1 &&
+                        run.nativeRecovered == 1 && run.nativeRejected == 0,
+                    "Fractional kept a recovered source at MAKO's held 2x: " +
+                        describeHeldSourceRun(run));
+            }
+        }
+
+        // Game Mode: Gamescope's queued presentation deadline, with and
+        // without the accepted Fractional VRR FIFO handoff, which holds the
+        // source the same way.
+        for (const double recovered : {45.0, 50.0, 57.0}) {
+            for (const bool vrr : {false, true}) {
+                const auto run = runDirectFifoHeldSource(
+                    heldSourceProfile(false, true),
+                    twoXHeldSourceScenario(recovered), 90.0, 45.0, true,
+                    std::nullopt, 60, vrr, true);
+                require(run.lateBaseFps > recovered * 0.95 &&
+                        run.lateOutputFps > 59.5 && run.nativeProbes == 1 &&
+                        run.nativeRecovered == 1,
+                    "Fractional kept a held source with a queued deadline: " +
+                        describeHeldSourceRun(run));
+            }
+            const auto handoffControl = runDirectFifoHeldSource(
+                heldSourceProfile(false, true),
+                twoXHeldSourceScenario(recovered), 90.0, 45.0, false,
+                std::nullopt, 60, true);
+            require(handoffControl.lateBaseFps < 30.5 &&
+                    handoffControl.lateHandoffShare > 0.99,
+                "the VRR handoff control no longer holds the source: " +
+                    describeHeldSourceRun(handoffControl));
+        }
+
+        // Without a queued deadline, as under the VRR FIFO handoff when MAKO
+        // owns no output timing, a display-paced game two or three frames
+        // ahead still waits on outputs queued before the probe for its next
+        // intervals. It waits for display outside MAKO, so its presenting
+        // thread barely enters MAKO. Those intervals must not reject the probe.
+        for (const double recovered : {45.0, 50.0, 57.0}) {
+            for (const bool vrr : {false, true}) {
+                for (const size_t lead : {size_t{2}, size_t{3}}) {
+                    const auto run = runDirectFifoHeldSource(
+                        heldSourceProfile(false, true),
+                        twoXHeldSourceScenario(recovered), 90.0, 45.0, true,
+                        std::nullopt, 60, vrr, false, false, {}, lead, 0.0,
+                        AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt,
+                        true, true);
+                    // A probe on mean batch timing confirms only native
+                    // output that beats 30 + 30, so a game able to render
+                    // exactly 45 FPS can reject it; the interval probe must
+                    // still release it without a rejection of its own.
+                    require(run.lateBaseFps > recovered * 0.95 &&
+                            run.lateOutputFps > 59.5 &&
+                            run.nativeProbes - run.nativeAverageRejected == 1 &&
+                            run.nativeRecovered == 1 &&
+                            run.nativeRejected == run.nativeAverageRejected &&
+                            run.nativeAverageRejected <=
+                                (recovered <= 45.0 ? 1U : 0U),
+                        "a display-paced game " + std::to_string(lead) +
+                            " frames ahead stayed held without a queued deadline: " +
+                            describeHeldSourceRun(run));
+                }
+            }
+        }
+        // The same at a 120 FPS target on a 120 Hz VRR display, as Ryse: Son
+        // of Rome at 2x: held at 60 real FPS while it could render 90 or 100.
+        // The heavier 55 FPS scene leaves a mix whose intervals repeat the
+        // batch two frames back, so either the native probe or the held lift
+        // may release it.
+        for (const double recovered : {90.0, 100.0}) {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = 120;
+            const auto run = runDirectFifoHeldSource(profile,
+                twoXHeldSourceScenario(recovered, 55.0), 90.0, 45.0, true,
+                std::nullopt, 120, true, false, false, {}, 2, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, true);
+            require(run.lateBaseFps > recovered * 0.94 &&
+                    run.lateOutputFps > 119.5 && run.nativeRejected == 0 &&
+                    run.lateRepeats <= 3 &&
+                    (run.nativeRecovered == 1 || run.lifts >= 1),
+                "a display-paced 120 Hz game stayed held at 60 real FPS: " +
+                    describeHeldSourceRun(run));
+        }
+        // A display-paced game that could exceed the display rate stays on
+        // the refresh through the longer confirmation. Its native frames
+        // raise the estimate to the target, which must complete the probe
+        // with native output, not cancel and restart it.
+        for (const uint32_t refresh : {60U, 120U}) {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = refresh;
+            const double held = static_cast<double>(refresh) / 2.0;
+            const auto run = runDirectFifoHeldSource(profile,
+                twoXHeldSourceScenario(refresh * 1.1, held), 90.0, 45.0, true,
+                std::nullopt, refresh, true, false, false, {}, 2, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, true);
+            require(run.lateBaseFps > refresh * 0.98 && run.nativeProbes == 1 &&
+                    run.nativeRecovered == 1,
+                "a display-paced game able to fill the display was not released: " +
+                    describeHeldSourceRun(run));
+        }
+
+        // A heavier scene first settles 3x; the source still reaches its
+        // recovered rate with Smooth Cadence on or off.
+        for (const bool smooth : {false, true}) {
+            for (const double recovered : {45.0, 57.0}) {
+                const auto chain = runDirectFifoHeldSource(
+                    heldSourceProfile(false, smooth),
+                    twoXHeldSourceScenario(recovered, 19.0), 90.0, 45.0, true,
+                    std::nullopt, 60);
+                require(chain.lateBaseFps > recovered * 0.95 &&
+                        chain.lateOutputFps > 59.5,
+                    "Fractional kept a source held after a 3x scene: " +
+                        describeHeldSourceRun(chain));
+            }
+        }
+
+        // The rebased source stays released without further probes.
+        const auto long_ = runDirectFifoHeldSource(
+            heldSourceProfile(false, true), twoXHeldSourceScenario(50.0),
+            600.0, 45.0);
+        require(long_.lateBaseFps > 47.5 && long_.nativeProbes == 1,
+            "a released source was held again or probed repeatedly: " +
+                describeHeldSourceRun(long_));
+    }
+
+    void testFractionalHeldSourceProbeNeedsHeldEvidence() {
+        // A genuinely slow source waits on nothing: no native frame is spent.
+        for (const double fps : {29.0, 30.0, 31.0, 33.0}) {
+            const auto slow = runDirectFifoHeldSource(
+                heldSourceProfile(false, true),
+                twoXHeldSourceScenario(fps, fps), 300.0, 30.0);
+            require(slow.nativeProbes == 0 && slow.lateOutputFps > 59.0,
+                "a genuinely slow Fractional source started a native probe: " +
+                    describeHeldSourceRun(slow));
+        }
+
+        // Held, but projected below the 25% rise the probe must confirm.
+        const auto marginal = runDirectFifoHeldSource(
+            heldSourceProfile(false, true), twoXHeldSourceScenario(36.0),
+            300.0, 45.0);
+        require(marginal.nativeProbes == 0,
+            "a projected rise below the probe threshold started a probe: " +
+                describeHeldSourceRun(marginal));
+
+        // Steady's half-target cap is a deliberate real-frame limit.
+        for (const double recovered : {45.0, 57.0}) {
+            const auto steady = runDirectFifoHeldSource(
+                heldSourceProfile(true, true),
+                twoXHeldSourceScenario(recovered), 90.0, 45.0, true,
+                std::nullopt, 60);
+            require(steady.nativeProbes == 0 && steady.lateBaseFps < 30.5,
+                "Steady's automatic cap started a Fractional held probe: " +
+                    describeHeldSourceRun(steady));
+        }
+
+        // Steady's VRR FIFO handoff keeps its 2x by design.
+        const auto steadyHandoff = runDirectFifoHeldSource(
+            heldSourceProfile(true, true), twoXHeldSourceScenario(50.0), 90.0,
+            45.0, true, std::nullopt, 60, true);
+        require(steadyHandoff.nativeProbes == 0 &&
+                steadyHandoff.lateBaseFps < 30.5,
+            "Steady's VRR handoff started a Fractional held probe: " +
+                describeHeldSourceRun(steadyHandoff));
+
+        // Dynamic Cadence Recovery keeps ownership of its own native probes.
+        auto recovery = heldSourceProfile(false, true);
+        recovery.dynamic_cadence_recovery = true;
+        const auto owned = runDirectFifoHeldSource(recovery,
+            twoXHeldSourceScenario(50.0), 90.0, 45.0);
+        require(owned.nativeProbes == 0,
+            "a held-source probe ran beside Dynamic Cadence Recovery: " +
+                describeHeldSourceRun(owned));
+    }
+
+    void testFractionalHeldSourceProbeBacksOff() {
+        // An in-game limiter that catches up can wait on MAKO's queue but
+        // cannot rise. Rejected probes back off one, two, then five minutes
+        // and never cost base or output rate. The earlier unlimited scene
+        // may spend one probe before the limiter's ladder starts.
+        for (const double limit : {25.0, 28.0, 30.0, 31.0}) {
+            for (const bool smooth : {false, true}) {
+                const auto run = runDirectFifoHeldSource(
+                    heldSourceProfile(false, smooth),
+                    selfLimitedHeldSourceScenario(limit), 630.0, 30.0, true,
+                    std::nullopt, 60);
+                const auto control = runDirectFifoHeldSource(
+                    heldSourceProfile(false, smooth),
+                    selfLimitedHeldSourceScenario(limit), 630.0, 30.0, false,
+                    std::nullopt, 60);
+                require(run.nativeRecovered == 0 && run.nativeProbes <= 5 &&
+                        run.lateBaseFps >= control.lateBaseFps - 0.05 &&
+                        run.lateOutputFps >= control.lateOutputFps - 0.2,
+                    "a self-limited source repeated native probes or lost rate: " +
+                        describeHeldSourceRun(run) + " control: " +
+                        describeHeldSourceRun(control));
+            }
+        }
+
+        // The same limiter in a display-paced game under the VRR handoff
+        // without a queued deadline. Once released, a limiter that fell
+        // behind catches up at the display rate, which must not pass for a
+        // recovery below the 37.5 FPS threshold. The queued-output allowance
+        // spends at most two more native frames per rejected probe, and each
+        // native frame of a 30 FPS source shows for two 60 Hz refreshes. The
+        // held lift may raise such a game toward its limiter; the step it
+        // cannot follow costs as much as a rejected probe.
+        for (const double limit : {30.0, 31.0, 33.0, 36.5}) {
+            for (const size_t lead : {size_t{2}, size_t{3}}) {
+                const auto displayPaced = [&](const bool evidence) {
+                    return runDirectFifoHeldSource(heldSourceProfile(false, true),
+                        selfLimitedHeldSourceScenario(limit), 630.0, 30.0,
+                        evidence, std::nullopt, 60, true, false, false, {}, lead,
+                        0.0, AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt,
+                        true, true);
+                };
+                const auto run = displayPaced(true);
+                const auto control = displayPaced(false);
+                require(run.nativeRecovered == 0 && run.nativeProbes <= 5 &&
+                        run.lateBaseFps >= control.lateBaseFps - 0.05 &&
+                        run.lateOutputFps >= control.lateOutputFps - 0.2 &&
+                        run.lateRepeats <= control.lateRepeats +
+                            3 * (run.nativeProbes + run.liftsRejected),
+                    "a display-paced self-limited source lost rate or repeated "
+                        "frames through its queued-output allowance: " +
+                        describeHeldSourceRun(run) + " control: " +
+                        describeHeldSourceRun(control));
+            }
+        }
+
+        // With a known queued deadline the catch-up at the display rate is
+        // the same. At a 120 FPS target on a 120 Hz VRR display, a limiter at
+        // 61.8 or 66 FPS held at 60 used to pass as a recovery and fall back,
+        // dozens of times, with hundreds of repeated refreshes.
+        for (const double limit : {61.8, 66.0}) {
+            for (const size_t lead : {size_t{2}, size_t{3}}) {
+                auto profile = heldSourceProfile(false, true);
+                profile.target_fps = 120;
+                const auto withDeadline = [&](const bool evidence) {
+                    return runDirectFifoHeldSource(profile,
+                        selfLimitedHeldSourceScenario(limit), 330.0, 30.0,
+                        evidence, std::nullopt, 120, true, true, false, {}, lead,
+                        0.0, AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt,
+                        true, true);
+                };
+                const auto run = withDeadline(true);
+                const auto control = withDeadline(false);
+                require(run.nativeRecovered == 0 && run.nativeProbes <= 5 &&
+                        run.lateOutputFps >= control.lateOutputFps - 0.2 &&
+                        run.lateRepeats <= control.lateRepeats + 3 * run.nativeProbes,
+                    "a display-paced limiter with a queued deadline passed as a "
+                        "recovery: " + describeHeldSourceRun(run) + " control: " +
+                        describeHeldSourceRun(control));
+            }
+        }
+
+        // A limiter exactly at the held 30 FPS also waits outside MAKO and
+        // repeats every 2x batch, so its probes take the display-paced
+        // path. The intervals they discard must not make the window read
+        // as a mix that starts held lifts, which each cost repeated
+        // refreshes for a source that cannot rise.
+        for (const bool vrr : {false, true}) {
+            for (const bool deadline : {false, true}) {
+                auto profile = heldSourceProfile(false, false);
+                profile.target_fps = 60;
+                const auto run = runDirectFifoHeldSource(profile,
+                    selfLimitedHeldSourceScenario(30.0), 330.0, 30.0, true,
+                    std::nullopt, 60, vrr, deadline, false, {}, 0, 0.0,
+                    AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true);
+                require(run.nativeRecovered == 0 && run.lifts == 0 &&
+                        run.lateRepeats <= 2 * run.nativeProbes,
+                    "rejected probes of a source at the held rate started "
+                        "held lifts: " + describeHeldSourceRun(run));
+            }
+        }
+    }
+
+    void testGameModeBatchLockedHeldSourceProbesNative() {
+        // Gamescope blocks each ordered present until its output reaches
+        // the display, so a held source waits in present, not in MAKO's
+        // acquires: every real interval repeats the previous batch's
+        // display time. The heavy scene is GPU-bound, so MAKO waits on its
+        // prior GPU work there and that scene is never probed. With known
+        // refresh the lock then releases a held 2x and the 40 + 20 mix
+        // (80 + 40 at 120 Hz) once the scene lightens.
+        const std::function<double(double)> heavyGpuBound =
+            [](const double now) { return now >= 10.0 && now < 25.0 ? 0.15 : 0.0; };
+        const auto gameMode = [&](const double recovered, const double heavy,
+                const std::optional<uint32_t> refresh) {
+            return runDirectFifoHeldSource(heldSourceProfile(false, true),
+                twoXHeldSourceScenario(recovered, heavy), 90.0, 45.0, true,
+                std::nullopt, refresh, false, true, true, heavyGpuBound);
+        };
+        for (const double heavy : {30.0, 40.0}) {
+            for (const double recovered : {65.0, 80.0}) {
+                const auto run = gameMode(recovered, heavy, 60);
+                const auto control = gameMode(recovered, heavy, std::nullopt);
+                require(control.lateBaseFps < heavy + 1.0,
+                    "the present-blocking control no longer holds the "
+                    "source: " + describeHeldSourceRun(control));
+                require(run.lateBaseFps > 57.0 && run.lateOutputFps > 59.5 &&
+                        run.nativeProbes == 1 && run.nativeRecovered == 1,
+                    "a batch-locked held source stayed at " +
+                        std::to_string(heavy) + " FPS: " +
+                        describeHeldSourceRun(run));
+            }
+        }
+        const auto nearRefresh = gameMode(57.0, 30.0, 60);
+        require(nearRefresh.lateBaseFps > 57.0 * 0.95 &&
+                nearRefresh.nativeRecovered == 1,
+            "a held source near refresh did not reach native output: " +
+                describeHeldSourceRun(nearRefresh));
+        // Below near-target, each generated output still takes a refresh
+        // from the source, so the released mix settles under its limit.
+        const auto mixed = gameMode(50.0, 30.0, 60);
+        require(mixed.lateBaseFps > 40.0 && mixed.lateOutputFps > 59.5 &&
+                mixed.nativeRecovered == 1,
+            "a held 50 FPS source stayed near the 30 FPS hold: " +
+                describeHeldSourceRun(mixed));
+
+        // A source at its own limit presents later than the previous
+        // batch on its short batches, so it is not locked.
+        for (const double fps : {40.0, 45.0, 50.0}) {
+            const auto bound = runDirectFifoHeldSource(
+                heldSourceProfile(false, true),
+                twoXHeldSourceScenario(fps, fps), 300.0, 30.0, true,
+                std::nullopt, 60, false, true, true);
+            require(bound.nativeProbes == 0 && bound.lateOutputFps > 59.0,
+                "a source at its own limit started a batch-locked probe: " +
+                    describeHeldSourceRun(bound));
+        }
+
+        // A GPU-bound source at exactly half refresh is locked but waits on
+        // MAKO's prior GPU work, so it is not probed.
+        const std::function<double(double)> gpuBound =
+            [](const double) { return 0.15; };
+        const auto gpuExact = runDirectFifoHeldSource(
+            heldSourceProfile(false, true), twoXHeldSourceScenario(30.0, 30.0),
+            300.0, 30.0, true, std::nullopt, 60, false, true, true, gpuBound);
+        require(gpuExact.nativeProbes == 0 && gpuExact.lateBaseFps > 29.0,
+            "a GPU-bound half-refresh source started a probe: " +
+                describeHeldSourceRun(gpuExact));
+        // A CPU-limited one cannot be told apart from a held source, so it
+        // is probed, rejected and backed off without losing rate.
+        const auto cpuExact = runDirectFifoHeldSource(
+            heldSourceProfile(false, true), twoXHeldSourceScenario(30.0, 30.0),
+            630.0, 30.0, true, std::nullopt, 60, false, true, true);
+        require(cpuExact.nativeRecovered == 0 && cpuExact.nativeProbes <= 4 &&
+                cpuExact.lateBaseFps > 29.0 && cpuExact.lateOutputFps > 59.0,
+            "a CPU-limited half-refresh source repeated probes or lost "
+            "rate: " + describeHeldSourceRun(cpuExact));
+    }
+
+    void testFractionalHeldLiftRaisesMixedCadence() {
+        // DXVK lets a game run up to three frames ahead of its presenting
+        // thread. With Gamescope's blocking presents, MAKO's batches then set
+        // a held source's frame times: after a heavy scene a mix such as
+        // 80 + 40 at 120 Hz (40 + 20 here) keeps its old real rate, and its
+        // generated frames land in the short intervals. Held windows raise
+        // the planned real rate until the game's own rate sets the mix,
+        // including above 2x, and a native-capable game reaches native.
+        const auto gameMode = [&](const double recovered, const double heavy,
+                const bool recovery, const bool smooth,
+                const std::function<double(double)>& renderFence = {}) {
+            return runDirectFifoHeldSource(heldSourceProfile(false, smooth),
+                twoXHeldSourceScenario(recovered, heavy), 120.0, 60.0, true,
+                recovery, 60, false, true, true, renderFence, 3);
+        };
+        for (const bool smooth : {true, false}) {
+            for (const auto& [heavy, recovered] :
+                    std::array<std::pair<double, double>, 4>{{
+                        {40.0, 44.0}, {40.0, 48.0}, {40.0, 52.0},
+                        {24.0, 28.0}}}) {
+                const auto run = gameMode(recovered, heavy, true, smooth);
+                const auto control = gameMode(recovered, heavy, false, smooth);
+                require(control.lateBaseFps < heavy + 0.5,
+                    "the pipelined control no longer holds the mix: " +
+                        describeHeldSourceRun(control));
+                // A queued burst must not pass for a recovered native rate.
+                require(run.lateBaseFps > recovered * 0.97 &&
+                        run.lateOutputFps > 59.5 && run.lateRepeats <= 1 &&
+                        run.nativeRecovered == 0 && run.lifts >= 1,
+                    "a held " + std::to_string(heavy) + " FPS mix did not "
+                        "rise to its " + std::to_string(recovered) +
+                        " FPS source: " + describeHeldSourceRun(run));
+            }
+            const auto native = gameMode(80.0, 40.0, true, smooth);
+            require(native.lateBaseFps > 59.5 && native.lateRepeats == 0,
+                "a held mix did not reach native output: " +
+                    describeHeldSourceRun(native));
+
+            // A source at its own limit is not held: it keeps its rate, and
+            // the few steps it cannot follow end without repeated frames.
+            for (const double fps : {40.0, 45.0}) {
+                const auto bound = gameMode(fps, fps, true, smooth);
+                require(bound.lateBaseFps > fps * 0.98 &&
+                        bound.lateOutputFps > 59.5 && bound.lateRepeats <= 1 &&
+                        bound.liftsRejected <= 3,
+                    "a source at its own limit lost rate or repeated lifts: " +
+                        describeHeldSourceRun(bound));
+            }
+        }
+
+        // A GPU-bound mix waits on MAKO's prior GPU work and is not lifted.
+        const std::function<double(double)> gpuBound =
+            [](const double) { return 0.15; };
+        const auto gpu = gameMode(48.0, 40.0, true, true, gpuBound);
+        require(gpu.lifts == 0,
+            "a GPU-bound mix was lifted: " + describeHeldSourceRun(gpu));
+    }
+
+    void testFractionalHeldLiftReleasesLagLockedMix() {
+        // DXVK and VKD3D-Proton let a game start a frame once an earlier one
+        // has been displayed. Held in a Fractional mix, its intervals repeat
+        // MAKO's batch two or three frames back rather than the previous one,
+        // so whatever rate MAKO plans sustains itself. Without Smooth
+        // Cadence's single-size rung nothing released it: limiters at 30 and
+        // 36 FPS ran at 21 at 60 Hz, and one at 72 ran at 48 or 55 at 120 Hz.
+        struct LimitCase {
+            uint32_t refresh;
+            size_t lead;
+            double limit;
+        };
+        for (const auto& limitCase : std::array<LimitCase, 4>{{
+                {60, 2, 30.0}, {60, 2, 36.0}, {120, 2, 72.0}, {120, 3, 72.0}}}) {
+            // Named copies: the portable builder's Clang cannot capture
+            // structured bindings in the lambda below.
+            const auto refresh = limitCase.refresh;
+            const auto lead = limitCase.lead;
+            const auto limit = limitCase.limit;
+            auto profile = heldSourceProfile(false, false);
+            profile.target_fps = refresh;
+            const auto displayPaced = [&](const bool evidence) {
+                return runDirectFifoHeldSource(profile,
+                    selfLimitedHeldSourceScenario(limit), 330.0, 30.0, evidence,
+                    std::nullopt, refresh, false, false, false, {}, lead, 0.0,
+                    AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, true);
+            };
+            const auto run = displayPaced(true);
+            const auto control = displayPaced(false);
+            require(run.lateBaseFps > limit * 0.97 &&
+                    control.lateBaseFps < limit * 0.85 &&
+                    run.lateOutputFps >= control.lateOutputFps - 0.2 &&
+                    run.lateRepeats <= control.lateRepeats +
+                        3 * (run.nativeProbes + run.liftsRejected),
+                "a lag-locked display-paced mix stayed below its limiter: " +
+                    describeHeldSourceRun(run) + " control: " +
+                    describeHeldSourceRun(control));
+        }
+
+        // After a heavier scene, a game two frames ahead that can render 114
+        // FPS at 120 Hz stayed at 80.
+        {
+            auto profile = heldSourceProfile(false, false);
+            profile.target_fps = 120;
+            const auto run = runDirectFifoHeldSource(profile,
+                twoXHeldSourceScenario(114.0, 60.0), 120.0, 45.0, true,
+                std::nullopt, 120, false, false, false, {}, 2, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, true);
+            require(run.lateBaseFps > 114.0 * 0.95 &&
+                    run.lateOutputFps > 119.5 && run.lateRepeats <= 2,
+                "a lag-locked game recovering to 114 FPS stayed held: " +
+                    describeHeldSourceRun(run));
+        }
+
+        // A game at its own limit matches every earlier batch equally or
+        // none, so it never starts a lag-locked step.
+        for (const double limit : {33.0, 36.0}) {
+            const auto run = runDirectFifoHeldSource(
+                heldSourceProfile(false, false),
+                selfLimitedHeldSourceScenario(limit), 330.0, 30.0, true,
+                std::nullopt, 60, false, false, false, {}, 0, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true);
+            require(run.lifts == 0 && run.lateBaseFps > limit - 0.1,
+                "a source at its own limit started a held lift: " +
+                    describeHeldSourceRun(run));
+        }
+    }
+
+    void testFractionalHeldProbeLadderSurvivesOwnCap() {
+        // Smooth Cadence's 2x convergence trial holds a game capped at 33 FPS
+        // at 30 about once a minute, and each failed trial leaves held windows
+        // that start a native probe the 25% rule must reject. For a game that
+        // waits for display, each rejected probe repeats refreshes, so sitting
+        // at its own cap between trials must not clear the back-off; without
+        // that rule a three-frame-lead game took 10 probes in ten minutes.
+        for (const bool vrr : {false, true}) {
+            for (const size_t lead : {size_t{2}, size_t{3}}) {
+                const auto run = runDirectFifoHeldSource(
+                    heldSourceProfile(false, true),
+                    selfLimitedHeldSourceScenario(33.0), 630.0, 30.0, true,
+                    std::nullopt, 60, vrr, false, false, {}, lead, 0.0,
+                    AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, true);
+                require(run.nativeProbes <= 5 && run.nativeRecovered == 0 &&
+                        run.lateRepeats <= 3 * run.nativeProbes,
+                    "a display-paced source at its own cap kept clearing the "
+                        "probe back-off: " + describeHeldSourceRun(run));
+            }
+        }
+        // A game with no lead pays nothing for a rejected probe, so it keeps
+        // the prompt reset that lets a new scene probe at once.
+        for (const bool vrr : {false, true}) {
+            const auto run = runDirectFifoHeldSource(
+                heldSourceProfile(false, true),
+                selfLimitedHeldSourceScenario(33.0), 630.0, 30.0, true,
+                std::nullopt, 60, vrr, false, false, {}, 0, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true);
+            require(run.nativeRecovered == 0 && run.lateRepeats == 0 &&
+                    run.lateBaseFps > 32.9,
+                "a capped source paid for its rejected probes: " +
+                    describeHeldSourceRun(run));
+        }
+
+        // After those rejections, a heavy 22 FPS scene and then a game that
+        // can render 55 must not wait out the five-minute back-off, with or
+        // without a lead. Without VRR, a catch-up limiter with no lead keeps
+        // waiting in MAKO's queue at its own cap, so no window reads as free
+        // and its back-off has never reset there; that case is not covered.
+        for (const bool vrr : {false, true}) {
+          for (const size_t lead : {size_t{0}, size_t{3}}) {
+            if (!vrr && lead == 0)
+                continue;
+            const std::function<double(double)> capped =
+                selfLimitedHeldSourceScenario(33.0);
+            const std::function<double(double)> recovered =
+                twoXHeldSourceScenario(55.0, 22.0);
+            const auto run = runDirectFifoHeldSource(
+                heldSourceProfile(false, true),
+                [capped, recovered](const double now) mutable {
+                    return now < 240.0 ? capped(now) : recovered(now - 230.0);
+                }, 330.0, 300.0, true,
+                std::nullopt, 60, vrr, false, false, {}, lead, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, lead > 0);
+            require(run.lateBaseFps > 55.0 * 0.95 && run.lateOutputFps > 59.5,
+                "a new scene waited out the probe back-off of a capped one: " +
+                    describeHeldSourceRun(run));
+          }
+        }
+    }
+
+    void testFractionalHeldLiftCoexistsAcrossModes() {
+        // The held lift must fit every presentation path and mode around it.
+        // Each row replays a heavy scene at two thirds of the target, then a
+        // game that can render 80% of it: Black Mesa's 80 + 40 at 120 Hz for
+        // a game able to render 96 FPS, and the same ratio at 60 Hz. The game
+        // runs three frames ahead of its presenting thread, as with DXVK.
+        struct Transport {
+            std::string_view name;
+            bool knownRefresh{false};
+            bool presentBlocks{false};
+            bool queuedDeadline{false};
+            bool vrrHandoff{false};
+            size_t depth{0};
+        };
+        // Gaming Mode blocks each present until it is shown; MAKO's isolated
+        // bridge also reports the deadline of its last queued output; under
+        // VRR Smooth Cadence can hand an accepted cadence to FIFO; on the
+        // desktop MAKO's acquires wait and the refresh is unknown.
+        constexpr std::array transports{
+            Transport{"gaming-mode", true, true, false, false, 3},
+            Transport{"bridge", true, true, true, false, 3},
+            Transport{"vrr", true, true, false, true, 3},
+            Transport{"desktop", false, false, false, false, 0},
+        };
+        enum class Mode { Automatic, High, Headroom, Steady, Recovery, Hdr };
+        const auto modeName = [](const Mode mode) {
+            switch (mode) {
+            case Mode::Automatic: return "fractional-automatic";
+            case Mode::High: return "fractional-high-priority";
+            case Mode::Headroom: return "fractional-gpu-headroom";
+            case Mode::Steady: return "steady";
+            case Mode::Recovery: return "fractional-dynamic-recovery";
+            case Mode::Hdr: return "fractional-nonblocking-hdr";
+            }
+            return "";
+        };
+        const bool print = std::getenv("MAKO_PRINT_LIFT_MATRIX") != nullptr;
+        for (const uint32_t hz : {60u, 120u}) {
+            const double target = static_cast<double>(hz);
+            const double heavy = target * 2.0 / 3.0;
+            const double recovered = target * 0.8;
+            for (const auto& transport : transports) {
+                for (const Mode mode : {Mode::Automatic, Mode::High,
+                        Mode::Headroom, Mode::Steady, Mode::Recovery,
+                        Mode::Hdr}) {
+                    for (const bool smooth : {true, false}) {
+                        auto profile = heldSourceProfile(mode == Mode::Steady,
+                            smooth);
+                        profile.target_fps = hz;
+                        if (mode == Mode::High)
+                            profile.adaptive_fractional_real_frame_priority =
+                                ls::AdaptiveFractionalRealFramePriority::High;
+                        if (mode == Mode::Recovery)
+                            profile.dynamic_cadence_recovery = true;
+                        const double headroomCap = mode == Mode::Headroom
+                            ? recovered - target / 15.0 : 0.0;
+                        const auto run = [&](const bool recovery,
+                                const double sourceHeavy) {
+                            return runDirectFifoHeldSource(profile,
+                                twoXHeldSourceScenario(recovered, sourceHeavy),
+                                120.0,
+                                60.0, true, recovery,
+                                transport.knownRefresh
+                                    ? std::optional<uint32_t>{hz} : std::nullopt,
+                                transport.vrrHandoff, transport.queuedDeadline,
+                                transport.presentBlocks, {}, transport.depth,
+                                headroomCap, mode == Mode::Hdr
+                                    ? AdaptiveRecoveryPolicy::ConservativeHdr
+                                    : AdaptiveRecoveryPolicy::OrderedSdr,
+                                hz, true);
+                        };
+                        const auto result = run(true, heavy);
+                        const auto control = run(false, heavy);
+                        // The same game at its own limit throughout.
+                        const auto bound = run(true, recovered);
+                        const std::string row = std::to_string(hz) + "Hz " +
+                            std::string(transport.name) + " " + modeName(mode) +
+                            (smooth ? " smooth" : " unsmoothed");
+                        if (print) {
+                            std::cerr << "MATRIX " << row << " | "
+                                      << describeHeldSourceRun(result)
+                                      << " | control base="
+                                      << control.lateBaseFps << " repeats="
+                                      << control.lateRepeats << " | bound "
+                                      << describeHeldSourceRun(bound) << '\n';
+                        }
+                        const std::string detail = row + ": " +
+                            describeHeldSourceRun(result) + " control: " +
+                            describeHeldSourceRun(control) + " bound: " +
+                            describeHeldSourceRun(bound);
+                        // No mode may lose real frames, output or add
+                        // repeated refreshes against its control.
+                        require(result.lateBaseFps >= control.lateBaseFps - 0.5 &&
+                                result.lateOutputFps >=
+                                    control.lateOutputFps - 0.5 &&
+                                result.lateRepeats <= control.lateRepeats + 1,
+                            "the held lift harmed a mode: " + detail);
+                        const double priorityCap = target * 0.75;
+                        const double ownRate = mode == Mode::High
+                            ? std::min(recovered, priorityCap) : recovered;
+                        if (mode == Mode::Automatic || mode == Mode::High) {
+                            // A game at its own limit keeps its rate and
+                            // backs off the steps it cannot follow.
+                            require(bound.lateBaseFps > ownRate * 0.98 &&
+                                    bound.lateRepeats <= 1 &&
+                                    bound.liftsRejected <= 4 &&
+                                    bound.lateOutputFps > target * 0.99,
+                                "a game at its own limit lost rate or "
+                                "repeated lift steps: " + detail);
+                        } else {
+                            require(result.lifts == 0 && bound.lifts == 0,
+                                "the held lift ran outside Fractional's "
+                                "ordered transport: " + detail);
+                        }
+                        // A game quick on the CPU that starts each frame once
+                        // an earlier one has been displayed, as through
+                        // VKD3D-Proton. Placement by measured intervals may
+                        // trade a few real FPS for even motion, never add
+                        // repeated refreshes or lose output.
+                        const auto paced = [&](const bool recovery) {
+                            return runDirectFifoHeldSource(profile,
+                                twoXHeldSourceScenario(300.0, heavy), 120.0,
+                                60.0, true, recovery,
+                                transport.knownRefresh
+                                    ? std::optional<uint32_t>{hz} : std::nullopt,
+                                transport.vrrHandoff, transport.queuedDeadline,
+                                transport.presentBlocks, {}, 3, headroomCap,
+                                mode == Mode::Hdr
+                                    ? AdaptiveRecoveryPolicy::ConservativeHdr
+                                    : AdaptiveRecoveryPolicy::OrderedSdr,
+                                hz, true, true);
+                        };
+                        const auto displayPaced = paced(true);
+                        const auto displayControl = paced(false);
+                        if (print) {
+                            std::cerr << "PACED " << row << " | "
+                                      << describeHeldSourceRun(displayPaced)
+                                      << " | control base="
+                                      << displayControl.lateBaseFps
+                                      << " motion_sd="
+                                      << displayControl.lateMotionStdDevMs
+                                      << " repeats="
+                                      << displayControl.lateRepeats << '\n';
+                        }
+                        const std::string pacedDetail = row + " display-paced: " +
+                            describeHeldSourceRun(displayPaced) + " control: " +
+                            describeHeldSourceRun(displayControl);
+                        require(displayPaced.lateOutputFps >=
+                                    displayControl.lateOutputFps - 0.5 &&
+                                displayPaced.lateRepeats <=
+                                    displayControl.lateRepeats + 1 &&
+                                displayPaced.lateMotionStdDevMs <=
+                                    displayControl.lateMotionStdDevMs + 0.3,
+                            "interval placement harmed a display-paced game: " +
+                                pacedDetail);
+                        if (mode != Mode::Automatic && mode != Mode::High)
+                            require(displayPaced.intervalPlacements == 0,
+                                "interval placement ran outside Fractional's "
+                                "ordered transport: " + pacedDetail);
+                        if (!transport.presentBlocks)
+                            continue;
+                        if (mode == Mode::Automatic) {
+                            // A held 80 + 40 (40 + 20) rises to the game's
+                            // 96 (48) FPS.
+                            require(result.lateBaseFps > recovered * 0.97 &&
+                                    result.lateRepeats == 0 &&
+                                    result.lifts >= 1 &&
+                                    control.lateBaseFps < recovered * 0.9,
+                                "a held Fractional mix did not rise: " +
+                                    detail);
+                        } else if (mode == Mode::High) {
+                            // High Real Frame Priority caps real FPS at three
+                            // quarters of the target; the held mix rises to
+                            // that cap and never above it.
+                            require(result.lateBaseFps > priorityCap * 0.98 &&
+                                    result.lateBaseFps < priorityCap + 0.5 &&
+                                    result.lateRepeats == 0 &&
+                                    control.lateBaseFps < priorityCap * 0.9,
+                                "a capped held mix did not rise to its Real "
+                                "Frame Priority cap: " + detail);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A display-paced game whose own frame time varies by the given spread,
+    // as Ryse: Son of Rome's real intervals did at 1.4-2 ms around 16.7 ms.
+    std::function<double(double)> jitteredDisplayPacedScenario(
+            const double recoveredFps, const double heavyFps,
+            const double spread) {
+        return [seed = uint32_t{125}, recoveredFps, heavyFps, spread](
+                const double now) mutable {
+            seed = seed * 1664525u + 1013904223u;
+            const double jitter = 1.0 - spread + 2.0 * spread *
+                static_cast<double>(seed >> 8) / static_cast<double>(1u << 24);
+            const double fps = now >= 10.0 && now < 25.0
+                ? heavyFps : recoveredFps;
+            return fps / jitter;
+        };
+    }
+
+    void testSettledFirstRungFallsBackWhenUnpaid() {
+        // Ryse: Son of Rome on 25 Nov was GPU-bound near 100 native FPS. The
+        // first rung passed its one-second trial, then settled where the
+        // real frames it cost outweighed the outputs it added: 60 + 60
+        // against native 98-107. A pipelined game whose generated frames
+        // cost 5 ms of GPU time each settles near 75 + 37 here. The settled
+        // rung must confirm native output and fall back to it.
+        for (const bool vrr : {false, true}) {
+            for (const bool smooth : {false, true}) {
+                auto profile = heldSourceProfile(false, smooth);
+                profile.target_fps = 120;
+                profile.adaptive_max_multiplier = 3;
+                std::function<double(double)> scenario =
+                    [seed = uint32_t{125}](const double now) mutable {
+                        const auto next = [&]() {
+                            seed = seed * 1664525u + 1013904223u;
+                            return static_cast<double>(seed >> 8) /
+                                static_cast<double>(1u << 24);
+                        };
+                        const double u = next();
+                        const double v = next();
+                        const double scale = u < 0.05
+                            ? 1.08 + 0.20 * v : 0.97 + 0.06 * v;
+                        return (now < 10.0 ? 160.0 : 100.0) / scale;
+                    };
+                const auto run = runDirectFifoHeldSource(profile, scenario,
+                    240.0, 60.0, true, std::nullopt, 120, vrr, false, false,
+                    {}, 2, 0.0, AdaptiveRecoveryPolicy::OrderedSdr, 120, true,
+                    true, 0.005);
+                require(run.lateBaseFps > 90.0 && run.settledFallbacks >= 1,
+                    "an unpaid settled first rung kept generating: " +
+                        describeHeldSourceRun(run));
+            }
+        }
+        // Its first native frames can still wait on queued generated work,
+        // and its own long frames can fall in the check. Ryse's were 73-88
+        // FPS against an eight-frame rate of 85-107 on 25 Nov. A game at 105
+        // FPS with one long frame in ten must still fall back on its mean.
+        {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = 120;
+            profile.adaptive_max_multiplier = 3;
+            std::function<double(double)> scenario =
+                [seed = uint32_t{125}](const double now) mutable {
+                    const auto next = [&]() {
+                        seed = seed * 1664525u + 1013904223u;
+                        return static_cast<double>(seed >> 8) /
+                            static_cast<double>(1u << 24);
+                    };
+                    const double u = next();
+                    const double v = next();
+                    const double scale = u < 0.10
+                        ? 1.08 + 0.20 * v : 0.97 + 0.06 * v;
+                    return (now < 10.0 ? 160.0 : 105.0) / scale;
+                };
+            const auto run = runDirectFifoHeldSource(profile, scenario,
+                240.0, 60.0, true, std::nullopt, 120, true, false, false,
+                {}, 2, 0.0, AdaptiveRecoveryPolicy::OrderedSdr, 120, true,
+                true, 0.004);
+            require(run.lateBaseFps > 95.0 && run.settledFallbacks >= 1,
+                "a jittered settled check kept an unpaid rung: " +
+                    describeHeldSourceRun(run));
+        }
+        // A heavier scene, not the rung, can cost the real frames: accepted
+        // against native 50 FPS, the game falls to 30 + 30. Native output
+        // is no faster there, so the check keeps generation.
+        const auto heavier = runDirectFifoHeldSource(
+            heldSourceProfile(false, true), twoXHeldSourceScenario(50.0),
+            90.0, 45.0, false, std::nullopt, 60);
+        require(heavier.settledChecks >= 1 && heavier.settledFallbacks == 0 &&
+                heavier.lateOutputFps > 59.5,
+            "a heavier scene's settled rung fell back to native output: " +
+                describeHeldSourceRun(heavier));
+    }
+
+    void testRecoveredSourceRelockBacksOff() {
+        // A game limited just above half the refresh recovers on each held
+        // probe and slides back into the same Smooth Cadence lock seconds
+        // later. Every recovery to a re-lock delays the next probe by 60,
+        // 120, then 300 seconds instead of repeating every few seconds.
+        for (const auto& [hz, limit, lead] :
+                std::array<std::tuple<uint32_t, double, size_t>, 2>{{
+                    {120, 61.8, 2}, {144, 74.2, 3}}}) {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = hz;
+            const auto run = runDirectFifoHeldSource(profile,
+                selfLimitedHeldSourceScenario(limit), 330.0, 30.0, true,
+                std::nullopt, hz, true, true, false, {}, lead, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, false,
+                true);
+            require(run.nativeProbes <= 6 && run.lateRepeats <= 60 &&
+                    run.lateOutputFps > static_cast<double>(hz) - 0.5,
+                "a recovered limiter kept re-locking at " +
+                    std::to_string(hz) + " Hz: " + describeHeldSourceRun(run));
+        }
+    }
+
+    void testJitteredDisplayPacedTwoXHoldReleases() {
+        // Ryse: Son of Rome, 24 Nov 2026: after a heavier scene Smooth
+        // Cadence accepted 2x at 60 real FPS under VRR and the game, able to
+        // render about 90-105 FPS, stayed there for over 50 seconds. Its
+        // intervals jittered beyond the per-interval lock tolerance, so no
+        // native probe started. The mean interval and the phase of those
+        // intervals still prove MAKO's batches hold it.
+        for (const double spread : {0.10, 0.12}) {
+            for (const bool vrr : {false, true}) {
+                auto profile = heldSourceProfile(false, true);
+                profile.target_fps = 120;
+                const auto run = runDirectFifoHeldSource(profile,
+                    jitteredDisplayPacedScenario(100.0, 55.0, spread), 90.0,
+                    45.0, true, std::nullopt, 120, vrr, false, false, {}, 2,
+                    0.0, AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt,
+                    true, true);
+                require(run.lateBaseFps > 90.0 && run.lateOutputFps > 119.5 &&
+                        run.nativeAverageProbes >= 1 &&
+                        run.nativeRecovered >= 1 &&
+                        run.nativeAverageRejected == 0,
+                    "a jittered display-paced game stayed at a held 2x: " +
+                        describeHeldSourceRun(run));
+            }
+        }
+        // A game that never rendered natively above the probe's stricter
+        // confirmation, here a display-paced 60 FPS game with the same
+        // jitter, is never probed on mean timing alone.
+        for (const double fps : {60.0, 66.0}) {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = 120;
+            const auto run = runDirectFifoHeldSource(profile,
+                jitteredDisplayPacedScenario(fps, fps, 0.10), 90.0, 45.0,
+                true, std::nullopt, 120, true, false, false, {}, 2, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true, true);
+            require(run.nativeAverageProbes == 0 && run.lateBaseFps > fps * 0.88,
+                "mean batch timing probed a game at its own rate: " +
+                    describeHeldSourceRun(run));
+        }
+    }
+
+    void testDisplayPacedMixFollowsRefreshIntervals() {
+        // VKD3D-Proton starts the game's next frame once an earlier one has
+        // been displayed, so after a heavy scene a game that is quick on the
+        // CPU is paced by MAKO's own output pattern, a few frames late, and
+        // never waits inside MAKO. Death Stranding's 70 + 50 then alternated
+        // for minutes between even and jagged motion, depending only on
+        // whether the budget's generated frames fell in its long or short
+        // intervals. Intervals on whole refresh periods that do not repeat
+        // MAKO's previous batch take one output per refresh they span.
+        // A game whose CPU time nearly fills a refresh lands within half a
+        // millisecond of the refresh grid but only sometimes repeats an
+        // earlier batch; placement must stay on and round each interval by
+        // itself rather than through a carried phase.
+        {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = 120;
+            const auto run = runDirectFifoHeldSource(profile,
+                twoXHeldSourceScenario(115.0, 70.0), 120.0, 60.0, true,
+                std::nullopt, 120, false, false, false, {}, 3, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, 120, true, true);
+            require(run.intervalPlacements >= 1 && run.intervalPlacements <= 2 &&
+                    run.lateMotionStdDevMs < 0.5 &&
+                    run.lateOutputFps > 119.5 && run.lateRepeats <= 1,
+                "a display-paced mix did not follow its refresh intervals: " +
+                    describeHeldSourceRun(run));
+        }
+        // A game quick enough on the CPU repeats the batch three or four
+        // frames back on every frame, which shows MAKO's own output holds
+        // it. The held lift releases it to native output instead of placing
+        // a 90 + 30 mix.
+        for (const auto& [fps, depth] : std::array<std::pair<double, size_t>, 3>{{
+                {300.0, 3}, {300.0, 4}, {140.0, 3}}}) {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = 120;
+            const auto run = runDirectFifoHeldSource(profile,
+                twoXHeldSourceScenario(fps, 70.0), 120.0, 60.0, true,
+                std::nullopt, 120, false, false, false, {}, depth, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, 120, true, true);
+            require(run.lateBaseFps > 119.0 && run.lateOutputFps > 119.5 &&
+                    run.lateMotionStdDevMs < 0.5 && run.lateRepeats <= 1 &&
+                    run.lifts >= 1,
+                "a display-paced game held by MAKO's output was not released: " +
+                    describeHeldSourceRun(run));
+        }
+        // A game whose own frame times are even is left to the budget.
+        for (const double fps : {80.0, 90.0}) {
+            auto profile = heldSourceProfile(false, true);
+            profile.target_fps = 120;
+            const auto run = runDirectFifoHeldSource(profile,
+                twoXHeldSourceScenario(fps, fps), 120.0, 60.0, true,
+                std::nullopt, 120, false, false, false, {}, 3, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, 120, true, true);
+            require(run.intervalPlacements == 0 && run.lateBaseFps > fps * 0.98,
+                "an evenly paced game changed placement: " +
+                    describeHeldSourceRun(run));
+        }
+    }
+
+    void testCappedFractionalHeldSourceProbesBelowCap() {
+        // Explicit Real Frame Priority and manual caps keep their limit, but
+        // MAKO's own queue must not hold the source below it. At a 60 FPS
+        // target, Medium, High and Very High cap real FPS at 40, 45 and 48,
+        // and the source rises to the cap through one probe. Low's 36 FPS
+        // cap leaves no room for the 25% rise the probe must confirm.
+        using Priority = ls::AdaptiveFractionalRealFramePriority;
+        const auto priorityProfile = [](const Priority priority) {
+            auto profile = heldSourceProfile(false, true);
+            profile.adaptive_fractional_real_frame_priority = priority;
+            return profile;
+        };
+        for (const auto& [priority, cap] : std::array<std::pair<Priority, double>, 3>{{
+                {Priority::Medium, 40.0}, {Priority::High, 45.0},
+                {Priority::VeryHigh, 48.0}}}) {
+            for (const std::optional<uint32_t> refresh :
+                    {std::optional<uint32_t>{}, std::optional<uint32_t>{60}}) {
+                const auto run = runDirectFifoHeldSource(
+                    priorityProfile(priority), twoXHeldSourceScenario(57.0),
+                    90.0, 45.0, true, std::nullopt, refresh);
+                const auto control = runDirectFifoHeldSource(
+                    priorityProfile(priority), twoXHeldSourceScenario(57.0),
+                    90.0, 45.0, false, std::nullopt, refresh);
+                require(control.lateBaseFps < 30.5,
+                    "the capped control no longer holds the source: " +
+                        describeHeldSourceRun(control));
+                require(run.nativeProbes == 1 && run.nativeRecovered == 1 &&
+                        run.lateBaseFps > cap * 0.95 &&
+                        run.lateBaseFps < cap + 0.5 &&
+                        run.lateOutputFps > 59.5,
+                    "a held source did not rise to its Fractional cap of " +
+                        std::to_string(cap) + ": " +
+                        describeHeldSourceRun(run));
+            }
+        }
+        const auto low = runDirectFifoHeldSource(priorityProfile(Priority::Low),
+            twoXHeldSourceScenario(57.0), 90.0, 45.0);
+        require(low.nativeProbes == 0 && low.lateOutputFps > 59.5,
+            "a cap without room for the confirmed rise started a probe: " +
+                describeHeldSourceRun(low));
+
+        // A manual Base FPS Cap below target behaves the same way.
+        auto manual = heldSourceProfile(false, true);
+        manual.base_fps_cap = 50;
+        const auto manualRun = runDirectFifoHeldSource(manual,
+            twoXHeldSourceScenario(57.0), 90.0, 45.0);
+        require(manualRun.nativeProbes == 1 &&
+                manualRun.lateBaseFps > 47.5 && manualRun.lateBaseFps < 50.5,
+            "a held source did not rise to its manual cap: " +
+                describeHeldSourceRun(manualRun));
+    }
+
+    void testSteadyFifoHeldSourceReturnsToTwoX() {
+        // Issue #117: after 3x is used, MAKO's own full FIFO holds a source
+        // that can again reach Steady's 30 FPS cap below that cap. The target
+        // clock must not keep reading the held rate as the game's rate.
+        const auto run = runDirectFifoHeldSource(heldSourceProfile(true),
+            jitteredHeldSourceScenario(40.0), 75.0, 50.0);
+        require(run.lateBaseFps > 29.5 && run.lateOutputFps > 59.0 &&
+                run.lateWaitShare < 0.15 && run.generatedFrames == 1,
+            "MAKO's FIFO kept a recovered Steady source below its cap: " +
+                describeHeldSourceRun(run));
+        require(run.heldProbes >= 1 && run.acceptedProbes == run.heldProbes &&
+                run.rejectedProbes == 0 && run.otherProbes == 0,
+            "the FIFO-held source was not released by one measured trial: " +
+                describeHeldSourceRun(run));
+
+        // The same trace without private wait evidence is the unchanged
+        // control: the simulation must still reproduce the held source.
+        const auto control = runDirectFifoHeldSource(heldSourceProfile(true),
+            jitteredHeldSourceScenario(40.0), 75.0, 50.0, false);
+        require(control.lateBaseFps < 28.0 && control.lateWaitShare > 0.2 &&
+                control.heldProbes == 0,
+            "the held-source control no longer reproduces issue #117: " +
+                describeHeldSourceRun(control));
+    }
+
+    void testFifoHeldSourceIgnoresGenuinelySlowSource() {
+        // A source that really runs at 21 FPS waits on nothing: the validated
+        // 3x rung keeps the target without any lower-load trial.
+        const auto run = runDirectFifoHeldSource(heldSourceProfile(true),
+            jitteredHeldSourceScenario(21.0, 21.0), 75.0, 50.0);
+        require(run.heldProbes == 0 && run.lateWaitShare < 0.1 &&
+                run.lateOutputFps > 58.0 && run.generatedFrames == 2,
+            "a genuinely slow source started a held-source trial: " +
+                describeHeldSourceRun(run));
+
+        // A fast source already at Steady's cap can wait on a full queue,
+        // but the lower rung already meets target: no trial is useful.
+        const auto capped = runDirectFifoHeldSource(heldSourceProfile(true),
+            jitteredHeldSourceScenario(60.0), 75.0, 50.0);
+        require(capped.heldProbes == 0 && capped.lateBaseFps > 29.5,
+            "a source already at its cap started a held-source trial: " +
+                describeHeldSourceRun(capped));
+    }
+
+    void testFifoHeldSourcePartialRecoveryBacksOff() {
+        // A source that recovers only to 25 FPS cannot keep 60 at 2x, and its
+        // projected unheld rate says so: no output dip is spent on a trial.
+        const auto slow = runDirectFifoHeldSource(heldSourceProfile(true),
+            jitteredHeldSourceScenario(25.0), 180.0, 60.0);
+        require(slow.heldProbes == 0 && slow.lateOutputFps > 58.0,
+            "a partial recovery started a trial its projection rejects: " +
+                describeHeldSourceRun(slow));
+
+        // Fractional with a jittered 29 FPS mean projects enough headroom but
+        // cannot sustain 2x at target. Its held mix rises in measured steps
+        // instead; a lower-rung trial, if one starts, is rejected and its
+        // retry ladder holds. The remeasured rate is never lower.
+        const auto marginal = runDirectFifoHeldSource(heldSourceProfile(false),
+            jitteredHeldSourceScenario(29.0), 180.0, 60.0);
+        const auto control = runDirectFifoHeldSource(heldSourceProfile(false),
+            jitteredHeldSourceScenario(29.0), 180.0, 60.0, false);
+        require((marginal.heldProbes >= 1 || marginal.lifts >= 1) &&
+                marginal.heldProbes <= 2 &&
+                marginal.acceptedProbes == 0 &&
+                marginal.rejectedProbes == marginal.heldProbes &&
+                marginal.lateBaseFps >= control.lateBaseFps + 2.0 &&
+                marginal.lateOutputFps > 58.0,
+            "a rejected held-source trial repeated or lost source rate: " +
+                describeHeldSourceRun(marginal) + " control: " +
+                describeHeldSourceRun(control));
+    }
+
+    void testFifoHeldSourceScopesToTargetClock() {
+        // Fractional uses the same target clock, so a held 3x rung is also
+        // released there: its varying source mixes 2x and 3x, and the held
+        // lift raises that mix, or the lower-rung trial takes it to 2x. A
+        // held 2x has no lower rung; the native cadence probe releases it
+        // (see the Fractional held-probe tests).
+        const auto fractional = runDirectFifoHeldSource(
+            heldSourceProfile(false), jitteredHeldSourceScenario(34.0),
+            75.0, 50.0);
+        require(fractional.lateBaseFps > 29.5 &&
+                fractional.lateOutputFps > 59.0 &&
+                (fractional.heldProbes >= 1 || fractional.liftsSettled >= 1) &&
+                fractional.acceptedProbes == fractional.heldProbes,
+            "Fractional kept MAKO's FIFO-held 3x rung: " +
+                describeHeldSourceRun(fractional));
+
+        // Smooth Cadence that never qualifies a constant cadence through the
+        // held, varying source uses the same target-clock trial.
+        const auto smooth = runDirectFifoHeldSource(
+            heldSourceProfile(true, true), jitteredHeldSourceScenario(40.0),
+            75.0, 50.0);
+        const auto smoothControl = runDirectFifoHeldSource(
+            heldSourceProfile(true, true), jitteredHeldSourceScenario(40.0),
+            75.0, 50.0, false);
+        require(smooth.lateBaseFps > 29.5 && smooth.heldProbes >= 1 &&
+                smooth.acceptedProbes == smooth.heldProbes &&
+                smoothControl.lateBaseFps < 28.0,
+            "Smooth Cadence kept MAKO's FIFO-held 3x rung: " +
+                describeHeldSourceRun(smooth) + " control: " +
+                describeHeldSourceRun(smoothControl));
+    }
+
+    void testSteadyIntegerCapHeldSourceReleasesPromptly() {
+        // With known refresh, Steady Smooth Cadence caps a dip that needs 3x
+        // at target/3. After the game recovers, that automatic cap holds it
+        // at exactly 20 FPS: a qualified rung waits for the ordinary
+        // five-second lower-load hold, an unqualified one has no trial at all.
+        // Measured cap waits release it after the short held-source hold.
+        const auto run = runDirectFifoHeldSource(heldSourceProfile(true, true),
+            alternatingHeldSourceScenario(40.0), 100.0, 60.0, true,
+            std::nullopt, 60);
+        const auto control = runDirectFifoHeldSource(
+            heldSourceProfile(true, true), alternatingHeldSourceScenario(40.0),
+            100.0, 60.0, false, std::nullopt, 60);
+        require(control.lateSlowSeconds > 3.5,
+            "the integer-cap control no longer holds a recovered source: " +
+                describeHeldSourceRun(control));
+        require(run.lateSlowSeconds < 2.0 && run.lateBaseFps > 29.5 &&
+                run.heldProbes == 1 && run.acceptedProbes == 1 &&
+                run.rejectedProbes == 0,
+            "the automatic integer cap kept a recovered source at 20 FPS for " +
+                std::to_string(run.lateSlowSeconds) + " s: " +
+                describeHeldSourceRun(run));
+    }
+
+    void testSelfLimitedHeldSourceTrialsStayBounded() {
+        // A limiter that catches up during a trial can pass it and then fall
+        // back, so Steady's automatic cap and lower-load probes cycle. Held
+        // evidence may expedite only the first trial per rung each minute.
+        for (const double limit : {25.0, 28.0}) {
+            const auto run = runDirectFifoHeldSource(
+                heldSourceProfile(true, true),
+                selfLimitedHeldSourceScenario(limit), 630.0, 30.0, true,
+                std::nullopt, 60);
+            const auto control = runDirectFifoHeldSource(
+                heldSourceProfile(true, true),
+                selfLimitedHeldSourceScenario(limit), 630.0, 30.0, false,
+                std::nullopt, 60);
+            const size_t trials = run.heldProbes + run.otherProbes;
+            const size_t controlTrials = control.heldProbes + control.otherProbes;
+            require(trials <= controlTrials + 1 &&
+                    run.lateOutputFps >= control.lateOutputFps - 0.2,
+                "held evidence made a self-limited source trial more often: " +
+                    std::to_string(trials) + " vs " +
+                    std::to_string(controlTrials) + " at " +
+                    std::to_string(limit) + " FPS");
+            // Outside Steady's cap a self-limited source is not held at all.
+            const auto unheld = runDirectFifoHeldSource(heldSourceProfile(true),
+                selfLimitedHeldSourceScenario(limit), 630.0, 30.0);
+            require(unheld.heldProbes <= 1 &&
+                    unheld.lateBaseFps > limit - 0.5,
+                "a self-limited source repeated held-source trials: " +
+                    describeHeldSourceRun(unheld));
+        }
+    }
+
+    void testFifoHeldSourceRecoveryIsAdaptiveOnly() {
+        // Only Adaptive target-clock planning may test a lower rung. Fixed
+        // Dynamic Cadence Recovery shares the scheduler but keeps its exact
+        // user-selected workload apart from its own native probes.
+        for (const bool smooth : {false, true}) {
+            ls::GameConf adaptive;
+            adaptive.frame_generation_provisioned = true;
+            adaptive.frame_generation_enabled = true;
+            adaptive.adaptive = true;
+            adaptive.adaptive_stable_cadence = smooth;
+            const auto policy = generationSchedulerPolicy(adaptive, 60);
+            require(policy && policy->fifoHeldSourceRecovery,
+                "Adaptive held-source recovery was disabled");
+        }
+        ls::GameConf fixed;
+        fixed.frame_generation_provisioned = true;
+        fixed.frame_generation_enabled = true;
+        fixed.adaptive = false;
+        fixed.multiplier = 3;
+        fixed.base_fps_cap = 0;
+        fixed.dynamic_cadence_recovery = true;
+        fixed.adaptive_stable_cadence = false;
+        const auto fixedPolicy = generationSchedulerPolicy(fixed, 60);
+        require(fixedPolicy && fixedPolicy->dynamicCadenceRecovery &&
+                !fixedPolicy->stableCadence &&
+                !fixedPolicy->fifoHeldSourceRecovery,
+            "Fixed Dynamic Cadence Recovery enabled held-source trials");
+
+        // Fractional's held-source probe stays below its configured cap.
+        ls::GameConf fractional;
+        fractional.frame_generation_provisioned = true;
+        fractional.frame_generation_enabled = true;
+        fractional.adaptive = true;
+        fractional.adaptive_auto_base_fps_cap = false;
+        fractional.target_fps = 120;
+        const auto capFor = [](const ls::GameConf& profile) {
+            const auto policy = generationSchedulerPolicy(profile, 120);
+            require(policy.has_value(), "Adaptive scheduler policy is absent");
+            return policy->fractionalSourceCapFps;
+        };
+        require(capFor(fractional) == 0.0,
+            "uncapped Fractional reported a source cap");
+        auto high = fractional;
+        high.adaptive_fractional_real_frame_priority =
+            ls::AdaptiveFractionalRealFramePriority::High;
+        require(capFor(high) == 90.0,
+            "High Real Frame Priority did not bound the held-source probe");
+        auto manual = fractional;
+        manual.base_fps_cap = 75;
+        require(capFor(manual) == 75.0,
+            "a manual Fractional cap did not bound the held-source probe");
+        auto steady = manual;
+        steady.adaptive_auto_base_fps_cap = true;
+        require(capFor(steady) == 0.0,
+            "Steady's half-target cap was given to the Fractional probe");
+
+        // The scheduler honours a disabled flag even with held evidence.
+        const auto disabled = runDirectFifoHeldSource(heldSourceProfile(true),
+            jitteredHeldSourceScenario(40.0), 75.0, 50.0, true, false);
+        require(disabled.heldProbes == 0 && disabled.lateBaseFps < 28.0,
+            "a disabled scheduler flag still started a held-source trial: " +
+                describeHeldSourceRun(disabled));
     }
 
     void testVrrFullFifoUsesOnlyValidatedHigherRung() {
@@ -5463,6 +7397,354 @@ namespace {
             "paused efficiency probe did not resume and accept healthy 2x");
     }
 
+    // A game reaches the top rung through progressively heavier scenes before
+    // MAKO's VRR FIFO handoff holds it at exactly its target share: Steady
+    // hands off the validated full rung, Fractional an accepted integer.
+    size_t rampToHeldTopRung(Harness& harness, const size_t maximumMultiplier,
+            const bool steady) {
+        harness.start();
+        harness.runAtFps(60.0, 12s);
+        const size_t top = maximumMultiplier - 1;
+        for (size_t limit = 2; limit <= top; ++limit) {
+            const auto ramped = [&] {
+                const auto* ramp = harness.diagnostics.last("ramp");
+                return ramp && ramp->testedLimit == limit;
+            };
+            const auto accepted = [&] {
+                const auto* result = harness.diagnostics.last("ramp-result");
+                return result && result->accepted && result->testedLimit == limit;
+            };
+            const double heavyFps = 120.0 / static_cast<double>(limit) * 0.87;
+            for (size_t frame = 0; frame < 2000 && !ramped(); ++frame)
+                harness.frameAtFps(heavyFps);
+            const double trialFps = 120.0 / static_cast<double>(limit + 1) * 1.03;
+            for (size_t frame = 0; frame < 600 && !accepted(); ++frame)
+                harness.frameAtFps(trialFps);
+            require(harness.scheduler.snapshot().validatedGenerationLimit >= limit,
+                "held-rung fixture did not validate its next higher rung");
+        }
+        if (!steady) {
+            const double heldFps = 120.0 / static_cast<double>(top + 1);
+            for (size_t frame = 0; frame < 2000 &&
+                    harness.scheduler.snapshot().stableCadenceLimit != top; ++frame)
+                harness.frameAtFps(heldFps);
+            require(harness.scheduler.snapshot().stableCadenceLimit == top,
+                "Fractional held-rung fixture did not accept its integer cadence");
+        }
+        return top;
+    }
+
+    struct HeldRungSource {
+        // Source rate as a share of the rung's exact target share.
+        double rateRatio{1.0};
+        // One frame this much later every latePeriod; MAKO's queue then
+        // returns the next frame early, keeping the rung's spacing.
+        std::chrono::milliseconds latePeriod{0};
+        double lateRatio{1.12};
+        // An optional slower stretch, as a share of the target share.
+        std::chrono::milliseconds dipStart{0};
+        std::chrono::milliseconds dipDuration{0};
+        double dipRatio{1.0};
+        // False presents every frame through the ordinary target clock,
+        // without MAKO's FIFO handoff holding the rung.
+        bool handoff{true};
+        // Report no generated delivery during each Smooth Cadence evaluation,
+        // so its cadence is rejected and retried instead of accepted.
+        bool failSmoothCadenceEvaluation{false};
+    };
+
+    // Presents a held top rung until its lower-load trial starts. Returns
+    // the seconds from the start of the held phase, or nullopt by the limit.
+    std::optional<double> heldRungTrialDelay(Harness& harness, const size_t top,
+            const bool steady, const HeldRungSource& source,
+            const std::chrono::seconds limit, bool* smoothCadenceAccepted = nullptr) {
+        const double shareMs = 1000.0 * static_cast<double>(top + 1) / 120.0;
+        const size_t trialsBefore = harness.diagnostics.count("adaptive-efficiency-probe");
+        const auto start = harness.now;
+        auto nextLate = start + source.latePeriod;
+        bool catchUp = false;
+        while (harness.now - start < limit) {
+            const auto snapshot = harness.scheduler.snapshot();
+            const bool held = source.handoff && !snapshot.efficiencyProbeGenerationLimit &&
+                (steady
+                    ? snapshot.validatedGenerationLimit >= top && !snapshot.rampEvaluationActive
+                    : snapshot.stableCadenceLimit == top && !snapshot.stableCadenceEvaluationActive);
+            const auto elapsed = harness.now - start;
+            const bool dipping = source.dipDuration.count() > 0 &&
+                elapsed >= source.dipStart && elapsed < source.dipStart + source.dipDuration;
+            double intervalMs = shareMs / (dipping ? source.dipRatio : source.rateRatio);
+            if (catchUp) {
+                intervalMs *= 2.0 - source.lateRatio;
+                catchUp = false;
+            } else if (source.latePeriod.count() > 0 && harness.now >= nextLate) {
+                intervalMs *= source.lateRatio;
+                catchUp = held;
+                nextLate += source.latePeriod;
+            }
+            harness.now += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::duration<double, std::milli>(intervalMs));
+            if (harness.scheduler.historyWarmupActive()) {
+                harness.scheduler.consumeHistoryWarmupFrame(harness.now);
+                continue;
+            }
+            const auto plan = harness.scheduler.planFrame(harness.now, false,
+                held ? std::optional<size_t>{top} : std::nullopt);
+            const bool failDelivery = source.failSmoothCadenceEvaluation &&
+                harness.scheduler.snapshot().stableCadenceEvaluationActive;
+            harness.scheduler.reportGeneratedFrameDelivery({
+                plan.size(), failDelivery ? 0 : plan.size(),
+            });
+            if (smoothCadenceAccepted && harness.scheduler.snapshot().stableCadenceLimit == top &&
+                    !harness.scheduler.snapshot().stableCadenceEvaluationActive)
+                *smoothCadenceAccepted = true;
+            if (harness.diagnostics.count("adaptive-efficiency-probe") > trialsBefore) {
+                const auto* trial = harness.diagnostics.last("adaptive-efficiency-probe");
+                require(trial->testedLimit == top - 1,
+                    "held-rung trial skipped its adjacent lower rung");
+                return std::chrono::duration<double>(harness.now - start).count();
+            }
+        }
+        return std::nullopt;
+    }
+
+    void testHeldHigherRungDownshiftToleratesLateFrames() {
+        // MAKO's FIFO holds the top rung at exactly target / multiplier, so
+        // each late frame used to restart the five-second hold and a held
+        // game that could run faster stayed on the higher rung.
+        for (const bool steady : {true, false}) {
+            for (const size_t multiplier : {3U, 4U, 5U}) {
+                for (const auto period : {1000ms, 2000ms, 3000ms}) {
+                    Harness harness(120, multiplier, true, AdaptiveRecoveryPolicy::OrderedSdr,
+                        false, 2s, 120, true, steady, true, !steady, true);
+                    const size_t top = rampToHeldTopRung(harness, multiplier, steady);
+                    const auto delay = heldRungTrialDelay(harness, top, steady,
+                        {.latePeriod = period}, 60s);
+                    require(delay && *delay <= 15.0,
+                        std::string(steady ? "Steady" : "Fractional") + " held " +
+                            std::to_string(multiplier) + "x with a late frame every " +
+                            std::to_string(period.count()) + " ms delayed its trial to " +
+                            (delay ? std::to_string(*delay) + " s" : "never"));
+                }
+            }
+        }
+    }
+
+    void testHeldHigherRungDownshiftWaitsForSustainedShortfall() {
+        const auto run = [](const HeldRungSource& source) {
+            Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, 2s, 120, true, true, true, false, true);
+            const size_t top = rampToHeldTopRung(harness, 3, true);
+            return heldRungTrialDelay(harness, top, true, source, 40s);
+        };
+        // A rung short of target cannot gain anything from less work.
+        require(!run({.rateRatio = 0.96}),
+            "a held rung below target started a lower-load trial");
+        // A short slower stretch pauses the hold; a sustained one restarts it.
+        const auto brief = run({.dipStart = 6000ms, .dipDuration = 300ms, .dipRatio = 0.94});
+        require(brief && *brief < 6.3 + 5.0,
+            "a 300 ms slow stretch restarted the held-rung hold");
+        const auto sustained = run({.dipStart = 6000ms, .dipDuration = 700ms, .dipRatio = 0.94});
+        require(sustained && *sustained >= 6.7 + 5.0,
+            "a sustained 700 ms shortfall did not restart the held-rung hold");
+    }
+
+    void testSteadyHeldRungDownshiftNeedsNoSmoothCadenceAcceptance() {
+        // Smooth Cadence keeps rejecting and retrying the held rung, while the
+        // VRR handoff keeps holding it: the handoff does not wait for an
+        // acceptance, so the lower-load trial must not either.
+        Harness held(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
+            false, 2s, 120, true, true, true, false, true);
+        size_t top = rampToHeldTopRung(held, 3, true);
+        bool accepted = false;
+        const auto delay = heldRungTrialDelay(held, top, true,
+            {.failSmoothCadenceEvaluation = true}, 30s, &accepted);
+        require(!accepted && delay && *delay <= 10.0,
+            "the held Steady rung waited for a Smooth Cadence acceptance");
+        // Without MAKO's handoff a game's own 40 FPS is its real rate.
+        Harness unheld(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
+            false, 2s, 120, true, true, true, false, true);
+        top = rampToHeldTopRung(unheld, 3, true);
+        require(!heldRungTrialDelay(unheld, top, true,
+                {.handoff = false, .failSmoothCadenceEvaluation = true}, 30s),
+            "an unheld rung without Smooth Cadence started a lower-load trial");
+    }
+
+    void testSmoothCadenceAcceptsTargetShareWithLateFrames() {
+        // A game capped exactly at a rung's target share (60, 40 or 30 FPS at
+        // a 120 FPS target) sits on Smooth Cadence's 98% floor. One late frame
+        // used to restart its two-second candidate, or reject its evaluation
+        // at the endpoint, so occasional late frames delayed it for minutes.
+        const auto acceptedAfter = [](const bool steady, const size_t generated,
+                const std::chrono::milliseconds latePeriod,
+                const std::chrono::milliseconds lateOffset, const double rateRatio,
+                const bool catchUp) -> std::optional<double> {
+            Harness harness(120, generated + 1, true, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, 2s, 120, true, steady, true, !steady, true);
+            harness.start();
+            const double shareMs = 1000.0 * static_cast<double>(generated + 1) / 120.0 /
+                rateRatio;
+            const auto start = harness.now;
+            auto nextLate = start + lateOffset;
+            bool returnEarly = false;
+            while (harness.now - start < 60s) {
+                double intervalMs = shareMs;
+                if (returnEarly) {
+                    intervalMs *= 2.0 - 1.25;
+                    returnEarly = false;
+                } else if (latePeriod.count() > 0 && harness.now >= nextLate) {
+                    intervalMs *= 1.25;
+                    returnEarly = catchUp;
+                    nextLate += latePeriod;
+                }
+                harness.now += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::duration<double, std::milli>(intervalMs));
+                if (harness.scheduler.historyWarmupActive()) {
+                    harness.scheduler.consumeHistoryWarmupFrame(harness.now);
+                    continue;
+                }
+                const auto plan = harness.scheduler.planFrame(harness.now, false);
+                harness.scheduler.reportGeneratedFrameDelivery({plan.size(), plan.size()});
+                const auto snapshot = harness.scheduler.snapshot();
+                if (snapshot.stableCadenceLimit == generated &&
+                        !snapshot.stableCadenceEvaluationActive)
+                    return std::chrono::duration<double>(harness.now - start).count();
+            }
+            return std::nullopt;
+        };
+        for (const bool steady : {true, false}) {
+            for (const size_t generated : {1U, 2U, 3U}) {
+                const auto even = acceptedAfter(steady, generated, 0ms, 0ms, 1.0, false);
+                require(even.has_value(), "late-frame acceptance fixture did not qualify");
+                for (const bool catchUp : {false, true}) {
+                    for (auto offset = 0ms; offset < 1000ms; offset += 125ms) {
+                        const auto late = acceptedAfter(steady, generated, 1000ms, offset,
+                            1.0, catchUp);
+                        require(late && *late <= *even + 1.0,
+                            std::string(steady ? "Steady" : "Fractional") + " " +
+                                std::to_string(generated + 1) + "x on its target share with " +
+                                "a late frame every second accepted after " +
+                                (late ? std::to_string(*late) + " s" : "never") +
+                                " instead of " + std::to_string(*even) + " s");
+                    }
+                }
+                // A source three percent short of the share stays below the
+                // floor, so the candidate is never kept for the top rung.
+                require(!acceptedAfter(steady, generated, 0ms, 0ms, 0.97, false),
+                    "a source short of the rung's target share qualified that rung");
+            }
+        }
+    }
+
+    void testSmoothCadenceEvaluationLeavesOutOneHitch() {
+        // One hitch, such as a shader compile, inside Smooth Cadence's
+        // one-second evaluation pulled the measured mean below the 98% floor
+        // of a game exactly on a rung's share and delayed it by a 15-second
+        // retry.
+        const auto acceptedAfter = [](const bool steady, const size_t generated,
+                const std::function<double(double, double)>& intervalScale)
+                -> std::optional<double> {
+            Harness harness(120, generated + 1, true, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, 2s, 120, true, steady, true, !steady, true);
+            harness.start();
+            const double shareMs = 1000.0 * static_cast<double>(generated + 1) / 120.0;
+            const auto start = harness.now;
+            while (harness.now - start < 60s) {
+                const double elapsed =
+                    std::chrono::duration<double>(harness.now - start).count();
+                const double intervalMs = shareMs * intervalScale(elapsed, shareMs);
+                harness.now += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::duration<double, std::milli>(intervalMs));
+                if (harness.scheduler.historyWarmupActive()) {
+                    harness.scheduler.consumeHistoryWarmupFrame(harness.now);
+                    continue;
+                }
+                const auto plan = harness.scheduler.planFrame(harness.now, false);
+                harness.scheduler.reportGeneratedFrameDelivery({plan.size(), plan.size()});
+                const auto snapshot = harness.scheduler.snapshot();
+                if (snapshot.stableCadenceLimit == generated &&
+                        !snapshot.stableCadenceEvaluationActive)
+                    return std::chrono::duration<double>(harness.now - start).count();
+            }
+            return std::nullopt;
+        };
+        for (const bool steady : {true, false}) {
+            for (const size_t generated : {1U, 2U, 3U}) {
+                const auto even = acceptedAfter(steady, generated,
+                    [](double, double) { return 1.0; });
+                require(even.has_value(), "hitch fixture did not qualify");
+                const std::string label = std::string(steady ? "Steady" : "Fractional") +
+                    " " + std::to_string(generated + 1) + "x";
+                // A 100 ms hitch every four seconds, at any phase.
+                for (double offset = 0.0; offset < 4.0; offset += 0.5) {
+                    double nextHitch = offset;
+                    const auto hitched = acceptedAfter(steady, generated,
+                        [&nextHitch](const double elapsed, const double shareMs) {
+                            if (elapsed < nextHitch)
+                                return 1.0;
+                            nextHitch += 4.0;
+                            return 100.0 / shareMs;
+                        });
+                    // The smoothed rate's recovery from each hitch is a dip
+                    // that delays qualification a little; a rejected
+                    // evaluation would cost a 15-second retry.
+                    require(hitched && *hitched <= *even + 2.5,
+                        label + " with a hitch every four seconds accepted after " +
+                            (hitched ? std::to_string(*hitched) + " s" : "never") +
+                            " instead of " + std::to_string(*even) + " s");
+                }
+            }
+        }
+    }
+
+    void testSampledDownshiftUsesMeasuredFinalHalfSecond() {
+        const auto enterTrial = [](Harness& harness) {
+            harness.start();
+            for (size_t frame = 0; frame < 2400; ++frame) {
+                harness.frameAtFps(40.0);
+                if (harness.scheduler.snapshot().efficiencyProbeGenerationLimit)
+                    break;
+            }
+            require(harness.scheduler.snapshot().efficiencyProbeGenerationLimit == 1,
+                "sampled downshift fixture did not enter its 2x trial");
+        };
+        const auto resolved = [](const Harness& harness) {
+            return harness.diagnostics.contains("adaptive-efficiency-probe-accepted") ||
+                harness.diagnostics.contains("adaptive-efficiency-probe-rejected");
+        };
+        // A game that runs exactly at the 2x share accepts even when one of
+        // its final frames is late: the decision uses measured intervals, not
+        // the smoothed rate of the last few frames.
+        for (size_t lateFrame = 60; lateFrame <= 80; ++lateFrame) {
+            Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr);
+            enterTrial(harness);
+            for (size_t frame = 0; frame < 150 && !resolved(harness); ++frame)
+                harness.frameAtFps(frame == lateFrame ? 48.0 : 60.0);
+            require(harness.diagnostics.contains("adaptive-efficiency-probe-accepted"),
+                "one late frame at " + std::to_string(lateFrame) +
+                    " rejected a target-capable 2x trial");
+        }
+        // One hitch in the sampled second is left out of both rates.
+        for (const size_t hitchFrame : {30U, 45U, 60U, 70U}) {
+            Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr);
+            enterTrial(harness);
+            for (size_t frame = 0; frame < 150 && !resolved(harness); ++frame)
+                harness.frameAtFps(frame == hitchFrame ? 10.0 : 60.0);
+            require(harness.diagnostics.contains("adaptive-efficiency-probe-accepted"),
+                "one hitch at frame " + std::to_string(hitchFrame) +
+                    " rejected a target-capable 2x trial");
+        }
+        // A workload that looked fast while queued work drained and then
+        // settled short of target still fails on its final half-second.
+        Harness settled(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr);
+        enterTrial(settled);
+        settled.runAtFps(64.0, 650ms);
+        for (size_t frame = 0; frame < 120 && !resolved(settled); ++frame)
+            settled.frameAtFps(56.0);
+        require(settled.diagnostics.contains("adaptive-efficiency-probe-rejected") &&
+                !settled.diagnostics.contains("adaptive-efficiency-probe-accepted"),
+            "a trial that settled below target passed on its early frames");
+    }
+
     void testSmoothCadenceDownshiftProbeIsOrderedSdrOnly() {
         Harness harness(
             120, 3, true, AdaptiveRecoveryPolicy::ConservativeHdr
@@ -6166,6 +8448,33 @@ namespace {
         }
     }
 
+    void testDynamicCadenceKeepsItsTimerUnderAntiLag() {
+        // Anti-Lag can make a game MAKO holds wait before presenting, so the
+        // same short stay inside MAKO no longer skips probes as a cap.
+        constexpr auto interval = 500ms;
+        Harness harness(
+            60, 2, false, AdaptiveRecoveryPolicy::OrderedSdr, true, interval,
+            std::nullopt, true, false, false, false, false, 0.0, true
+        );
+        harness.start();
+        harness.applicationLayerShare = 0.02;
+        while (!harness.diagnostics.contains("dynamic-cadence-probe-rejected"))
+            harness.deliveredFrameAtFps(30.0);
+        const size_t recorded = harness.diagnostics.nativeProbes.size();
+        const auto until = harness.now + 12 * interval;
+        while (harness.now < until)
+            harness.deliveredFrameAtFps(30.0);
+
+        const auto sequence = nativeProbeSequence(harness, recorded);
+        require(sequence.size() >= 4,
+            "precondition failed: too few native-probe decisions under Anti-Lag");
+        for (const auto& decision : sequence)
+            require(decision == "dynamic-cadence-probe-start/interval",
+                "Anti-Lag still read a short stay inside MAKO as a self-capped source");
+        require(!harness.diagnostics.contains("dynamic-cadence-recovered"),
+            "probing under Anti-Lag mistook a true 30 FPS source for recovery");
+    }
+
     void testDynamicCadenceProbesHeldSourceImmediately() {
         Harness harness(60, 2, false, AdaptiveRecoveryPolicy::OrderedSdr, true);
         harness.start();
@@ -6361,7 +8670,10 @@ namespace {
             "a rejected native-cadence probe did not resume 2x generation");
     }
 
-    void testFractionalAutomaticDoesNotProbeWithoutRecovery() {
+    void testFractionalAutomaticDoesNotProbeWithoutHeldEvidence() {
+        // Without Dynamic Cadence Recovery, only measured waits on MAKO's
+        // own queue may start a native probe. A source without that evidence
+        // keeps its generated workload.
         for (const uint32_t target : {50U, 60U, 90U, 120U}) {
             for (const size_t multiplier : {2U, 3U, 5U}) {
                 const double baseFps = double(target) / multiplier;
@@ -7547,13 +9859,14 @@ int main() {
         {"fractional target clock ignores marginal placement", testFractionalTargetClockIgnoresMarginalPlacementBenefit},
         {"target clock covers steady and noisy cadence matrix", testTargetClockCoversSteadyAndNoisyCadenceMatrix},
         {"Automatic preserves native presentation above target", testAdaptiveNativePresentationAboveTarget},
-        {"Fractional Automatic requires opt-in native probes", testFractionalAutomaticDoesNotProbeWithoutRecovery},
+        {"Fractional Automatic probes only on held evidence", testFractionalAutomaticDoesNotProbeWithoutHeldEvidence},
         {"target-native qualification is Fractional only", testTargetNativeQualificationIsFractionalOnly},
         {"near-target native preference covers steady sweep", testNearTargetNativePreferenceCoversSteadySweep},
         {"near-target native preference scales across targets", testNearTargetNativePreferenceScalesAcrossTargets},
         {"near-target native preference tolerates boundary measurement noise", testNearTargetNativePreferenceToleratesBoundaryMeasurementNoise},
         {"near-target native preference covers noisy sweep", testNearTargetNativePreferenceCoversNoisySweep},
         {"near-target native preference has hysteresis", testNearTargetNativePreferenceHasHysteresisAndNoChatter},
+        {"near-target native exit waits for presentation lead", testNearTargetNativeExitWaitsForPresentationLead},
         {"near-target native preference resumes across noisy high excursions", testNearTargetNativePreferenceResumesAcrossNoisyHighExcursions},
         {"near-target native preference bypasses marginal ramp", testNearTargetNativePreferenceBypassesOnlyMarginalRamp},
         {"near-target native preference preserves Fixed recovery", testNearTargetNativePreferenceDoesNotChangeFixedRecoveryPolicy},
@@ -7615,6 +9928,28 @@ int main() {
         {"Smooth Cadence rejects unproven 2x convergence", testSmoothCadenceRejectsTwoXThatDoesNotConverge},
         {"Smooth Cadence convergence requires matching ordered FIFO", testSmoothCadenceConvergenceRequiresTargetMatchedOrderedFifo},
         {"Zink Fractional cadence paces without a FIFO handoff", testZinkFractionalCadencePacesWithoutFifoHandoff},
+        {"Steady FIFO-held source returns to 2x", testSteadyFifoHeldSourceReturnsToTwoX},
+        {"FIFO-held trigger ignores a slow source", testFifoHeldSourceIgnoresGenuinelySlowSource},
+        {"FIFO-held partial recovery backs off", testFifoHeldSourcePartialRecoveryBacksOff},
+        {"FIFO-held trigger is target-clock only", testFifoHeldSourceScopesToTargetClock},
+        {"FIFO-held recovery is Adaptive only", testFifoHeldSourceRecoveryIsAdaptiveOnly},
+        {"Fractional 2x held source probes native cadence", testFractionalTwoXHeldSourceProbesNative},
+        {"Fractional held probe needs held evidence", testFractionalHeldSourceProbeNeedsHeldEvidence},
+        {"Fractional held probe backs off", testFractionalHeldSourceProbeBacksOff},
+        {"capped Fractional held probe stays below its cap", testCappedFractionalHeldSourceProbesBelowCap},
+        {"Game Mode batch-locked held source probes native", testGameModeBatchLockedHeldSourceProbesNative},
+        {"Fractional held lift raises a mixed cadence", testFractionalHeldLiftRaisesMixedCadence},
+        {"Fractional held lift releases a lag-locked mix", testFractionalHeldLiftReleasesLagLockedMix},
+        {"Fractional held probe ladder survives its own cap", testFractionalHeldProbeLadderSurvivesOwnCap},
+        {"first rung reaching target accepts a near tie", testFirstRungReachingTargetAcceptsNearTie},
+        {"first rung counts real frames planned alone", testFirstRungCountsRealFramesPlannedAlone},
+        {"Fractional held lift coexists across modes", testFractionalHeldLiftCoexistsAcrossModes},
+        {"display-paced mix follows refresh intervals", testDisplayPacedMixFollowsRefreshIntervals},
+        {"jittered display-paced 2x hold releases", testJitteredDisplayPacedTwoXHoldReleases},
+        {"settled first rung falls back when unpaid", testSettledFirstRungFallsBackWhenUnpaid},
+        {"recovered source re-lock backs off", testRecoveredSourceRelockBacksOff},
+        {"Steady integer-cap hold releases promptly", testSteadyIntegerCapHeldSourceReleasesPromptly},
+        {"self-limited held trials stay bounded", testSelfLimitedHeldSourceTrialsStayBounded},
         {"VRR FIFO uses only a validated higher rung", testVrrFullFifoUsesOnlyValidatedHigherRung},
         {"integer pacing prefers delivered target at 3x through 5x", testIntegerPacingPrefersDeliveredTargetAcrossMultipliers},
         {"paced load needs fresh continuous evidence", testPacedLoadRequiresFreshContinuousEvidence},
@@ -7652,6 +9987,12 @@ int main() {
         {"Smooth Cadence moderate downshift deficit backs off", testSmoothCadenceModerateDownshiftDeficitBacksOffTwoMinutes},
         {"Smooth Cadence downshift rejects delivery pressure", testSmoothCadenceDownshiftRejectsDeliveryPressure},
         {"Smooth Cadence downshift pauses during acquire backoff", testSmoothCadenceDownshiftPausesDuringAcquireBackoff},
+        {"held higher rung downshift tolerates late frames", testHeldHigherRungDownshiftToleratesLateFrames},
+        {"Smooth Cadence evaluation leaves out one hitch", testSmoothCadenceEvaluationLeavesOutOneHitch},
+        {"held higher rung downshift waits for sustained shortfall", testHeldHigherRungDownshiftWaitsForSustainedShortfall},
+        {"held Steady rung downshift needs no Smooth Cadence acceptance", testSteadyHeldRungDownshiftNeedsNoSmoothCadenceAcceptance},
+        {"sampled downshift uses measured final half-second", testSampledDownshiftUsesMeasuredFinalHalfSecond},
+        {"Smooth Cadence accepts a target share with late frames", testSmoothCadenceAcceptsTargetShareWithLateFrames},
         {"Smooth Cadence downshift is ordered-SDR only", testSmoothCadenceDownshiftProbeIsOrderedSdrOnly},
         {"Smooth Cadence retains validated 2x through mild dip", testSmoothCadenceRetainsValidatedTwoXThroughMildDip},
         {"Smooth Cadence exits below retention range", testSmoothCadenceExitsBelowRetentionRange},
@@ -7673,6 +10014,7 @@ int main() {
         {"dynamic cadence repeated rejections keep the configured interval", testDynamicCadenceRepeatedRejectionsKeepConfiguredInterval},
         {"dynamic cadence reports native-only probe cost", testDynamicCadenceProbeReportsNativeOnlyCost},
         {"dynamic cadence skips probes for a self-capped source", testDynamicCadenceSkipsProbesForSelfCappedSource},
+        {"dynamic cadence keeps its timer under Anti-Lag", testDynamicCadenceKeepsItsTimerUnderAntiLag},
         {"dynamic cadence probes a held source immediately", testDynamicCadenceProbesHeldSourceImmediately},
         {"dynamic cadence held trigger yields to a visible rise", testDynamicCadenceHeldTriggerYieldsToVisibleRise},
         {"dynamic cadence held trigger yields to a rise that begins while capped", testDynamicCadenceHeldTriggerYieldsToRiseBeginningWhileCapped},

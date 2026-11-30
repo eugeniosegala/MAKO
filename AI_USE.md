@@ -1,6 +1,6 @@
 # AI use in MAKO
 
-MAKO uses AI-assisted development openly. AI can accelerate engineering work, but it does not replace technical ownership, review, or release accountability.
+Coding agents help develop and maintain MAKO. The maintainer owns technical decisions, review, validation, and releases.
 
 ## What AI is used for
 
@@ -11,8 +11,6 @@ Coding agents may help with:
 - writing tests and diagnostics;
 - analysing logs, performance data, and regressions; and
 - maintaining documentation and tooling.
-
-The amount of assistance varies by task, so a percentage of "AI-written code" would say little about how the software was designed, reviewed, or validated.
 
 ## Human ownership and judgement
 
@@ -25,7 +23,7 @@ The project maintainer remains responsible for:
 - defining the evidence required for validation; and
 - deciding whether a change is ready to release.
 
-Agent output is a proposed contribution, not proof of correctness. The maintainer reviews it in context and may change or reject it.
+The maintainer reviews agent output in context before accepting it.
 
 ## Validation
 
@@ -41,8 +39,5 @@ Local implementation, testing, or packaging does not authorize a branch change, 
 
 ## Further reading
 
-- [MAKO repository guide for coding agents](AGENTS.md)
-- [Testing MAKO](TESTING.md)
-- [How to release MAKO](HOW_TO_RELEASE.md)
 - [Event-Driven Development for AI Agents](https://eugeniosegala.dev/event-driven-development-for-ai-agents/)
 - [Bare-Metal Development for AI Agents](https://eugeniosegala.dev/bare-metal-development-for-ai-agents/)

@@ -45,7 +45,7 @@ export function FgmodClipboardButton() {
 
   return (
     <PanelSectionRow>
-      <div className="Mako_BrandButton">
+      <div className="Mako_BrandButton Mako_BrandButton--compact">
         <ButtonItem
           layout="below"
           bottomSeparator="none"
@@ -75,7 +75,7 @@ export function FgmodClipboardButton() {
                 ? t("CLIPBOARD_COPIED", "Copied to clipboard")
                 : isLoading
                   ? t("CLIPBOARD_COPYING", "Copying...")
-                  : t("CLIPBOARD_MAKO_FGMOD", "MAKO + DeckyFG")}
+                  : t("CLIPBOARD_MAKO_FGMOD", "Copy MAKO + DeckyFG")}
             </div>
           </div>
         </ButtonItem>

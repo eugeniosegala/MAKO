@@ -23,10 +23,11 @@ describe("Decky RPC contract", () => {
       "install_mako",
       "uninstall_mako",
       "check_mako_installed",
+      "get_mako_fg_shader_status",
+      "prepare_mako_fg_shaders",
       "check_lossless_scaling_dll",
       "check_scaling_model",
       "check_frame_generation_model",
-      "get_dll_stats",
       "request_frame_recording",
       "get_frame_recording_status",
       "get_mako_config",
@@ -38,10 +39,7 @@ describe("Decky RPC contract", () => {
       "get_remote_play_status",
       "install_remote_play_override",
       "remove_remote_play_override",
-      "get_config_schema",
       "get_launch_option",
-      "get_config_file_content",
-      "get_launch_script_content",
       "check_fgmod_directory",
       "check_flatpak_extension_status",
       "install_flatpak_extension",
@@ -60,6 +58,7 @@ describe("Decky RPC contract", () => {
       "update_profile_config",
       "update_profile_config_fields",
       "set_profile_power_modes",
+      "reset_profile_config",
     ]);
   });
 

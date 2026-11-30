@@ -4,11 +4,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <limits>
+#include <new>
 #include <sstream>
 #include <string_view>
 #include <system_error>
@@ -149,7 +153,7 @@ FrameRecordingSettings mako::layer::frameRecordingSettings(
             return fallback;
         char* end{};
         const double parsed = std::strtod(value, &end);
-        return end == value || *end != '\0' ? fallback : std::clamp(parsed, low, high);
+        return end == value || *end != '\0' || !std::isfinite(parsed) ? fallback : std::clamp(parsed, low, high);
     };
     const auto gigabytes = [&](const char* name, const double fallback, const double low, const double high) {
         return static_cast<uint64_t>(number(name, fallback, low, high) * double(1ull << 30));
@@ -161,10 +165,14 @@ FrameRecordingSettings mako::layer::frameRecordingSettings(
     settings.durationSeconds = settings.ring
         ? number("MAKO_RECORD_FRAMES_SECONDS", 10.0, 2.0, 60.0)
         : number("MAKO_RECORD_FRAMES_SECONDS", 3.0, 0.5, 10.0);
-    // A quarter of the RAM, so a 16 GB handheld keeps the 4 GB floor.
-    const double ringGigabytes = std::clamp(static_cast<double>(memoryBytes / 4) / double(1ull << 30), 4.0, 64.0);
     settings.budgetBytes = gigabytes("MAKO_RECORD_FRAMES_MAX_GB", 40.0, 0.25, 256.0);
-    settings.ringBytes = gigabytes("MAKO_RECORD_FRAMES_RING_GB", ringGigabytes, 0.25, 64.0);
+    if constexpr (sizeof(void*) == 4) {
+        // Wine, the game and the layer all use the same 32-bit address space.
+        settings.ringBytes = gigabytes("MAKO_RECORD_FRAMES_RING_GB", 0.25, 0.0625, 0.25);
+    } else {
+        const double ringGiB = std::clamp(static_cast<double>(memoryBytes / 4) / double(1ull << 30), 4.0, 64.0);
+        settings.ringBytes = gigabytes("MAKO_RECORD_FRAMES_RING_GB", ringGiB, 0.25, 64.0);
+    }
     settings.keepBytes = gigabytes("MAKO_RECORD_FRAMES_KEEP_GB", 100.0, 1.0, 4096.0);
     return settings;
 }
@@ -248,6 +256,17 @@ FrameRecorder::Slot::~Slot() {
         this->vk->df().FreeMemory(this->vk->dev(), this->memory, nullptr);
 }
 
+bool FrameRecorder::Slot::available(uint64_t presents) const {
+    if (this->busy || (this->submitted && presents - this->lastUsePresent < semaphoreReuseDistance))
+        return false;
+    // A timed-out writer wait drops the frame. Reuse and retirement still
+    // require proof that the GPU has finished writing this slot.
+    if (!this->fenceUnconfirmed)
+        return true;
+    const VkFence copyFence = this->fence->handle();
+    return this->vk->df().WaitForFences(this->vk->dev(), 1, &copyFence, VK_TRUE, 0) == VK_SUCCESS;
+}
+
 const FrameRecordingSettings& FrameRecorder::launchSettings() {
     static const FrameRecordingSettings settings = [] {
         const long pages = ::sysconf(_SC_PHYS_PAGES), pageSize = ::sysconf(_SC_PAGE_SIZE);
@@ -316,8 +335,12 @@ std::span<const VkSemaphore> FrameRecorder::observe(
     const bool changed = this->state == State::Recording && (format != this->format ||
         extent.width != this->extent.width || extent.height != this->extent.height);
     if (this->settings.ring) {
-        // The ring records continuously; a resized swapchain starts a new ring.
-        if (changed) {
+        if (this->writer && this->writer->outOfMemory) {
+            this->finish("out-of-memory");
+            this->refusedRing = true;
+            this->refusal = "insufficient process memory for rolling recording";
+            writeNote(recordingsRoot(), "refused " + this->refusal);
+        } else if (changed) {
             this->finish("swapchain-changed");
             this->refusedRing = false;
         }
@@ -328,8 +351,11 @@ std::span<const VkSemaphore> FrameRecorder::observe(
         }
         // A ring that cannot record still answers requests with its reason.
         this->poll(now);
-        if (this->state != State::Recording)
+        if (this->state != State::Recording) {
+            if (!this->slots.empty() && this->draining.empty())
+                this->releaseSlots();
             return waitSemaphores;
+        }
     } else {
         if (this->state == State::Idle) {
             this->poll(now);
@@ -357,8 +383,11 @@ std::span<const VkSemaphore> FrameRecorder::observe(
         now - this->start).count();
     Slot* slot = this->freeSlot();
     if (!slot) {
-        std::lock_guard lock(this->writer->mutex);
-        this->writer->dropped.push_back(sequence);
+        // A rolling save derives gaps from the sequence numbers it retains.
+        if (!this->settings.ring) {
+            std::lock_guard lock(this->writer->mutex);
+            this->writer->dropped.push_back(sequence);
+        }
         return waitSemaphores;
     }
     try {
@@ -501,6 +530,7 @@ void FrameRecorder::poll(const std::chrono::steady_clock::time_point now) {
             return;
         }
         const auto directory = root / (utcStamp("%Y%m%d-%H%M%S") + "-" + processName());
+        writeNote(root, "saving " + directory.filename().string());
         {
             std::lock_guard lock(this->writer->mutex);
             this->writer->directory = directory;
@@ -508,7 +538,6 @@ void FrameRecorder::poll(const std::chrono::steady_clock::time_point now) {
             this->writer->saving = true;
         }
         this->writer->wake.notify_one();
-        writeNote(root, "saving " + directory.filename().string());
         std::clog << "MAKO Renderer: frame recording ring save requested; directory=" << directory.string() << '\n';
         return;
     }
@@ -527,19 +556,31 @@ void FrameRecorder::begin(const vk::Vulkan& vk, const VkFormat format,
         const VkColorSpaceKHR colorSpace, const VkExtent2D extent, const bool transferable) {
     const auto root = recordingsRoot();
     const uint32_t bytesPerPixel = frameRecordingBytesPerPixel(format);
-    const VkDeviceSize size = VkDeviceSize{extent.width} * extent.height * std::max(bytesPerPixel, 1u);
+    const VkDeviceSize pixels = VkDeviceSize{extent.width} * extent.height;
+    const VkDeviceSize size = pixels * bytesPerPixel;
     std::string refusal;
     if (!transferable)
         refusal = "the game's swapchain was created without copy access; start the game with frame generation enabled";
     else if (bytesPerPixel == 0)
         refusal = "unsupported swapchain format " + std::to_string(static_cast<int>(format));
+    else if (!pixels || pixels > std::numeric_limits<size_t>::max() / bytesPerPixel)
+        refusal = "the frame size exceeds the recording address space";
     // Burst: at most 240 frames per second within what is left of this
     // launch's budget, with 2 GB of the disk kept free. Ring: the memory ring.
     uint64_t frames = static_cast<uint64_t>(this->settings.durationSeconds * maxFramesPerSecond) + 1;
+    size_t count = 0;
+    if (refusal.empty()) {
+        const uint64_t stagingBudget = sizeof(void*) == 4 && this->settings.ring
+            ? this->settings.ringBytes / 4 : slotBudgetBytes;
+        count = static_cast<size_t>(std::clamp<uint64_t>(stagingBudget / size, 4, maxSlots));
+    }
     if (refusal.empty() && this->settings.ring) {
-        frames = std::min<uint64_t>(frames, this->settings.ringBytes / size);
+        uint64_t capacity = this->settings.ringBytes / size;
+        if constexpr (sizeof(void*) == 4)
+            capacity -= std::min<uint64_t>(capacity, count);
+        frames = std::min(frames, capacity);
         if (frames < 3)
-            refusal = "MAKO_RECORD_FRAMES_RING_GB holds fewer than three frames";
+            refusal = "the rolling recording budget holds fewer than three frames";
     } else if (refusal.empty()) {
         const auto room = frameRecordingRoom(size, this->launchBytes, this->settings.budgetBytes, availableDisk(root));
         frames = std::min(frames, room.frames);
@@ -556,12 +597,10 @@ void FrameRecorder::begin(const vk::Vulkan& vk, const VkFormat format,
     this->format = format;
     this->extent = extent;
     this->bytesPerPixel = bytesPerPixel;
-    this->maxFrames = static_cast<uint32_t>(frames);
     this->sequence = 0;
     this->recorded = 0;
     std::filesystem::path directory;
     try {
-        const size_t count = std::clamp<size_t>(slotBudgetBytes / size, 4, maxSlots);
         if (this->slots.empty() || this->slots.front()->size != size) {
             this->releaseSlots();
             if (!this->slots.empty())
@@ -580,6 +619,11 @@ void FrameRecorder::begin(const vk::Vulkan& vk, const VkFormat format,
                     throw std::runtime_error("vkCreateBuffer failed");
                 VkMemoryRequirements requirements{};
                 vk.df().GetBufferMemoryRequirements(vk.dev(), slot->buffer, &requirements);
+                slot->allocationBytes = requirements.size;
+                if constexpr (sizeof(void*) == 4) {
+                    if (this->settings.ring && requirements.size > (this->settings.ringBytes - 3 * size) / count)
+                        throw std::runtime_error("the copy buffers exceed the rolling recording budget");
+                }
                 const auto type = hostReadableMemory(vk, requirements.memoryTypeBits);
                 if (!type)
                     throw std::runtime_error("no host-coherent memory type");
@@ -599,6 +643,15 @@ void FrameRecorder::begin(const vk::Vulkan& vk, const VkFormat format,
                 this->slots.push_back(std::move(slot));
             }
         }
+        if constexpr (sizeof(void*) == 4) {
+            if (this->settings.ring) {
+                uint64_t remaining = this->settings.ringBytes;
+                for (const auto& slot : this->slots)
+                    remaining -= slot->allocationBytes;
+                frames = std::min<uint64_t>(frames, remaining / size);
+            }
+        }
+        this->maxFrames = static_cast<uint32_t>(frames);
         if (!this->settings.ring) {
             std::error_code error;
             directory = root / (utcStamp("%Y%m%d-%H%M%S") + "-" + processName());
@@ -606,44 +659,48 @@ void FrameRecorder::begin(const vk::Vulkan& vk, const VkFormat format,
             if (error)
                 throw std::runtime_error("cannot create " + directory.string());
         }
+
+        auto writer = std::make_unique<Writer>();
+        writer->root = root;
+        writer->directory = directory;
+        writer->ring = this->settings.ring;
+        // At most one job per slot can be outstanding. Queueing a submitted copy
+        // and retiring its writer must succeed even if the frame heap is exhausted.
+        writer->jobs.reserve(this->slots.size());
+        this->draining.reserve(this->draining.size() + 1);
+        writer->frameBytes = size;
+        writer->ringFrames = this->maxFrames;
+        writer->ringWindowNs = static_cast<int64_t>(this->settings.durationSeconds * 1e9);
+        writer->keepBytes = this->settings.keepBytes;
+        writer->budgetBytes = this->settings.budgetBytes;
+        writer->launchBytes = &this->launchBytes;
+        std::ostringstream header;
+        header << "\"schema\": \"mako-frame-recording-v1\",\n"
+               << "  \"mode\": " << (this->settings.ring ? "\"ring\"" : "\"burst\"") << ",\n"
+               << "  \"frame_generation\": " << (this->settings.ring ? "\"on\"" : "\"paused\"") << ",\n"
+               << "  \"process\": " << jsonString(processName()) << ",\n"
+               << "  \"started_utc\": " << jsonString(utcStamp("%Y-%m-%dT%H:%M:%SZ")) << ",\n"
+               << "  \"width\": " << extent.width << ",\n"
+               << "  \"height\": " << extent.height << ",\n"
+               << "  \"vk_format\": " << static_cast<int>(format) << ",\n"
+               << "  \"vk_color_space\": " << static_cast<int>(colorSpace) << ",\n"
+               << "  \"bytes_per_pixel\": " << bytesPerPixel << ",\n"
+               << "  \"duration_seconds\": " << this->settings.durationSeconds << ",\n"
+               << "  \"max_frames\": " << this->maxFrames << ",\n"
+               << "  \"clock\": \"present-call steady clock, nanoseconds from the recording start\",\n";
+        writer->header = header.str();
+        Writer& owned = *writer;
+        writer->thread = std::thread([&owned, &vk] { FrameRecorder::write(owned, vk); });
+        this->writer = std::move(writer);
+        this->state = State::Recording;
     } catch (const std::exception& e) {
+        this->releaseSlots();
         std::clog << "MAKO Renderer: frame recording refused: " << e.what() << '\n';
         writeNote(root, std::string("refused ") + e.what());
         this->refusal = e.what();
-        this->releaseSlots();
         this->state = State::Idle;
         return;
     }
-
-    auto writer = std::make_unique<Writer>();
-    writer->root = root;
-    writer->directory = directory;
-    writer->ring = this->settings.ring;
-    writer->frameBytes = size;
-    writer->ringFrames = this->maxFrames;
-    writer->ringWindowNs = static_cast<int64_t>(this->settings.durationSeconds * 1e9);
-    writer->keepBytes = this->settings.keepBytes;
-    writer->budgetBytes = this->settings.budgetBytes;
-    writer->launchBytes = &this->launchBytes;
-    std::ostringstream header;
-    header << "\"schema\": \"mako-frame-recording-v1\",\n"
-           << "  \"mode\": " << (this->settings.ring ? "\"ring\"" : "\"burst\"") << ",\n"
-           << "  \"frame_generation\": " << (this->settings.ring ? "\"on\"" : "\"paused\"") << ",\n"
-           << "  \"process\": " << jsonString(processName()) << ",\n"
-           << "  \"started_utc\": " << jsonString(utcStamp("%Y-%m-%dT%H:%M:%SZ")) << ",\n"
-           << "  \"width\": " << extent.width << ",\n"
-           << "  \"height\": " << extent.height << ",\n"
-           << "  \"vk_format\": " << static_cast<int>(format) << ",\n"
-           << "  \"vk_color_space\": " << static_cast<int>(colorSpace) << ",\n"
-           << "  \"bytes_per_pixel\": " << bytesPerPixel << ",\n"
-           << "  \"duration_seconds\": " << this->settings.durationSeconds << ",\n"
-           << "  \"max_frames\": " << this->maxFrames << ",\n"
-           << "  \"clock\": \"present-call steady clock, nanoseconds from the recording start\",\n";
-    writer->header = header.str();
-    Writer& owned = *writer;
-    writer->thread = std::thread([&owned, &vk] { FrameRecorder::write(owned, vk); });
-    this->writer = std::move(writer);
-    this->state = State::Recording;
     if (this->settings.ring) {
         std::clog << "MAKO Renderer: frame recording ring started; seconds=" << this->settings.durationSeconds
                   << " frames=" << this->maxFrames << " width=" << extent.width << " height=" << extent.height
@@ -687,28 +744,41 @@ void FrameRecorder::releaseFinishedWriter() {
 
 void FrameRecorder::releaseSlots() {
     for (const auto& slot : this->slots)
-        if (slot->busy || this->presents - slot->lastUsePresent < semaphoreReuseDistance)
+        if (!slot->available(this->presents))
             return;
     this->slots.clear();
 }
 
 FrameRecorder::Slot* FrameRecorder::freeSlot() {
     for (auto& slot : this->slots)
-        if (!slot->busy && (!slot->submitted ||
-                this->presents - slot->lastUsePresent >= semaphoreReuseDistance))
+        if (slot->available(this->presents))
             return slot.get();
     return nullptr;
 }
 
-void FrameRecorder::save(Writer& writer, std::deque<Held>& frames, std::vector<uint64_t>& dropped) {
+void FrameRecorder::keepFrame(Writer& writer, const Job& job) {
+    // Recycle before allocating so replacing the oldest frame needs no extra
+    // frame of headroom. Spare nodes also serve the first frames after a save.
+    while (!writer.held.empty() && (writer.held.size() >= writer.ringFrames ||
+            job.presentNs - writer.held.front().presentNs > writer.ringWindowNs))
+        writer.spare.splice(writer.spare.end(), writer.held, writer.held.begin());
+    if (writer.spare.empty())
+        writer.spare.push_back({0, 0, std::make_unique_for_overwrite<uint8_t[]>(writer.frameBytes)});
+    Held& frame = writer.spare.front();
+    frame.sequence = job.sequence;
+    frame.presentNs = job.presentNs;
+    std::memcpy(frame.pixels.get(), job.slot->mapped, writer.frameBytes);
+    writer.held.splice(writer.held.end(), writer.spare, writer.spare.begin());
+}
+
+void FrameRecorder::save(Writer& writer) {
     std::filesystem::path directory;
     {
         std::lock_guard lock(writer.mutex);
         directory = writer.directory;
     }
-    if (frames.size() < 3) {
+    if (writer.held.size() < 3) {
         writeNote(writer.root, "refused fewer than three frames are held yet");
-        writer.saving = false;
         return;
     }
     // Only the newest frames that fit what is left of the launch's budget.
@@ -716,26 +786,25 @@ void FrameRecorder::save(Writer& writer, std::deque<Held>& frames, std::vector<u
         writer.budgetBytes, availableDisk(writer.root));
     if (room.frames < 3) {
         writeNote(writer.root, std::string("refused ") + roomRefusal(room));
-        writer.saving = false;
         return;
     }
-    const size_t trimmed = frames.size() - static_cast<size_t>(std::min<uint64_t>(frames.size(), room.frames));
+    const size_t trimmed = writer.held.size() - static_cast<size_t>(std::min<uint64_t>(writer.held.size(), room.frames));
     std::error_code error;
     std::filesystem::create_directories(directory, error);
     std::vector<std::pair<uint64_t, int64_t>> index;
     std::vector<uint64_t> failed;
-    for (size_t i = trimmed; i < frames.size(); ++i) {
-        const auto& frame = frames[i];
-        if (writeRaw(directory / frameName(frame.sequence), frame.pixels.get(), writer.frameBytes))
-            index.emplace_back(frame.sequence, frame.presentNs);
-        else
-            failed.push_back(frame.sequence);
-    }
-    const uint64_t first = frames[trimmed].sequence, last = frames.back().sequence;
     std::vector<uint64_t> gaps;
-    for (const uint64_t sequence : dropped)
-        if (sequence > first && sequence < last)
-            gaps.push_back(sequence);
+    auto frame = std::next(writer.held.begin(), static_cast<std::ptrdiff_t>(trimmed));
+    uint64_t nextSequence = frame->sequence;
+    for (; frame != writer.held.end(); ++frame) {
+        while (nextSequence < frame->sequence)
+            gaps.push_back(nextSequence++);
+        nextSequence = frame->sequence + 1;
+        if (writeRaw(directory / frameName(frame->sequence), frame->pixels.get(), writer.frameBytes))
+            index.emplace_back(frame->sequence, frame->presentNs);
+        else
+            failed.push_back(frame->sequence);
+    }
     writeIndex(directory, writer.header, "saved", index, gaps, failed);
     *writer.launchBytes += index.size() * writer.frameBytes;
     rotateFrameRecordings(writer.root, writer.keepBytes, directory);
@@ -743,7 +812,6 @@ void FrameRecorder::save(Writer& writer, std::deque<Held>& frames, std::vector<u
         " frames=" + std::to_string(index.size()) + " dropped=" + std::to_string(gaps.size()));
     std::clog << "MAKO Renderer: frame recording ring saved; directory=" << directory.string()
               << " frames=" << index.size() << " dropped=" << gaps.size() << " trimmed=" << trimmed << '\n';
-    writer.saving = false;
 }
 
 void FrameRecorder::write(Writer& writer, const vk::Vulkan& vk) {
@@ -760,64 +828,42 @@ void FrameRecorder::write(Writer& writer, const vk::Vulkan& vk) {
                 saveNow = true;
             } else if (!writer.jobs.empty()) {
                 job = writer.jobs.front();
-                writer.jobs.pop_front();
+                writer.jobs.erase(writer.jobs.begin());
             } else {
                 break;
             }
         }
-        if (saveNow) {
-            // The held frames leave the ring; recording continues into a new one.
-            std::deque<Held> frames;
-            std::vector<uint64_t> dropped;
-            {
-                std::lock_guard lock(writer.mutex);
-                frames.swap(writer.held);
-                dropped.swap(writer.dropped);
-            }
-            save(writer, frames, dropped);
-            std::lock_guard lock(writer.mutex);
-            for (auto& frame : frames)
-                writer.spare.push_back(std::move(frame.pixels));
-            continue;
-        }
-
         bool copied = false;
-        try {
-            copied = job.slot->fence->wait(vk, 2'000'000'000ull);
-        } catch (const std::exception&) {
-            copied = false;
+        if (job.slot) {
+            try {
+                copied = job.slot->fence->wait(vk, 2'000'000'000ull);
+            } catch (const std::exception&) {
+                copied = false;
+            }
+            job.slot->fenceUnconfirmed = !copied;
         }
         if (writer.ring) {
-            std::unique_ptr<uint8_t[]> pixels;
-            {
-                std::lock_guard lock(writer.mutex);
-                if (!writer.spare.empty()) {
-                    pixels = std::move(writer.spare.back());
-                    writer.spare.pop_back();
+            if (!writer.outOfMemory) {
+                try {
+                    if (saveNow) {
+                        save(writer);
+                        writer.spare.splice(writer.spare.end(), writer.held);
+                        writer.saving = false;
+                    } else if (copied) {
+                        keepFrame(writer, job);
+                    }
+                } catch (const std::bad_alloc&) {
+                    writer.held.clear();
+                    writer.spare.clear();
+                    writer.outOfMemory = true;
+                    writer.saving = false;
+                    std::clog << "MAKO Renderer: frame recording stopped; reason=out-of-memory\n";
                 }
             }
-            if (copied) {
-                if (!pixels)
-                    pixels = std::make_unique<uint8_t[]>(writer.frameBytes);
-                std::memcpy(pixels.get(), job.slot->mapped, writer.frameBytes);
-            }
-            job.slot->busy = false;
-            std::lock_guard lock(writer.mutex);
-            if (!copied) {
-                writer.dropped.push_back(job.sequence);
-                if (pixels)
-                    writer.spare.push_back(std::move(pixels));
-                continue;
-            }
-            writer.held.push_back({job.sequence, job.presentNs, std::move(pixels)});
-            // Keep the newest frames within both the window and the memory budget.
-            while (writer.held.size() > writer.ringFrames ||
-                    writer.held.back().presentNs - writer.held.front().presentNs > writer.ringWindowNs) {
-                writer.spare.push_back(std::move(writer.held.front().pixels));
-                writer.held.pop_front();
-            }
-            const uint64_t oldest = writer.held.front().sequence;
-            std::erase_if(writer.dropped, [oldest](const uint64_t sequence) { return sequence < oldest; });
+            // Even after a failed allocation, drain every submitted copy before
+            // returning its slot to the present thread.
+            if (job.slot)
+                job.slot->busy = false;
             continue;
         }
         const std::string name = frameName(job.sequence);

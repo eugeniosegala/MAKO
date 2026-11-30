@@ -35,7 +35,7 @@ Use MAKO's displayed wrapper path. Clear an unnecessary **GPU** override; multi-
 
 Follow the [update steps](../../README.md#updating-mako-decky). Installing or updating MAKO Renderer also refreshes installed Flatpak extensions; retry a failed extension update through **Flatpak Setup > Update**.
 
-If profiles cannot load or save, close games and select **Install MAKO Renderer**. An invalid configuration is replaced with defaults, including its profiles. Read-only files need owner write permission first.
+If profiles cannot load or save, close games and select **Install MAKO Renderer**. Installation replaces invalid or unreadable configuration and its profiles with defaults. Read-only files need owner write permission first. If installation fails, MAKO attempts to restore the previous installation and configuration and reports any recovery problems.
 
 ## HDR is unavailable in the game
 

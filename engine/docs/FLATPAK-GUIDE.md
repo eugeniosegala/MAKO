@@ -91,7 +91,7 @@ The Wine switch matches the native Renderer launcher default. If it causes displ
 
 ## Optional HDR
 
-The manual setup above defaults to SDR. To enable experimental HDR, close the app and replace its HDR overrides. These sandbox settings control exposure; the host Qt UI's **Launch Settings** apply to `mako-launch` and do not configure Flatpak apps.
+The manual setup above defaults to SDR. To enable experimental HDR, close the app and replace its HDR overrides. These sandbox settings control exposure; the Qt app’s **Enable HDR (Restart)** control configures native `mako-launch` games. The Flatpak needs its own overrides.
 
 ```bash
 flatpak override --user --env=MAKO_DISABLE_HDR_EXPOSURE=0 "$appid"

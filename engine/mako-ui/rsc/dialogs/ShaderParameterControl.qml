@@ -14,7 +14,7 @@ ColumnLayout {
     readonly property bool choices: (parameter.type === "int" || parameter.type === "uint") && parameter.items.length > 0 && Number.isInteger(currentValue) && currentValue >= 0 && currentValue < parameter.items.length
     readonly property var range: Controls.sliderRange(parameter, colorControl)
     Layout.fillWidth: true
-    Label { textFormat: Text.PlainText; text: control.label; color: "white"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+    Label { textFormat: Text.PlainText; text: control.label; Layout.fillWidth: true; wrapMode: Text.WordWrap }
     CheckBox { visible: control.parameter.type === "bool"; Accessible.name: control.label; checked: control.ownerEditor.valueFor(control.parameter) !== 0; onToggled: control.ownerEditor.change(control.parameter, checked ? 1 : 0) }
     ComboBox { visible: control.parameter.type !== "bool" && control.choices; Accessible.name: control.label; model: control.parameter.items.map(function(label, index) { return label || String(index); }); currentIndex: control.ownerEditor.valueFor(control.parameter); onActivated: control.ownerEditor.change(control.parameter, currentIndex); Layout.fillWidth: true }
     Slider {

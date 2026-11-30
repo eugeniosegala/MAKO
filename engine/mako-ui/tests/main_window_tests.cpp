@@ -1,0 +1,206 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include <QDir>
+#include <QEvent>
+#include <QFile>
+#include <QGuiApplication>
+#include <QObject>
+#include <QPointF>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlError>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QWheelEvent>
+#include <iostream>
+
+#include "backend.hpp"
+#include "localization.hpp"
+#include "wheel_scroll_guard.hpp"
+
+// Load the production main window exactly as mako-ui does. Every Qt that
+// CTest runs on, including the Qt 6.2 portable package builder, must provide
+// each QML module it imports and evaluate it without QML errors. Debian and
+// Ubuntu package each Qt Quick module separately, so a missing module left
+// mako-ui running without a window.
+int main(int argc, char** argv) {
+    // CTest points HOME and XDG directories at the build tree, so the real
+    // backend never reads or writes the user's own configuration.
+    for (const char* name : {"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+            "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"}) {
+        const auto path = qEnvironmentVariable(name);
+        if (!path.isEmpty())
+            QDir().mkpath(path);
+    }
+    if (const auto runtime = qEnvironmentVariable("XDG_RUNTIME_DIR"); !runtime.isEmpty())
+        QFile::setPermissions(runtime,
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+
+    QGuiApplication application(argc, argv);
+    QTemporaryDir profileDirectory;
+    if (!profileDirectory.isValid())
+        return 1;
+    qputenv("MAKO_CONFIG", QFile::encodeName(profileDirectory.filePath("conf.toml")));
+    QStringList problems;
+    mako::ui::Backend backend;
+    mako::ui::Localization localization;
+    QQmlApplicationEngine engine;
+    QObject::connect(&engine, &QQmlEngine::warnings,
+        [&](const QList<QQmlError>& warnings) {
+            for (const auto& warning : warnings) {
+                // Qt resolves cyclic layouts itself and words the report by
+                // version: Qt 6.2 as a binding loop, newer Qt as a recursive
+                // layout rearrange. Missing modules, types and properties and
+                // script errors still fail.
+                const auto description = warning.description();
+                if (!description.contains(QStringLiteral("Binding loop detected")) &&
+                        !description.contains(QStringLiteral("Detected recursive rearrange")))
+                    problems << warning.toString();
+            }
+        });
+    engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("localization", &localization);
+    backend.overlayUpdated(true);
+    backend.overlayStyleUpdated(QStringLiteral("bar"));
+    backend.overlayPositionUpdated(QStringLiteral("bottom-right"));
+    backend.overlayBarPositionUpdated(QStringLiteral("bottom"));
+    engine.load(QStringLiteral("qrc:/rsc/UI.qml"));
+    if (engine.rootObjects().isEmpty()) {
+        std::cerr << "MAKO Renderer: main window test failed: UI.qml did not load\n";
+        for (const auto& problem : problems)
+            std::cerr << "  " << problem.toStdString() << '\n';
+        return 1;
+    }
+    // Let startup bindings, timers and Component.onCompleted handlers run.
+    QTimer::singleShot(500, &application, &QCoreApplication::quit);
+    QCoreApplication::exec();
+    // A style switch must show the saved selection even when it is not the first entry.
+    QObject* window = engine.rootObjects().front();
+    // Exercise the real QML rows on each transition, including returning to Fixed.
+    const auto checkRow = [&](const char* descriptionKey, bool expected) {
+        const QString description = localization.strings().value(descriptionKey).toString();
+        for (auto* item : window->findChildren<QObject*>()) {
+            if (!description.isEmpty() && item->property("description").toString() == description) {
+                if (item->property("visible").toBool() != expected)
+                    problems << QStringLiteral("Wrong visibility for %1").arg(descriptionKey);
+                return;
+            }
+        }
+        problems << QStringLiteral("Missing row for %1").arg(descriptionKey);
+    };
+    backend.frameGenerationProvisionedUpdated(true);
+    backend.adaptiveTargetRefreshRateUpdated(false);
+    for (bool adaptive : {false, true, false}) {
+        backend.adaptiveUpdated(adaptive);
+        QCoreApplication::processEvents();
+        for (const char* key : {"fractionalAdaptiveDesc", "targetFpsDesc",
+                "adaptiveTargetRefreshRateDesc", "adaptiveFpsCapDesc", "maxAdaptiveMultiplierDesc"})
+            checkRow(key, adaptive);
+        checkRow("multiplierDesc", !adaptive);
+        checkRow("smoothCadenceDesc", true);
+    }
+    auto* style = window->findChild<QObject*>("overlayStyle");
+    auto* position = window->findChild<QObject*>("overlayPosition");
+    const auto selected = [&](int styleIndex, int count, int index) {
+        QCoreApplication::processEvents();
+        if (style && style->property("count").toInt() == 3 && style->property("currentIndex").toInt() == styleIndex &&
+                position && position->property("count").toInt() == count &&
+                position->property("currentIndex").toInt() == index)
+            return true;
+        problems << QStringLiteral("Expected overlay position %1 of %2, got %3 of %4 for %5")
+            .arg(index).arg(count).arg(position ? position->property("currentIndex").toInt() : -1)
+            .arg(position ? position->property("count").toInt() : 0).arg(backend.getOverlayStyle());
+        return false;
+    };
+    const auto activate = [](QObject* picker, int index) {
+        return picker && QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, index));
+    };
+    const auto language = localization.language();
+    selected(1, 2, 1);
+    localization.set_language(language == "de" ? "en" : "de");
+    selected(1, 2, 1);
+    localization.set_language(QStringLiteral("zh-TW"));
+    if (selected(1, 2, 1) && style->property("currentText").toString() != QStringLiteral("水平列"))
+        problems << QStringLiteral("Traditional Chinese overlay style did not reach the picker");
+    localization.set_language(language);
+    if (!activate(style, 0) || !selected(0, 7, 6) || !activate(style, 1) || !selected(1, 2, 1) ||
+            !activate(position, 0) || !selected(1, 2, 0) ||
+            !activate(style, 2) || !selected(2, 7, 6) ||
+            !activate(position, 3) || !selected(2, 7, 3) ||
+            !activate(style, 0) || !selected(0, 7, 3) ||
+            !activate(style, 1) || !selected(1, 2, 0))
+        problems << QStringLiteral("Overlay pickers did not restore the selected position for each style");
+
+    // The groups keep the same inset on both sides, and the slim settings
+    // scrollbar stays inside the trailing margin instead of covering them.
+    auto* settings = window->findChild<QQuickItem*>(QStringLiteral("settings_scroll"));
+    const QQuickItem* settingsBar = nullptr;
+    for (auto* child : settings ? settings->childItems() : QList<QQuickItem*>{})
+        if (child->inherits("QQuickScrollBar") && child->property("orientation").toInt() == Qt::Vertical)
+            settingsBar = child;
+    if (!settings || !settingsBar) {
+        problems << QStringLiteral("Settings scroll view or its vertical scrollbar is missing");
+    } else if (settingsBar->property("size").toDouble() >= 1) {
+        problems << QStringLiteral("Settings fit the test window, so the scrollbar gutter went unchecked");
+    } else {
+        const double leading = settings->property("leftPadding").toDouble();
+        const double trailing = settings->property("rightPadding").toDouble();
+        const double groupsRight = settings->width() - trailing;
+        if (qAbs(leading - trailing) > 0.5)
+            problems << QStringLiteral("Settings groups are inset %1 px on the left and %2 px on the right").arg(leading).arg(trailing);
+        if (settingsBar->x() < groupsRight - 0.5 || settingsBar->x() + settingsBar->width() > settings->width() + 0.5)
+            problems << QStringLiteral("Settings scrollbar spans %1 to %2 px, outside the %3 px trailing margin")
+                .arg(settingsBar->x()).arg(settingsBar->x() + settingsBar->width()).arg(trailing);
+    }
+
+    // With the guard, the wheel over a ComboBox that takes wheel input, as
+    // KDE's style makes it, keeps the choice and goes to the settings view.
+    // Qt Quick stops animating once the startup loop above has quit, so this
+    // checks delivery; ui-wheel-scroll-guard checks that the view scrolls.
+    struct WheelWitness final : QObject {
+        bool seen = false;
+        bool eventFilter(QObject* /*watched*/, QEvent* event) override {
+            seen = seen || event->type() == QEvent::Wheel;
+            return false;
+        }
+    } settingsWheel;
+    mako::ui::WheelScrollGuard wheelScrollGuard;
+    QCoreApplication::instance()->installEventFilter(&wheelScrollGuard);
+    auto* quickWindow = qobject_cast<QQuickWindow*>(window);
+    auto* flickable = settings ? settings->property("contentItem").value<QQuickItem*>() : nullptr;
+    QQuickItem* picker = nullptr;
+    for (auto* item : window->findChildren<QQuickItem*>()) {
+        if (flickable && item->inherits("QQuickComboBox") && item->isVisible() && flickable->isAncestorOf(item)) {
+            picker = item;
+            break;
+        }
+    }
+    if (!quickWindow || !picker) {
+        problems << QStringLiteral("No visible settings ComboBox to scroll over");
+    } else {
+        // Bring it a third of the way down the view.
+        const auto* content = flickable->property("contentItem").value<QQuickItem*>();
+        flickable->setProperty("contentY", picker->mapToItem(content, QPointF()).y() - settings->height() / 3);
+        QCoreApplication::processEvents();
+        picker->setProperty("wheelEnabled", true);
+        flickable->installEventFilter(&settingsWheel);
+        const int index = picker->property("currentIndex").toInt();
+        const QPointF position = picker->mapToScene(QPointF(picker->width() / 2, picker->height() / 2));
+        QWheelEvent wheel(position, quickWindow->mapToGlobal(position), QPoint(), QPoint(0, -120),
+            Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(quickWindow, &wheel);
+        if (picker->property("currentIndex").toInt() != index)
+            problems << QStringLiteral("The wheel changed a settings ComboBox");
+        if (!settingsWheel.seen || !wheel.isAccepted())
+            problems << QStringLiteral("The wheel over a settings ComboBox did not reach the settings view");
+    }
+
+    if (!problems.isEmpty()) {
+        std::cerr << "MAKO Renderer: main window test failed: QML reported errors\n";
+        for (const auto& problem : problems)
+            std::cerr << "  " << problem.toStdString() << '\n';
+        return 1;
+    }
+    return 0;
+}

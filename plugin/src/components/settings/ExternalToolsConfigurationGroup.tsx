@@ -74,7 +74,7 @@ export function ExternalToolsConfigurationGroup({
                 }
                 description={t(
                   "CONFIG_MANGOHUD_COUNT_REAL_FRAMES_DESC",
-                  "Off counts every output frame, including generated ones. On shows the game's real FPS instead, but the HUD then passes through Frame Generation and Scaling.",
+                  "Off counts every output frame, including generated ones. On shows the game's real FPS instead, but the HUD then passes through Frame Generation and Scaling. A MangoHud FPS limit always behaves as On, so it caps real frames.",
                 )}
                 checked={config.mangohud_count_real_frames}
                 onChange={(value) =>

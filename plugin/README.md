@@ -4,13 +4,11 @@
   <img src="assets/mako-logo.webp" width="256" alt="MAKO Decky logo" />
 </p>
 
-MAKO Decky is the Decky Loader component of MAKO. It provides per-game controls, installation, updates, Flatpak preparation, and game launch integration for MAKO Renderer on Steam Deck, Steam Machine, SteamOS, and Linux more broadly. **MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling.** Only the optional Lossless Scaling frame generation model and LS1 scaling require it.
-
-MAKO is an independent community project bringing frame generation, spatial scaling, and bundled shader effects to Linux. MAKO Decky does not contain or distribute Lossless Scaling, `Lossless.dll`, or extracted proprietary model payloads. The optional Lossless Scaling frame generation model (LSFG) and LS1 scaling read selected resources at runtime from a lawful, user-supplied <a href="https://store.steampowered.com/app/993090/Lossless_Scaling/" target="_blank" rel="noopener noreferrer">Lossless Scaling</a> installation; MAKO FG, the open MAKO Scaler, and bundled shaders do not require it. MAKO does not alter the user's DLL file, and translated resources remain process-local. Users are responsible for complying with the terms applicable to their copy. See <a href="../THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-party notices</a>.
+MAKO Decky installs and updates MAKO Renderer through Decky Loader. It manages per-game controls and launch setup for frame generation, scaling, and shaders, including supported Flatpak games.
 
 ## Download
 
-**MAKO works without Lossless Scaling:** MAKO FG, MAKO Scaler, and Shaders are included. **Optional:** install the **default public version** of <a href="https://store.steampowered.com/app/993090/Lossless_Scaling/" target="_blank" rel="noopener noreferrer">Lossless Scaling</a> through Steam only if you want its frame generation model or LS1 scaling. Beta branches are not validated.
+**MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling.** See [optional Lossless Scaling setup](../README.md#what-mako-is) for LSFG and LS1 requirements.
 
 Open the <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target="_blank" rel="noopener noreferrer">latest MAKO Decky release</a> and download the ZIP under **Assets**. Previous Decky releases are available on the <a href="https://github.com/eugeniosegala/MAKO/releases" target="_blank" rel="noopener noreferrer">MAKO releases page</a>.
 
@@ -26,9 +24,9 @@ Published MAKO Renderer packages target x86_64 Linux hosts, with 64-bit and 32-b
 - Bundles vkBasalt shader effects and supports optional host-installed MangoHud and Gamescope WSI compatibility. See [graphics integrations](../engine/docs/LAYER-CHAINING.md) for limits.
 - Offers an opt-in [native Steam Remote Play override](docs/CONFIGURATION.md#native-steam-remote-play) using ordinary saved profiles and verified original-client restoration.
 - Prepares matching Vulkan runtime extensions and application access for supported Flatpak workflows.
-- Shares the native Renderer with the standalone installer. **Uninstall MAKO Renderer** removes it but keeps MAKO Decky and profiles. Removing or reinstalling MAKO Decky preserves the native Renderer and its self-contained launchers, native Remote Play override, and profiles. The desktop **Uninstall MAKO Renderer** entry or `~/.local/bin/mako-installer --uninstall` removes Renderer after Decky has been removed. Flatpak extensions remain installed separately.
+- Shares the native Renderer with the standalone installer. Removing Decky keeps Renderer, its launchers, the Remote Play override, and your profiles. To remove the native Renderer itself, select **Remove MAKO Renderer** in Decky or **Uninstall MAKO Renderer** on the desktop. From a terminal, run `~/.local/bin/mako-installer --uninstall`. These removal options keep your profiles and Flatpak extensions.
 
-Close games using MAKO before installing or updating the Renderer. Installation preserves valid profiles. If the saved configuration cannot be read or validated, installation resets it and its profiles to defaults. Read-only configurations stop installation. If installation fails, MAKO attempts to restore the previous installation and configuration and reports any recovery problems.
+Close games using MAKO before installing or updating the Renderer. Installation keeps valid profiles, resets unreadable or invalid configuration to defaults, and stops if the configuration is read-only. See [updates and recovery](docs/TROUBLESHOOTING.md#updates-and-flatpak-runtimes).
 
 ## Install and use
 
@@ -58,7 +56,7 @@ See the [configuration guide](docs/CONFIGURATION.md) for settings and profiles, 
 
 To build MAKO Decky from source or create a local test ZIP, follow the [packaging guide](docs/PACKAGING.md). Contributors should also follow the [testing guide](../TESTING.md).
 
-The [frontend code map](docs/FRONTEND-ARCHITECTURE.md) identifies the owners of profile state, configuration writes, settings views, and the shader effect selector. The [backend code map](docs/BACKEND-ARCHITECTURE.md) identifies the RPC, profile, wrapper, installation, Flatpak, and runtime-status boundaries.
+Find panel controls in the [frontend code map](docs/FRONTEND-ARCHITECTURE.md) and installation, wrappers, and runtime status in the [backend code map](docs/BACKEND-ARCHITECTURE.md).
 
 ## MAKO FG
 

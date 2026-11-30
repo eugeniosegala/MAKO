@@ -695,6 +695,19 @@ int main() {
     const auto lowerSurface = std::bit_cast<VkSurfaceKHR>(uint64_t{0x10});
     const auto aliasedUpperSurface = std::bit_cast<VkSurfaceKHR>(uint64_t{0x20});
     static_cast<void>(aliasedUpperSurface);
+    FixedSurfaceCapabilityRelaySlot createRelay;
+    createRelay.begin(lowerPhysicalDevice);
+    expect(!createRelay.scalingColorAllowed(lowerPhysicalDevice) &&
+            createRelay.scalingColorAllowed(otherPhysicalDevice),
+        "Gamescope colour normalization must preserve the application's veto on the creating device");
+    createRelay.publish(lowerPhysicalDevice, lowerSurface, fixedContract);
+    static_cast<void>(createRelay.consume(lowerPhysicalDevice));
+    expect(createRelay.scalingColorAllowed(lowerPhysicalDevice),
+        "Finishing a create must clear its colour veto before a later swapchain");
+    createRelay.begin(lowerPhysicalDevice);
+    createRelay.begin();
+    expect(createRelay.scalingColorAllowed(lowerPhysicalDevice),
+        "Resetting an abandoned create must also clear its colour veto");
     capabilityRelay.begin();
     capabilityRelay.publish(
         lowerPhysicalDevice, lowerSurface, fixedContract
@@ -1000,9 +1013,6 @@ int main() {
             sameExtent(customFactor->source, {640, 400}) &&
             sameExtent(customFactor->presentation, {960, 600}),
         "Variable surfaces must preserve the requested source and scale the lower WSI extent");
-    expect(variableSurfaceScalingFeedbackDetected(
-            profile, variableCreate, {960, 600}, customFactor),
-        "A compositor-echoed variable presentation extent must be detected");
     expect(!scalingExtentsForCreate(
             profile, variableCreate, {960, 600}, customFactor),
         "A compositor-echoed extent must not compound the scale factor");
@@ -1011,15 +1021,16 @@ int main() {
         ).inactiveReason == SpatialScalingInactiveReason::
             VariableSurfaceFeedback,
         "Variable compositor feedback must expose a stable inactive reason");
-    expect(!variableSurfaceScalingFeedbackDetected(
-            profile, variableCreate, {800, 500}, customFactor) &&
-            scalingExtentsForCreate(
+    expect(scalingExtentsForCreate(
                 profile, variableCreate, {800, 500}, customFactor
             ).has_value(),
         "A genuinely different variable source request must remain scalable");
     const auto fixedFeedbackCapabilities = fixedCapabilities(960, 600);
-    expect(!variableSurfaceScalingFeedbackDetected(
-            profile, fixedFeedbackCapabilities, {960, 600}, customFactor),
+    expect(scalingDecisionForCreate(
+            profile, true, 7, fixedFeedbackCapabilities, {960, 600},
+            customFactor
+        ).inactiveReason != SpatialScalingInactiveReason::
+            VariableSurfaceFeedback,
         "Fixed surfaces must not enter the variable feedback policy");
 
     VkSurfaceCapabilitiesKHR managedVariableCreate{
@@ -1031,10 +1042,6 @@ int main() {
         .source = {1280, 720},
         .presentation = {1920, 1080},
     };
-    expect(!variableSurfaceScalingFeedbackDetected(
-            profile, managedVariableCreate, {1920, 1080},
-            previousManagedExtents, true),
-        "A managed Gamescope create relay must distinguish a real resolution change from uncontracted feedback");
     const auto managedPreviousPresentationRequest = scalingDecisionForCreate(
         profile, true, 7, managedVariableCreate, {1920, 1080},
         previousManagedExtents, std::nullopt, std::nullopt,

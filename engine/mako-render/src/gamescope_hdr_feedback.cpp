@@ -55,12 +55,41 @@ bool mako::layer::gamescopeProcessEnvironmentHint() {
         environmentFlagEnabled(std::getenv("STEAM_GAMESCOPE_HDR_SUPPORTED"));
 }
 
+std::string mako::layer::gamescopeEnvironmentEvidence() {
+    const auto present = [](const char* name) {
+        const char* value = std::getenv(name);
+        return value && *value ? "1" : "0";
+    };
+    const auto enabled = [](const char* name) {
+        return environmentFlagEnabled(std::getenv(name)) ? "1" : "0";
+    };
+    std::string desktop;
+    if (const char* value = std::getenv("XDG_CURRENT_DESKTOP")) {
+        for (const char character : std::string_view(value).substr(0, 32))
+            if ((character >= 'A' && character <= 'Z') ||
+                    (character >= 'a' && character <= 'z') ||
+                    (character >= '0' && character <= '9') ||
+                    character == ':' || character == '_' || character == '-')
+                desktop += character;
+    }
+    return std::string("env_gamescope_wayland_display=") +
+        present("GAMESCOPE_WAYLAND_DISPLAY") +
+        " env_enable_gamescope_wsi=" + enabled("ENABLE_GAMESCOPE_WSI") +
+        " env_steam_gamescope_hdr_supported=" +
+        enabled("STEAM_GAMESCOPE_HDR_SUPPORTED") +
+        " env_steam_gamepad_ui=" + enabled("SteamGamepadUI") +
+        " env_steam_deck=" + enabled("SteamDeck") +
+        " xdg_current_desktop=" + (desktop.empty() ? "(unset)" : desktop);
+}
+
 struct GamescopeHdrFeedbackReader::Impl {
-    explicit Impl(
-            const PresentationEnvironmentPolicy& presentationEnvironment) :
-        presentationEnvironment(presentationEnvironment) {}
+    Impl(const PresentationEnvironmentPolicy& presentationEnvironment,
+            const bool describeUnidentifiedRoot) :
+        presentationEnvironment(presentationEnvironment),
+        describeUnidentifiedRoot(describeUnidentifiedRoot) {}
 
     const PresentationEnvironmentPolicy presentationEnvironment;
+    const bool describeUnidentifiedRoot;
     std::mutex displayMutex;
     std::mutex sampleMutex;
     GamescopeHdrFeedbackSample latestSample;
@@ -106,6 +135,11 @@ struct GamescopeHdrFeedbackReader::Impl {
     decltype(&XGetWindowAttributes) getWindowAttributes{nullptr};
     decltype(&XGetWindowProperty) getWindowProperty{nullptr};
     decltype(&XFree) freeData{nullptr};
+    // Optional diagnostic symbols: identity never depends on them.
+    decltype(&XListProperties) listProperties{nullptr};
+    decltype(&XGetAtomNames) getAtomNames{nullptr};
+    bool rootPropertiesListed{false};
+    std::string rootGamescopeProperties;
 
     template<typename Function>
     bool resolve(Function& function, const char* name) {
@@ -179,6 +213,34 @@ struct GamescopeHdrFeedbackReader::Impl {
                 candidateDisplay, candidateRoot, gamescopeServerIdProperty
             ),
         };
+    }
+
+    /// Two X11 round trips, once per process, only for a display without
+    /// Gamescope identity and only when the owner asked for the description
+    /// (present diagnostics): shows which GAMESCOPE_* markers it did expose.
+    std::string listRootGamescopeProperties() {
+        if (!this->listProperties || !this->getAtomNames)
+            return "unavailable";
+        int count = 0;
+        Atom* atoms = this->listProperties(this->display, this->root, &count);
+        if (!atoms)
+            return count == 0 ? describeGamescopeRootProperties({}) : "unavailable";
+        constexpr int maximumProperties = 4096;
+        const int listed = std::clamp(count, 0, maximumProperties);
+        std::vector<char*> raw(static_cast<size_t>(listed), nullptr);
+        std::vector<std::string> names;
+        if (listed > 0) {
+            // A failed lookup leaves its entry null; keep the names returned.
+            static_cast<void>(this->getAtomNames(this->display, atoms, listed, raw.data()));
+            for (char* name : raw) {
+                if (!name)
+                    continue;
+                names.emplace_back(name);
+                this->freeData(name);
+            }
+        }
+        this->freeData(atoms);
+        return describeGamescopeRootProperties(std::move(names));
     }
 
     std::vector<std::string> localDisplayCandidates() {
@@ -288,6 +350,8 @@ struct GamescopeHdrFeedbackReader::Impl {
                     this->getWindowProperty, "XGetWindowProperty"
                 ) &&
                 this->resolve(this->freeData, "XFree");
+            static_cast<void>(this->resolve(this->listProperties, "XListProperties"));
+            static_cast<void>(this->resolve(this->getAtomNames, "XGetAtomNames"));
             if (!resolved) {
                 this->resolverStatus = "x11-symbol-resolution-failed";
                 return false;
@@ -441,6 +505,11 @@ struct GamescopeHdrFeedbackReader::Impl {
         );
         sample.gamescopeDetected = sample.gamescopePid.has_value() &&
             sample.xwaylandServerId.has_value();
+        if (!sample.gamescopeDetected && this->describeUnidentifiedRoot) {
+            if (!std::exchange(this->rootPropertiesListed, true))
+                this->rootGamescopeProperties = this->listRootGamescopeProperties();
+            sample.rootGamescopeProperties = this->rootGamescopeProperties;
+        }
 
         // Do not remain attached to a stale or non-root Gamescope server. The
         // background monitor owns this X11 connection, so dropping it here is
@@ -647,8 +716,9 @@ struct GamescopeHdrFeedbackReader::Impl {
 };
 
 GamescopeHdrFeedbackReader::GamescopeHdrFeedbackReader(
-        const PresentationEnvironmentPolicy& presentationEnvironment) :
-    impl(std::make_unique<Impl>(presentationEnvironment)) {
+        const PresentationEnvironmentPolicy& presentationEnvironment,
+        const bool describeUnidentifiedRoot) :
+    impl(std::make_unique<Impl>(presentationEnvironment, describeUnidentifiedRoot)) {
     this->impl->start();
 }
 

@@ -12,13 +12,14 @@ import {
   FLOW_SCALE_MAX,
   FLOW_SCALE_MIN,
   FLOW_SCALE,
+  ANTI_LAG,
 } from "../../config/configSchema";
 import {
   ultraPerformanceChanges,
   ultraPerformanceFlowScale,
 } from "../../config/ultraPerformancePreset";
 import t from "../../i18n/i18n";
-import { MakoRestartLabel } from "../MakoUi";
+import { MakoExperimentalSettingLabel, MakoRestartLabel } from "../MakoUi";
 import type { ConfigurationEditorProps } from "./types";
 
 export function PerformanceConfigurationGroup({
@@ -28,6 +29,23 @@ export function PerformanceConfigurationGroup({
 }: ConfigurationEditorProps) {
   return (
     <>
+      <PanelSectionRow>
+        <ToggleField
+          label={
+            <MakoExperimentalSettingLabel
+              label={t("CONFIG_ANTI_LAG", "Anti-Lag (Restart)")}
+              badgeLabel={t("EXPERIMENTAL_LABEL", "Experimental")}
+            />
+          }
+          description={t(
+            "CONFIG_ANTI_LAG_DESC",
+            "Minimizes input lag by stopping DirectX games from queuing frames ahead. May lower FPS or make pacing less even in GPU-heavy games.",
+          )}
+          checked={config.anti_lag}
+          onChange={(value) => onConfigChange(ANTI_LAG, value)}
+        />
+      </PanelSectionRow>
+
       <PanelSectionRow>
         <ToggleField
           label={
@@ -80,7 +98,7 @@ export function PerformanceConfigurationGroup({
           label={`${t("CONFIG_FLOW_SCALE", "Flow Scale")} (${Math.round((config.ultra_performance ? ultraPerformanceFlowScale(config) : config.flow_scale) * 100)}%)`}
           description={t(
             "CONFIG_FLOW_SCALE_DESC",
-            "Frame Generation motion-estimation resolution. Lower saves GPU work; higher favors quality.",
+            "Frame Generation motion-estimation resolution. Lower saves GPU work; higher improves quality and reduces ghosting.",
           )}
           value={
             config.ultra_performance

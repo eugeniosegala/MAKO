@@ -11,11 +11,13 @@ import { ShadersConfigurationGroup } from "./settings/ShadersConfigurationGroup"
 import { ConfigurationSection } from "./ConfigurationSection";
 import { MakoInlineTip, MakoSectionHeader } from "./MakoUi";
 import { DEFAULT_PROFILE_NAME } from "../config/configSchema";
+import { ModelWarning, type ModelWarningProps } from "./ModelWarning";
 import { ModalityTabs, type ModalityId } from "./ModalityTabs";
 
 const ACTIVE_MODALITY_STORAGE_KEY = "mako-active-modality";
 
 interface FeatureSettingsProps extends ConfigurationEditorProps {
+  modelWarning?: ModelWarningProps;
   losslessFrameGenerationAvailable?: boolean;
   losslessScalingAvailable?: boolean;
   runtimeState: RuntimeScalingUiState;
@@ -30,6 +32,7 @@ interface FeatureSettingsProps extends ConfigurationEditorProps {
 
 export function FeatureSettings({
   config,
+  modelWarning,
   losslessFrameGenerationAvailable,
   losslessScalingAvailable,
   runtimeState,
@@ -90,6 +93,7 @@ export function FeatureSettings({
           </MakoInlineTip>
         </div>
       </PanelSectionRow>
+      <ModelWarning {...modelWarning} />
       <ModalityTabs
         activeModality={activeModality}
         onModalityChange={selectModality}

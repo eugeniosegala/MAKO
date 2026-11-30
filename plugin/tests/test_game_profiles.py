@@ -30,6 +30,7 @@ from py_modules.mako_plugin.configuration import ConfigurationService  # noqa: E
 from py_modules.mako_plugin.process_detection import (  # noqa: E402
     detect_processes_for_steam_app,
     is_matchable_process_name,
+    process_belongs_to_steam_app,
 )
 from py_modules.mako_plugin.launcher_exclusions_generated import (  # noqa: E402
     EXCLUDED_WINDOWS_LAUNCHERS,
@@ -58,6 +59,9 @@ class GameProfileTests(unittest.TestCase):
         test_uname.chmod(0o755)
         self.service.local_share_dir = root / "implicit_layer.d"
         self.service.mako_script_path.parent.mkdir(parents=True)
+        # Keep the wrapper's Renderer tools away from this machine's install.
+        self.service.user_home = root / "home"
+        self.service.standalone_install_prefix = root / "standalone"
 
         defaults = ConfigurationManager.get_defaults()
         self.profile_data = ProfileData(
@@ -99,6 +103,79 @@ class GameProfileTests(unittest.TestCase):
         with patch.object(self.service, "_update_profile_config_fields", return_value={"success": False, "error": "sidecar failed"}):
             self.assertFalse(self.service.reload_profile_shaders("mako")["success"])
         self.assertEqual(path.read_bytes(), original)
+
+    def test_reset_restores_defaults_and_keeps_identity_and_advanced_shaders(self):
+        source = Path(self.temp_dir.name) / "tone.fx"
+        source.write_text("// user source", encoding="utf-8")
+        self.assertTrue(self.service.update_profile_config_fields("mako", {"allow_fp16": False})["success"])
+        name = self.service.create_profile("Racing Game", "mako")["profile_name"]
+        self.assertTrue(self.service.update_profile_config_fields(name, {
+            "active_in": "Racer.exe", "target_fps": 60, "multiplier": 4, "gpu": "GPU A",
+            "external_vulkan_layer": "vkbasalt", "disable_steam_overlay": False,
+            "vkbasalt_sharpening": "dls", "vkbasalt_sharpness": 0.9, "vkbasalt_antialiasing": "smaa",
+        })["success"])
+        custom = self.service.add_profile_shader(name, str(source))["custom_shader_effects"][0]["id"]
+        self.assertTrue(self.service.update_profile_config_fields(name, {"vkbasalt_shader": f"vibrance:{custom}"})["success"])
+        shader_path = self.service._vkbasalt_config_path(name)
+        advanced = "makoShader_00_00_0 = 0.25\n# advanced\nreshadeIncludePath = /tmp/includes\n"
+        shader_path.write_text(shader_path.read_text() + advanced, encoding="utf-8")
+        self.assertTrue(self.service.set_profile_power_modes(name, True)["success"])
+        self.assertTrue(self.service.update_profile_config_fields(name, {"target_fps": 144}, "docked")["success"])
+        metadata = json.loads(self.service.profile_metadata_path.read_text())["profiles"][name]
+        default_profile = self.service.get_profile_config("mako")["config"]
+
+        toml = self.service.config_file_path.read_bytes()
+        with patch.object(self.service, "_write_wrapper_profile_settings", side_effect=OSError("sidecar failed")):
+            self.assertFalse(self.service.reset_profile_config(name)["success"])
+        self.assertEqual(toml, self.service.config_file_path.read_bytes())
+
+        result = self.service.reset_profile_config(name)
+        self.assertTrue(result["success"], result)
+        self.assertFalse(result["separate_power_modes"])
+        expected = {
+            **ConfigurationManager.get_defaults(),
+            "active_in": "Racer.exe",
+            "allow_fp16": False,
+            "vkbasalt_manage_custom_shaders": True,
+        }
+        for mode in ("", "shared", "handheld", "docked"):
+            self.assertEqual(expected, self.service.get_profile_config(name, mode)["config"])
+        self.assertNotIn(name, self.service._get_profile_data().get("power_profiles", {}))
+        self.assertEqual(metadata, json.loads(self.service.profile_metadata_path.read_text())["profiles"][name])
+        self.assertEqual(default_profile, self.service.get_profile_config("mako")["config"])
+        # Basic controls reset and every effect is unticked; custom shaders and
+        # advanced lines, shader parameters included, stay in the file.
+        content = shader_path.read_text()
+        effects = next(line for line in content.splitlines() if line.startswith("effects"))
+        self.assertNotIn("makoVibrance", effects)
+        self.assertNotIn(custom.removeprefix("custom/"), effects)
+        self.assertNotIn("smaa", effects)
+        self.assertIn(advanced, content)
+        self.assertEqual([custom], [effect["id"] for effect in result["custom_shader_effects"]])
+        self.assertEqual("// user source", source.read_text())
+        self.assertFalse(self.service.reset_profile_config("missing")["success"])
+
+        # Default keeps its shaders in vkBasalt's global file, under the same rules.
+        self.assertTrue(self.service.update_profile_config_fields("mako", {
+            "external_vulkan_layer": "vkbasalt", "vkbasalt_shader": "vibrance", "target_fps": 60,
+        })["success"])
+        global_path = self.service.vkbasalt_global_config_path
+        global_path.write_text(global_path.read_text() + advanced, encoding="utf-8")
+        result = self.service.reset_profile_config("mako")
+        self.assertTrue(result["success"], result)
+        self.assertEqual({**expected, "active_in": ""}, result["config"])
+        content = global_path.read_text()
+        effects = next(line for line in content.splitlines() if line.startswith("effects"))
+        self.assertNotIn("makoVibrance", effects)
+        self.assertIn(advanced, content)
+
+        # MangoHud shares the external layer setting and resets with it.
+        self.assertTrue(self.service.update_profile_config_fields("mako", {
+            "external_vulkan_layer": "mangohud", "mangohud_count_real_frames": True,
+        })["success"])
+        config = self.service.reset_profile_config("mako")["config"]
+        self.assertEqual(("", False), (config["external_vulkan_layer"], config["mangohud_count_real_frames"]))
+        self.assertEqual(["mako", name], list(self.service._get_profile_data()["profiles"]))
 
     def test_delete_selected_custom_shaders_preserves_sources_and_other_profiles(self):
         source = Path(self.temp_dir.name) / "tone.fx"
@@ -935,6 +1012,10 @@ class GameProfileTests(unittest.TestCase):
             self.assertTrue(synced["game_running"], synced)
             self.assertEqual(synced["profile_name"], captured["profile_name"])
             (process / "environ").unlink()
+            # Past the grace that bridges one missed sighting.
+            self.service._clock = lambda: (
+                time.monotonic() + self.service.GAME_SIGHTING_GRACE_SECONDS
+            )
             exited = self.service.sync_current_profile(app_id)
             self.assertFalse(exited["game_running"], exited)
             self.assertEqual(exited["profile_name"], "mako")
@@ -1098,6 +1179,9 @@ class GameProfileTests(unittest.TestCase):
             resumed = self.service.sync_current_profile("12345")
             unchanged = self.service.sync_current_profile("12345")
             detected_processes.clear()
+            self.service._clock = lambda: (
+                time.monotonic() + self.service.GAME_SIGHTING_GRACE_SECONDS
+            )
             exited = self.service.sync_current_profile("12345")
         finally:
             configuration_module.detect_processes_for_steam_app = previous
@@ -1117,6 +1201,150 @@ class GameProfileTests(unittest.TestCase):
         self.assertEqual(
             self.service._get_profile_data()["current_profile"], "mako"
         )
+
+    def test_profile_sync_bridges_one_missed_game_sighting(self):
+        now = [100.0]
+        self.service._clock = lambda: now[0]
+        previous = configuration_module.detect_processes_for_steam_app
+        detected_processes = ["CoolGame.exe"]
+        configuration_module.detect_processes_for_steam_app = (
+            lambda _app_id: list(detected_processes)
+        )
+
+        def sync(app_id: str, advance: float, live: bool):
+            now[0] += advance
+            detected_processes[:] = ["CoolGame.exe"] if live else []
+            return self.service.sync_current_profile(app_id)
+
+        try:
+            created = self.service.capture_game_profile("12345", "Cool Game")
+            game = created["profile_name"]
+            running = sync("12345", 0, True)
+            starting = sync("12345", 2, False)
+            steam_blank = sync("", 2, False)
+            resumed = sync("12345", 2, True)
+            other_app = sync("67890", 1, False)
+            after_other = sync("12345", 1, False)
+            sync("12345", 1, True)
+            exited = sync("12345", self.service.GAME_SIGHTING_GRACE_SECONDS, False)
+        finally:
+            configuration_module.detect_processes_for_steam_app = previous
+
+        for result in (running, starting, steam_blank, resumed):
+            self.assertEqual(result["profile_name"], game)
+            self.assertTrue(result["game_running"])
+        # Neither the starting gap nor Steam's blank report rewrote the selection.
+        self.assertFalse(starting["changed"])
+        self.assertFalse(steam_blank["changed"])
+        self.assertFalse(resumed["changed"])
+        # Another app, or the grace running out, restores Default at once.
+        for result in (other_app, exited):
+            self.assertEqual(result["profile_name"], "mako")
+            self.assertFalse(result["game_running"])
+        self.assertEqual(after_other["profile_name"], "mako")
+        self.assertEqual(
+            self.service._get_profile_data()["current_profile"], "mako"
+        )
+
+    def test_startup_removes_stale_automatic_process_matches(self):
+        previous = configuration_module.detect_processes_for_steam_app
+        captures = {
+            "302510": ("Ryse", ["Main", "Ryse.exe"]),
+            "2050650": ("Native recomp", ["foxhollow", "Main thread"]),
+            "33230": ("AC2", ["AssassinsCreedI", "AssassinsCreedIIGame.exe"]),
+            "367520": ("Hollow Knight", ["Hollow Knight.e", "Knight.exe"]),
+        }
+        configuration_module.detect_processes_for_steam_app = (
+            lambda app_id: list(captures[app_id][1])
+        )
+        try:
+            # Each unsaved game is captured from Default, as the panel does.
+            names = {
+                app_id: self.service.capture_game_profile(
+                    app_id, title, "mako"
+                )["profile_name"]
+                for app_id, (title, _processes) in captures.items()
+            }
+        finally:
+            configuration_module.detect_processes_for_steam_app = previous
+        ryse, native, ac2 = names["302510"], names["2050650"], names["33230"]
+        # Older captures also saved MAKO FG's host; the user added one alias.
+        profile_data = self.service._get_profile_data()
+        metadata = self.service._read_profile_metadata(profile_data)
+        profile_data["profiles"][ryse]["active_in"] = (
+            "Main, mako-fg-host, Ryse.exe, ManualAlias"
+        )
+        metadata[ryse]["captured_processes"] = ["Main", "mako-fg-host", "Ryse.exe"]
+        profile_data["profiles"][native]["active_in"] = (
+            "foxhollow, Main thread, mako-fg-host"
+        )
+        metadata[native]["captured_processes"] = [
+            "foxhollow", "Main thread", "mako-fg-host",
+        ]
+        self.service._save_profile_data(profile_data)
+        self.service._write_profile_metadata(metadata)
+        self.service.update_mako_script_from_profile_data(profile_data)
+        self.assertIn("*Main*", self.service.mako_script_path.read_text())
+
+        self.assertTrue(self.service.migrate_captured_aliases_if_needed())
+        self.assertFalse(self.service.migrate_captured_aliases_if_needed())
+
+        profile_data = self.service._get_profile_data()
+        metadata = self.service._read_profile_metadata(profile_data)
+
+        def processes(name):
+            return self.service._processes_for_config(profile_data["profiles"][name])
+
+        self.assertEqual(processes(ryse), ["Ryse.exe", "ManualAlias"])
+        self.assertEqual(metadata[ryse]["captured_processes"], ["Ryse.exe"])
+        # A native game keeps its thread-like name; only the host goes.
+        self.assertEqual(processes(native), ["foxhollow", "Main thread"])
+        self.assertEqual(
+            metadata[native]["captured_processes"], ["foxhollow", "Main thread"]
+        )
+        # Wine's shortened executable name is a real identity, also where an
+        # older capture cut the executable at a space.
+        self.assertEqual(
+            processes(ac2), ["AssassinsCreedI", "AssassinsCreedIIGame.exe"]
+        )
+        self.assertEqual(
+            processes(names["367520"]), ["Hollow Knight.e", "Knight.exe"]
+        )
+        self.assertNotIn("*Main*", self.service.mako_script_path.read_text())
+
+    def test_stale_process_cleanup_rolls_back_when_the_launcher_fails(self):
+        previous = configuration_module.detect_processes_for_steam_app
+        configuration_module.detect_processes_for_steam_app = (
+            lambda _app_id: ["Main", "Ryse.exe"]
+        )
+        try:
+            ryse = self.service.capture_game_profile(
+                "302510", "Ryse", "mako"
+            )["profile_name"]
+        finally:
+            configuration_module.detect_processes_for_steam_app = previous
+        tracked = [
+            self.service.config_file_path,
+            self.service.profile_metadata_path,
+            self.service.mako_script_path,
+        ]
+        before = [path.read_bytes() for path in tracked]
+
+        with patch.object(
+                self.service, "update_mako_script_from_profile_data",
+                return_value={"success": False, "error": "disk full"}):
+            with self.assertRaises(OSError):
+                self.service.migrate_captured_aliases_if_needed()
+
+        self.assertEqual([path.read_bytes() for path in tracked], before)
+        self.assertTrue(self.service.migrate_captured_aliases_if_needed())
+        self.assertEqual(
+            self.service._processes_for_config(
+                self.service._get_profile_data()["profiles"][ryse]
+            ),
+            ["Ryse.exe"],
+        )
+        self.assertNotIn("*Main*", self.service.mako_script_path.read_text())
 
     def test_profile_sync_keeps_default_for_unsaved_running_game(self):
         previous = configuration_module.detect_processes_for_steam_app
@@ -1219,7 +1447,7 @@ class GameProfileTests(unittest.TestCase):
                 str(self.service.mako_script_path),
                 "/bin/bash",
                 "-c",
-                'printf "PROFILE=%s\\nFALLBACK=%s\\nSDL=%s\\nDLLS=%s\\nMANGOHUD=%s\\nVKBASALT=%s\\nVKBASALT_CONFIG=%s\\nVKBASALT_RELOAD=%s\\nIMPLICIT=%s\\nINSTANCE=%s\\nZINK=%s\\nRADV=%s\\nCOMPOSITE=%s\\n" "${MAKO_PROFILE:-}" "${MAKO_PROFILE_FALLBACK:-}" "${SDL_AUDIODRIVER:-}" "${WINEDLLOVERRIDES:-}" "${MANGOHUD:-}" "${ENABLE_VKBASALT:-}" "${VKBASALT_CONFIG_FILE:-}" "${VKBASALT_CONFIG_RELOAD:-}" "${VK_IMPLICIT_LAYER_PATH:-}" "${VK_INSTANCE_LAYERS:-}" "${GALLIUM_DRIVER:-}" "${RADV_DEBUG:-}" "${MAKO_GAMESCOPE_COMPOSITE_FORCE:-}"',
+                'printf "PROFILE=%s\\nFALLBACK=%s\\nSDL=%s\\nDLLS=%s\\nMANGOHUD=%s\\nVKBASALT=%s\\nVKBASALT_CONFIG=%s\\nVKBASALT_RELOAD=%s\\nIMPLICIT=%s\\nINSTANCE=%s\\nZINK=%s\\nRADV=%s\\nCOMPOSITE=%s\\nDXVK=%s\\nVKD3D=%s\\nANTILAG=%s\\n" "${MAKO_PROFILE:-}" "${MAKO_PROFILE_FALLBACK:-}" "${SDL_AUDIODRIVER:-}" "${WINEDLLOVERRIDES:-}" "${MANGOHUD:-}" "${ENABLE_VKBASALT:-}" "${VKBASALT_CONFIG_FILE:-}" "${VKBASALT_CONFIG_RELOAD:-}" "${VK_IMPLICIT_LAYER_PATH:-}" "${VK_INSTANCE_LAYERS:-}" "${GALLIUM_DRIVER:-}" "${RADV_DEBUG:-}" "${MAKO_GAMESCOPE_COMPOSITE_FORCE:-}" "${DXVK_CONFIG:-}" "${VKD3D_SWAPCHAIN_LATENCY_FRAMES:-}" "${MAKO_ANTI_LAG:-}"',
                 *command_arguments,
             ],
             check=True,
@@ -1263,6 +1491,38 @@ class GameProfileTests(unittest.TestCase):
         self.assertEqual(unrelated["ZINK"], "")
         self.assertEqual(unrelated["RADV"], "nohiz")
         self.assertEqual(unrelated["COMPOSITE"], "")
+
+    def test_wrapper_lets_zink_games_turn_off_gamescope_composition(self):
+        game = dict(ConfigurationManager.get_defaults())
+        game["active_in"] = "CoolGame.exe"
+        profile_data = ProfileData(
+            current_profile="cool-game",
+            profiles={"mako": ConfigurationManager.get_defaults(), "cool-game": game},
+            global_config=self.profile_data["global_config"],
+        )
+        self.service._save_profile_data(profile_data)
+        self.service._write_profile_metadata({
+            "mako": {"display_name": "Default", "kind": "default", "steam_app_id": None},
+            "cool-game": {"display_name": "Cool Game", "kind": "game", "steam_app_id": "12345"},
+        })
+        self.service._write_wrapper_profile_settings({
+            "cool-game": {"enable_zink": True, "zink_gamescope_composition": False},
+        })
+        result = self.service.update_mako_script_from_profile_data(profile_data)
+        self.assertTrue(result["success"])
+
+        scanout = self._run_wrapper("12345", {"MAKO_GAMESCOPE_COMPOSITE_FORCE": "1"})
+
+        # Direct scanout keeps Zink and its display-compression guard, and an
+        # inherited composition request cannot override the profile.
+        self.assertEqual(scanout["ZINK"], "zink")
+        self.assertEqual(scanout["RADV"], "nodisplaydcc")
+        self.assertEqual(scanout["COMPOSITE"], "")
+        self.assertFalse(
+            self.service._read_wrapper_profile_settings()["cool-game"][
+                "zink_gamescope_composition"
+            ]
+        )
 
     def test_wrapper_applies_alsa_only_to_the_matching_game(self):
         game = dict(ConfigurationManager.get_defaults())
@@ -1342,6 +1602,85 @@ class GameProfileTests(unittest.TestCase):
         self.assertEqual(restored["PROFILE"], "cool-game")
         self.assertEqual(restored["SDL"], "pipewire")
         self.assertEqual(restored["DLLS"], "dxgi=n")
+
+    def test_wrapper_applies_the_launch_profile_anti_lag(self):
+        game = dict(ConfigurationManager.get_defaults())
+        game["active_in"] = "CoolGame.exe"
+        game["anti_lag"] = True
+        profile_data = ProfileData(
+            current_profile="cool-game",
+            profiles={"mako": ConfigurationManager.get_defaults(), "cool-game": game},
+            global_config=self.profile_data["global_config"],
+        )
+        self.service._save_profile_data(profile_data)
+        self.assertIn("anti_lag = true", self.service.config_file_path.read_text(encoding="utf-8"))
+        self.assertNotIn(
+            "anti_lag",
+            self.service.wrapper_profile_settings_path.read_text(encoding="utf-8")
+            if self.service.wrapper_profile_settings_path.exists() else "",
+        )
+        self.service._write_profile_metadata({
+            "mako": {"display_name": "Default", "kind": "default", "steam_app_id": None},
+            "cool-game": {"display_name": "Cool Game", "kind": "game", "steam_app_id": "12345"},
+        })
+        result = self.service.update_mako_script_from_profile_data(profile_data)
+        self.assertTrue(result["success"])
+
+        # The Renderer's launch-profile command owns matching and conf.toml
+        # parsing; this stand-in records the profile environment it receives.
+        cli = self.service._selected_renderer_bin_dir() / "mako-cli"
+        cli.parent.mkdir(parents=True)
+        cli.write_text(
+            "#!/bin/bash\n"
+            '[ "$1" = launch-profile ] && [ "$2" = -- ] || exit 2\n'
+            'printf "%s|%s\\n" "${MAKO_PROFILE:-}" "${MAKO_PROFILE_FALLBACK:-}" > "$MAKO_TEST_CLI_LOG"\n'
+            '[ -z "${MAKO_TEST_CLI_FAIL:-}" ] || { echo anti_lag=1; exit 1; }\n'
+            'case "${MAKO_PROFILE:-}" in cool-game) echo anti_lag=1 ;; *) echo anti_lag=0 ;; esac\n',
+            encoding="utf-8",
+        )
+        cli.chmod(0o755)
+        log = Path(self.temp_dir.name) / "cli.log"
+        environment = {"MAKO_TEST_CLI_LOG": str(log)}
+
+        anti_lag = (
+            "dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; "
+            "dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; "
+            "dxvk.enableNvLowLatency2 = False"
+        )
+        matched = self._run_wrapper("12345", environment)
+        self.assertEqual(log.read_text(encoding="utf-8"), "cool-game|\n")
+        # Caller DXVK options follow MAKO's, so DXVK applies them last, and a
+        # caller's own VKD3D-Proton latency stays.
+        caller = self._run_wrapper("12345", {
+            **environment,
+            "DXVK_CONFIG": "dxgi.hideAmdGpu = True; dxgi.maxFrameLatency = 2",
+            "VKD3D_SWAPCHAIN_LATENCY_FRAMES": "2",
+        })
+        unrelated = self._run_wrapper("67890", {
+            **environment,
+            "DXVK_CONFIG": "dxgi.hideAmdGpu = True",
+        })
+        self.assertEqual(log.read_text(encoding="utf-8"), "|mako\n")
+        failed = self._run_wrapper("12345", {**environment, "MAKO_TEST_CLI_FAIL": "1"})
+
+        self.assertEqual(matched["PROFILE"], "cool-game")
+        self.assertEqual(matched["DXVK"], anti_lag)
+        self.assertEqual(matched["VKD3D"], "1")
+        self.assertEqual(matched["ANTILAG"], "1")
+        self.assertEqual(
+            caller["DXVK"],
+            f"{anti_lag}; dxgi.hideAmdGpu = True; dxgi.maxFrameLatency = 2",
+        )
+        self.assertEqual(caller["VKD3D"], "2")
+        self.assertEqual(unrelated["PROFILE"], "")
+        self.assertEqual(unrelated["DXVK"], "dxgi.hideAmdGpu = True")
+        self.assertEqual(unrelated["VKD3D"], "")
+        self.assertEqual(unrelated["ANTILAG"], "")
+        self.assertEqual((failed["DXVK"], failed["VKD3D"], failed["ANTILAG"]), ("", "", ""))
+
+        cli.unlink()
+        missing = self._run_wrapper("12345", environment)
+        self.assertEqual((missing["DXVK"], missing["VKD3D"], missing["ANTILAG"]), ("", "", ""))
 
     def test_external_tool_selection_is_applied_per_game_profile(self):
         game = dict(ConfigurationManager.get_defaults())
@@ -1432,13 +1771,9 @@ class GameProfileTests(unittest.TestCase):
                 "steam_app_id": "12345",
             },
         })
-        legacy_default_path = self.service.vkbasalt_profile_config_dir / (
-            configuration_module.profile_storage.legacy_vkbasalt_profile_config_filename(
-                "mako"
-            )
-        )
-        legacy_default_path.parent.mkdir(parents=True)
-        legacy_default_path.write_text(
+        default_config_path = self.service.vkbasalt_global_config_path
+        default_config_path.parent.mkdir(parents=True, exist_ok=True)
+        default_config_path.write_text(
             "# Generated by MAKO Decky. Changes will be replaced.\n"
             "effects = cas\n"
             "lutFile = default.cube\n",
@@ -1569,8 +1904,6 @@ class GameProfileTests(unittest.TestCase):
             Path(unrelated["VKBASALT_CONFIG"]).resolve(),
             self.service.vkbasalt_global_config_path,
         )
-        self.assertFalse(legacy_default_path.exists())
-
         self.assertIn(
             "lutFile = default.cube",
             self.service.vkbasalt_global_config_path.read_text(encoding="utf-8"),
@@ -1701,66 +2034,6 @@ class GameProfileTests(unittest.TestCase):
         })
         self.assertFalse(stale_path.exists())
         self.assertTrue(self.service.vkbasalt_global_config_path.exists())
-
-    def test_vkbasalt_game_config_migrates_to_compact_steam_identity(self):
-        game = dict(ConfigurationManager.get_defaults())
-        game["active_in"] = "CoolGame.exe"
-        profile_data = ProfileData(
-            current_profile="cool-game",
-            profiles={
-                "mako": ConfigurationManager.get_defaults(),
-                "cool-game": game,
-            },
-            global_config=self.profile_data["global_config"],
-        )
-        self.service._save_profile_data(profile_data)
-        self.service._write_profile_metadata({
-            "mako": {
-                "display_name": "Default",
-                "kind": "default",
-                "steam_app_id": None,
-            },
-            "cool-game": {
-                "display_name": "Cool Game",
-                "kind": "game",
-                "steam_app_id": "12345",
-            },
-        })
-        legacy_path = self.service.vkbasalt_profile_config_dir / (
-            configuration_module.profile_storage.legacy_vkbasalt_profile_config_filename(
-                "cool-game"
-            )
-        )
-        legacy_path.parent.mkdir(parents=True)
-        legacy_path.write_text(
-            "effects = cas\n"
-            "casSharpness = 0.40\n"
-            "lutFile = preserved.cube\n",
-            encoding="utf-8",
-        )
-
-        self.service._write_wrapper_profile_settings({
-            "mako": {"external_vulkan_layer": ""},
-            "cool-game": {
-                "external_vulkan_layer": "vkbasalt",
-                "vkbasalt_sharpening": "cas",
-                "vkbasalt_sharpness": 0.7,
-            },
-        })
-
-        compact_path = self.service.vkbasalt_profile_config_dir / (
-            "steam-12345.conf"
-        )
-        self.assertFalse(legacy_path.exists())
-        self.assertTrue(compact_path.is_file())
-        self.assertIn(
-            "casSharpness = 0.70",
-            compact_path.read_text(encoding="utf-8"),
-        )
-        self.assertIn(
-            "lutFile = preserved.cube",
-            compact_path.read_text(encoding="utf-8"),
-        )
 
     def test_default_vkbasalt_uses_global_file_and_ignores_caller_override(self):
         self.service._write_wrapper_profile_settings({
@@ -2084,6 +2357,49 @@ class ProcessDetectionTests(unittest.TestCase):
 
         self.assertEqual(detected, ["MaxPayne3.exe", "NativeGame"])
 
+    def test_capture_skips_renamed_wine_threads_and_the_mako_fg_host(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proc_root = Path(temp_dir)
+            processes = [
+                # Wine names a process after its executable; Ryse renames
+                # its main thread, and so the process, to a shared name.
+                ("101", b"12345", "/proton/wine64-preloader", "Main",
+                 "/games/Ryse/Bin64/Ryse.exe\n", b"Ryse.exe\0"),
+                ("102", b"12345", "/proton/wine-preloader", "AssassinsCreedI",
+                 "/games/AC2/AssassinsCreedIIGame.exe\n",
+                 b"AssassinsCreedIIGame.exe\0"),
+                # Wine's name includes the space the alias pattern stops at.
+                ("104", b"12345", "/proton/wine64-preloader", "Hollow Knight.e",
+                 "140000000-140001000 r-xp 0 00:00 0 "
+                 "/games/Hollow Knight/Hollow Knight.exe\n",
+                 b"Z:\\games\\Hollow Knight\\Hollow Knight.exe\0"),
+                # MAKO FG's host inherits the game's Steam environment.
+                ("103", b"12345", "/opt/mako/lib/mako-fg/mako-fg-host",
+                 "mako-fg-host", "", b"/opt/mako/lib/mako-fg/mako-fg-host\0"),
+                # A native process keeps its process name.
+                ("201", b"67890", "/games/native/game-binary", "Main", "",
+                 b"/games/native/game-binary\0"),
+            ]
+            for pid, app_id, executable, comm, maps, cmdline in processes:
+                process = proc_root / pid
+                process.mkdir()
+                (process / "environ").write_bytes(b"SteamAppId=" + app_id + b"\0")
+                (process / "exe").symlink_to(executable)
+                (process / "comm").write_text(comm + "\n")
+                (process / "maps").write_text(maps)
+                (process / "cmdline").write_bytes(cmdline)
+
+            wine_games = detect_processes_for_steam_app("12345", proc_root)
+            native_game = detect_processes_for_steam_app("67890", proc_root)
+
+        self.assertEqual(
+            wine_games,
+            ["AssassinsCreedI", "AssassinsCreedIIGame.exe", "Hollow Knight.e",
+             "Knight.exe", "Ryse.exe"],
+        )
+        self.assertEqual(native_game, ["game-binary", "Main"])
+        self.assertFalse(is_matchable_process_name("mako-fg-host"))
+
     def test_generic_launchers_and_rockstar_game_executables_remain_matchable(self):
         for executable in ("Launcher.exe", "MaxPayne3.exe", "PlayMaxPayne3.exe",
                            "GTA5.exe", "RDR2.exe", "MyRockstarService.exe"):
@@ -2120,6 +2436,23 @@ class ProcessDetectionTests(unittest.TestCase):
             "MyUbisoftConnec", "MyUbisoftConnect.exe",
             "TheCrewMotorfes", "TheCrewMotorfest.exe",
         ])
+
+    def test_one_process_is_checked_against_one_steam_app(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            proc_root = Path(temp_dir)
+            (proc_root / "101").mkdir()
+            (proc_root / "101" / "environ").write_bytes(b"SteamAppId=302510\0")
+            (proc_root / "102").mkdir()
+            (proc_root / "102" / "environ").write_bytes(
+                b"SteamAppId=0\0UMU_STEAM_GAME_ID=12346686728579317760\0"
+            )
+
+            self.assertTrue(process_belongs_to_steam_app(101, "302510", proc_root))
+            self.assertFalse(process_belongs_to_steam_app(101, "22330", proc_root))
+            self.assertTrue(process_belongs_to_steam_app(102, "2874687018", proc_root))
+            self.assertFalse(process_belongs_to_steam_app(103, "302510", proc_root))
+            self.assertFalse(process_belongs_to_steam_app(0, "302510", proc_root))
+            self.assertFalse(process_belongs_to_steam_app(101, "not-an-app", proc_root))
 
     def test_scanner_only_returns_processes_with_the_requested_app_id(self):
         with tempfile.TemporaryDirectory() as temp_dir:

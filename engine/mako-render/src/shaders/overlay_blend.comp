@@ -1,0 +1,63 @@
+#version 450
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Blends the complete MAKO Overlay panel over the game's pixels. The backdrop
+// holds a copy of the presented image under the panel. The result is written
+// back in place and copied into the image.
+//
+// Both colour inputs carry the presented format's own encoded bits, so the
+// blend runs in that encoding: nonlinear sRGB for 8-bit output (as the Decky
+// panel blends), ST 2084 for packed 10-bit HDR and linear scRGB for RGBA16F.
+// Channel order does not matter because both inputs share one layout.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+#if defined(MAKO_OVERLAY_BLEND_RGBA16F)
+layout(binding = 48, rgba16f) uniform image2D backdrop;
+layout(binding = 49, rgba16f) uniform readonly image2D panel;
+#else
+layout(binding = 48, r32ui) uniform uimage2D backdrop;
+layout(binding = 49, r32ui) uniform readonly uimage2D panel;
+#endif
+layout(push_constant) uniform Opacity { uint percent; } opacity;
+
+#if defined(MAKO_OVERLAY_BLEND_PACKED10)
+vec4 decode(const uint value) {
+    return vec4(
+        float(value & 1023u) / 1023.0,
+        float((value >> 10) & 1023u) / 1023.0,
+        float((value >> 20) & 1023u) / 1023.0,
+        float(value >> 30) / 3.0
+    );
+}
+
+uint encode(const vec4 value) {
+    const uvec4 scaled = uvec4(round(clamp(value, 0.0, 1.0) * vec4(1023.0, 1023.0, 1023.0, 3.0)));
+    return scaled.x | (scaled.y << 10) | (scaled.z << 20) | (scaled.w << 30);
+}
+#elif !defined(MAKO_OVERLAY_BLEND_RGBA16F)
+vec4 decode(const uint value) {
+    return unpackUnorm4x8(value);
+}
+
+uint encode(const vec4 value) {
+    return packUnorm4x8(value);
+}
+#endif
+
+void main() {
+    const ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, imageSize(backdrop))))
+        return;
+    const float alpha = float(opacity.percent) / 100.0;
+#if defined(MAKO_OVERLAY_BLEND_RGBA16F)
+    const vec4 over = imageLoad(panel, texel);
+    const vec4 under = imageLoad(backdrop, texel);
+    imageStore(backdrop, texel, mix(under, over, alpha));
+#else
+    const uint over = imageLoad(panel, texel).r;
+    const uint under = imageLoad(backdrop, texel).r;
+    const vec4 blended = mix(decode(under), decode(over), alpha);
+    imageStore(backdrop, texel, uvec4(encode(blended), 0u, 0u, 0u));
+#endif
+}

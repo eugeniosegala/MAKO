@@ -6,7 +6,7 @@
 
 MAKO Renderer is a Vulkan layer for Frame Generation, spatial scaling, and optional shader effects on SteamOS and Linux. It supports Fixed and Adaptive Frame Generation with MAKO FG by default or the optional Lossless Scaling model, and spatial scaling with the open MAKO Scaler by default or optional LS1. **MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling.**
 
-Only the optional Lossless Scaling frame generation model (LSFG) and LS1 scaling require a lawful, user-supplied <a href="https://store.steampowered.com/app/993090/Lossless_Scaling/" target="_blank" rel="noopener noreferrer">Lossless Scaling</a> installation. MAKO does not distribute or modify `Lossless.dll`; MAKO FG, the open MAKO Scaler, and bundled shaders do not require it. MAKO Renderer descends from the GPL-3.0-or-later lsfg-vk version 2 tree. See the <a href="../THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">third-party notices</a> and <a href="../LICENSE.md#lsfg-vk-renderer-lineage" target="_blank" rel="noopener noreferrer">Renderer lineage</a>.
+Only the optional Lossless Scaling frame generation model (LSFG) and LS1 scaling require a lawful, user-supplied <a href="https://store.steampowered.com/app/993090/Lossless_Scaling/" target="_blank" rel="noopener noreferrer">Lossless Scaling</a> installation. MAKO does not distribute or modify `Lossless.dll`. MAKO Renderer descends from the GPL-3.0-or-later lsfg-vk version 2 tree. See the <a href="../THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">third-party notices</a> and <a href="../LICENSE.md#lsfg-vk-renderer-lineage" target="_blank" rel="noopener noreferrer">Renderer lineage</a>.
 
 ## Downloads
 
@@ -22,7 +22,7 @@ GitHub's automatic **Source code** archives are not installable Renderer package
 
 ## Installation
 
-**MAKO works without Lossless Scaling:** MAKO FG, MAKO Scaler, and Shaders are included. **Optional:** install the **default public version** of Lossless Scaling through Steam only if you want its frame generation model or LS1 scaling.
+For LSFG or LS1, follow [optional Lossless Scaling setup](../README.md#what-mako-is).
 
 ### Steam Deck or Steam Machine
 
@@ -30,28 +30,25 @@ MAKO Decky is the recommended SteamOS path. Install its ZIP, open **MAKO Decky**
 
 ### Arch Linux package
 
-On a writable x86_64 Arch Linux system with the multilib repository enabled, download the matching `.pkg.tar.zst` release asset and leave it unextracted. Open a terminal in the folder containing the downloaded file, then run this command with the exact downloaded filename:
-
-```bash
-sudo pacman -U ./mako-renderer-bin-X.Y.Z-1-x86_64.pkg.tar.zst
-```
-
-The `./` prefix refers to the terminal's current folder; the command does not download the package. If the file is elsewhere, use its full path instead.
-
-See the [Arch guide](dist/arch/README.md#install-the-release-package) for launch options, upgrades, removal, and user-local installation conflicts.
+On writable x86_64 Arch Linux with multilib enabled, install the unextracted `.pkg.tar.zst` release asset with pacman. Follow the [Arch guide](dist/arch/README.md#install-the-release-package) for the command, launch options, and coexistence with user-local installs.
 
 ### Direct Linux installation
 
-Extract `MAKO-Renderer-v<version>-linux.tar.xz` and run **Install MAKO Renderer**. The installer places MAKO under `~/.local`, preserves existing profiles, opens **MAKO Renderer Configuration**, and shows the required launch option. Run it again to update, or use **Uninstall MAKO Renderer** to remove the native installation.
-
-For a manual user-local installation:
+Close games using MAKO, extract `MAKO-Renderer-v<version>-linux.tar.xz` into its own folder, and open **Install MAKO Renderer**. You can also run it from a terminal in the extracted folder.
 
 ```bash
-mkdir -p ~/.local
-tar -xJf MAKO-Renderer-v<version>-linux.tar.xz -C ~/.local
+"./Install MAKO Renderer" --install
 ```
 
-Close games using MAKO before installing or updating. MAKO Decky and the standalone archive share the same native Renderer installation; installing either one selects the active version without deleting profiles.
+The installer places MAKO under `~/.local` and keeps your profiles. It shows the launch option and opens **MAKO Renderer Configuration**. Run it again to update. MAKO Decky and the standalone archive share this installation, so installing either selects the active Renderer. To remove it, open **Uninstall MAKO Renderer** or run `~/.local/bin/mako-installer --uninstall`.
+
+**MAKO Renderer Configuration** uses your system's Qt 6.2 or newer. Arch Linux and SteamOS include its Qt Quick modules in `qt6-declarative`. Debian and Ubuntu package each module separately; without them the configuration window cannot open and `mako-ui` exits with an error naming this section. Install the runtime modules with this command:
+
+```bash
+sudo apt-get install qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+    qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+    qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window
+```
 
 Flatpak applications require a matching runtime extension and per-application sandbox preparation. Follow the [Flatpak guide](docs/FLATPAK-GUIDE.md); a host `mako-launch` command cannot replace that setup.
 
@@ -108,20 +105,11 @@ Use `mako-cli benchmark --profile` for opt-in CPU submission/wait timings and GP
 
 ## Build from source
 
-From `engine/`, build a standard development configuration with CMake and Vulkan development headers:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-The optional Qt interface requires Qt 6.2 or newer. See [Building from source](docs/BUILDING-FROM-SOURCE.md) for prerequisites, SteamOS builds, 32-bit layers, and installation prefixes.
-
-For host, Flatpak, Arch, or complete local packages, choose an entry point in [Building from source](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path). Packaging writes to `engine/out/` without publishing.
+The [build guide](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path) covers CMake prerequisites, SteamOS development builds, and local host, Flatpak, and Arch packages. The optional Qt interface requires Qt 6.2 or newer.
 
 ## More documentation
 
+- [Graphics stack overview](docs/GRAPHICS-STACK.md): where Linux, SteamOS, X11, Wayland, Gamescope, Proton, Vulkan, and MAKO fit together.
 - [Renderer code map](docs/RENDERER-ARCHITECTURE.md): component owners and presentation file boundaries.
 - [Configuration](docs/CONFIGURATION.md): Qt controls, profiles, and game launch setup.
 - [Advanced configuration](docs/CONFIGURATION-REFERENCE.md): TOML fields, defaults, and environment variables.

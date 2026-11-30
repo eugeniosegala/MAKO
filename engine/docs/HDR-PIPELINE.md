@@ -64,11 +64,14 @@ Feedback can initially describe a previous Gamescope commit. `StableBooleanFeedb
 | Vulkan input | Required evidence | Encoding | Exchange format |
 | --- | --- | --- | --- |
 | 8-bit RGBA/BGRA with nonlinear sRGB | None | `Sdr8` | `R8G8B8A8_UNORM` |
+| 8-bit RGBA/BGRA with pass-through | Native Wayland Zink surface, sRGB assumption enabled, no confirmed application HDR | `Sdr8` | `R8G8B8A8_UNORM` |
 | Packed 10-bit or RGBA16F with nonlinear sRGB | No confirmed HDR | `SdrHighPrecision` | `R16G16B16A16_SFLOAT` |
 | Packed 10-bit with HDR10/ST2084 | Explicit colour space | `Hdr10Pq` | `R16G16B16A16_SFLOAT`, or validated packed transport |
 | RGBA16F with extended linear sRGB | Explicit colour space | `ScRgbLinear` | `R16G16B16A16_SFLOAT` |
 | Packed 10-bit or RGBA16F normalized to nonlinear sRGB by Gamescope WSI | Confirmed application HDR | Recovered HDR10/PQ or scRGB | Format-dependent |
 | HLG, Dolby Vision, invalid format/colour-space pairs, or unvalidated wide colour | N/A | Unsupported | Real-frame passthrough |
+
+Mesa Zink requests pass-through for native Wayland windows. MAKO's 8-bit default follows Wayland's recommendation to treat surfaces without an image description as sRGB. The assumption is internal and preserves the game's swapchain colour space. An application can set a different Wayland image description outside Vulkan, where MAKO's classifier cannot see it. For that game, set `MAKO_ZINK_WAYLAND_SDR=0` in its launch options to preserve real-frame passthrough. Packed 10-bit and RGBA16F pass-through also keep real frames because pass-through leaves the transfer function and primaries unspecified. [Mesa Zink surface selection](https://chromium.googlesource.com/external/gitlab.freedesktop.org/mesa/mesa/+/59ff7962e14b17ce4c80b0aaf101edd348005609/src/gallium/drivers/zink/zink_kopper.c#297) · [Wayland colour management](https://github.com/wayland-mirror/wayland-protocols/blob/main/staging/color-management/color-management-v1.xml#L666-L697)
 
 Gamescope WSI can consume the application's original HDR colour space before a lower layer sees the create structure. MAKO recovers that meaning only when Gamescope reports application-owned HDR intent and the normalized format is one of the validated HDR formats. It never promotes an ordinary 8-bit swapchain to HDR.
 
@@ -119,7 +122,7 @@ In Balanced and Performance, HDR10 scaling replaces RGBA16F source images with s
 
 For LSFG in Performance, HDR10 Frame Generation interpolates PQ BT.2020 values directly, omitting linear working images and PQ↔scRGB conversion passes. Packed exchange uses a context-local RGB10A2 output shader from the storage-format patcher; Scaling retains RGBA16F output bindings. Motion analysis uses half the requested Flow Scale after presets, bounded at 0.25: the default 0.8 becomes 0.4, reducing motion-grid pixels by 75%. This reduces model allocations and dispatch work through the existing flow pipeline; it does not downsample the real frames or final reconstruction. A requested Flow Scale already at 0.25 gets no further motion reduction. Model selection, tensor formats, source/output resolution, output count and FP16/FP32 arithmetic remain unchanged. Coarser motion can increase ghosting or lose fine moving detail. The saved Flow Scale is preserved and restored in Quality or Balanced. Interpolating in PQ can alter bright edges compared with linear light; packed output also clips overshoot. scRGB and SDR generation are unchanged.
 
-MAKO FG does not use LSFG's HDR Quality approximation or reduced motion flow; it receives the selected Flow Scale and encoding in its own runtime. HDR Quality still controls the applicable scaling and shader buffers.
+MAKO FG processes the frame encoding in its own runtime. Its [resolution-based Flow Scale adjustment](MAKO-FG.md#test-a-game) applies to HDR as well as SDR. The additional HDR10 Flow Scale reduction above applies only to LSFG. HDR Quality still controls the applicable scaling and shader buffers.
 
 Precision is selected per private context, adding no per-frame branch, allocation or format query. Live FG changes use prepare/drain/commit independently of Scaling. Each owner tracks its committed precision so another owner’s commit or unrelated edit cannot cancel pending work. Reverting discards the candidate; preparation failure retains old resources and uses bounded retries.
 

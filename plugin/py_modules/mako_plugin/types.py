@@ -12,16 +12,6 @@ class BaseResponse(TypedDict):
     success: bool
 
 
-class ErrorResponse(BaseResponse):
-    """Response structure for errors"""
-    error: str
-
-
-class MessageResponse(BaseResponse):
-    """Response structure with message"""
-    message: str
-
-
 class ServiceResponse(BaseResponse):
     """Response emitted by :class:`BaseService` response builders."""
 
@@ -45,6 +35,28 @@ class InstallationResult(ServiceResponse, total=False):
     removed_files: Optional[List[str]]
     flatpak_extensions_updated: List[str]
     flatpak_refresh_error: str
+
+
+MakoFgShaderState = Literal["not-prepared", "preparing", "ready", "failed", "unavailable"]
+
+
+class MakoFgShaderStatusResponse(TypedDict):
+    """Whether MAKO FG's GPU shaders are compiled for the installed release and driver."""
+
+    success: bool
+    state: MakoFgShaderState
+    completed_steps: int
+    total_steps: int
+    seconds: Optional[float]
+    finished_at: Optional[int]
+    error: Optional[str]
+
+
+class MakoFgShaderPreparationResponse(TypedDict):
+    """Whether a MAKO FG shader preparation started or was already running."""
+
+    success: bool
+    error: Optional[str]
 
 
 class InstallationCheckResponse(TypedDict):
@@ -75,25 +87,11 @@ class DllDetectionResponse(TypedDict):
     error: Optional[str]
 
 
-class DllStatsRequiredResponse(BaseResponse):
-    """Fields emitted on every DLL statistics path."""
-
-    dll_path: Optional[str]
-    dll_sha256: Optional[str]
-    error: Optional[str]
-
-
 class ModelStatusResponse(TypedDict):
     """Model preflight only; null means the inspector could not establish support."""
 
     compatible: Optional[bool]
     reason: Optional[str]
-
-
-class DllStatsResponse(DllStatsRequiredResponse, total=False):
-    """Public hash and source details for the detected DLL."""
-
-    dll_source: Optional[str]
 
 
 class ConfigurationPathFields(TypedDict, total=False):
@@ -119,16 +117,6 @@ class ConfigurationResponse(ServiceResponse, ConfigurationPathFields):
     config: Optional[ConfigurationData]
 
 
-class ConfigSchemaResponse(TypedDict):
-    """Generated configuration metadata exposed to the frontend."""
-
-    field_names: List[str]
-    field_types: dict[str, str]
-    defaults: ConfigurationData
-    profiles: List[str]
-    current_profile: str
-
-
 class LaunchOptionResponse(TypedDict):
     """Resolved wrapper command and its explanatory copy."""
 
@@ -136,14 +124,6 @@ class LaunchOptionResponse(TypedDict):
     wrapper_path: str
     instructions: str
     explanation: str
-
-
-class FileContentResponse(BaseResponse, total=False):
-    """Optional content returned for a managed text file."""
-
-    content: Optional[str]
-    path: str
-    error: Optional[str]
 
 
 class FgmodCheckRequiredResponse(BaseResponse):
@@ -197,6 +177,7 @@ class RemotePlayResponse(ServiceResponse):
     profile_name: str
     pids: List[int]
     conflict: bool
+    steam_updated: bool
 
 
 RuntimeApplicationPhase = Literal[

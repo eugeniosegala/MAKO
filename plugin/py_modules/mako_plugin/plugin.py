@@ -7,7 +7,6 @@ Vulkan layer for frame generation and scaling on SteamOS.
 
 import os
 import asyncio
-import hashlib
 import shlex
 import tarfile
 from typing import Dict, Any
@@ -20,10 +19,11 @@ from .constants import VRR_WATCH_PARENT_ENV
 from .dll_detection import DllDetectionService
 from .configuration import ConfigurationService
 from .runtime_state import RuntimeStateService
+from .mako_fg_shaders import MakoFgShaderService
 from . import frame_recording
 from .base_service import resolve_user_home
 from .remote_play import RemotePlayService
-from .config_schema import ConfigurationManager, DEFAULT_PROFILE_NAME
+from .config_schema import ConfigurationManager
 from .config_schema_generated import ConfigurationPatch
 from .flatpak_service import (
     FlatpakAppInfo,
@@ -33,15 +33,14 @@ from .flatpak_service import (
 )
 from .types import (
     ShaderParametersResponse,
-    ConfigSchemaResponse,
     ConfigurationResponse,
     DllDetectionResponse,
-    DllStatsResponse,
     FgmodCheckResponse,
-    FileContentResponse,
     InstallationCheckResponse,
     InstallationResult,
     LaunchOptionResponse,
+    MakoFgShaderPreparationResponse,
+    MakoFgShaderStatusResponse,
     ProfileResponse,
     ProfilesResponse,
     RuntimeStatusResponse,
@@ -65,6 +64,7 @@ class Plugin:
         self.dll_detection_service = DllDetectionService()
         self.configuration_service = ConfigurationService()
         self.runtime_state_service = RuntimeStateService()
+        self.mako_fg_shader_service = MakoFgShaderService()
         self.remote_play_service = RemotePlayService()
         self.flatpak_service = FlatpakService()
         self._flatpak_vrr_monitor: asyncio.subprocess.Process | None = None
@@ -82,6 +82,8 @@ class Plugin:
 
         await self._stop_flatpak_vrr_monitor()
         await self._start_flatpak_vrr_monitor()
+        # A new MAKO FG release or Renderer prepares its shaders again before the next game.
+        await self.mako_fg_shader_service.start_preparation()
 
         refresh = self.flatpak_service.refresh_installed_extensions()
         updated_versions = refresh.get("updated_versions", [])
@@ -232,64 +234,6 @@ class Plugin:
             self.dll_detection_service.check_frame_generation_model, dll, allow_fp16,
         )
 
-    async def get_dll_stats(self) -> DllStatsResponse:
-        """Get detailed statistics about the detected DLL
-
-        Returns:
-            Dict containing DLL path, SHA256 hash, and other stats
-        """
-        try:
-            dll_result = self.dll_detection_service.check_lossless_scaling_dll()
-
-            if not dll_result.get("detected") or not dll_result.get("path"):
-                return {
-                    "success": False,
-                    "error": "DLL not detected",
-                    "dll_path": None,
-                    "dll_sha256": None
-                }
-
-            dll_path = dll_result["path"]
-            if dll_path is None:
-                return {
-                    "success": False,
-                    "error": "DLL path is None",
-                    "dll_path": None,
-                    "dll_sha256": None
-                }
-
-            dll_path_obj = Path(dll_path)
-
-            sha256_hash = hashlib.sha256()
-            try:
-                with open(dll_path_obj, "rb") as f:
-                    for chunk in iter(lambda: f.read(4096), b""):
-                        sha256_hash.update(chunk)
-                dll_sha256 = sha256_hash.hexdigest()
-            except Exception as e:
-                return {
-                    "success": False,
-                    "error": f"Failed to calculate SHA256: {str(e)}",
-                    "dll_path": dll_path,
-                    "dll_sha256": None
-                }
-
-            return {
-                "success": True,
-                "dll_path": dll_path,
-                "dll_sha256": dll_sha256,
-                "dll_source": dll_result.get("source"),
-                "error": None
-            }
-
-        except Exception as e:
-            return {
-                "success": False,
-                "error": f"Failed to get DLL stats: {str(e)}",
-                "dll_path": None,
-                "dll_sha256": None
-            }
-
     async def get_mako_config(self) -> ConfigurationResponse:
         """Read the current MAKO Renderer configuration.
 
@@ -305,10 +249,22 @@ class Plugin:
         return self.configuration_service.get_profile_config(profile_name, power_mode)
 
     async def get_runtime_status(
-            self, profile_name: str = ""
+            self, profile_name: str = "", app_id: str = ""
     ) -> RuntimeStatusResponse:
-        """Return validated requested-versus-applied Renderer state."""
-        return self.runtime_state_service.get_status(profile_name)
+        """Return validated requested-versus-applied Renderer state.
+
+        app_id also admits contexts of that running Steam app's process when
+        the Renderer matched it to another profile.
+        """
+        return self.runtime_state_service.get_status(profile_name, app_id)
+
+    async def get_mako_fg_shader_status(self) -> MakoFgShaderStatusResponse:
+        """Report whether MAKO FG's GPU shaders are compiled for the installed release and driver."""
+        return await asyncio.to_thread(self.mako_fg_shader_service.get_status)
+
+    async def prepare_mako_fg_shaders(self) -> MakoFgShaderPreparationResponse:
+        """Prepare MAKO FG's GPU shaders now, after a failed or interrupted preparation."""
+        return await self.mako_fg_shader_service.start_preparation()
 
     async def request_frame_recording(self) -> dict:
         """Ask the running game's Renderer for a short test recording of real frames."""
@@ -327,8 +283,13 @@ class Plugin:
         async def pressed():
             await decky.emit(frame_recording.SHORTCUT_EVENT)
 
+        async def armed_changed(armed: bool):
+            await decky.emit(frame_recording.ARMED_EVENT, armed)
+
         self._frame_recording_shortcut = asyncio.create_task(
-            frame_recording.watch_shortcut(resolve_user_home(), pressed, decky.logger.info)
+            frame_recording.watch_shortcut(
+                resolve_user_home(), pressed, decky.logger.info, armed_changed
+            )
         )
 
     def _stop_frame_recording_shortcut(self):
@@ -356,40 +317,6 @@ class Plugin:
 
     async def delete_profile_shaders(self, profile_name: str, shader_ids: list[str]) -> ConfigurationResponse:
         return self.configuration_service.delete_profile_shaders(profile_name, shader_ids)
-
-    async def get_config_schema(self) -> ConfigSchemaResponse:
-        """Get configuration schema information for frontend
-
-        Returns:
-            Dict with field names, types, defaults, and profile information
-        """
-        try:
-            profiles_response = self.configuration_service.get_profiles()
-
-            schema_data = {
-                "field_names": ConfigurationManager.get_field_names(),
-                "field_types": {name: field_type.value for name, field_type in ConfigurationManager.get_field_types().items()},
-                "defaults": ConfigurationManager.get_defaults()
-            }
-
-            if profiles_response.get("success"):
-                schema_data["profiles"] = profiles_response.get("profiles", [])
-                schema_data["current_profile"] = profiles_response.get("current_profile")
-            else:
-                schema_data["profiles"] = [DEFAULT_PROFILE_NAME]
-                schema_data["current_profile"] = DEFAULT_PROFILE_NAME
-
-            return schema_data
-
-        except (ValueError, KeyError, AttributeError) as e:
-            self.configuration_service.log.warning(f"Failed to get full schema, using fallback: {e}")
-            return {
-                "field_names": ConfigurationManager.get_field_names(),
-                "field_types": {name: field_type.value for name, field_type in ConfigurationManager.get_field_types().items()},
-                "defaults": ConfigurationManager.get_defaults(),
-                "profiles": [DEFAULT_PROFILE_NAME],
-                "current_profile": DEFAULT_PROFILE_NAME
-            }
 
     async def update_mako_config(
             self, config: Dict[str, Any]
@@ -501,6 +428,10 @@ class Plugin:
     async def set_profile_power_modes(self, profile_name: str, enabled: bool) -> ConfigurationResponse:
         return self.configuration_service.set_profile_power_modes(profile_name, enabled)
 
+    async def reset_profile_config(self, profile_name: str) -> ConfigurationResponse:
+        """Restore one profile's settings to the defaults, keeping its identity."""
+        return self.configuration_service.reset_profile_config(profile_name)
+
     async def update_profile_config_fields(
             self, profile_name: str, changes: ConfigurationPatch, power_mode: str = ""
     ) -> ConfigurationResponse:
@@ -522,69 +453,6 @@ class Plugin:
             "instructions": "Add this to your game's launch options in Steam Properties",
             "explanation": "The launcher is created during installation, enables MAKO Renderer's Vulkan layer for this game, and selects its private configuration"
         }
-
-    async def get_config_file_content(self) -> FileContentResponse:
-        """Get the current config file content
-
-        Returns:
-            Dict containing the config file content or error message
-        """
-        try:
-            config_path = self.configuration_service.config_file_path
-            if not config_path.exists():
-                return {
-                    "success": False,
-                    "content": None,
-                    "path": str(config_path),
-                    "error": "Config file does not exist"
-                }
-
-            content = config_path.read_text(encoding='utf-8')
-            return {
-                "success": True,
-                "content": content,
-                "path": str(config_path),
-                "error": None
-            }
-        except Exception as e:
-            return {
-                "success": False,
-                "content": None,
-                "path": str(config_path) if 'config_path' in locals() else "unknown",
-                "error": f"Error reading config file: {str(e)}"
-            }
-
-    async def get_launch_script_content(self) -> FileContentResponse:
-        """Get the content of the launch script file
-
-        Returns:
-            FileContentResponse dict with file content or error information
-        """
-        try:
-            script_path = self.installation_service.get_launch_script_path()
-
-            if not os.path.exists(script_path):
-                return {
-                    "success": False,
-                    "error": f"Launch script not found at {script_path}",
-                    "path": str(script_path)
-                }
-
-            with open(script_path, 'r') as file:
-                content = file.read()
-
-            return {
-                "success": True,
-                "content": content,
-                "path": str(script_path)
-            }
-
-        except Exception as e:
-            decky.logger.error(f"Error reading launch script: {e}")
-            return {
-                "success": False,
-                "error": str(e)
-            }
 
     async def check_fgmod_directory(self) -> FgmodCheckResponse:
         """Check if the fgmod directory exists in the home directory
@@ -812,6 +680,15 @@ class Plugin:
         except (OSError, ValueError) as error:
             decky.logger.warning("Could not initialize profile metadata: %s", error)
         try:
+            if self.configuration_service.migrate_captured_aliases_if_needed():
+                decky.logger.info(
+                    "Removed stale automatic process matches from saved profiles"
+                )
+        except (OSError, ValueError) as error:
+            decky.logger.warning(
+                "Could not remove stale automatic process matches: %s", error
+            )
+        try:
             if self.configuration_service.migrate_launch_script_if_needed():
                 decky.logger.info("Upgraded installed MAKO launch wrapper to the current format")
         except OSError as error:
@@ -862,12 +739,15 @@ class Plugin:
 
         try:
             if await asyncio.to_thread(self.remote_play_service.refresh_installed_payload):
-                decky.logger.info("MAKO Decky: refreshed the enabled Remote Play launch payload")
+                decky.logger.info("MAKO Decky: updated or reapplied the enabled Remote Play override")
         except (OSError, ValueError) as error:
             decky.logger.warning("MAKO Decky: Remote Play payload refresh deferred: %s", error)
 
         await self._start_flatpak_vrr_monitor()
         await self._start_frame_recording_shortcut()
+        # A SteamOS or driver update makes the cached shaders unusable. The
+        # preparation compares its record and returns at once when nothing changed.
+        await self.mako_fg_shader_service.start_preparation()
 
     async def _unload(self):
         """

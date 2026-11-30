@@ -85,7 +85,7 @@ export function RemotePlaySection({
     };
   }, []);
 
-  const toggle = async () => {
+  const act = async (remove: boolean) => {
     if (busyRef.current || !status) return;
     busyRef.current = true;
     ++generation.current;
@@ -93,7 +93,8 @@ export function RemotePlaySection({
     setError("");
     try {
       await onPrepare?.();
-      const result = await (status.managed
+      // Enabling again after a Steam update reapplies the override.
+      const result = await (remove
         ? removeRemotePlayOverride()
         : installRemotePlayOverride());
       if (mounted.current) {
@@ -110,7 +111,17 @@ export function RemotePlaySection({
     }
   };
 
-  const notice = busy ? "" : error || shownStatus?.message || "";
+  const notice = busy
+    ? ""
+    : error ||
+      (shownStatus?.steam_updated
+        ? t(
+            "REMOTE_PLAY_STEAM_UPDATED",
+            "Steam updated its streaming client. Close any streams, then reapply the override.",
+          )
+        : shownStatus?.message) ||
+      "";
+  const removes = Boolean(shownStatus?.managed && !shownStatus.steam_updated);
   const attention = Boolean(
     notice || shownStatus?.conflict || shownStatus?.success === false,
   );
@@ -179,7 +190,7 @@ export function RemotePlaySection({
             }}
           >
             <div
-              className={`Mako_BrandButton${shownStatus?.managed ? " Mako_BrandButton--danger" : ""}`}
+              className={`Mako_BrandButton${removes ? " Mako_BrandButton--danger" : ""}`}
               style={{ width: "100%" }}
             >
               <ButtonItem
@@ -201,7 +212,7 @@ export function RemotePlaySection({
                     )}
                   </MakoInfo>
                 }
-                onClick={() => void toggle()}
+                onClick={() => void act(removes)}
                 disabled={
                   !status?.success ||
                   busy ||
@@ -211,11 +222,29 @@ export function RemotePlaySection({
               >
                 {busy
                   ? t("REMOTE_PLAY_WORKING", "Working…")
-                  : shownStatus?.managed
-                    ? t("REMOTE_PLAY_REMOVE", "Remove Remote Play Override")
-                    : t("REMOTE_PLAY_INSTALL", "Override Remote Play")}
+                  : shownStatus?.steam_updated
+                    ? t("REMOTE_PLAY_REAPPLY", "Reapply Remote Play Override")
+                    : removes
+                      ? t("REMOTE_PLAY_REMOVE", "Remove Remote Play Override")
+                      : t("REMOTE_PLAY_INSTALL", "Override Remote Play")}
               </ButtonItem>
             </div>
+            {shownStatus?.steam_updated && (
+              // Removal stays available if reapplying cannot succeed.
+              <div
+                className="Mako_BrandButton Mako_BrandButton--danger"
+                style={{ width: "100%" }}
+              >
+                <ButtonItem
+                  layout="below"
+                  bottomSeparator="none"
+                  onClick={() => void act(true)}
+                  disabled={!status?.success || busy || status.running}
+                >
+                  {t("REMOTE_PLAY_REMOVE", "Remove Remote Play Override")}
+                </ButtonItem>
+              </div>
+            )}
             <div
               data-mako-remote-play-status={state}
               style={{ ...makoPanelStyle, width: "100%" }}

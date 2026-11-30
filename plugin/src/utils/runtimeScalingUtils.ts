@@ -30,6 +30,8 @@ export function scalingInactiveReason(
 
 export interface RuntimeScalingUiState {
   hasContext: boolean;
+  /** The running game's profile, when the Renderer chose another than the shown one. */
+  runningProfileName: string | null;
   phase: RuntimeApplicationPhase;
   frameGenerationActive: boolean;
   frameGenerationEnabled: boolean;
@@ -66,6 +68,7 @@ export interface RuntimeScalingUiState {
 
 export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   hasContext: false,
+  runningProfileName: null,
   phase: "inactive",
   frameGenerationActive: false,
   frameGenerationEnabled: false,
@@ -114,12 +117,15 @@ export function runtimeScalingUiState(
   if (!status.success) {
     return { ...EMPTY_RUNTIME_SCALING_UI_STATE };
   }
-  const contexts = status.contexts.filter(
+  const matching = status.contexts.filter(
     (candidate) =>
       !profileName ||
       candidate.requested.name === profileName ||
       candidate.applied.name === profileName,
   );
+  // Given the running app, the backend also returns its contexts when the
+  // Renderer matched the game to another profile. Show what is applied then.
+  const contexts = matching.length > 0 ? matching : status.contexts;
   const ceilings = contexts
     .map(
       (candidate) => candidate.spatial_scaling.non_supersampling_factor_ceiling,
@@ -155,6 +161,10 @@ export function runtimeScalingUiState(
       : "fixed";
   return {
     hasContext: contexts.length > 0,
+    runningProfileName:
+      matching.length > 0
+        ? null
+        : ((frameContext ?? contexts[0])?.applied.name ?? null),
     phase: contexts.length > 0 ? status.phase : "inactive",
     frameGenerationActive: Boolean(frameContext?.frame_generation_active),
     frameGenerationEnabled,
@@ -204,7 +214,7 @@ export function runtimeScalingUiState(
     ),
     inactiveReason:
       spatialContext?.spatial_scaling.inactive_reason ??
-      scalingInactiveReason(status, profileName),
+      scalingInactiveReason(status, matching.length > 0 ? profileName : ""),
     constraintReason: spatialContext?.spatial_scaling.constraint_reason ?? null,
     requestedFactor:
       spatialContext?.requested.scaling_factor ??

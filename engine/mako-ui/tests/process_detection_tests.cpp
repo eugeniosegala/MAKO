@@ -71,6 +71,7 @@ void testRunningGameCapture() {
     processFixture(proc, 107, "/usr/bin/python3", graphics);
     processFixture(proc, 108, "/usr/bin/wineserver", graphics);
     processFixture(proc, 109, "/games/UplayWebCore.exe/ActualGame", graphics, "upc.exe\n");
+    processFixture(proc, 112, "/opt/mako/lib/mako-fg/mako-fg-host", graphics, "mako-fg-host\n");
     // An unrelated command-line argument or thread name is never captured.
     writeFixture(proc + "/101/cmdline", "Native Game OtherGame.exe");
     std::filesystem::create_directory_symlink((proc + "/101").toStdString(),
@@ -138,6 +139,12 @@ void testRunningGameCapture() {
     const auto matched = ls::findProfile(saved, identity);
     require(matched && matched->second.name == "Native Game",
         "the Renderer cannot activate the profile produced by capture");
+    // Process 102 renamed its Wine main thread; another game's capture of
+    // that name must not be opened in place of a new profile.
+    ls::ConfigFile threadNameMatch;
+    threadNameMatch.profiles() = {ls::GameConf{.name = "Other game", .active_in = {"GameThread"}}};
+    require(!ls::findProfile(threadNameMatch, identity),
+        "a renamed Wine thread name must not select another game's profile");
     {
         writeFixture(directory.filePath("conf.toml"), "version=2\n");
         mako::ui::Backend backend(proc.toStdString());

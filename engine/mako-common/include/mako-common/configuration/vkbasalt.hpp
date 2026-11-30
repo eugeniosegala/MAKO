@@ -33,6 +33,11 @@ namespace ls {
     [[nodiscard]] bool isVkBasaltShader(std::string_view value);
     [[nodiscard]] std::vector<VkBasaltCustomShader> customVkBasaltShaders(std::string_view content);
     [[nodiscard]] std::string vkBasaltShaderSelection(std::string_view content, const VkBasaltConf& settings);
+    /// Effect names from the last `effects` assignment, in execution order.
+    [[nodiscard]] std::vector<std::string> vkBasaltEffects(std::string_view content);
+    /// Display label: CAS/DLS/FXAA/SMAA, MAKO Decky's English name for a bundled
+    /// shader, or the custom shader's own name.
+    [[nodiscard]] std::string vkBasaltEffectLabel(std::string_view effect);
     [[nodiscard]] std::string readVkBasaltConfiguration(const std::filesystem::path& path);
     [[nodiscard]] VkBasaltCustomShader addVkBasaltCustomShader(const std::filesystem::path& configPath, const std::filesystem::path& shaderPath);
     [[nodiscard]] std::string reloadVkBasaltConfiguration(std::string_view content);

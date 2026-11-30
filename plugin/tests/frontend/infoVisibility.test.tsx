@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Navigation, type GamepadEvent } from "@decky/ui";
+import { type GamepadEvent } from "@decky/ui";
 
 const panelNavigation = vi.hoisted(() => ({
   scroll: undefined as
@@ -89,6 +89,9 @@ vi.mock("../../src/api/makoApi", () => ({
 }));
 vi.mock("../../src/components/SmartClipboardButton", () => ({
   SmartClipboardButton: () => <button>Copy Launch Option</button>,
+}));
+vi.mock("../../src/components/LaunchOptionGamesModal", () => ({
+  LaunchOptionGamesModal: () => null,
 }));
 vi.mock("../../src/i18n/i18n", () => ({
   default: (_key: string, fallback: string) => fallback,
@@ -288,7 +291,7 @@ test("renders option descriptions two pixels smaller in both Steam UI modes", ()
 });
 
 test("clicking the ribbon persists the choice across reopening without changing section preferences", () => {
-  localStorage.setItem("mako-welcome-tips-collapsed", "true");
+  localStorage.setItem("mako-profiles-collapsed", "true");
   const { unmount } = render(
     <InfoVisibility>
       <button>
@@ -303,7 +306,7 @@ test("clicking the ribbon persists the choice across reopening without changing 
   fireEvent.click(screen.getByRole("button", { name: "Hide info" }));
   expect(screen.queryByText("Experimental")).toBeNull();
   expect(localStorage.getItem("mako-info-hidden")).toBe("true");
-  expect(localStorage.getItem("mako-welcome-tips-collapsed")).toBe("true");
+  expect(localStorage.getItem("mako-profiles-collapsed")).toBe("true");
   unmount();
   render(
     <InfoVisibility>
@@ -1068,8 +1071,8 @@ test("a ribbon toggle keeps focus there without scrolling to the panel bottom", 
   expect(ribbon.scrollIntoView).not.toHaveBeenCalled();
 });
 
-test.each(["welcome", "development"])(
-  "unmounts hidden information while keeping installation status; advances focus from %s",
+test.each(["support", "development"])(
+  "keeps support and installation actions reachable when R1 is pressed on %s",
   async (source) => {
     render(
       <InfoVisibility>
@@ -1085,16 +1088,13 @@ test.each(["welcome", "development"])(
             },
             engine: null,
           }}
-          showWelcome
           engineUpdateRequired
           isInstalling={false}
           isInstallCompletionVisible={false}
           isUninstalling={false}
           onInstall={vi.fn(async () => undefined)}
-          modelStatus={{
-            lsfg: { compatible: false, reason: "lsfg-unavailable" },
-          }}
         />
+        <ModelWarning dllMissing />
         <UsageInstructions />
         <StatusDisplay
           dllDetected
@@ -1106,23 +1106,16 @@ test.each(["welcome", "development"])(
     await waitFor(() =>
       expect(screen.getByText("mako-run %command%")).toBeTruthy(),
     );
-    const welcomeButton = screen.getByRole("button", { name: "Hide tips" });
-    const welcomeRow = welcomeButton.closest('[data-testid="navigation-row"]')!;
+    const support = screen.getByRole("button", { name: "Support MAKO" });
     const developmentButton = screen.getByRole("button", { name: "Details" });
-    const warningButton = screen.getByRole("button", {
-      name: "Check for MAKO Decky updates",
-    });
+    const warning = screen.getByRole("alert");
     fireEvent.click(developmentButton);
-    fireEvent.click(welcomeButton);
     const focusedInfo =
-      source === "welcome" ? welcomeButton : developmentButton;
+      source === "support" ? support : developmentButton;
     focusedInfo.focus();
     pressButton(focusedInfo);
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Update MAKO Renderer" }),
-    );
+    expect(document.activeElement).toBe(support);
     for (const text of [
-      "Hello from the MAKO Team!",
       "mako-run %command%",
       "MAKO Renderer update required",
     ]) {
@@ -1136,17 +1129,16 @@ test.each(["welcome", "development"])(
     }
     // CSS-hidden buttons still exist in Steam's navigation graph. Check actual
     // removal, including the row that can otherwise become an empty focus stop.
-    for (const element of [welcomeButton, welcomeRow, developmentButton]) {
-      expect(element.isConnected).toBe(false);
-    }
-    expect(warningButton.isConnected).toBe(true);
-    expect(screen.getAllByTestId("navigation-row")).toHaveLength(4);
+    expect(developmentButton.isConnected).toBe(false);
+    expect(isDisplayed(support)).toBe(true);
+    expect(warning.isConnected).toBe(true);
+    expect(screen.getAllByTestId("navigation-row")).toHaveLength(5);
     expect(
       screen
         .getAllByRole("button", { hidden: true })
         .map((button) => button.textContent),
     ).toEqual([
-      "Updates",
+      "Support MAKO",
       "Update MAKO Renderer",
       "Copy Launch Option",
       "R1Show info",
@@ -1159,7 +1151,7 @@ test.each(["welcome", "development"])(
       screen.getByRole("button", { name: "Update MAKO Renderer" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show info" }));
-    expect(screen.getByRole("button", { name: "Show tips" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Support MAKO" })).toBe(support);
     expect(screen.getByRole("button", { name: "Hide" })).toBeTruthy();
     expect(screen.getByRole("alert")).toBeTruthy();
   },
@@ -1226,63 +1218,45 @@ test.each(["", " \n\t"])(
   },
 );
 
-test("a new model failure appears while info is hidden, without restoring welcome controls", () => {
+test("a newly missing DLL warning appears while info is hidden, alongside the support button", () => {
   localStorage.setItem("mako-info-hidden", "true");
-  const panel = (failed: boolean) => (
+  const panel = (missing: boolean) => (
     <InfoVisibility>
       <ContentNotices
         installationVerified={true}
         developmentBuildInfo={null}
-        showWelcome
         engineUpdateRequired={false}
         isInstalling={false}
         isInstallCompletionVisible={false}
         isUninstalling={false}
         onInstall={vi.fn(async () => undefined)}
-        modelStatus={{
-          lsfg: {
-            compatible: !failed,
-            reason: failed ? "lsfg-unavailable" : null,
-          },
-        }}
       />
+      <ModelWarning dllMissing={missing} />
       <button>Option</button>
     </InfoVisibility>
   );
   const { rerender } = render(panel(false));
   expect(screen.queryByRole("alert")).toBeNull();
   rerender(panel(true));
-  expect(screen.getAllByTestId("navigation-row")).toHaveLength(1);
+  expect(screen.getAllByTestId("navigation-row")).toHaveLength(2);
   expect(screen.getAllByRole("button", { hidden: true })).toHaveLength(3);
   expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
-  expect(screen.queryByRole("button", { name: "Hide tips" })).toBeNull();
+  expect(isDisplayed(screen.getByRole("button", { name: "Support MAKO" }))).toBe(true);
   pressButton(screen.getByRole("button", { name: "Option" }));
-  expect(screen.getByRole("button", { name: "Hide tips" })).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Check for MAKO Decky updates" }),
-  ).toBeTruthy();
+  expect(isDisplayed(screen.getByRole("button", { name: "Support MAKO" }))).toBe(true);
+  expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
 });
 
-test.each<{ name: string; status: ModelWarningProps; message: string }>([
+test.each<{ name: string; status: ModelWarningProps }>([
+  { name: "detected missing DLL", status: { dllMissing: true } },
   {
-    name: "LSFG",
-    status: { lsfg: { compatible: false, reason: "lsfg-unavailable" } },
-    message:
-      "Lossless Scaling Frame Generation unavailable for this model/precision. MAKO FG selected automatically; a game restart applies the model change.",
-  },
-  {
-    name: "LS1",
-    status: { ls1: { compatible: false, reason: "ls1-unavailable" } },
-    message: "LS1 unavailable for this model; MAKO Scaler fallback.",
-  },
-  {
-    name: "runtime fallback",
-    status: { ls1RuntimeFallback: true },
-    message: "LS1 unavailable; MAKO Scaler active.",
+    name: "model check's missing DLL",
+    status: { lsfg: { compatible: false, reason: "dll-unavailable" } },
   },
 ])(
   "$name warning stays readable when reopening with info hidden",
-  ({ status, message }) => {
+  ({ status }) => {
+    const message = "Lossless Scaling unavailable.";
     localStorage.setItem("mako-info-hidden", "true");
     render(
       <InfoVisibility>
@@ -1303,65 +1277,56 @@ test.each<{ name: string; status: ModelWarningProps; message: string }>([
   },
 );
 
-test("one model warning updates its bullets as failures, fallback, and recovery change", () => {
-  const failed = { compatible: false, reason: "lsfg-unavailable" };
+test("one model notice follows missing-DLL, unverified, and recovered states", () => {
+  const unverified = { compatible: null, reason: "inspection-unavailable" };
   const panel = (status: ModelWarningProps) => (
     <InfoVisibility>
       <ModelWarning {...status} />
     </InfoVisibility>
   );
-  const { rerender } = render(
-    panel({
-      ls1: { compatible: false, reason: "ls1-unavailable" },
-      lsfg: failed,
-    }),
-  );
+  const { rerender } = render(panel({ dllMissing: true }));
   const warning = screen.getByRole("alert");
-  expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(
     screen.getAllByRole("listitem").map((item) => item.textContent),
   ).toEqual([
-    "LS1 unavailable for this model; MAKO Scaler fallback.",
-    "Lossless Scaling Frame Generation unavailable for this model/precision. MAKO FG selected automatically; a game restart applies the model change.",
+    "Lossless Scaling unavailable. Unavailable models switch to MAKO automatically. FG model changes need a game restart; Shaders remain available.",
   ]);
-  const update = screen.getByRole("button", {
-    name: "Check for MAKO Decky updates",
-  });
-  update.focus();
-  pressButton(update);
-  expect(screen.getAllByRole("listitem")).toHaveLength(2);
-  expect(document.activeElement).toBe(update);
-
+  expect(warning.querySelector("button")).toBeNull();
+  rerender(panel({ dllMissing: true, lsfg: unverified, ls1Incompatible: true }));
+  expect(screen.getByRole("alert")).toBe(warning);
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  rerender(panel({ lsfg: unverified }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain(
+    "Unverified selections are unchanged.",
+  );
+  expect(screen.getByRole("status").querySelector("button")).toBeNull();
+  // The editor supplies the confirmed incompatibility only for a visible picker.
   rerender(
     panel({
       ls1: { compatible: false, reason: "ls1-unavailable" },
-      ls1RuntimeFallback: true,
-      lsfg: failed,
-    }),
-  );
-  expect(screen.getByRole("alert")).toBe(warning);
-  expect(screen.getAllByRole("listitem")).toHaveLength(2);
-  expect(warning.textContent).toContain(
-    "LS1 unavailable; MAKO Scaler active.",
-  );
-  expect(warning.textContent).not.toContain(
-    "LS1 unavailable for this model; MAKO Scaler fallback.",
-  );
-  expect(
-    screen.getByRole("button", { name: "Check for MAKO Decky updates" }),
-  ).toBe(update);
-
-  rerender(panel({ ls1: { compatible: true, reason: null }, lsfg: failed }));
-  expect(screen.getByRole("listitem").textContent).toContain(
-    "Lossless Scaling Frame Generation unavailable for this model/precision. MAKO FG selected automatically; a game restart applies the model change.",
-  );
-  rerender(
-    panel({
-      ls1: { compatible: true, reason: null },
-      lsfg: { compatible: null, reason: "inspector-unavailable" },
+      lsfg: { compatible: true, reason: null },
     }),
   );
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("one incompatibility banner explains both disabled models with info hidden", () => {
+  localStorage.setItem("mako-info-hidden", "true");
+  render(
+    <InfoVisibility>
+      <ModelWarning lsfgIncompatible ls1Incompatible />
+      <MakoInlineTip tone="warning">Optional advice</MakoInlineTip>
+    </InfoVisibility>,
+  );
+  const warning = screen.getByRole("alert");
+  expect(isDisplayed(warning)).toBe(true);
+  expect(screen.queryByText("Optional advice")).toBeNull();
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "LSFG failed the compatibility check. Affected selections switch to MAKO FG.",
+    "LS1 failed the compatibility check. Affected selections switch to MAKO Scaler.",
+  ]);
 });
 
 test.each<{ name: string; status: ModelWarningProps }>([
@@ -1381,11 +1346,10 @@ test.each<{ name: string; status: ModelWarningProps }>([
     },
   },
   {
-    name: "an older model failure and runtime fallback",
+    name: "a DLL report alongside a model failure",
     status: {
       ls1: { compatible: false, reason: "dll-unavailable" },
       lsfg: { compatible: false, reason: "lsfg-unavailable" },
-      ls1RuntimeFallback: true,
     },
   },
 ])(
@@ -1424,28 +1388,6 @@ test.each<{ name: string; status: ModelWarningProps }>([
     expect(screen.queryByTestId("navigation-row")).toBeNull();
   },
 );
-
-test("the model-warning update action keeps focus across R1 and still opens updates", () => {
-  render(
-    <InfoVisibility>
-      <ModelWarning lsfg={{ compatible: false, reason: "lsfg-unavailable" }} />
-    </InfoVisibility>,
-  );
-  const update = screen.getByRole("button", {
-    name: "Check for MAKO Decky updates",
-  });
-  update.focus();
-  for (let toggle = 0; toggle < 2; toggle++) {
-    pressButton(update);
-    expect(document.activeElement).toBe(update);
-    expect(isDisplayed(update)).toBe(true);
-    expect(screen.getByRole("alert").contains(update)).toBe(true);
-  }
-  fireEvent.click(update);
-  expect(Navigation.NavigateToExternalWeb).toHaveBeenCalledWith(
-    "https://github.com/eugeniosegala/MAKO/releases/latest",
-  );
-});
 
 test("does not hide dialog content or handle buttons outside the panel", () => {
   const parentHandler = vi.fn();
