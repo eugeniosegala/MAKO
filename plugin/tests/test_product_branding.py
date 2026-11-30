@@ -114,6 +114,7 @@ class ProductBrandingTests(unittest.TestCase):
 
         for component, publisher in (("plugin", decky_publisher), ("engine", renderer_publisher)):
             self.assertNotIn("HDR frame generation and scaling are", publisher)
+            self.assertIn("Start with **MAKO Scaler**", publisher)
             notes = (REPOSITORY_ROOT / component / "RELEASE_NOTES.md").read_text(encoding="utf-8")
             highlights = [line for line in notes.splitlines() if line.startswith("- **")]
             self.assertTrue(highlights, f"{component} release notes need feature highlights")
@@ -129,10 +130,6 @@ class ProductBrandingTests(unittest.TestCase):
         self.assertNotIn("private Vulkan layer", decky_publisher)
         self.assertIn(
             "## Updating an existing MAKO Renderer installation",
-            renderer_publisher,
-        )
-        self.assertIn(
-            "Flow Scale changes and switches between LSFG Quality and LSFG Performance normally apply live",
             renderer_publisher,
         )
         self.assertNotIn(

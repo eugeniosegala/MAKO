@@ -279,10 +279,10 @@ printf '%s\n' \
   '' \
   '## 🎮 In-game considerations' \
   '' \
+  'Start with **MAKO Scaler**. Lower the in-game resolution until **Live Status** shows **Input** below **Display**. Test Frame Generation and Shaders one at a time. If something fails, try Fullscreen, Borderless Fullscreen, or Windowed. Restart the game after changing any setting marked **(Restart)**.' \
+  '' \
   '> [!TIP]' \
   '> **Try V-Sync on and off.** The smoother choice depends on the game, FPS cap, VRR, and compositor.' \
-  '' \
-  'Compare Fixed, Adaptive, and scaling-only modes one at a time. If a feature does not work, try Fullscreen, Borderless Fullscreen, and Windowed. For Scaling, test in-game resolutions and check that Live Status shows Input smaller than Display.' \
   '' \
   '- **Adaptive target:** Adaptive aims for an average frame rate; it cannot lower a game’s native rate or exceed available GPU and compositor capacity.' \
   '- **Quality and latency:** Higher multipliers and lower real-frame rates can increase ghosting and latency. Smooth Cadence may trade responsiveness for steadier motion.' \
