@@ -19,7 +19,7 @@
 
 ## Model description
 
-MAKO FG is a fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games on SteamOS and Linux. It generates frames on the GPU between consecutive real frames in [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders. **At 3x, two generated frames share one motion estimate**, so 30 FPS can become 90 FPS or 40 FPS can become 120 FPS when the game and GPU sustain it. MAKO FG also supports 2x, 4x and other schedules, including Adaptive frame generation.
+MAKO FG is a state-of-the-art, fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games on SteamOS and Linux. It generates frames on the GPU between consecutive real frames in [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders. **At 3x, two generated frames share one motion estimate**, so 30 FPS can become 90 FPS or 40 FPS can become 120 FPS when the game and GPU sustain it. MAKO FG also supports 2x, 4x and other schedules, including Adaptive frame generation.
 
 **New in V1.30.** **Spectral Edge** is MAKO's proprietary GPU algorithm for reducing ghosting around moving edges. It ships as a compiled shader with the runtime. In one rendered camera turn at 2x Balanced, V1.30 halved the share of a moving character's head affected by large colour errors compared with V1.24. V1.30 also improves tracking of repeating detail and reuses reliable motion for longer in Balanced and Performance. See [Evaluation](#evaluation) for quality and GPU timings.
 
