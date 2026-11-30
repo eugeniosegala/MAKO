@@ -15,7 +15,7 @@
 
 ---
 
-**Spectral Edge debuts in MAKO FG V1.30.** MAKO’s proprietary GPU algorithm reduces ghosting around moving edges in generated frames. In a fast camera-turn test at 2× Balanced, large colour errors affected **50% fewer pixels on a moving character’s head** than with V1.24. V1.30 is now the default in MAKO Decky’s bundled Renderer. We plan to expand Spectral Edge in upcoming releases.
+**Spectral Edge debuts in MAKO 5.5, which ships with MAKO FG V1.30.** MAKO’s proprietary GPU algorithm reduces ghosting around moving edges in generated frames. In a fast camera-turn test at 2× Balanced, large colour errors affected **50% fewer pixels on a moving character’s head** than with V1.24. V1.30 is now the default in MAKO Decky’s bundled Renderer. We plan to expand Spectral Edge in upcoming releases.
 
 - **Less ghosting in fast turns:** The **50% reduction** above was measured at 2× Balanced. In the same test at 4× Balanced, **26% fewer pixels** on the character’s head showed large colour errors. [Benchmark results](https://github.com/eugeniosegala/MAKO/blob/render-v5.5.0/engine/docs/mako-fg/MODEL_CARD.md#evaluation)
 - **Steadier repeating detail:** In a separate 2× Quality test, average track-marking placement error fell **75% on the first lap** and **50% on the second** compared with V1.24.
