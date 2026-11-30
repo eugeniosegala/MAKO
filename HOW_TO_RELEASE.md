@@ -9,8 +9,10 @@ The standard release ships MAKO Renderer and MAKO Decky as a matched `X.Y.Z` pai
 | Focused local iteration | The `dev:*` commands in [MAKO Decky packaging](plugin/docs/PACKAGING.md) | Updates the local development installation; no package or release |
 | Complete tester package | `MAKO_PORTABLE_PACKAGE=1 pnpm --dir plugin run package:local-engine` | Self-contained ZIP using the release native builder for trusted testing; no tag or release |
 | Release-candidate check | `./scripts/check-release-candidate.sh PATH-TO-LOCAL-DECKY-ZIP` | Checks the already-built complete ZIP against the clean pushed source commit, package contract, both native bitnesses, and Flatpak runtime list; no rebuild or installation |
+| Model publication | Create-only `hf` steps under [Publish](#publish) | Publishes the bundled MAKO FG version on Hugging Face `main` under its own tag; earlier history and tags stay |
 | Publication | `./scripts/publish-release.sh X.Y.Z` | Publishes Renderer, records immutable checksums, then publishes Decky |
 | Public-asset check | Download the released Decky ZIP and select **Install MAKO Renderer** | Verifies the actual public artifact and installation path |
+| Branch cleanup | Steps under [Clean up branches](#clean-up-branches) | Leaves only `main` on public MAKO and MAKO-PRIVATE and deletes the merged local working branch |
 
 Fast native-only packages and direct deployments are intentionally incomplete and cannot become release candidates.
 
@@ -76,13 +78,18 @@ The local candidate ZIP is not promoted byte-for-byte: publication makes its own
 
 ## Publish
 
-The bundled model card links MAKO FG's Hugging Face repository, so publish the bundled MAKO FG version there first. In MAKO’s `engine/models/mako-fg/versions.json`, find the `folder` for the `active` version. Use that folder name for `V1.NN` in the following command and run it from the private MAKO FG checkout.
+Publish the bundled MAKO FG version on Hugging Face first. The bundled model card links the `eugeniosegala/MAKO-FG` repository, so the version must be there before the packages reference it. The repository's default branch `main` always holds the latest released version, and every version keeps its own tag, for example `V1.24` and then `V1.30`. Never squash the repository, and never move or delete an earlier tag: its history and every earlier version stay available.
 
-```bash
-.venv/bin/mako-fg release hf --version V1.NN --hub-repo eugeniosegala/MAKO-FG
-```
+Run these steps with the private MAKO FG checkout's pinned `.venv/bin/hf`. Do not use `mako-fg release hf` for a release: its `--squash` option deletes every earlier tag, and republishing a version moves that version's tag.
 
-It uploads only the release's public files and verifies a fresh download. It never changes the repository's visibility, which is set in its Hugging Face settings.
+1. In MAKO’s `engine/models/mako-fg/versions.json`, find the `folder` of the `active` version. That folder name is the tag (`V1.NN`).
+2. Record the default branch, the `main` SHA and every tag SHA with `git ls-remote --symref https://huggingface.co/eugeniosegala/MAKO-FG HEAD refs/heads/main 'refs/tags/*'`. `HEAD` must select `main`. Read the published `version.json` with `hf download eugeniosegala/MAKO-FG version.json --revision "$main_sha"`.
+3. In the MAKO FG virtual environment, stage the cleared public release in an empty temporary folder with `mako_fg.evaluation.release.stage_hugging_face(fg_root, tag, stage)`. Compare the staged `version.json`, `MANIFEST.json` and files with the copies bundled in MAKO. Upload only this staged folder.
+4. If the tag already exists, it must point to `main` and its files must match the stage; then skip the upload. Stop on a conflicting tag, changed bytes for a published version, or a newer model on `main`. Otherwise run `hf upload eugeniosegala/MAKO-FG "$stage" . --revision main`, adding `--delete` only for obsolete public release files found in the comparison.
+5. Download the new `main` commit by SHA with `hf download eugeniosegala/MAKO-FG --revision "$main_sha" --local-dir "$verify_dir"`. Verify every public file and hash against the stage, allowing Hub-managed `.gitattributes` and the CLI’s local cache metadata. Create the missing tag with `hf repo tag create eugeniosegala/MAKO-FG "$tag" --revision "$main_sha"`.
+6. Read the refs again. `main` and the new tag must resolve to the verified commit, and every earlier tag must keep its recorded SHA.
+
+These steps never change the repository's visibility, which is set in its Hugging Face settings. Rerunning them after an interrupted release finds the tag on `main` and only verifies it.
 
 Then, from this repository's root, replace `1.2.0` with the release version:
 
@@ -127,3 +134,14 @@ After the command reports success, confirm the Decky release is **Latest**, down
 Verify the downloaded host and Flatpak archives against the checksums pinned in `plugin/package.json`, verify the ZIP integrity and embedded payload hashes, and confirm the installed Renderer reports the expected build fingerprint. Close games before updating the Renderer. For a launch-compatibility hotfix, repeat the affected game launches and retain the diagnostics; include 64-bit/32-bit and native/Flatpak paths when affected. Record unavailable rows explicitly. Keep the prior working artifacts for comparison; never replace a published asset to correct a mismatch.
 
 Verify the final pushed `main` commit and its GitHub Pages deployment before calling the website updated. The website derives both component versions and its Decky ZIP, Renderer host, and Flatpak download links from `plugin/package.json`; the Arch package is available on the Renderer release page. Check those live links and assets, plus the Renderer and Decky release links in the root, Renderer, and Decky READMEs. If `[skip ci]` prevented Pages from running, dispatch `.github/workflows/pages.yml` on `main` and verify that deployment before declaring the public release complete.
+
+## Clean up branches
+
+When the public package, website and model checks have passed, leave one `main` branch on each remote and remove the merged working branch:
+
+1. Switch the local checkout to `main` and confirm it is clean and matches `origin/main`.
+2. Delete the merged local working branch, such as the release's codename branch, with `git branch -d BRANCH`. `-d` refuses a branch with unmerged work; never force it with `-D`.
+3. List remote branches with `git ls-remote --heads origin` and `git ls-remote --heads mako-private`. Public MAKO and MAKO-PRIVATE each keep only `main`. Delete another branch with `git push REMOTE --delete BRANCH` only after `git merge-base --is-ancestor` confirms that `origin/main` contains it; report and keep any branch that it does not.
+4. Bring MAKO-PRIVATE's `main` up to the released `main` with an ordinary `git push mako-private main:main`, so the next working branch starts from the release. If the push is rejected, stop and report it; never force it.
+
+Never delete `main` or a tag.

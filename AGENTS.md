@@ -147,7 +147,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Deploy/reload a local Decky install | `plugin/docs/PACKAGING.md` | `plugin/scripts/deploy-dev.sh`, `plugin/scripts/reload-decky-plugin.mjs` |
 | Collect diagnostics | `COLLECT_DIAGNOSTICS.md` | `scripts/mako-diagnostics` |
 | Prepare release notes, artwork, and flavor text | `HOW_TO_RELEASE.md#notes-identity-and-artwork` | `.agents/skills/mako-prepare-release/SKILL.md` (`$mako-prepare-release`) |
-| Publish both components | `HOW_TO_RELEASE.md` | `scripts/publish-release.sh` |
+| Publish both components, MAKO FG on Hugging Face, and clean up branches | `HOW_TO_RELEASE.md` | `scripts/publish-release.sh`, `.agents/skills/mako-publish-release/SKILL.md` (`$mako-publish-release`) |
 | Resume one component publish | `HOW_TO_RELEASE.md` | `engine/scripts/publish-package.sh`, `plugin/scripts/publish-package.sh` |
 
 `just --list` exposes the common non-publishing entry points. Component scripts remain the source of truth for their arguments, prerequisites, cache behavior, and output paths.
