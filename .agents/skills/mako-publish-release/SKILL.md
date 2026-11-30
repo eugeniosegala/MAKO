@@ -15,8 +15,9 @@ For each new paired release, choose one new `X.Y.Z` that advances both MAKO Rend
 
 ## Publish the bundled MAKO FG model
 
-After publication is authorized and before running the GitHub publisher, complete the guide's create-only Hugging Face steps under **Publish** with the private MAKO FG checkout's pinned `.venv/bin/hf`. Hold these rules throughout:
+After publication is authorized and before running the GitHub publisher, use the private MAKO FG checkout's pinned `.venv/bin/hf` to follow the guide's [create-only Hugging Face publication steps](../../../HOW_TO_RELEASE.md#publish).
 
+- Upload only the cleared staging folder. Keep MAKO FG's model, runtime, and training source code private.
 - `main` on `eugeniosegala/MAKO-FG` holds the latest released version, and the bundled version gets its own tag named after its `versions.json` folder.
 - Never squash the repository, never use `mako-fg release hf` for a release, and never move or delete an earlier tag. Earlier history and versions stay available.
 - Stop on a conflicting tag, changed bytes for an already published version, or a newer model on `main`.
