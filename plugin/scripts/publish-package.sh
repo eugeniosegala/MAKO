@@ -279,7 +279,7 @@ printf '%s\n' \
   '' \
   '## 🎮 In-game considerations' \
   '' \
-  'Start with **MAKO Scaler**. Lower the in-game resolution until **Live Status** shows **Input** below **Display**. Test Frame Generation and Shaders one at a time. If something fails, try Fullscreen, Borderless Fullscreen, or Windowed. Restart the game after changing any setting marked **(Restart)**.' \
+  'Start with **MAKO Scaler**. Lower the game resolution until **Live Status** shows **Input** below **Display**. Add Frame Generation or Shaders one at a time. Try another window mode if needed.' \
   '' \
   '> [!TIP]' \
   '> **Try V-Sync on and off.** The smoother choice depends on the game, FPS cap, VRR, and compositor.' \
