@@ -11,8 +11,8 @@
 # and sha256sums still match the release pinned in plugin/package.json.
 
 pkgname=mako-renderer-bin
-pkgver=5.0.0
-pkgrel=2
+pkgver=5.5.0
+pkgrel=1
 pkgdesc="Frame generation and spatial scaling Vulkan layers for Linux games"
 arch=('x86_64')
 url="https://github.com/eugeniosegala/MAKO"
@@ -73,7 +73,7 @@ provides=("mako-renderer=${pkgver}")
 conflicts=('mako-renderer')
 
 source=("MAKO-Renderer-v${pkgver}-linux.tar.xz::https://github.com/eugeniosegala/MAKO/releases/download/render-v${pkgver}/MAKO-Renderer-v${pkgver}-linux.tar.xz")
-sha256sums=('c59eda9681aab614474fc74a99194fe6445190fcea500eed89367e09b299fb9f')
+sha256sums=('4f6d8a170738d4b5297fe76f254689ffc8128a6e36306af59a44a55c45737db2')
 noextract=("MAKO-Renderer-v${pkgver}-linux.tar.xz")
 
 _mako_install_payload_file() {

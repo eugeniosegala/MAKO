@@ -31,7 +31,7 @@
 | Component | Recommended for | Releases |
 | --- | --- | --- |
 | **MAKO Decky** | Steam Deck, Steam Machine, and Decky Loader users (bundles MAKO Renderer) | <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target="_blank" rel="noopener noreferrer">Latest MAKO Decky release (ZIP under Assets)</a> |
-| **MAKO Renderer** | Direct Vulkan-layer installation without Decky | <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.0.0" target="_blank" rel="noopener noreferrer">Latest MAKO Renderer release (Linux archive under Assets)</a> |
+| **MAKO Renderer** | Direct Vulkan-layer installation without Decky | <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.5.0" target="_blank" rel="noopener noreferrer">Latest MAKO Renderer release (Linux archive under Assets)</a> |
 | **MAKO FG** | Standalone frame-generation model that can be used outside MAKO | <a href="https://huggingface.co/eugeniosegala/MAKO-FG" target="_blank" rel="noopener noreferrer">MAKO FG model and runtime on Hugging Face</a> |
 
 Published Renderer packages currently target x86_64 Linux hosts and include layers for both 64-bit and 32-bit x86 game processes. Native AArch64/Armada packages are not included in this release.
@@ -140,7 +140,7 @@ To remove Renderer, use **Remove MAKO Renderer** in Decky or the desktop **Unins
 
 Decky is optional. Desktop Linux users can install MAKO Renderer directly:
 
-1. Download and extract `MAKO-Renderer-v<version>-linux.tar.xz` from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.0.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>, then run **Install MAKO Renderer**. The installer opens **MAKO Renderer Configuration** and shows the launch option.
+1. Download and extract `MAKO-Renderer-v<version>-linux.tar.xz` from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.5.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>, then run **Install MAKO Renderer**. The installer opens **MAKO Renderer Configuration** and shows the launch option.
 2. For native Steam and Proton games, create a game profile and copy the complete `mako-launch` option from the configuration app into **Steam Properties > General > Launch Options**. See [Renderer usage](engine/README.md#usage) for profile matching, shaders, and direct desktop commands.
 3. For Flatpak games, launchers, and emulators, install the matching extension and prepare each app before launch. Follow the [standalone Flatpak guide](engine/docs/FLATPAK-GUIDE.md).
 
