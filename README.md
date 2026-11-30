@@ -187,7 +187,7 @@ MAKO uses coding agents as part of an evidence-driven engineering workflow while
 
 ## Contributors
 
-MAKO thanks everyone whose commits or co-authored work is in this repository. This gallery is generated from human authors and co-authors in the current branch's Git history; upstream projects and other forms of help are credited above.
+MAKO thanks everyone whose commits or co-authored work is in this repository. This gallery uses the current branch's Git history and MAKO's contributor profile mappings. GitHub's sidebar counts linked commit authors, and its Contributors graph also credits co-authors when it can link their commit email to an account. Upstream projects and other forms of help are credited above. [GitHub Contributors graph](https://github.com/eugeniosegala/MAKO/graphs/contributors)
 
 <!-- mako-contributors:start -->
 
