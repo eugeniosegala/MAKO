@@ -135,9 +135,9 @@ export default function Home() {
           </header>
           <div className="hero-copy">
             <p className="hero-intro">MAKO is an independent Linux project, unaffiliated with Lossless Scaling. MAKO FG, MAKO Scaler and bundled shaders work without it. Only optional LSFG and LS1 require a separate purchase.</p>
-            <a className="open-source-sticker" href={`${links.repository}/blob/main/LICENSE.md`} {...newTabProps} aria-label="Fully open source. Read the GPL-3.0-or-later licence.">
+            <a className="open-source-sticker" href={`${links.repository}/blob/main/LICENSE.md`} {...newTabProps} aria-label="MAKO Decky and MAKO Renderer are fully open source. Read the GPL-3.0-or-later licence.">
               <span className="open-source-sticker-mark" aria-hidden="true">OPEN</span>
-              <span className="open-source-sticker-copy"><strong>Fully open source</strong><span>Contribute. Fork it. Change it. Make it yours.</span></span>
+              <span className="open-source-sticker-copy"><strong>Fully open source</strong><span>MAKO Decky &amp; MAKO Renderer</span></span>
               <span className="open-source-sticker-arrow" aria-hidden="true">↗</span>
             </a>
             <div className="hero-downloads">
