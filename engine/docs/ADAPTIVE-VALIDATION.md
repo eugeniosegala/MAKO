@@ -77,7 +77,7 @@ The optional Gamescope WSI ordered SDR path also uses the shared bounded output 
 
 Source-interval spacing distributes a complete batch across the game’s measured real-frame interval, with the real frame last. It requires ordered FIFO and active Frame Generation. Application timing, a compositor output clock or a Smooth Cadence FIFO handoff takes precedence. History warm-up, partial admission and real-only turns keep their ordinary timing. Base FPS Cap and GPU Headroom can use spacing when their cap path has no already-spaced batch.
 
-MAKO uses desktop spacing when it detects no Gamescope session or refresh feedback and the bridge does not own timing. An unidentified Steam Deck Game Mode session can take the same path. One Proton report lacked a Gamescope environment hint and both X11 identity properties, `GAMESCOPE_PID` and `GAMESCOPE_XWAYLAND_SERVER_ID`. [Open follow-up](../../FOLLOW-UPS.md#renderer)
+MAKO uses desktop spacing when it detects no Gamescope session or refresh feedback and the bridge does not own timing. An unidentified Steam Deck Game Mode session can take the same path. One Proton report lacked a Gamescope environment hint and both X11 identity properties, `GAMESCOPE_PID` and `GAMESCOPE_XWAYLAND_SERVER_ID`.
 
 With present diagnostics enabled, `operation=gamescope-identity` records the startup identification state, selected display and resolver, and whether each identity property was found. When root identity is missing, it includes the available `GAMESCOPE_*` property names. It also records `GAMESCOPE_WAYLAND_DISPLAY`, `ENABLE_GAMESCOPE_WSI` and `STEAM_GAMESCOPE_HDR_SUPPORTED` as presence or enabled flags, alongside `SteamGamepadUI`, `SteamDeck` and a bounded `XDG_CURRENT_DESKTOP` value.
 
