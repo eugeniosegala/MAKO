@@ -1,0 +1,4 @@
+interface:
+  display_name: "Audit MAKO Maintenance"
+  short_description: "Check upstream changes and run focused MAKO tests"
+  default_prompt: "Use $mako-maintenance-audit to check which MAKO dependencies or compatibility assumptions need attention."

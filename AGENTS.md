@@ -106,7 +106,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Task | Read first | Executable entry points |
 | --- | --- | --- |
 | Understand validation coverage | `TESTING.md` | `justfile`, `.github/workflows/tests.yml` |
-| Review ongoing dependencies, compatibility responsibilities, and checked versions | `MAINTENANCE.md` | Canonical version owners listed there; `engine/gamescope-compatibility.json`, `just check-gamescope-compatibility` |
+| Audit upstream changes and run focused maintenance checks | `MAINTENANCE.md` | `.agents/skills/mako-maintenance-audit/SKILL.md` (`$mako-maintenance-audit`) and the checklist's linked owners and checks |
 | Format Markdown or enable the Git hooks | `AGENTS.md` | `just format-markdown`, `just check-markdown-format`, `just install-hooks`; with a `mako-private` remote, `.githooks/pre-push` lets only main reach other remotes and sends branches to `mako-private` |
 | Review non-skill Markdown for clarity, duplication, and accuracy | `AGENTS.md` | `.agents/skills/mako-refactor-docs/SKILL.md` (`$mako-refactor-docs`) |
 | Review and reclaim MAKO experiments and desktop/system storage after approval | `AGENTS.md` | `.agents/skills/mako-cleanup/SKILL.md` (`$mako-cleanup`) |
