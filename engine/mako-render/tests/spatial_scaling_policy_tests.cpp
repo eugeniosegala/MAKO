@@ -2083,15 +2083,17 @@ int main() {
     for (const auto method : {ls::ScalingMethod::Mako, ls::ScalingMethod::Ls1,
             ls::ScalingMethod::Ls1Performance}) {
         expect(directSpatialPresentationRequested(true, true, method, true, false),
-            "Every reconstruction method must request direct presentation");
+            "Direct-capable reconstruction methods must request direct presentation");
         expect(!directSpatialPresentationRequested(true, true, method, true, true),
             "A shader layer without storage-safe views must keep the copy path");
         expect(!directSpatialPresentationRequested(false, true, method, true, false) &&
                 !directSpatialPresentationRequested(true, false, method, true, false),
             "Inactive scaling and MAKO's display resize must keep the copy path");
     }
-    expect(!directSpatialPresentationRequested(true, true, ls::ScalingMethod::Native, true, false),
-        "Native Resolution must keep transfer-only swapchain usage");
+    for (const auto method : {ls::ScalingMethod::Native, ls::ScalingMethod::Cross12,
+            ls::ScalingMethod::Cross12Smaa})
+        expect(!directSpatialPresentationRequested(true, true, method, true, false),
+            "Copy-only methods must keep transfer-only swapchain usage");
     const VkImageFormatProperties storageImageLimits{
         .maxExtent = {2560, 1600, 1},
         .maxMipLevels = 1,

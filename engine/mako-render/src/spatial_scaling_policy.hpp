@@ -148,17 +148,17 @@ namespace mako::layer {
             presentationFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
     }
 
-    /// Storage usage is requested only for a swapchain a reconstruction pass
-    /// will write: MAKO Scaler at a usable precision, or LS1. Native Resolution
-    /// and MAKO's display resize keep transfer usage, as does a shader layer
-    /// below MAKO that cannot keep its own views valid with storage usage.
+    /// Only MAKO Scaler at a usable precision and LS1 can write directly to
+    /// the swapchain. Other methods, display resize, and shader layers with
+    /// incompatible views keep transfer-only usage.
     [[nodiscard]] constexpr bool directSpatialPresentationRequested(
             const bool spatialScalingActive, const bool scalingRequested,
             const ls::ScalingMethod method, const bool fp16Usable,
             const bool shaderLayerBlocksStorage) noexcept {
         return spatialScalingActive && scalingRequested &&
-            method != ls::ScalingMethod::Native &&
-            (method != ls::ScalingMethod::Mako || fp16Usable) &&
+            (method == ls::ScalingMethod::Ls1 ||
+                method == ls::ScalingMethod::Ls1Performance ||
+                (method == ls::ScalingMethod::Mako && fp16Usable)) &&
             !shaderLayerBlocksStorage;
     }
 

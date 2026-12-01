@@ -46,7 +46,11 @@ vi.mock("@decky/ui", () => ({
       <button
         data-selected={selectedOption}
         disabled={disabled}
-        onClick={() => onChange(rgOptions[2])}
+        onClick={() =>
+          onChange(
+            rgOptions.find((option) => option.data === "ls1") ?? rgOptions[0],
+          )
+        }
       >
         Scaling Method
       </button>
@@ -134,6 +138,8 @@ import {
   SCALING_ENABLED,
   SCALING_FACTOR,
   SCALING_METHOD,
+  SCALING_METHOD_CROSS12,
+  SCALING_METHOD_CROSS12_SMAA,
   SCALING_METHOD_LS1,
   SCALING_METHOD_MAKO,
   SCALING_METHOD_NATIVE,
@@ -196,6 +202,38 @@ describe("Scaling controls", () => {
       ).toBe(method);
       expect(saved.scaling_method).toBe(method);
       expect(onConfigChange).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    [SCALING_METHOD_CROSS12, "Cross12", /Cross12 reconstructs SDR 8-bit images/],
+    [
+      SCALING_METHOD_CROSS12_SMAA,
+      "Cross12 + SMAA",
+      /Cross12 \+ SMAA smooths edges before scaling/,
+    ],
+  ])(
+    "keeps %s selectable without Lossless Scaling and hides sharpening",
+    (method, label, tip) => {
+      window.SP_REACT = React;
+      const onConfigChange = vi.fn(async () => undefined);
+      render(
+        <ScalingControl
+          losslessAvailable={false}
+          config={{
+            ...getDefaults(),
+            scaling_enabled: true,
+            scaling_method: method,
+          }}
+          onConfigChange={onConfigChange}
+        />,
+      );
+
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.queryByText("Scaling Sharpness (80%)")).toBeNull();
+      expect(screen.getByText(tip)).toBeTruthy();
+      expect(screen.getByText(/exactly 1\.5x/)).toBeTruthy();
+      expect(screen.getByText(/use MAKO Scaler instead/)).toBeTruthy();
     },
   );
 

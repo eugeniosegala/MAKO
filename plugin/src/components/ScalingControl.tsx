@@ -7,6 +7,8 @@ import {
   SCALING_FACTOR_MAX,
   SCALING_FACTOR_MIN,
   SCALING_METHOD,
+  SCALING_METHOD_CROSS12,
+  SCALING_METHOD_CROSS12_SMAA,
   SCALING_METHOD_LS1,
   SCALING_METHOD_LS1_PERFORMANCE,
   SCALING_METHOD_MAKO,
@@ -39,6 +41,9 @@ export function ScalingControl({
 }: ScalingControlProps) {
   const effectiveScalingMethod = resolveScalingMethod(config);
   const scalerActive = effectiveScalingMethod !== SCALING_METHOD_NATIVE;
+  const cross12Active =
+    effectiveScalingMethod === SCALING_METHOD_CROSS12 ||
+    effectiveScalingMethod === SCALING_METHOD_CROSS12_SMAA;
   const runningSurfaceUnsupported =
     runtimeActivationSupported === false ||
     runtimeInactiveReason === "gamescope-wsi-surface-unproven";
@@ -73,6 +78,14 @@ export function ScalingControl({
     {
       data: SCALING_METHOD_MAKO,
       label: t("SCALING_METHOD_MAKO", "MAKO Scaler"),
+    },
+    {
+      data: SCALING_METHOD_CROSS12,
+      label: t("SCALING_METHOD_CROSS12", "Cross12"),
+    },
+    {
+      data: SCALING_METHOD_CROSS12_SMAA,
+      label: t("SCALING_METHOD_CROSS12_SMAA", "Cross12 + SMAA"),
     },
     {
       data: SCALING_METHOD_LS1,
@@ -125,6 +138,19 @@ export function ScalingControl({
                       "Choose the scaling model. You can change it while the game is running.",
                     )}
                   </div>
+                  {cross12Active && (
+                    <MakoInlineTip tone="info">
+                      {effectiveScalingMethod === SCALING_METHOD_CROSS12_SMAA
+                        ? t(
+                            "SCALING_METHOD_CROSS12_SMAA_TIP",
+                            "Cross12 + SMAA smooths edges before scaling. It reconstructs SDR 8-bit images at exactly 1.5x, such as 720p → 1080p or 800p → 1200p, without sharpening. Other scale factors, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
+                          )
+                        : t(
+                            "SCALING_METHOD_CROSS12_TIP",
+                            "Cross12 reconstructs SDR 8-bit images at exactly 1.5x, such as 720p → 1080p or 800p → 1200p, without sharpening. Other scale factors, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
+                          )}
+                    </MakoInlineTip>
+                  )}
                   {runningSurfaceUnsupported ? (
                     <MakoInlineTip tone="warning">
                       {t(
@@ -245,7 +271,7 @@ export function ScalingControl({
             />
           </PanelSectionRow>
 
-          {scalerActive && (
+          {scalerActive && !cross12Active && (
             <PanelSectionRow>
               <SliderField
                 label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}

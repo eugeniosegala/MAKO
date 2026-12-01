@@ -8,8 +8,12 @@ MAKO Renderer can reconstruct a lower-resolution Vulkan swapchain to the present
 | --- | --- | --- |
 | `native` — Native Resolution | Model-free linear reconstruction through Vulkan blits | None beyond the normal Renderer requirements |
 | `mako` — MAKO Scaler | Repository-owned single-pass spatial reconstruction with sharpening and anti-ringing | None beyond the normal Renderer requirements |
+| `cross12` — Cross12 | Paired-output spatial reconstruction without sharpening | Exact 1.5× per axis, SDR 8-bit |
+| `cross12-smaa` — Cross12 + SMAA | SMAA 1× at source resolution, then paired Cross12 reconstruction without sharpening | Exact 1.5× per axis, SDR 8-bit |
 | `ls1` — LS1 Quality | Complete proprietary LS1 graph | A lawful, user-supplied `Lossless.dll` and an architecture-matched `libvkd3d-shader.so.1` |
 | `ls1-performance` — LS1 Performance | Lower-cost proprietary LS1 graph | A lawful, user-supplied `Lossless.dll` and an architecture-matched `libvkd3d-shader.so.1` |
+
+Both Cross12 methods use FP32 and a private output, independent of the FP16 setting. Cross12 + SMAA is intended for games without working anti-aliasing. Otherwise start with plain Cross12. If geometry, colour encoding, or pipeline capabilities do not fit, the Renderer reports the reason and falls back to MAKO Scaler without changing the saved method. The [fsr4-handheld research](https://github.com/LaurensBosscher/fsr4-handheld) owns the handheld comparison; [Pascal Gilcher's iMMERSE](https://github.com/martymcmodding/iMMERSE) inspired the fast SMAA experiments, but no iMMERSE shader code is included.
 
 MAKO never packages, uploads, or modifies `Lossless.dll`. It reads the selected resources from the user's file, validates their containers and bindings, translates supported LS1 or LSFG DirectX bytecode during setup, and keeps the resulting shader modules inside the process. Compatibility is capability-based rather than tied to an allowlist of DLL versions. `mako-cli inspect-dll --dll <path>` performs the GPU-independent checks; Vulkan pipeline construction remains device-specific.
 

@@ -90,10 +90,10 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `scaling_enabled` | `false` | Enables scaling at process start. Requires restart. |
-| `scaling_method` | `mako` | `native`, `mako`, `ls1`, or `ls1-performance`. LS1 failures fall back to MAKO Scaler. |
+| `scaling_method` | `mako` | `native`, `mako`, `cross12`, `cross12-smaa`, `ls1`, or `ls1-performance`. Cross12 variants require exact 1.5× SDR; unsupported Cross12 or LS1 requests fall back to MAKO Scaler. |
 | `scaling_factor` | `1.5` | Target output-to-source ratio per dimension from 1.0–2.0; the surface, display target, and resource limits may reduce the effective ratio. |
 | `scaling_supersampling` | `false` | Allows supported variable Gamescope surfaces to render beyond the display target before downsampling. |
-| `scaling_sharpness` | `0.8` | Sharpening strength from 0.0–1.0. |
+| `scaling_sharpness` | `0.8` | Sharpening strength from 0.0–1.0 for MAKO Scaler, LS1 Quality, and LS1 Performance. The other methods do not sharpen. |
 | `hdr_quality` | `'performance'` | Live HDR quality: `'quality'` retains full-precision shader/scaling buffers; `'balanced'` uses compact shader/scaling buffers; with LSFG it retains full motion analysis and linear-light generation. `'performance'` also uses approximate HDR10 interpolation and halves motion Flow Scale for LSFG, bounded at 0.25. MAKO FG uses its own HDR processing and selected Flow Scale. Output resolution and saved Flow Scale are preserved. SDR ignores it. See [HDR quality](HDR-PIPELINE.md#hdr-quality). |
 | `swapchain_image_count_compatibility` | `false` | Preserves the game's requested swapchain image minimum. Use only for games that otherwise fail to start. Requires restart. |
 | `mailbox_presentation_compatibility` | `false` | Presents ordered Frame Generation through MAILBOX instead of FIFO when the driver advertises it. Use only for games that hang or fail with FIFO presentation; a newer frame can replace a generated frame before it is shown. Requires restart. |

@@ -608,6 +608,13 @@ int main() {
             ls::licensedScalingModelRequested(
                 ls::ScalingMethod::Ls1Performance),
         "Native and licensed scaling method identities must remain explicit");
+    expect(ls::scalingMethodFromName("cross12") == ls::ScalingMethod::Cross12 &&
+            ls::scalingMethodFromName("cross12-smaa") == ls::ScalingMethod::Cross12Smaa &&
+            std::string_view(ls::scalingMethodName(ls::ScalingMethod::Cross12)) == "cross12" &&
+            std::string_view(ls::scalingMethodName(ls::ScalingMethod::Cross12Smaa)) == "cross12-smaa" &&
+            !ls::licensedScalingModelRequested(ls::ScalingMethod::Cross12) &&
+            !ls::licensedScalingModelRequested(ls::ScalingMethod::Cross12Smaa),
+        "Open Cross12 methods must round-trip without licensed model resources");
     auto nativeEngine = defaults;
     nativeEngine.scaling_enabled = true;
     nativeEngine.scaling_method = ls::ScalingMethod::Native;

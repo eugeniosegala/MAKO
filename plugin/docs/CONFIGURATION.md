@@ -31,7 +31,7 @@ For Heroic and Lutris, set the wrapper in each game’s launcher settings. Other
 
 ## Lossless Scaling availability
 
-**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling; unavailable LSFG and LS1 choices are grayed out.
+**MAKO FG, MAKO Scaler, Cross12 and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling; unavailable LSFG and LS1 choices are grayed out.
 
 Lossless Scaling warnings appear above **Image Processing** for the profile and power mode you're editing.
 
@@ -118,14 +118,16 @@ Turn on **Enable Scaling (Restart)**. Gamescope/Game Mode is recommended. Set St
 | --- | --- |
 | **Native Resolution** | Simple model-free reconstruction |
 | **MAKO Scaler** | Open scaling with anti-ringing and sharpening |
+| **Cross12** | Built-in SDR reconstruction at exactly 1.5x, without sharpening |
+| **Cross12 + SMAA** | Cross12 with SMAA anti-aliasing before scaling |
 | **LS1 Quality** | Highest-quality LS1 scaling; requires Lossless Scaling |
 | **LS1 Performance** | Lower-cost LS1 scaling; requires Lossless Scaling |
 
 - **Scale Factor:** targets 1.0x–2.0x output dimensions, within display limits.
-- **Sharpness:** adjusts sharpening; hidden for Native Resolution.
+- **Sharpness:** adjusts sharpening; hidden for Native Resolution, Cross12, and Cross12 + SMAA.
 - **Quality Supersampling:** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
 
-If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
+Cross12 methods reconstruct SDR 8-bit images at exactly 1.5x, for example 720p → 1080p or 800p → 1200p, and never apply sharpening. They do not need Lossless Scaling. HDR output, other scale factors, or unsupported GPU capabilities fall back to MAKO Scaler instead; **Live Status** reports the fallback. If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
 
 ## Shaders
 
