@@ -148,9 +148,11 @@ namespace mako::layer {
             presentationFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
     }
 
-    /// Only MAKO Scaler at a usable precision and LS1 can write directly to
-    /// the swapchain. Other methods, display resize, and shader layers with
-    /// incompatible views keep transfer-only usage.
+    /// MAKO Scaler at a usable precision, LS1, and Cross12 can write directly
+    /// to the swapchain. Native Resolution, display resize, and shader layers
+    /// with incompatible views keep transfer-only usage. Cross12 still needs
+    /// exact 3:2 SDR RGBA8 at pipeline bind time; unsupported formats keep the
+    /// private-output copy path without changing the saved method.
     [[nodiscard]] constexpr bool directSpatialPresentationRequested(
             const bool spatialScalingActive, const bool scalingRequested,
             const ls::ScalingMethod method, const bool fp16Usable,
@@ -158,6 +160,8 @@ namespace mako::layer {
         return spatialScalingActive && scalingRequested &&
             (method == ls::ScalingMethod::Ls1 ||
                 method == ls::ScalingMethod::Ls1Performance ||
+                method == ls::ScalingMethod::Cross12 ||
+                method == ls::ScalingMethod::Cross12Smaa ||
                 (method == ls::ScalingMethod::Mako && fp16Usable)) &&
             !shaderLayerBlocksStorage;
     }

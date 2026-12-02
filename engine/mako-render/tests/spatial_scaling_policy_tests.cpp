@@ -2081,7 +2081,8 @@ int main() {
     expect((directWithoutScalingCreate.imageUsage & VK_IMAGE_USAGE_STORAGE_BIT) == 0,
         "Storage usage must never be added without active scaling");
     for (const auto method : {ls::ScalingMethod::Mako, ls::ScalingMethod::Ls1,
-            ls::ScalingMethod::Ls1Performance}) {
+            ls::ScalingMethod::Ls1Performance, ls::ScalingMethod::Cross12,
+            ls::ScalingMethod::Cross12Smaa}) {
         expect(directSpatialPresentationRequested(true, true, method, true, false),
             "Direct-capable reconstruction methods must request direct presentation");
         expect(!directSpatialPresentationRequested(true, true, method, true, true),
@@ -2090,10 +2091,14 @@ int main() {
                 !directSpatialPresentationRequested(true, false, method, true, false),
             "Inactive scaling and MAKO's display resize must keep the copy path");
     }
-    for (const auto method : {ls::ScalingMethod::Native, ls::ScalingMethod::Cross12,
-            ls::ScalingMethod::Cross12Smaa})
-        expect(!directSpatialPresentationRequested(true, true, method, true, false),
-            "Copy-only methods must keep transfer-only swapchain usage");
+    expect(!directSpatialPresentationRequested(true, true,
+            ls::ScalingMethod::Native, true, false),
+        "Native Resolution must keep transfer-only swapchain usage");
+    expect(directSpatialPresentationRequested(true, true,
+            ls::ScalingMethod::Cross12, false, false) &&
+            directSpatialPresentationRequested(true, true,
+                ls::ScalingMethod::Cross12Smaa, false, false),
+        "Cross12 direct presentation does not depend on FP16 usability");
     const VkImageFormatProperties storageImageLimits{
         .maxExtent = {2560, 1600, 1},
         .maxMipLevels = 1,

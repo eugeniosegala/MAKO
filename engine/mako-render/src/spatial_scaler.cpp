@@ -927,8 +927,9 @@ namespace {
     /// folded 24x8 phase-paired kernel. The optional SMAA variant runs
     /// upstream SMAA 1x edge, weights and blend passes at the source extent
     /// before the scale. Every image is preallocated; recordCompute() only
-    /// binds, dispatches and barriers. Both variants keep the private-output
-    /// copy path, so direct reconstruction contexts still copy back.
+    /// binds, dispatches and barriers. Direct presentation reuses the scale
+    /// shader into R8G8B8A8_UNORM swapchain images when storage writes are
+    /// proven; other formats keep the private-output copy path.
     class Cross12Pipeline final : public Pipeline {
     public:
         Cross12Pipeline(const vk::Vulkan& vk,
@@ -1078,11 +1079,67 @@ namespace {
             }
         }
 
+        bool configureDirectPresentationOutputs(const vk::Vulkan& vk,
+                const std::span<const VkImage> images,
+                const VkFormat format) override {
+            // Cross12's rgba8 storage layout matches R8G8B8A8_UNORM only.
+            if (format != VK_FORMAT_R8G8B8A8_UNORM)
+                return false;
+            if (images.empty()) {
+                this->presentation.clear();
+                return true;
+            }
+            const std::array sampled{
+                this->smaa ? this->blendedImage->imageview()
+                           : this->sourceImage.imageview()
+            };
+            this->presentation.configure(vk, images, format, this->scaleShader,
+                nullptr, this->sampler, sampled);
+            return true;
+        }
+        void clearDirectPresentationOutputs() override {
+            this->presentation.clear();
+        }
+        [[nodiscard]] size_t directPresentationOutputCount() const override {
+            return this->presentation.images.size();
+        }
+        [[nodiscard]] bool hasDirectPresentationOutput(
+                const VkImage image) const override {
+            return this->presentation.index(image).has_value();
+        }
+        void recordDirectPresentation(const vk::Vulkan& vk,
+                const VkCommandBuffer commandBuffer,
+                const VkImage target, const VkImageLayout initialLayout,
+                const VkImageLayout finalLayout) const override {
+            const auto index = this->presentation.index(target);
+            if (!index)
+                throw ls::vulkan_error("spatial presentation target is not bound");
+            if (this->smaa) {
+                if (!this->lutsUploaded) {
+                    uploadCross12SmaaLuts(vk, *this->areaLut, *this->searchLut);
+                    this->lutsUploaded = true;
+                }
+                this->recordSmaaPasses(vk, commandBuffer);
+                this->recordScaleTo(vk, commandBuffer, target,
+                    this->presentation.sets.at(*index),
+                    this->blendedImage->handle(),
+                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                    initialLayout, finalLayout, VK_ACCESS_MEMORY_READ_BIT,
+                    VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+                return;
+            }
+            this->recordScaleTo(vk, commandBuffer, target,
+                this->presentation.sets.at(*index), this->sourceImage.handle(),
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, initialLayout, finalLayout,
+                VK_ACCESS_MEMORY_READ_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+        }
+
     private:
         static void bindPass(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer,
-                const vk::Shader& shader, const vk::DescriptorSet& set) {
-            const VkDescriptorSet handle = set.handle();
+                const vk::Shader& shader, VkDescriptorSet handle) {
             vk.df().CmdBindPipeline(commandBuffer,
                 VK_PIPELINE_BIND_POINT_COMPUTE, shader.pipeline());
             vk.df().CmdBindDescriptorSets(commandBuffer,
@@ -1094,14 +1151,14 @@ namespace {
                 const VkCommandBuffer commandBuffer,
                 const vk::Shader& shader, const vk::DescriptorSet& set,
                 const VkExtent2D extent) {
-            bindPass(vk, commandBuffer, shader, set);
+            bindPass(vk, commandBuffer, shader, set.handle());
             vk.df().CmdDispatch(commandBuffer,
                 (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
         }
 
         static void dispatchScale(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer,
-                const vk::Shader& shader, const vk::DescriptorSet& set,
+                const vk::Shader& shader, const VkDescriptorSet set,
                 const VkExtent2D extent) {
             bindPass(vk, commandBuffer, shader, set);
             // Eight triplets by eight rows per 24x8 workgroup.
@@ -1110,41 +1167,58 @@ namespace {
         }
 
         void recordOutputBarrier(const vk::Vulkan& vk,
-                const VkCommandBuffer commandBuffer) const {
+                const VkCommandBuffer commandBuffer,
+                const VkImage output,
+                const VkAccessFlags finalAccess,
+                const VkImageLayout finalLayout,
+                const VkPipelineStageFlags finalStage) const {
             const auto barrier = imageBarrier(
-                this->reconstructedImage.handle(),
-                VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-                VK_IMAGE_LAYOUT_GENERAL,
-                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-            );
+                output, VK_ACCESS_SHADER_WRITE_BIT, finalAccess,
+                VK_IMAGE_LAYOUT_GENERAL, finalLayout);
             vk.df().CmdPipelineBarrier(commandBuffer,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, finalStage, 0,
                 0, nullptr, 0, nullptr, 1, &barrier);
+        }
+
+        void recordScaleTo(const vk::Vulkan& vk,
+                const VkCommandBuffer commandBuffer, const VkImage output,
+                const VkDescriptorSet set, const VkImage sampled,
+                const VkPipelineStageFlags sampledStage,
+                const VkAccessFlags sampledAccess,
+                const VkImageLayout sampledLayout,
+                const VkImageLayout outputInitialLayout,
+                const VkImageLayout outputFinalLayout,
+                const VkAccessFlags outputFinalAccess =
+                    VK_ACCESS_TRANSFER_READ_BIT,
+                const VkPipelineStageFlags outputFinalStage =
+                    VK_PIPELINE_STAGE_TRANSFER_BIT) const {
+            const std::array pre{
+                imageBarrier(sampled, sampledAccess, VK_ACCESS_SHADER_READ_BIT,
+                    sampledLayout, VK_IMAGE_LAYOUT_GENERAL),
+                imageBarrier(output, VK_ACCESS_NONE, VK_ACCESS_SHADER_WRITE_BIT,
+                    outputInitialLayout, VK_IMAGE_LAYOUT_GENERAL),
+            };
+            vk.df().CmdPipelineBarrier(commandBuffer, sampledStage,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+                0, nullptr, 0, nullptr,
+                static_cast<uint32_t>(pre.size()), pre.data());
+            dispatchScale(vk, commandBuffer, this->scaleShader, set,
+                this->presentationSize);
+            this->recordOutputBarrier(vk, commandBuffer, output,
+                outputFinalAccess, outputFinalLayout, outputFinalStage);
         }
 
         void recordScale(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer) const {
-            const std::array pre{
-                imageBarrier(this->sourceImage.handle(),
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VK_IMAGE_LAYOUT_GENERAL),
-                imageBarrier(this->reconstructedImage.handle(),
-                    VK_ACCESS_NONE, VK_ACCESS_SHADER_WRITE_BIT,
-                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL),
-            };
-            vk.df().CmdPipelineBarrier(commandBuffer,
-                VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                0, nullptr, 0, nullptr,
-                static_cast<uint32_t>(pre.size()), pre.data());
-            dispatchScale(vk, commandBuffer, this->scaleShader,
-                *this->scaleSet, this->presentationSize);
-            this->recordOutputBarrier(vk, commandBuffer);
+            this->recordScaleTo(vk, commandBuffer,
+                this->reconstructedImage.handle(), (*this->scaleSet).handle(),
+                this->sourceImage.handle(), VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         }
 
-        void recordSmaa(const vk::Vulkan& vk,
+        void recordSmaaPasses(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer) const {
             const std::array edgePre{
                 imageBarrier(this->sourceImage.handle(),
@@ -1194,23 +1268,17 @@ namespace {
                 static_cast<uint32_t>(blendPre.size()), blendPre.data());
             dispatchSmaa(vk, commandBuffer, *this->blendShader,
                 *this->blendSet, this->sourceSize);
+        }
 
-            const std::array scalePre{
-                imageBarrier(this->blendedImage->handle(),
-                    VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-                    VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL),
-                imageBarrier(this->reconstructedImage.handle(),
-                    VK_ACCESS_NONE, VK_ACCESS_SHADER_WRITE_BIT,
-                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL),
-            };
-            vk.df().CmdPipelineBarrier(commandBuffer,
+        void recordSmaa(const vk::Vulkan& vk,
+                const VkCommandBuffer commandBuffer) const {
+            this->recordSmaaPasses(vk, commandBuffer);
+            this->recordScaleTo(vk, commandBuffer,
+                this->reconstructedImage.handle(), (*this->scaleSet).handle(),
+                this->blendedImage->handle(),
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
-                0, nullptr, 0, nullptr,
-                static_cast<uint32_t>(scalePre.size()), scalePre.data());
-            dispatchScale(vk, commandBuffer, this->scaleShader,
-                *this->scaleSet, this->presentationSize);
-            this->recordOutputBarrier(vk, commandBuffer);
+                VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         }
 
         VkExtent2D sourceSize{};
@@ -1232,6 +1300,7 @@ namespace {
         std::optional<vk::DescriptorSet> edgeSet;
         std::optional<vk::DescriptorSet> weightsSet;
         std::optional<vk::DescriptorSet> blendSet;
+        PresentationTargets presentation;
         bool smaa;
         mutable bool lutsUploaded{false};
     };

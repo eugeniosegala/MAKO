@@ -69,6 +69,8 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 
 Select **Adaptive Frame Generation** to show the target, refresh matching, Fractional mode and Steady Base Cap controls.
 
+With Frame Generation on, MAKO owns presentation timing. In-game VSync and the SteamOS/Gamescope FPS limiter no longer pace the game the way they do natively: turn them off (or set the Steam limit to the panel refresh), and use **Base FPS Cap** or Adaptive **Target FPS** for real-frame rate. Fixed without Dynamic Cadence Recovery still follows Gamescope's limiter-inclusive refresh cycle as an output ceiling; Adaptive keeps refresh spacing so a Steam limit equal to MAKO's cap cannot stall recovery. The bridge never issues limiter requests. [WSI isolation](WSI-ISOLATION.md#protocol-timing-feedback)
+
 With Fixed Frame Generation through Zink and **Base FPS Cap** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
 Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Base FPS Cap** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
