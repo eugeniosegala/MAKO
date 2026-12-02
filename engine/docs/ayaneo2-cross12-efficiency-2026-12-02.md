@@ -19,4 +19,4 @@ Device: Ayaneo 2, AMD Radeon Graphics (RADV Rembrandt), 1280×800 → 1920×1200
 
 `--compare-direct-output` for Cross12 FP32 reported identical pixels (0 differing bytes of 9 216 000).
 
-Raw log: [`ayaneo2-cross12-efficiency-2026-12-02.txt`](ayaneo2-cross12-efficiency-2026-12-02.log).
+Raw log: [`ayaneo2-cross12-efficiency-2026-12-02.txt`](ayaneo2-cross12-efficiency-2026-12-02.txt).
