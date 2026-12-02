@@ -80,6 +80,9 @@ export function AdvancedRenderingConfigurationGroup({
   const fractionalPriorityOwnsCap =
     isFractionalAdaptivePresetEnabled(config) &&
     fractionalPriorityCapLabel !== undefined;
+  const synthesisActive = Boolean(
+    config.frame_generation_provisioned && config.frame_generation_enabled,
+  );
   const bar = config.overlay_style === OVERLAY_STYLE_BAR;
   const overlayStyleOptions = [
     { data: OVERLAY_STYLE_RECTANGLE, label: t("OVERLAY_STYLE_RECTANGLE", "Rectangle") },
@@ -246,10 +249,10 @@ export function AdvancedRenderingConfigurationGroup({
                   <div>
                     {t(
                       "CONFIG_BASE_FPS_CAP_DESC",
-                      "Caps real application frames while Frame Generation is loaded, including when synthesis is paused at 0x. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                      "Caps real application frames whenever MAKO Renderer is loaded—including Scaling-only launches and Frame Generation paused at 0x. Steady / Real Frame Priority override it only while synthesis is active. Works with DirectX, OpenGL through Zink, and Vulkan.",
                     )}
                   </div>
-                  {config.frame_generation_enabled &&
+                  {synthesisActive &&
                   config.adaptive &&
                   config.adaptive_auto_base_fps_cap ? (
                     <MakoSettingRelationship>
@@ -259,8 +262,7 @@ export function AdvancedRenderingConfigurationGroup({
                         { fps: steadyBaseFpsCapLabel },
                       )}
                     </MakoSettingRelationship>
-                  ) : config.frame_generation_enabled &&
-                    fractionalPriorityOwnsCap ? (
+                  ) : synthesisActive && fractionalPriorityOwnsCap ? (
                     <MakoSettingRelationship>
                       {t(
                         "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION",
@@ -283,11 +285,10 @@ export function AdvancedRenderingConfigurationGroup({
               max={BASE_FPS_CAP_UI_MAX}
               step={1}
               disabled={
-                !config.frame_generation_provisioned ||
-                (config.frame_generation_enabled &&
+                (synthesisActive &&
                   config.adaptive &&
                   config.adaptive_auto_base_fps_cap) ||
-                (config.frame_generation_enabled && fractionalPriorityOwnsCap)
+                (synthesisActive && fractionalPriorityOwnsCap)
               }
               onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
             />

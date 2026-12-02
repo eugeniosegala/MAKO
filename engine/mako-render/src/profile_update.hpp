@@ -490,14 +490,12 @@ namespace mako::layer {
     /// Explicit Fractional priority instead selects its target-relative cap.
     /// Adaptive can still raise its multiplier when the game falls below this
     /// ceiling. Keep the engine's 10 FPS policy floor for unusually low targets.
-    /// The display guard and live Frame Generation Off release target-derived
-    /// Adaptive caps while preserving the saved manual Base FPS Cap. Caps stay
-    /// dormant only when Frame Generation was not provisioned at process start.
+    /// Target-derived Steady / Fractional caps require live Frame Generation.
+    /// The saved manual Base FPS Cap remains authoritative while generation is
+    /// unprovisioned, paused at 0x, or held by the display refresh guard.
     [[nodiscard]] inline double effectiveBaseFpsCap(
             const ls::GameConf& profile,
             const std::optional<uint32_t> gamescopeRefreshHz = std::nullopt) {
-        if (!profile.frame_generation_provisioned)
-            return 0.0;
         if (!effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz))
             return static_cast<double>(profile.base_fps_cap);
         if (profile.adaptive && profile.adaptive_auto_base_fps_cap) {

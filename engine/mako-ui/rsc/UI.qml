@@ -596,11 +596,13 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.baseFpsCap
                         description: t.baseFpsCapDesc
-                        visible: backend.frame_generation_provisioned
-                        enabled: !(backend.frame_generation_enabled
+                        readonly property bool synthesisActive:
+                            backend.frame_generation_provisioned
+                            && backend.frame_generation_enabled
+                        enabled: !(synthesisActive
                                 && backend.adaptive
                                 && backend.adaptive_auto_base_fps_cap)
-                            && !(backend.frame_generation_enabled
+                            && !(synthesisActive
                                 && backend.fractional_adaptive
                                 && backend.adaptive_fractional_real_frame_priority !== "auto")
 

@@ -1000,8 +1000,8 @@ int main() {
                 "Explicit Frame Generation Off must retain the manual Base FPS Cap while provisioned");
             explicitlyOff.frame_generation_enabled = true;
             explicitlyOff.frame_generation_provisioned = false;
-            expect(effectiveBaseFpsCap(explicitlyOff, 60) == 0.0,
-                "An unprovisioned process must not acquire a manual cap through the display guard");
+            expect(effectiveBaseFpsCap(explicitlyOff, 60) == manualCap,
+                "An unprovisioned process must still apply the manual Base FPS Cap");
             expect(requested.base_fps_cap == manualCap &&
                     paused.base_fps_cap == manualCap &&
                     paused.frame_generation_enabled &&

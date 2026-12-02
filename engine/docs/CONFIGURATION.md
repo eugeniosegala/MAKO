@@ -63,7 +63,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 | **Steady Base Cap** | Initially caps real FPS at half the target for even cadence; may reduce responsiveness. |
 | **Fractional Adaptive** | Keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Base FPS Cap** | Limits real FPS while Frame Generation is loaded, including when synthesis is paused at 0x. **Off** adds no manual cap; with generation active, Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
+| **Base FPS Cap** | Limits real FPS whenever MAKO Renderer is loaded, including Scaling-only launches and Frame Generation paused at 0x. **Off** adds no manual cap; with synthesis active, Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 

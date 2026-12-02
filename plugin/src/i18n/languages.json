@@ -3991,7 +3991,7 @@
     "CONFIG_OVERLAY_OPACITY_DESC": "Adjusts the opacity of the background, text and frame graph together.",
     "CONFIG_BASE_FPS_CAP": "Base FPS Cap",
     "CONFIG_BASE_FPS_CAP_OFF": "Off",
-    "CONFIG_BASE_FPS_CAP_DESC": "Caps real application frames before frame generation. Works with DirectX, OpenGL through Zink, and Vulkan.",
+    "CONFIG_BASE_FPS_CAP_DESC": "Caps real application frames whenever MAKO Renderer is loaded—including Scaling-only launches and Frame Generation paused at 0x. Steady / Real Frame Priority override it only while synthesis is active. Works with DirectX, OpenGL through Zink, and Vulkan.",
     "CONFIG_BASE_FPS_CAP_STEADY_RELATION": "Controlled by Steady Base Cap ({fps} FPS). Your manual value remains saved.",
     "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION": "Controlled by Real Frame Priority ({fps} FPS). Your manual value remains saved.",
     "CONFIG_BASE_FPS_CAP_RECOVERY_RELATION": "Changing this cap turns Dynamic Cadence Recovery off.",
