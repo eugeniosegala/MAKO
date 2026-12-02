@@ -46,7 +46,10 @@ vi.mock("@decky/ui", () => ({
       <button
         data-selected={selectedOption}
         disabled={disabled}
-        onClick={() => onChange(rgOptions[2])}
+        onClick={() => {
+          const ls1 = rgOptions.find(({ data }) => data === SCALING_METHOD_LS1);
+          if (ls1) onChange(ls1);
+        }}
       >
         Scaling Method
       </button>
@@ -155,6 +158,8 @@ describe("Scaling controls", () => {
         onConfigChange={onConfigChange}
       />,
     );
+    expect(screen.queryByText("LS1 Quality")).toBeNull();
+    expect(screen.queryByText("LS1 Performance")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Scaling Method" }));
     expect(onConfigChange).not.toHaveBeenCalled();
     const sharpness = screen.getByText(
