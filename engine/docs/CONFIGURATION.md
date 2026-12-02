@@ -63,13 +63,13 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 | **Steady Base Cap** | Initially caps real FPS at half the target for even cadence; may reduce responsiveness. |
 | **Fractional Adaptive** | Keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Base FPS Cap** | Limits real FPS. **Off** adds no manual cap; Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
+| **Base FPS Cap** | Limits real FPS while Frame Generation is loaded, including when synthesis is paused at 0x. **Off** adds no manual cap; with generation active, Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 
 Select **Adaptive Frame Generation** to show the target, refresh matching, Fractional mode and Steady Base Cap controls.
 
-With Frame Generation on, MAKO owns presentation timing. In-game VSync and the SteamOS/Gamescope FPS limiter no longer pace the game the way they do natively: turn them off (or set the Steam limit to the panel refresh), and use **Base FPS Cap** or Adaptive **Target FPS** for real-frame rate. Fixed without Dynamic Cadence Recovery still follows Gamescope's limiter-inclusive refresh cycle as an output ceiling; Adaptive keeps refresh spacing so a Steam limit equal to MAKO's cap cannot stall recovery. The bridge never issues limiter requests. [WSI isolation](WSI-ISOLATION.md#protocol-timing-feedback)
+With Frame Generation provisioned, MAKO owns presentation timing. In-game VSync and the SteamOS/Gamescope FPS limiter no longer pace the game the way they do natively: turn them off (or set the Steam limit to the panel refresh), and use **Base FPS Cap** for real-frame rate—including while Fixed/Adaptive synthesis is paused at 0x. With generation active, Adaptive **Target FPS** and Steady/Fractional caps also apply. Fixed without Dynamic Cadence Recovery still follows Gamescope's limiter-inclusive refresh cycle as an output ceiling; Adaptive keeps refresh spacing so a Steam limit equal to MAKO's cap cannot stall recovery. The bridge never issues limiter requests. [WSI isolation](WSI-ISOLATION.md#protocol-timing-feedback)
 
 With Fixed Frame Generation through Zink and **Base FPS Cap** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
@@ -156,7 +156,7 @@ If the editor requests an update, install the matching Renderer. Custom effects 
 
 Under **Compatibility**, keep defaults unless a game needs a change:
 
-- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold:** pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains.
+- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold:** pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains, matching live 0x behaviour.
 - **Dynamic Cadence Recovery:** off by default. Rechecks games that change native FPS by briefly reducing generated work; these checks can lower output FPS or cause hitches under sustained GPU load. Clears base caps and GPU Headroom, and resets Real Frame Priority. Enabling a cap or GPU Headroom, or changing priority, turns Recovery off.
 - **Cadence Probe Interval:** 0.1–3 seconds between recovery checks; default 2 seconds. Shorter intervals react sooner but can hitch more often.
 - **Game Swapchain Images (Restart):** may help games that fail to start, with less generated-frame headroom.

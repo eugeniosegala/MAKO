@@ -91,7 +91,7 @@
       "allowFp16": "Allow FP16 for All Profiles (Restart)",
       "allowFp16Desc": "Global precision: on requests supported LSFG FP16 model and MAKO Scaler arithmetic; off uses FP32. LS1 always uses FP32. Unsupported FP16 models show a warning. Restart the game after changing.",
       "baseFpsCap": "Base FPS Cap",
-      "baseFpsCapDesc": "Cap real application frames before frame generation; set to Off to disable",
+      "baseFpsCapDesc": "Cap real application frames while Frame Generation is loaded, including when synthesis is paused at 0x; set to Off to disable",
       "chooseProfileName": "Choose a profile name",
       "confirmDeleteMsg": "Are you sure you want to delete the selected profile?",
       "confirmDeletion": "Confirm Deletion",

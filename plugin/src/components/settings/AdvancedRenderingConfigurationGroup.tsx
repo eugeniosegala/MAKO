@@ -246,10 +246,12 @@ export function AdvancedRenderingConfigurationGroup({
                   <div>
                     {t(
                       "CONFIG_BASE_FPS_CAP_DESC",
-                      "Caps real application frames before frame generation. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                      "Caps real application frames while Frame Generation is loaded, including when synthesis is paused at 0x. Works with DirectX, OpenGL through Zink, and Vulkan.",
                     )}
                   </div>
-                  {config.adaptive && config.adaptive_auto_base_fps_cap ? (
+                  {config.frame_generation_enabled &&
+                  config.adaptive &&
+                  config.adaptive_auto_base_fps_cap ? (
                     <MakoSettingRelationship>
                       {t(
                         "CONFIG_BASE_FPS_CAP_STEADY_RELATION",
@@ -257,7 +259,8 @@ export function AdvancedRenderingConfigurationGroup({
                         { fps: steadyBaseFpsCapLabel },
                       )}
                     </MakoSettingRelationship>
-                  ) : fractionalPriorityOwnsCap ? (
+                  ) : config.frame_generation_enabled &&
+                    fractionalPriorityOwnsCap ? (
                     <MakoSettingRelationship>
                       {t(
                         "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION",
@@ -280,9 +283,11 @@ export function AdvancedRenderingConfigurationGroup({
               max={BASE_FPS_CAP_UI_MAX}
               step={1}
               disabled={
-                !config.frame_generation_enabled ||
-                (config.adaptive && config.adaptive_auto_base_fps_cap) ||
-                fractionalPriorityOwnsCap
+                !config.frame_generation_provisioned ||
+                (config.frame_generation_enabled &&
+                  config.adaptive &&
+                  config.adaptive_auto_base_fps_cap) ||
+                (config.frame_generation_enabled && fractionalPriorityOwnsCap)
               }
               onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
             />

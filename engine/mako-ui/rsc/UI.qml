@@ -597,8 +597,11 @@ ApplicationWindow {
                         title: t.baseFpsCap
                         description: t.baseFpsCapDesc
                         visible: backend.frame_generation_provisioned
-                        enabled: !(backend.adaptive && backend.adaptive_auto_base_fps_cap)
-                            && !(backend.fractional_adaptive
+                        enabled: !(backend.frame_generation_enabled
+                                && backend.adaptive
+                                && backend.adaptive_auto_base_fps_cap)
+                            && !(backend.frame_generation_enabled
+                                && backend.fractional_adaptive
                                 && backend.adaptive_fractional_real_frame_priority !== "auto")
 
                         SpinBox {

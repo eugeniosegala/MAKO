@@ -73,10 +73,10 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 | **Steady Base Cap** | Favours even cadence by initially capping real FPS at half the target; may reduce responsiveness. |
 | **Fractional Adaptive** | Keeps more real frames through a changing mix of real and generated frames; may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Base FPS Cap** | Limits real FPS. **Off** adds no manual cap; Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. With Frame Generation on, prefer this (or Adaptive Target FPS) over in-game VSync and the SteamOS FPS limiter; see [Renderer configuration](../../engine/docs/CONFIGURATION.md#frame-generation). |
+| **Base FPS Cap** | Limits real FPS while Frame Generation is loaded, including when synthesis is paused at 0x. **Off** adds no manual cap; with generation active, Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. Prefer this over in-game VSync and the SteamOS FPS limiter whenever Frame Generation is provisioned; see [Renderer configuration](../../engine/docs/CONFIGURATION.md#frame-generation). |
 | **Smooth Cadence** | Favours consistent delivery; compare on and off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off for a supported display during play. |
-| **Auto-disable by Refresh Rate / Refresh Rate Threshold** | Pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains. |
+| **Auto-disable by Refresh Rate / Refresh Rate Threshold** | Pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains, matching live 0x behaviour. |
 
 With Fixed Frame Generation through Zink and **Base FPS Cap** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
