@@ -127,7 +127,7 @@ Turn on **Enable Scaling (Restart)**. Gamescope/Game Mode is recommended. Set St
 - **Sharpness:** adjusts sharpening; hidden for Native Resolution, Cross12, and Cross12 + SMAA.
 - **Quality Supersampling:** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
 
-Cross12 methods reconstruct SDR 8-bit images at exactly 1.5x, for example 720p → 1080p or 800p → 1200p, and never apply sharpening. They do not need Lossless Scaling. HDR output, other scale factors, or unsupported GPU capabilities fall back to MAKO Scaler instead; **Live Status** reports the fallback. If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
+Cross12 methods reconstruct SDR 8-bit images at exactly 1.5x, for example 720p → 1080p or 800p → 1200p, and never apply sharpening. They do not need Lossless Scaling. Cross12 + SMAA fuses neighborhood blend into the scale pass. Both honour the global FP16 colour setting when the GPU enables it; otherwise they stay FP32. HDR output, other scale factors, or unsupported GPU capabilities fall back to MAKO Scaler instead; **Live Status** reports the fallback. If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
 
 ## Shaders
 

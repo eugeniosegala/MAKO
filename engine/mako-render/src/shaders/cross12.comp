@@ -54,6 +54,17 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #endif
 
+#if defined(CROSS12_FP16)
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#define Color float16_t
+#define Color3 f16vec3
+#define Color4 f16vec4
+#else
+#define Color float
+#define Color3 vec3
+#define Color4 vec4
+#endif
+
 // Renderer ABI shared by every pass: sampler 16, sampled images from 32,
 // storage image 48. There are no uniform buffers, push constants or storage
 // buffers; each pass derives its sizes from the bound images.
@@ -62,17 +73,63 @@ layout(set = 0, binding = 32) uniform texture2D sourceTexture;
 #if defined(CROSS12_SMAA_WEIGHTS)
 layout(set = 0, binding = 33) uniform texture2D areaTexture;
 layout(set = 0, binding = 34) uniform texture2D searchTexture;
-#elif defined(CROSS12_SMAA_BLEND)
+#elif defined(CROSS12_SMAA_BLEND) || defined(CROSS12_SCALE_SMAA)
 layout(set = 0, binding = 33) uniform texture2D blendTexture;
 #endif
 layout(set = 0, binding = 48, rgba8) uniform writeonly image2D outputImage;
 
 // ---------------------------------------------------------------------------
 // Cross12 scaler: exact 1.5x folded phase-pair reconstruction.
+// Optional CROSS12_SCALE_SMAA folds SMAA neighborhood blend into each source
+// fetch so the dedicated blend store and barrier disappear. CROSS12_FP16 keeps
+// phase coordinates and Catmull-Rom weights in FP32; colour arithmetic and the
+// learned residual use half precision; storage remains RGBA8.
 // ---------------------------------------------------------------------------
-#if defined(CROSS12_SCALE)
+#if defined(CROSS12_SCALE) || defined(CROSS12_SCALE_SMAA)
 
 layout(local_size_x = 64) in;
+
+#if defined(CROSS12_SCALE_SMAA)
+#define colorTex sampler2D(sourceTexture, sharedSampler)
+#define blendTex sampler2D(blendTexture, sharedSampler)
+
+// (1/w, 1/h, w, h) of the source extent the SMAA weights were produced at.
+vec4 smaaMetrics;
+
+void cross12SmaaMovc(bvec2 cond, inout vec2 variable, vec2 value) {
+    if (cond.x) variable.x = value.x;
+    if (cond.y) variable.y = value.y;
+}
+
+void cross12SmaaMovc(bvec4 cond, inout vec4 variable, vec4 value) {
+    cross12SmaaMovc(cond.xy, variable.xy, value.xy);
+    cross12SmaaMovc(cond.zw, variable.zw, value.zw);
+}
+
+// Upstream SMAA neighborhood blend evaluated at an integer source texel so the
+// scale kernel reads anti-aliased colour without a full-screen blend target.
+vec4 cross12SmaaNeighborhood(ivec2 p) {
+    vec2 texcoord = (vec2(p) + 0.5) * smaaMetrics.xy;
+    vec4 offset = smaaMetrics.xyxy * vec4(1.0, 0.0, 0.0, 1.0) + texcoord.xyxy;
+    vec4 a;
+    a.x = textureLod(blendTex, offset.xy, 0.0).a;
+    a.y = textureLod(blendTex, offset.zw, 0.0).g;
+    a.wz = textureLod(blendTex, texcoord, 0.0).xz;
+    if (dot(a, vec4(1.0)) < 1e-5)
+        return textureLod(colorTex, texcoord, 0.0);
+    bool h = max(a.x, a.z) > max(a.y, a.w);
+    vec4 blendingOffset = vec4(0.0, a.y, 0.0, a.w);
+    vec2 blendingWeight = a.yw;
+    cross12SmaaMovc(bvec4(h, h, h, h), blendingOffset, vec4(a.x, 0.0, a.z, 0.0));
+    cross12SmaaMovc(bvec2(h, h), blendingWeight, a.xz);
+    blendingWeight /= dot(blendingWeight, vec2(1.0));
+    vec4 blendingCoord = blendingOffset *
+        vec4(smaaMetrics.xy, -smaaMetrics.xy) + texcoord.xyxy;
+    vec4 color = blendingWeight.x * textureLod(colorTex, blendingCoord.xy, 0.0);
+    color += blendingWeight.y * textureLod(colorTex, blendingCoord.zw, 0.0);
+    return color;
+}
+#endif
 
 // 9 groups x 4 vec4. Index group = phaseY * 3 + phaseX; corner lanes are zero
 // because their weights were folded into the four edge neighbours.
@@ -115,57 +172,67 @@ const vec4 cross12PhaseWeights[36] = vec4[36](
     vec4(0.000000000e+00, -1.363415457e-02, 1.852914132e-02, 0.000000000e+00)
 );
 
-vec3 cross12Fetch(int x, int y, ivec2 last) {
-    return texelFetch(sampler2D(sourceTexture, sharedSampler),
-        clamp(ivec2(x, y), ivec2(0), last), 0).rgb;
+Color3 cross12Fetch(int x, int y, ivec2 last) {
+    ivec2 p = clamp(ivec2(x, y), ivec2(0), last);
+#if defined(CROSS12_SCALE_SMAA)
+    return Color3(cross12SmaaNeighborhood(p).rgb);
+#else
+    return Color3(texelFetch(sampler2D(sourceTexture, sharedSampler), p, 0).rgb);
+#endif
 }
 
 // Exact Catmull-Rom weights for the 3:2 phase period; phase 2 and phase 0 are
-// mirror images and phase 1 is the symmetric inner kernel.
+// mirror images and phase 1 is the symmetric inner kernel. Kept in FP32 so
+// subpixel phase coordinates stay exact under CROSS12_FP16.
 vec4 cross12RowWeights(int phase) {
     const vec4 outer = vec4(-25.0, 405.0, 57.0, -5.0) / 432.0;
     const vec4 inner = vec4(-1.0, 9.0, 9.0, -1.0) / 16.0;
     return phase == 1 ? inner : phase == 0 ? outer.wzyx : outer;
 }
 
+Color cross12Luma(Color3 rgb) {
+    return dot(rgb, Color3(Color(0.2126), Color(0.7152), Color(0.0722)));
+}
+
 // Folded outer rows keep only the two real taps and already carry the corner
 // weights in the middle lanes of the table.
 void cross12OuterRow(int bx, int sy, ivec2 last, vec4 wxA, vec4 wxB, vec4 wxC,
-        out vec3 rA, out vec3 rB, out vec3 rC,
+        out Color3 rA, out Color3 rB, out Color3 rC,
         out vec4 yA, out vec4 yB, out vec4 yC) {
-    vec3 c1 = cross12Fetch(bx, sy, last);
-    vec3 c2 = cross12Fetch(bx + 1, sy, last);
-    vec3 c3 = cross12Fetch(bx + 2, sy, last);
-    const vec3 y709 = vec3(0.2126, 0.7152, 0.0722);
-    float l1 = dot(c1, y709);
-    float l2 = dot(c2, y709);
-    float l3 = dot(c3, y709);
-    rA = c1 * (wxA.x + wxA.y) + c2 * (wxA.z + wxA.w);
-    rB = c1 * (wxB.x + wxB.y) + c2 * (wxB.z + wxB.w);
-    rC = c2 * (wxC.x + wxC.y) + c3 * (wxC.z + wxC.w);
+    Color3 c1 = cross12Fetch(bx, sy, last);
+    Color3 c2 = cross12Fetch(bx + 1, sy, last);
+    Color3 c3 = cross12Fetch(bx + 2, sy, last);
+    float l1 = float(cross12Luma(c1));
+    float l2 = float(cross12Luma(c2));
+    float l3 = float(cross12Luma(c3));
+    rA = c1 * Color(wxA.x + wxA.y) + c2 * Color(wxA.z + wxA.w);
+    rB = c1 * Color(wxB.x + wxB.y) + c2 * Color(wxB.z + wxB.w);
+    rC = c2 * Color(wxC.x + wxC.y) + c3 * Color(wxC.z + wxC.w);
     yA = vec4(0.0, l1, l2, 0.0);
     yB = yA;
     yC = vec4(0.0, l2, l3, 0.0);
 }
 
 void cross12InnerRow(int bx, int sy, ivec2 last, vec4 wxA, vec4 wxB, vec4 wxC,
-        out vec3 rA, out vec3 rB, out vec3 rC,
+        out Color3 rA, out Color3 rB, out Color3 rC,
         out vec4 yA, out vec4 yB, out vec4 yC,
-        out vec3 m1, out vec3 m2, out vec3 m3) {
-    vec3 c0 = cross12Fetch(bx - 1, sy, last);
-    vec3 c1 = cross12Fetch(bx, sy, last);
-    vec3 c2 = cross12Fetch(bx + 1, sy, last);
-    vec3 c3 = cross12Fetch(bx + 2, sy, last);
-    vec3 c4 = cross12Fetch(bx + 3, sy, last);
-    const vec3 y709 = vec3(0.2126, 0.7152, 0.0722);
-    float l0 = dot(c0, y709);
-    float l1 = dot(c1, y709);
-    float l2 = dot(c2, y709);
-    float l3 = dot(c3, y709);
-    float l4 = dot(c4, y709);
-    rA = c0 * wxA.x + c1 * wxA.y + c2 * wxA.z + c3 * wxA.w;
-    rB = c0 * wxB.x + c1 * wxB.y + c2 * wxB.z + c3 * wxB.w;
-    rC = c1 * wxC.x + c2 * wxC.y + c3 * wxC.z + c4 * wxC.w;
+        out Color3 m1, out Color3 m2, out Color3 m3) {
+    Color3 c0 = cross12Fetch(bx - 1, sy, last);
+    Color3 c1 = cross12Fetch(bx, sy, last);
+    Color3 c2 = cross12Fetch(bx + 1, sy, last);
+    Color3 c3 = cross12Fetch(bx + 2, sy, last);
+    Color3 c4 = cross12Fetch(bx + 3, sy, last);
+    float l0 = float(cross12Luma(c0));
+    float l1 = float(cross12Luma(c1));
+    float l2 = float(cross12Luma(c2));
+    float l3 = float(cross12Luma(c3));
+    float l4 = float(cross12Luma(c4));
+    rA = c0 * Color(wxA.x) + c1 * Color(wxA.y) + c2 * Color(wxA.z) +
+        c3 * Color(wxA.w);
+    rB = c0 * Color(wxB.x) + c1 * Color(wxB.y) + c2 * Color(wxB.z) +
+        c3 * Color(wxB.w);
+    rC = c1 * Color(wxC.x) + c2 * Color(wxC.y) + c3 * Color(wxC.z) +
+        c4 * Color(wxC.w);
     yA = vec4(l0, l1, l2, l3);
     yB = yA;
     yC = vec4(l1, l2, l3, l4);
@@ -175,8 +242,9 @@ void cross12InnerRow(int bx, int sy, ivec2 last, vec4 wxA, vec4 wxB, vec4 wxC,
 }
 
 // Phase-only learned residual with the folded outer rows: one sum and one fma
-// per tap, no duplicated-tap multiplies.
-float cross12Residual(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int group) {
+// per tap, no duplicated-tap multiplies. Phase table stays FP32; the residual
+// itself follows the selected colour precision.
+Color cross12Residual(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int group) {
     int k = 4 * group;
     vec2 outer = vec2(y0.y, y0.z) - vec2(y1.y);
     outer *= vec2(cross12PhaseWeights[k].y, cross12PhaseWeights[k].z);
@@ -185,23 +253,25 @@ float cross12Residual(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int group) {
         outer);
     vec4 inner = (y1 - vec4(y1.y)) * cross12PhaseWeights[k + 1];
     inner = fma(y2 - vec4(y1.y), cross12PhaseWeights[k + 2], inner);
-    return dot(outer, vec2(1.0)) + dot(inner, vec4(1.0));
+    return Color(dot(outer, vec2(1.0)) + dot(inner, vec4(1.0)));
 }
 
-float cross12Detail(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int phaseY,
+Color cross12Detail(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int phaseY,
         int phaseX) {
     return cross12Residual(y0, y1, y2, y3, phaseY * 3 + phaseX);
 }
 
-void cross12Store(int x, int y, ivec2 size, vec3 rgb, vec3 lo, vec3 hi,
+void cross12Store(int x, int y, ivec2 size, Color3 rgb, Color3 lo, Color3 hi,
         vec4 y0, vec4 y1, vec4 y2, vec4 y3, int phaseY, int phaseX) {
     if (x < 0 || x >= size.x || y >= size.y)
         return;
-    vec3 margin = (hi - lo) * 0.125;
-    float detail = cross12Detail(y0, y1, y2, y3, phaseY, phaseX);
+    Color3 margin = (hi - lo) * Color(0.125);
+    Color detail = cross12Detail(y0, y1, y2, y3, phaseY, phaseX);
     imageStore(outputImage, ivec2(x, y),
-        vec4(clamp(rgb, lo - margin, hi + margin) +
-            clamp(detail, -0.05, 0.05), 1.0));
+        vec4(Color4(
+            clamp(rgb, lo - margin, hi + margin) +
+                clamp(detail, Color(-0.05), Color(0.05)),
+            Color(1.0))));
 }
 
 void cross12Triplet(int k, int y, ivec2 size, ivec2 inputSize) {
@@ -215,32 +285,34 @@ void cross12Triplet(int k, int y, ivec2 size, ivec2 inputSize) {
     vec4 wxB = cross12RowWeights(0);
     vec4 wxC = cross12RowWeights(1);
 
-    vec3 rA, rB, rC;
+    Color3 rA, rB, rC;
     vec4 yA, yB, yC;
     vec4 Y0A, Y0B, Y0C, Y1A, Y1B, Y1C, Y2A, Y2B, Y2C, Y3A, Y3B, Y3C;
-    vec3 rgbA = vec3(0.0), rgbB = vec3(0.0), rgbC = vec3(0.0);
-    vec3 m1, m2, m3, n1, n2, n3;
+    Color3 rgbA = Color3(Color(0.0));
+    Color3 rgbB = Color3(Color(0.0));
+    Color3 rgbC = Color3(Color(0.0));
+    Color3 m1, m2, m3, n1, n2, n3;
 
     cross12OuterRow(bx, by - 1, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC);
     Y0A = yA; Y0B = yB; Y0C = yC;
-    rgbA = rA * wy.x; rgbB = rB * wy.x; rgbC = rC * wy.x;
+    rgbA = rA * Color(wy.x); rgbB = rB * Color(wy.x); rgbC = rC * Color(wy.x);
     cross12InnerRow(bx, by, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC,
         m1, m2, m3);
     Y1A = yA; Y1B = yB; Y1C = yC;
-    rgbA += rA * wy.y; rgbB += rB * wy.y; rgbC += rC * wy.y;
+    rgbA += rA * Color(wy.y); rgbB += rB * Color(wy.y); rgbC += rC * Color(wy.y);
     cross12InnerRow(bx, by + 1, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC,
         n1, n2, n3);
     Y2A = yA; Y2B = yB; Y2C = yC;
-    rgbA += rA * wy.z; rgbB += rB * wy.z; rgbC += rC * wy.z;
+    rgbA += rA * Color(wy.z); rgbB += rB * Color(wy.z); rgbC += rC * Color(wy.z);
     cross12OuterRow(bx, by + 2, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC);
     Y3A = yA; Y3B = yB; Y3C = yC;
-    rgbA += rA * wy.w; rgbB += rB * wy.w; rgbC += rC * wy.w;
+    rgbA += rA * Color(wy.w); rgbB += rB * Color(wy.w); rgbC += rC * Color(wy.w);
 
     // Bounded cubic clamps against the 2x2 middle box of the two inner rows.
-    vec3 loAB = min(min(m1, m2), min(n1, n2));
-    vec3 hiAB = max(max(m1, m2), max(n1, n2));
-    vec3 loC = min(min(m2, m3), min(n2, n3));
-    vec3 hiC = max(max(m2, m3), max(n2, n3));
+    Color3 loAB = min(min(m1, m2), min(n1, n2));
+    Color3 hiAB = max(max(m1, m2), max(n1, n2));
+    Color3 loC = min(min(m2, m3), min(n2, n3));
+    Color3 hiC = max(max(m2, m3), max(n2, n3));
 
     int x0 = 3 * k - 1;
     cross12Store(x0, y, size, rgbA, loAB, hiAB, Y0A, Y1A, Y2A, Y3A, phaseY, 2);
@@ -251,6 +323,9 @@ void cross12Triplet(int k, int y, ivec2 size, ivec2 inputSize) {
 void main() {
     ivec2 size = imageSize(outputImage);
     ivec2 inputSize = textureSize(sourceTexture, 0);
+#if defined(CROSS12_SCALE_SMAA)
+    smaaMetrics = vec4(1.0 / vec2(inputSize), vec2(inputSize));
+#endif
     uint lane = gl_LocalInvocationIndex;
     // One 24x8 output tile of 64 lanes: eight triplets by eight rows. The
     // host dispatches ceil((width + 1) / 24) by ceil(height / 8); the first
@@ -759,5 +834,5 @@ void main() {
 #endif
 
 #else
-#error define exactly one of CROSS12_SCALE, CROSS12_SMAA_EDGE, CROSS12_SMAA_WEIGHTS, CROSS12_SMAA_BLEND
+#error define exactly one of CROSS12_SCALE, CROSS12_SCALE_SMAA, CROSS12_SMAA_EDGE, CROSS12_SMAA_WEIGHTS, CROSS12_SMAA_BLEND
 #endif

@@ -1,0 +1,322 @@
+=== Ayaneo 2 Cross12 efficiency bench ===
+host: 192-168-1-112
+date: 2026-12-02T10:56:12+01:00
+gpu:
+==========
+VULKANINFO
+==========
+
+Vulkan Instance Version: 1.4.350
+
+
+Instance Extensions: count = 26
+-------------------------------
+VK_EXT_acquire_drm_display             : extension revision 1
+VK_EXT_acquire_xlib_display            : extension revision 1
+VK_EXT_debug_report                    : extension revision 10
+VK_EXT_debug_utils                     : extension revision 2
+VK_EXT_direct_mode_display             : extension revision 1
+VK_EXT_display_surface_counter         : extension revision 1
+VK_EXT_headless_surface                : extension revision 1
+VK_EXT_layer_settings                  : extension revision 2
+VK_EXT_surface_maintenance1            : extension revision 1
+VK_EXT_swapchain_colorspace            : extension revision 5
+VK_KHR_device_group_creation           : extension revision 1
+VK_KHR_display                         : extension revision 23
+VK_KHR_external_fence_capabilities     : extension revision 1
+VK_KHR_external_memory_capabilities    : extension revision 1
+VK_KHR_external_semaphore_capabilities : extension revision 1
+VK_KHR_get_display_properties2         : extension revision 1
+VK_KHR_get_physical_device_properties2 : extension revision 2
+VK_KHR_get_surface_capabilities2       : extension revision 1
+VK_KHR_portability_enumeration         : extension revision 1
+VK_KHR_surface                         : extension revision 25
+VK_KHR_surface_maintenance1            : extension revision 1
+VK_KHR_surface_protected_capabilities  : extension revision 1
+VK_KHR_wayland_surface                 : extension revision 6
+VK_KHR_xcb_surface                     : extension revision 6
+VK_KHR_xlib_surface                    : extension revision 6
+VK_LUNARG_direct_driver_loading        : extension revision 1
+
+Instance Layers: count = 16
+---------------------------
+VK_LAYER_FROG_gamescope_wsi_x86      Gamescope WSI (XWayland Bypass) Layer (x86)    1.3.221  version 1
+VK_LAYER_FROG_gamescope_wsi_x86_64   Gamescope WSI (XWayland Bypass) Layer (x86_64) 1.3.221  version 1
+
+----- cross12 copy fp32 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12 -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --no-fp16
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12
+  spatial precision: fp32
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 4550
+  warm-up ms: 3004.230
+  samples: 80
+  gpu-time minimum us: 508.320
+  gpu-time median us: 588.680
+  gpu-time p95 us: 660.160
+  gpu-time maximum us: 672.400
+  gpu-time cv percent: 6.666
+  sample-us: 520.200 508.320 530.520 536.800 573.000 664.560 655.280 647.160 629.440 618.120 587.360 574.760 566.760 560.960 562.400 561.760 599.760 660.160 656.080 651.160 626.200 612.320 575.440 563.400 551.720 548.360 607.600 589.480 613.280 631.560 630.640 629.360 588.160 570.240 560.880 549.600 588.400 623.400 635.280 644.120 627.000 613.960 577.000 562.280 561.640 561.000 588.360 613.240 628.160 637.960 634.120 635.240 586.960 567.640 601.520 554.480 551.560 545.720 589.840 672.400 661.600 652.360 604.440 588.960 566.200 558.040 564.480 572.880 569.440 560.040 566.840 664.120 657.160 650.880 641.080 637.360 632.840 574.080 569.360 565.680
+
+----- cross12 copy fp16 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12 -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --allow-fp16
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12
+  spatial precision: fp16
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 4800
+  warm-up ms: 3008.539
+  samples: 80
+  gpu-time minimum us: 451.400
+  gpu-time median us: 607.140
+  gpu-time p95 us: 659.080
+  gpu-time maximum us: 688.920
+  gpu-time cv percent: 7.769
+  sample-us: 494.480 451.400 452.880 466.080 490.080 491.800 668.600 671.520 594.520 590.960 606.960 605.760 630.280 659.080 644.680 633.160 622.600 618.120 612.040 616.760 619.120 613.000 606.440 598.480 588.040 590.160 591.720 588.320 587.240 600.520 607.320 608.120 609.840 608.960 611.120 599.680 587.240 583.840 578.120 587.280 685.680 604.560 606.000 577.760 557.320 557.360 559.320 580.240 616.600 620.360 615.240 615.240 609.880 632.400 647.320 621.920 609.960 568.320 541.640 540.120 534.680 544.120 619.440 620.160 621.680 620.800 615.960 617.360 688.920 615.000 611.840 581.880 557.080 551.040 543.640 559.160 615.640 617.280 617.560 618.480
+
+----- cross12 direct fp32 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12 -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --no-fp16 --direct-output
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12
+  spatial precision: fp32
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: direct-reconstruction
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 4750
+  warm-up ms: 3018.101
+  samples: 80
+  gpu-time minimum us: 547.120
+  gpu-time median us: 595.860
+  gpu-time p95 us: 645.840
+  gpu-time maximum us: 2123.480
+  gpu-time cv percent: 36.239
+  sample-us: 1997.200 608.840 609.560 603.560 597.400 589.320 584.920 580.880 578.080 586.320 777.120 2123.480 649.400 645.840 587.120 577.760 572.480 573.600 552.560 547.120 579.520 587.680 598.080 603.160 599.200 596.160 600.720 605.600 598.840 589.800 594.800 598.600 598.440 589.800 596.360 642.600 593.360 593.200 593.800 594.280 598.360 601.240 601.160 594.520 604.480 604.440 601.600 595.560 600.120 597.760 593.480 591.280 586.600 589.400 586.280 585.440 584.920 588.320 587.840 592.280 587.080 583.000 581.280 631.560 591.320 594.920 597.000 606.880 600.240 606.240 603.840 610.000 608.960 613.760 608.480 596.360 596.840 586.840 587.080 588.080
+
+----- cross12 direct fp16 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12 -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --allow-fp16 --direct-output
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12
+  spatial precision: fp16
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: direct-reconstruction
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 5050
+  warm-up ms: 3019.536
+  samples: 80
+  gpu-time minimum us: 479.000
+  gpu-time median us: 526.680
+  gpu-time p95 us: 571.160
+  gpu-time maximum us: 586.120
+  gpu-time cv percent: 4.200
+  sample-us: 481.200 479.000 500.840 537.560 540.360 536.760 534.200 522.680 523.120 517.560 515.720 518.400 533.320 580.120 543.160 550.200 586.120 583.880 530.000 516.720 526.960 527.440 544.000 569.560 568.680 548.120 540.680 530.680 528.720 505.560 493.320 507.520 538.280 533.600 530.320 550.240 520.320 516.040 511.760 506.920 509.720 531.480 530.720 529.640 580.400 515.560 495.800 508.400 530.360 528.640 536.600 527.880 518.640 515.760 512.200 522.600 520.600 523.760 520.800 516.920 518.880 532.720 547.400 541.800 537.920 543.480 534.640 532.800 522.880 526.400 502.880 483.560 486.080 516.200 511.480 517.040 571.160 509.560 499.360 502.280
+
+----- cross12 compare-direct fp32 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12 -w 1920 -h 1200 -f 1.5 -u 10 -W 500 -n 1 -p rgba8 --no-fp16 --compare-direct-output
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12
+  spatial precision: fp32
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 630
+  warm-up ms: 501.349
+  samples: 1
+  gpu-time minimum us: 587.840
+  gpu-time median us: 587.840
+  gpu-time p95 us: 587.840
+  gpu-time maximum us: 587.840
+  gpu-time cv percent: 0.000
+  sample-us: 587.840
+  direct output identical: yes; differing bytes: 0 of 9216000
+
+----- cross12-smaa copy fp32 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12-smaa -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --no-fp16
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12-smaa
+  spatial precision: fp32
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 2100
+  warm-up ms: 3067.495
+  samples: 80
+  gpu-time minimum us: 1248.320
+  gpu-time median us: 1434.780
+  gpu-time p95 us: 1483.040
+  gpu-time maximum us: 1523.760
+  gpu-time cv percent: 3.945
+  sample-us: 1248.320 1311.400 1335.520 1411.080 1498.800 1472.640 1422.120 1318.320 1331.160 1425.960 1461.640 1476.240 1374.200 1324.160 1360.000 1440.720 1443.480 1440.880 1403.400 1324.840 1361.760 1435.120 1438.840 1523.760 1378.520 1347.520 1428.960 1456.360 1466.720 1456.720 1367.840 1451.600 1470.840 1467.600 1483.040 1398.120 1433.440 1450.480 1446.760 1418.520 1374.400 1443.440 1467.280 1468.280 1434.440 1375.800 1467.040 1461.440 1471.160 1432.800 1385.920 1443.960 1472.200 1478.080 1458.360 1399.120 1473.520 1497.880 1426.000 1326.200 1349.840 1434.240 1439.120 1446.720 1412.200 1317.920 1321.440 1415.960 1436.520 1508.280 1407.440 1321.120 1341.280 1448.760 1451.080 1453.240 1428.680 1382.120 1459.040 1474.040
+
+----- cross12-smaa copy fp16 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12-smaa -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --allow-fp16
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12-smaa
+  spatial precision: fp16
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 2000
+  warm-up ms: 3030.003
+  samples: 80
+  gpu-time minimum us: 1354.520
+  gpu-time median us: 1486.720
+  gpu-time p95 us: 1607.040
+  gpu-time maximum us: 3214.480
+  gpu-time cv percent: 16.433
+  sample-us: 2849.960 1444.120 1354.520 1451.120 1493.800 1500.120 1460.920 1405.640 3214.480 1607.040 1620.440 1557.880 1497.800 1496.480 1530.680 1523.440 1465.440 1571.320 1675.400 1566.320 1532.560 1518.360 1476.320 1399.920 1475.600 1506.880 1503.280 1475.280 1422.200 1579.120 1504.360 1477.160 1438.720 1484.800 1496.160 1452.480 1360.320 1480.600 1502.800 1522.080 1506.840 1478.600 1489.160 1491.920 1458.800 1436.560 1482.600 1498.640 1447.600 1356.480 1441.480 1547.920 1499.880 1479.200 1423.600 1476.760 1490.440 1448.080 1354.600 1394.160 1474.040 1502.920 1441.040 1432.360 1462.040 1492.520 1532.440 1494.280 1477.280 1484.040 1495.080 1488.640 1448.360 1490.000 1529.200 1446.240 1398.160 1481.400 1496.200 1496.800
+
+----- cross12-smaa direct fp32 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12-smaa -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --no-fp16 --direct-output
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12-smaa
+  spatial precision: fp32
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: direct-reconstruction
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 2000
+  warm-up ms: 3050.588
+  samples: 80
+  gpu-time minimum us: 1331.880
+  gpu-time median us: 1436.060
+  gpu-time p95 us: 1508.240
+  gpu-time maximum us: 1673.120
+  gpu-time cv percent: 3.662
+  sample-us: 1653.800 1492.800 1441.880 1437.480 1453.200 1465.880 1441.840 1422.080 1497.400 1673.120 1502.000 1471.560 1508.240 1483.520 1452.320 1420.320 1439.680 1460.120 1457.240 1432.000 1420.120 1420.320 1444.320 1456.320 1416.280 1363.040 1418.760 1440.960 1435.760 1432.960 1415.960 1455.360 1349.320 1425.960 1487.440 1401.760 1331.880 1409.120 1439.200 1436.080 1488.960 1510.800 1464.480 1489.400 1425.560 1390.760 1335.080 1405.200 1449.040 1459.000 1427.880 1410.280 1426.720 1433.720 1459.440 1503.960 1374.680 1418.520 1427.920 1432.560 1426.720 1386.680 1355.840 1413.360 1485.880 1443.600 1513.240 1401.960 1442.840 1424.200 1436.040 1405.520 1351.880 1420.440 1427.480 1429.640 1469.920 1464.440 1482.080 1467.400
+
+----- cross12-smaa direct fp16 -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m cross12-smaa -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --allow-fp16 --direct-output
+MAKO spatial GPU profile: PASS schema=2
+  method: cross12-smaa
+  spatial precision: fp16
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: direct-reconstruction
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 1950
+  warm-up ms: 3014.327
+  samples: 80
+  gpu-time minimum us: 1415.800
+  gpu-time median us: 1513.780
+  gpu-time p95 us: 1591.160
+  gpu-time maximum us: 1638.880
+  gpu-time cv percent: 2.678
+  sample-us: 1580.800 1525.160 1563.560 1526.960 1499.520 1507.840 1591.160 1515.120 1547.600 1638.880 1636.280 1580.600 1567.680 1538.040 1508.120 1515.000 1540.080 1560.400 1514.200 1520.760 1524.120 1514.400 1516.000 1517.640 1521.880 1483.840 1506.040 1546.080 1486.280 1443.720 1509.960 1505.200 1489.960 1478.080 1538.040 1557.360 1494.560 1458.160 1515.000 1609.640 1511.320 1505.120 1509.080 1512.080 1509.640 1515.440 1522.160 1522.600 1482.200 1503.640 1634.920 1513.360 1493.920 1538.880 1545.400 1512.480 1505.200 1526.120 1503.720 1468.400 1546.120 1535.560 1482.480 1415.800 1467.640 1513.280 1557.560 1506.640 1507.640 1507.640 1495.080 1449.840 1561.400 1571.680 1471.920 1479.040 1505.760 1516.440 1466.720 1470.520
+
+----- mako copy fp32 baseline -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m mako -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --no-fp16
+MAKO spatial GPU profile: PASS schema=2
+  method: mako
+  spatial precision: fp32
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 3050
+  warm-up ms: 3014.883
+  samples: 80
+  gpu-time minimum us: 835.480
+  gpu-time median us: 988.600
+  gpu-time p95 us: 1096.240
+  gpu-time maximum us: 2214.520
+  gpu-time cv percent: 15.354
+  sample-us: 2214.520 971.440 848.280 1023.520 1032.600 1017.080 973.400 903.760 1172.680 1217.960 1147.040 1096.240 1086.920 1042.040 1023.240 980.800 915.960 939.520 1031.520 1022.760 1031.200 1005.360 932.520 962.400 1014.960 1011.840 1020.520 994.600 897.400 1000.480 999.360 998.560 972.240 892.000 964.640 1012.720 1013.080 1015.200 993.440 870.520 998.880 1004.760 998.600 973.440 881.120 1005.000 1016.080 1008.240 983.160 946.040 852.000 991.560 1004.880 977.560 907.200 873.600 972.600 1085.400 937.640 835.480 912.400 1003.680 1016.880 966.160 872.640 995.000 991.840 985.640 964.200 874.240 965.040 980.240 980.640 969.400 884.680 999.640 969.720 981.440 975.560 873.400
+
+----- mako copy fp16 baseline -----
++ /home/lbosscher/mako-cli-cross12 spatial-profile -m mako -w 1920 -h 1200 -f 1.5 -u 50 -W 3000 -n 80 -p rgba8 --allow-fp16
+MAKO spatial GPU profile: PASS schema=2
+  method: mako
+  spatial precision: fp16
+  factor: 1.500
+  sharpness: 0.500
+  frame-generation handoff: no
+  presentation format: rgba8
+  presentation transport: copy-private-output
+  frame-generation transport: none
+  extent: 1280x800 -> 1920x1200
+  GPU: AMD Radeon Graphics (RADV REMBRANDT)
+  timestamp valid bits: 64
+  timestamp period ns: 10.000
+  warm-up iterations: 3200
+  warm-up ms: 3032.304
+  samples: 80
+  gpu-time minimum us: 695.440
+  gpu-time median us: 880.200
+  gpu-time p95 us: 934.400
+  gpu-time maximum us: 956.200
+  gpu-time cv percent: 5.993
+  sample-us: 695.440 701.320 843.280 870.440 906.160 899.040 934.400 956.200 947.240 852.560 949.720 951.400 919.800 832.680 892.440 914.280 899.120 812.320 902.120 900.280 909.480 833.040 895.120 897.760 891.040 780.640 876.320 899.680 798.560 912.800 903.480 893.600 776.720 870.400 877.400 821.000 871.840 880.480 883.360 763.120 871.440 885.000 819.800 880.960 886.760 890.280 782.720 875.640 879.000 835.320 882.880 891.120 890.120 774.280 879.920 888.800 885.440 828.840 875.600 891.080 783.880 883.920 893.360 888.840 750.000 834.920 891.720 788.200 879.240 894.720 868.400 849.840 863.800 867.960 784.720 878.240 886.360 876.760 843.000 888.640
+
+=== log: /home/lbosscher/mako-cross12-bench-20261202-105612.log ===

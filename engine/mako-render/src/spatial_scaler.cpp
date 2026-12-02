@@ -406,13 +406,26 @@ namespace {
                 .storage_images = 1,
             };
         }
+        // Edge + weights + fused scale (colour + weights). The standalone blend
+        // target is gone; presentation targets use their own descriptor pool.
         return {
-            .sets = 4,
+            .sets = 3,
             .uniform_buffers = 0,
-            .samplers = 4,
-            .sampled_images = 7,
-            .storage_images = 4,
+            .samplers = 3,
+            .sampled_images = 6,
+            .storage_images = 3,
         };
+    }
+
+    [[nodiscard]] std::span<const uint32_t> cross12ScaleSpirv(
+            const bool smaa, const bool fp16) {
+        if (smaa && fp16)
+            return mako::layer::embedded::cross12ScaleSmaaFp16Spirv;
+        if (smaa)
+            return mako::layer::embedded::cross12ScaleSmaaSpirv;
+        if (fp16)
+            return mako::layer::embedded::cross12Fp16Spirv;
+        return mako::layer::embedded::cross12Spirv;
     }
 
     class Pipeline {
@@ -925,9 +938,10 @@ namespace {
 
     /// Cross12 reconstructs an exact 3:2 SDR RGBA8 pair with the measured
     /// folded 24x8 phase-paired kernel. The optional SMAA variant runs
-    /// upstream SMAA 1x edge, weights and blend passes at the source extent
-    /// before the scale. Every image is preallocated; recordCompute() only
-    /// binds, dispatches and barriers. Direct presentation reuses the scale
+    /// upstream SMAA 1x edge and weights at the source extent; neighborhood
+    /// blend is fused into the scale fetch so the full-screen blend store is
+    /// skipped. FP16 colour arithmetic is optional; phase coordinates stay
+    /// FP32 and storage stays RGBA8. Direct presentation reuses the scale
     /// shader into R8G8B8A8_UNORM swapchain images when storage writes are
     /// proven; other formats keep the private-output copy path.
     class Cross12Pipeline final : public Pipeline {
@@ -935,7 +949,7 @@ namespace {
         Cross12Pipeline(const vk::Vulkan& vk,
                 const VkExtent2D sourceExtent,
                 const VkExtent2D presentationExtent,
-                const bool smaa) :
+                const bool smaa, const bool fp16) :
             sourceSize(sourceExtent),
             presentationSize(presentationExtent),
             sourceImage(vk, sourceExtent, VK_FORMAT_R8G8B8A8_UNORM,
@@ -943,14 +957,13 @@ namespace {
             reconstructedImage(vk, presentationExtent,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
-            scaleShader(vk,
-                std::span<const uint32_t>{
-                    mako::layer::embedded::cross12Spirv
-                }, 1, 1, 0, 1),
+            scaleShader(vk, cross12ScaleSpirv(smaa, fp16),
+                smaa ? 2 : 1, 1, 0, 1),
             sampler(vk, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                 VK_COMPARE_OP_NEVER, false),
             descriptorPool(vk, cross12DescriptorLimits(smaa)),
-            smaa(smaa) {
+            smaa(smaa),
+            fp16(fp16) {
             if (!this->smaa) {
                 this->scaleSet.emplace(vk, this->descriptorPool,
                     this->scaleShader,
@@ -972,9 +985,6 @@ namespace {
             this->weightsImage.emplace(vk, sourceExtent,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
-            this->blendedImage.emplace(vk, sourceExtent,
-                VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
             this->areaLut.emplace(vk, cross12AreaLutExtent,
                 VK_FORMAT_R8G8_UNORM,
                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
@@ -994,10 +1004,6 @@ namespace {
                         mako::layer::embedded::cross12WeightsSpirv
                     };
             this->weightsShader.emplace(vk, weights, 3, 1, 0, 1);
-            this->blendShader.emplace(vk,
-                std::span<const uint32_t>{
-                    mako::layer::embedded::cross12BlendSpirv
-                }, 2, 1, 0, 1);
             this->edgeSet.emplace(vk, this->descriptorPool,
                 *this->edgeShader,
                 std::vector<ls::R<const vk::Image>>{
@@ -1024,23 +1030,11 @@ namespace {
                     std::cref(this->sampler)
                 },
                 std::vector<ls::R<const vk::Buffer>>{});
-            this->blendSet.emplace(vk, this->descriptorPool,
-                *this->blendShader,
-                std::vector<ls::R<const vk::Image>>{
-                    std::cref(this->sourceImage),
-                    std::cref(*this->weightsImage)
-                },
-                std::vector<ls::R<const vk::Image>>{
-                    std::cref(*this->blendedImage)
-                },
-                std::vector<ls::R<const vk::Sampler>>{
-                    std::cref(this->sampler)
-                },
-                std::vector<ls::R<const vk::Buffer>>{});
             this->scaleSet.emplace(vk, this->descriptorPool,
                 this->scaleShader,
                 std::vector<ls::R<const vk::Image>>{
-                    std::cref(*this->blendedImage)
+                    std::cref(this->sourceImage),
+                    std::cref(*this->weightsImage)
                 },
                 std::vector<ls::R<const vk::Image>>{
                     std::cref(this->reconstructedImage)
@@ -1089,12 +1083,18 @@ namespace {
                 this->presentation.clear();
                 return true;
             }
-            const std::array sampled{
-                this->smaa ? this->blendedImage->imageview()
-                           : this->sourceImage.imageview()
-            };
-            this->presentation.configure(vk, images, format, this->scaleShader,
-                nullptr, this->sampler, sampled);
+            if (this->smaa) {
+                const std::array sampled{
+                    this->sourceImage.imageview(),
+                    this->weightsImage->imageview()
+                };
+                this->presentation.configure(vk, images, format,
+                    this->scaleShader, nullptr, this->sampler, sampled);
+            } else {
+                const std::array sampled{this->sourceImage.imageview()};
+                this->presentation.configure(vk, images, format,
+                    this->scaleShader, nullptr, this->sampler, sampled);
+            }
             return true;
         }
         void clearDirectPresentationOutputs() override {
@@ -1120,11 +1120,8 @@ namespace {
                     this->lutsUploaded = true;
                 }
                 this->recordSmaaPasses(vk, commandBuffer);
-                this->recordScaleTo(vk, commandBuffer, target,
+                this->recordFusedScaleTo(vk, commandBuffer, target,
                     this->presentation.sets.at(*index),
-                    this->blendedImage->handle(),
-                    VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                    VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
                     initialLayout, finalLayout, VK_ACCESS_MEMORY_READ_BIT,
                     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
                 return;
@@ -1252,32 +1249,42 @@ namespace {
                 static_cast<uint32_t>(weightsPre.size()), weightsPre.data());
             dispatchSmaa(vk, commandBuffer, *this->weightsShader,
                 *this->weightsSet, this->sourceSize);
+        }
 
-            const std::array blendPre{
+        void recordFusedScaleTo(const vk::Vulkan& vk,
+                const VkCommandBuffer commandBuffer, const VkImage output,
+                const VkDescriptorSet set,
+                const VkImageLayout outputInitialLayout,
+                const VkImageLayout outputFinalLayout,
+                const VkAccessFlags outputFinalAccess =
+                    VK_ACCESS_TRANSFER_READ_BIT,
+                const VkPipelineStageFlags outputFinalStage =
+                    VK_PIPELINE_STAGE_TRANSFER_BIT) const {
+            // Source stayed GENERAL after the edge pass; weights need a
+            // write-to-read hazard before the fused scale samples both.
+            const std::array pre{
                 imageBarrier(this->weightsImage->handle(),
                     VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                     VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL),
-                imageBarrier(this->blendedImage->handle(),
-                    VK_ACCESS_NONE, VK_ACCESS_SHADER_WRITE_BIT,
-                    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL),
+                imageBarrier(output, VK_ACCESS_NONE, VK_ACCESS_SHADER_WRITE_BIT,
+                    outputInitialLayout, VK_IMAGE_LAYOUT_GENERAL),
             };
             vk.df().CmdPipelineBarrier(commandBuffer,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                 0, nullptr, 0, nullptr,
-                static_cast<uint32_t>(blendPre.size()), blendPre.data());
-            dispatchSmaa(vk, commandBuffer, *this->blendShader,
-                *this->blendSet, this->sourceSize);
+                static_cast<uint32_t>(pre.size()), pre.data());
+            dispatchScale(vk, commandBuffer, this->scaleShader, set,
+                this->presentationSize);
+            this->recordOutputBarrier(vk, commandBuffer, output,
+                outputFinalAccess, outputFinalLayout, outputFinalStage);
         }
 
         void recordSmaa(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer) const {
             this->recordSmaaPasses(vk, commandBuffer);
-            this->recordScaleTo(vk, commandBuffer,
+            this->recordFusedScaleTo(vk, commandBuffer,
                 this->reconstructedImage.handle(), (*this->scaleSet).handle(),
-                this->blendedImage->handle(),
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         }
 
@@ -1287,21 +1294,19 @@ namespace {
         vk::Image reconstructedImage;
         std::optional<vk::Image> edgeImage;
         std::optional<vk::Image> weightsImage;
-        std::optional<vk::Image> blendedImage;
         std::optional<vk::Image> areaLut;
         std::optional<vk::Image> searchLut;
         vk::Shader scaleShader;
         std::optional<vk::Shader> edgeShader;
         std::optional<vk::Shader> weightsShader;
-        std::optional<vk::Shader> blendShader;
         vk::Sampler sampler;
         vk::DescriptorPool descriptorPool;
         std::optional<vk::DescriptorSet> scaleSet;
         std::optional<vk::DescriptorSet> edgeSet;
         std::optional<vk::DescriptorSet> weightsSet;
-        std::optional<vk::DescriptorSet> blendSet;
         PresentationTargets presentation;
         bool smaa;
+        bool fp16;
         mutable bool lutsUploaded{false};
     };
 
@@ -1951,10 +1956,11 @@ public:
                 this->active = ls::ScalingMethod::Mako;
             }
         }
-        // Cross12 is an SDR RGBA8, exact 3:2 method with no extra device
-        // features. Geometry or format outside that contract, a setup
-        // failure, or an unavailable shader keeps the generic MAKO
-        // reconstruction path and records why.
+        // Cross12 is an SDR RGBA8, exact 3:2 method. Geometry or format
+        // outside that contract, a setup failure, or an unavailable shader
+        // keeps the generic MAKO reconstruction path and records why. FP16
+        // colour arithmetic is optional; without shaderFloat16 the method
+        // still runs at FP32 rather than failing the Cross12 contract.
         if (requested == ls::ScalingMethod::Cross12 ||
                 requested == ls::ScalingMethod::Cross12Smaa) {
             const bool sdrRgba8 =
@@ -1967,11 +1973,15 @@ public:
                     "Cross12 requires exact 3:2 SDR RGBA8 source and "
                     "presentation images";
             } else {
+                const bool cross12Fp16 =
+                    fp16Requested && vk.supportsFP16();
                 try {
                     this->pipeline = std::make_unique<Cross12Pipeline>(
                         vk, sourceExtent, presentationExtent,
-                        requested == ls::ScalingMethod::Cross12Smaa
+                        requested == ls::ScalingMethod::Cross12Smaa,
+                        cross12Fp16
                     );
+                    this->fp16 = cross12Fp16;
                     return;
                 } catch (const std::exception& error) {
                     this->fallback = error.what();
@@ -1979,8 +1989,8 @@ public:
             }
             this->active = ls::ScalingMethod::Mako;
         }
-        // LS1 and Cross12 always use FP32. The global precision choice
-        // applies to MAKO Scaler, including fallback from either method.
+        // LS1 always uses FP32. The global precision choice applies to MAKO
+        // Scaler, including fallback from LS1 or Cross12.
         if (fp16Requested && !vk.supportsFP16()) {
             this->active = ls::ScalingMethod::Native;
             if (!this->fallback.empty())
