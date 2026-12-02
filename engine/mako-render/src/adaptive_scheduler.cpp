@@ -224,12 +224,26 @@ namespace {
     constexpr auto adaptiveEfficiencyProbeSampleDuration = std::chrono::seconds(1);
     constexpr auto adaptiveEfficiencyProbeSettlingGraceDuration =
         std::chrono::milliseconds(250);
-    constexpr auto adaptiveEfficiencyProbeNearTargetRetryDelay =
-        std::chrono::seconds(60);
-    constexpr auto adaptiveEfficiencyProbeModerateDeficitRetryDelay =
-        std::chrono::seconds(120);
-    constexpr auto adaptiveEfficiencyProbeSevereDeficitRetryDelay =
-        std::chrono::seconds(300);
+    // A rejected lower load retries on one ladder. The measured deficit
+    // picks the first step: a near miss or delivery pressure after 15
+    // seconds, a trial below 90% of target after 30 and one below 75% after
+    // 60. Each consecutive rejection at the same rung climbs one step, at
+    // most two, so a scene that stays heavy settles at the former 60, 120 or
+    // 300 seconds after at most two extra trials. In GTA V Enhanced on
+    // 2 December 2026, the next 2x attempts came 125 and 65 seconds after
+    // rejection. GPU load fell while the game was held at 3x, and both
+    // attempts passed.
+    constexpr std::array adaptiveEfficiencyProbeRetryDelays{
+        std::chrono::seconds(15), std::chrono::seconds(30),
+        std::chrono::seconds(60), std::chrono::seconds(120),
+        std::chrono::seconds(300),
+    };
+    constexpr size_t adaptiveEfficiencyProbeModerateDeficitRetryStep = 1;
+    constexpr size_t adaptiveEfficiencyProbeSevereDeficitRetryStep = 2;
+    constexpr size_t adaptiveEfficiencyProbeMaximumRetryEscalation = 2;
+    static_assert(adaptiveEfficiencyProbeSevereDeficitRetryStep +
+            adaptiveEfficiencyProbeMaximumRetryEscalation <
+        adaptiveEfficiencyProbeRetryDelays.size());
     constexpr double adaptiveEfficiencyProbeMinimumTargetRatio = 0.98;
     // A held probe whose recovered source slides back into the same Smooth
     // Cadence lock within this time did not free a held game: a GPU-bound
@@ -238,6 +252,10 @@ namespace {
     // 25 Nov. Each such re-lock delays the next held probe by 60, 120, then
     // 300 seconds; a recovery that holds clears the count.
     constexpr auto adaptiveFractionalHeldRelockWindow = std::chrono::seconds(45);
+    // Re-locks and rejected held-source native probes share this ladder.
+    constexpr auto adaptiveFractionalHeldFirstRetryDelay = std::chrono::seconds(60);
+    constexpr auto adaptiveFractionalHeldSecondRetryDelay = std::chrono::seconds(120);
+    constexpr auto adaptiveFractionalHeldMaximumRetryDelay = std::chrono::seconds(300);
     constexpr double adaptiveEfficiencyProbeSettlingMinimumTargetRatio = 0.90;
     constexpr double adaptiveEfficiencyProbeSevereDeficitTargetRatio = 0.75;
     constexpr double adaptiveEfficiencyProbeSettlingMinimumBaseRiseRatio = 1.20;
@@ -1524,10 +1542,10 @@ AdaptiveScheduler::advanceStableCadence(
                         adaptiveFractionalHeldRelockWindow) {
                     heldTrigger.relocks++;
                     const auto delay = heldTrigger.relocks == 1
-                        ? adaptiveEfficiencyProbeNearTargetRetryDelay
+                        ? adaptiveFractionalHeldFirstRetryDelay
                         : heldTrigger.relocks == 2
-                            ? adaptiveEfficiencyProbeModerateDeficitRetryDelay
-                            : adaptiveEfficiencyProbeSevereDeficitRetryDelay;
+                            ? adaptiveFractionalHeldSecondRetryDelay
+                            : adaptiveFractionalHeldMaximumRetryDelay;
                     heldTrigger.retryAt = now + delay;
                     this->diagnostics->stableCadence(
                         "fractional-held-probe-relocked",
@@ -2352,6 +2370,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
             this->state.cadence.dropFrames = 0;
             this->state.ramp.targetDeficitSince.reset();
             probe.retryAt[testedLimit - 1].reset();
+            probe.rejections[testedLimit - 1] = 0;
         } else if (accepted) {
             // The cheaper constant cadence preserved the requested output, so
             // make it the qualified policy rather than immediately ramping
@@ -2370,27 +2389,31 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceEfficiencyProbe(
             this->state.ramp.targetDeficitSince.reset();
             this->state.acceptedLoadBaseline = {};
             probe.retryAt[testedLimit - 1].reset();
+            probe.rejections[testedLimit - 1] = 0;
         } else {
-            // Resume the retained qualified multiplier on this same decision
-            // and scale the retry interval with the measured deficit. A near
-            // miss or delivery-pressure event may be transient, while a
-            // lower level that cannot reach even 75% of target should not
-            // create a minute-period pacing disturbance in steady gameplay.
-            auto retryDelay = adaptiveEfficiencyProbeNearTargetRetryDelay;
+            // Resume the retained qualified multiplier on this same decision.
+            // A near miss or delivery-pressure event may be transient and
+            // retries soonest, while a larger measured deficit starts further
+            // up the ladder. Consecutive rejections climb it, so a lower
+            // level that stays out of reach costs at most one short trial per
+            // one, two or five minutes of steady gameplay.
+            size_t retryStep = 0;
             if (deliveryHealthy) {
                 const double projectedTargetRatio = targetFps > 0.0
                     ? projectedOutputFps / targetFps : 0.0;
                 if (projectedTargetRatio <
                         adaptiveEfficiencyProbeSevereDeficitTargetRatio) {
-                    retryDelay =
-                        adaptiveEfficiencyProbeSevereDeficitRetryDelay;
+                    retryStep = adaptiveEfficiencyProbeSevereDeficitRetryStep;
                 } else if (projectedTargetRatio <
                         adaptiveEfficiencyProbeSettlingMinimumTargetRatio) {
-                    retryDelay =
-                        adaptiveEfficiencyProbeModerateDeficitRetryDelay;
+                    retryStep = adaptiveEfficiencyProbeModerateDeficitRetryStep;
                 }
             }
-            probe.retryAt[testedLimit - 1] = now + retryDelay;
+            auto& rejections = probe.rejections[testedLimit - 1];
+            probe.retryAt[testedLimit - 1] = now +
+                adaptiveEfficiencyProbeRetryDelays[retryStep + rejections];
+            rejections = std::min(rejections + 1,
+                adaptiveEfficiencyProbeMaximumRetryEscalation);
         }
         probe.resetEvaluation();
         // Later held-source evidence must come from the resumed policy.
@@ -2810,26 +2833,26 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
             );
             // The projection overstated this source, perhaps an in-game
             // limiter catching up. Retry the same evidence after one, two,
-            // then five minutes, as for rejected lower-load probes.
+            // then five minutes.
             if (probe.fifoHeldSource && probe.averageConfirmFps > 0.0) {
                 // Mean batch timing has its own ladder; interval evidence
                 // and the free-scene reset keep theirs.
                 auto& trigger = this->state.fractionalHeldProbe;
                 trigger.averageRetryAt = now + (trigger.averageRejections == 0
-                    ? adaptiveEfficiencyProbeNearTargetRetryDelay
+                    ? adaptiveFractionalHeldFirstRetryDelay
                     : trigger.averageRejections == 1
-                        ? adaptiveEfficiencyProbeModerateDeficitRetryDelay
-                        : adaptiveEfficiencyProbeSevereDeficitRetryDelay);
+                        ? adaptiveFractionalHeldSecondRetryDelay
+                        : adaptiveFractionalHeldMaximumRetryDelay);
                 trigger.averageRejections++;
                 if (probe.displayPaced)
                     this->state.fifoHeldSource.reset();
             } else if (probe.fifoHeldSource) {
                 auto& trigger = this->state.fractionalHeldProbe;
                 const auto retryDelay = trigger.consecutiveRejections == 0
-                    ? adaptiveEfficiencyProbeNearTargetRetryDelay
+                    ? adaptiveFractionalHeldFirstRetryDelay
                     : trigger.consecutiveRejections == 1
-                        ? adaptiveEfficiencyProbeModerateDeficitRetryDelay
-                        : adaptiveEfficiencyProbeSevereDeficitRetryDelay;
+                        ? adaptiveFractionalHeldSecondRetryDelay
+                        : adaptiveFractionalHeldMaximumRetryDelay;
                 trigger.retryAt = now + retryDelay;
                 trigger.consecutiveRejections++;
                 // A game whose intervals repeat MAKO's batches pays repeated
