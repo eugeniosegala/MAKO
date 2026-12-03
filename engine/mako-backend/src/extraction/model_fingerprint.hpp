@@ -40,4 +40,11 @@ namespace mako::backend {
         std::span<const detail::TestedLosslessModel> tested =
             detail::testedLosslessModels);
 
+    /// Whether the DLL holds exactly the LS1 shaders MAKO was tested with for
+    /// this mode. False, never an exception, when the table does not resolve.
+    [[nodiscard]] bool ls1ShadersTested(
+        const DllResourceArchive& archive, Ls1Mode mode,
+        std::span<const detail::TestedLosslessModel> tested =
+            detail::testedLosslessModels);
+
 }

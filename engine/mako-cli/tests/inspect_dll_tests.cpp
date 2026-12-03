@@ -19,7 +19,7 @@ namespace {
     std::vector<float> checkedSharpness;
     std::optional<bool> tested = true;
     std::optional<std::string> steamBranch = "public";
-    bool translatorUnavailable = false;
+    bool shadersNotAtFault = false;
 
     std::string expectedJson(const bool compatible, const std::optional<bool> isTested,
             const bool advised) {
@@ -48,7 +48,7 @@ namespace mako::backend {
         checkedSharpness.push_back(sharpness);
         return {.compatible = ls1Compatible, .reason = {},
             .tested = ls1Compatible ? tested : std::nullopt,
-            .translatorUnavailable = !ls1Compatible && translatorUnavailable};
+            .shadersNotAtFault = !ls1Compatible && shadersNotAtFault};
     }
 }
 
@@ -144,9 +144,10 @@ int main() {
         }
     }
 
-    // LS1 cannot run without a DirectX translator on any branch.
+    // A missing or old DirectX translator failing on the tested shaders is
+    // not the DLL's fault, so no branch is suggested.
     ls1Compatible = false;
-    translatorUnavailable = true;
+    shadersNotAtFault = true;
     steamBranch = "public";
     std::ostringstream output;
     auto* previous = std::cout.rdbuf(output.rdbuf());
@@ -154,7 +155,7 @@ int main() {
         .ls1Mode = mako::backend::Ls1Mode::Quality, .sharpness = 0.5F});
     std::cout.rdbuf(previous);
     if (status != 1 || output.str() != expectedJson(false, std::nullopt, false)) {
-        std::cerr << "a missing translator must not suggest another branch\n";
+        std::cerr << "a failure not caused by the shaders must not suggest another branch\n";
         return 1;
     }
     return 0;

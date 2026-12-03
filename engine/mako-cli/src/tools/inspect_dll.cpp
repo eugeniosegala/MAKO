@@ -44,11 +44,12 @@ namespace {
     /// Advise the recommended branch unless the DLL is known to be on it. An
     /// unknown branch (a copied or custom DLL, an unreadable manifest) still
     /// gets the advice; the apps word it so it reads correctly either way.
-    /// A missing DirectX translator is a system problem no branch can fix.
+    /// No advice when the shaders are not at fault: a missing translator, or a
+    /// translation failure on the exact shaders MAKO was tested with.
     [[nodiscard]] std::optional<std::string_view> branchAdvice(
             const std::filesystem::path& dll,
             const mako::backend::ModelCompatibility& status) {
-        if (status.compatible ? status.tested.value_or(true) : status.translatorUnavailable)
+        if (status.compatible ? status.tested.value_or(true) : status.shadersNotAtFault)
             return std::nullopt;
         if (ls::losslessScalingSteamBranch(dll) == recommendedBranch)
             return std::nullopt;

@@ -57,9 +57,17 @@ mako::backend::ModelCompatibility mako::backend::inspectLs1Model(
             return ls1ModelFingerprint(*archive, mode);
         })};
     } catch (const detail::TranslatorUnavailable& error) {
-        return {.compatible = false, .reason = error.what(), .translatorUnavailable = true};
+        return {.compatible = false, .reason = error.what(), .shadersNotAtFault = true};
     } catch (const std::exception& error) {
-        return {.compatible = false, .reason = error.what()};
+        // Translation can fail on the exact shaders MAKO was tested with, for
+        // example with an old libvkd3d-shader; then the DLL is not at fault.
+        bool knownShaders = false;
+        try {
+            knownShaders = ls1ShadersTested(*loadDllResourceArchive(dll), mode);
+        } catch (const std::exception&) {
+            // An unreadable DLL is not known to be the tested one.
+        }
+        return {.compatible = false, .reason = error.what(), .shadersNotAtFault = knownShaders};
     }
 }
 

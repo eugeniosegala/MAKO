@@ -890,6 +890,24 @@ namespace {
         require(!isTestedModel(lsfgModelFingerprint(edited, LsfgLane::SpirvFp32), tested),
             "a changed shader was still tested");
 
+        // A failed LS1 check on its tested shaders points at the system, not
+        // the DLL; changed or missing shaders do not.
+        const std::array<detail::TestedLosslessModel, 1> ls1Tested{{
+            {fingerprints[3].lane, fingerprints[3].sha256}}};
+        require(ls1ShadersTested(archive, Ls1Mode::Quality, ls1Tested) &&
+                ls1ShadersTested(moved, Ls1Mode::Quality, ls1Tested),
+            "the tested LS1 shaders were not recognised");
+        require(!ls1ShadersTested(archive, Ls1Mode::Performance, ls1Tested),
+            "an unrecorded LS1 mode was treated as tested");
+        auto changedLs1 = canonical;
+        changedLs1.at(146U).back() ^= 0x5AU;
+        require(!ls1ShadersTested({.resources = changedLs1}, Ls1Mode::Quality, ls1Tested),
+            "changed LS1 shaders were treated as tested");
+        Resources withoutLs1;
+        addLsfgDxbcTable(withoutLs1, 0);
+        require(!ls1ShadersTested({.resources = withoutLs1}, Ls1Mode::Quality, ls1Tested),
+            "a DLL without LS1 shaders was treated as tested");
+
         Resources dxbcOnly;
         addLsfgDxbcTable(dxbcOnly, 0);
         requireFailure([&] { static_cast<void>(lsfgModelFingerprint(

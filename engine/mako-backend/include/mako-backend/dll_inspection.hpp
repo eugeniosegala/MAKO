@@ -19,9 +19,11 @@ namespace mako::backend {
         /// Set only for a compatible model: whether MAKO was tested with
         /// exactly these shaders. Untested shaders still load and run.
         std::optional<bool> tested;
-        /// The model failed because no DirectX translator could be loaded,
-        /// which another Lossless Scaling build would not fix.
-        bool translatorUnavailable{false};
+        /// The failure is not caused by the DLL's shaders: no DirectX
+        /// translator could be loaded, or translation failed on the exact
+        /// shaders MAKO was tested with (for example with an old translator).
+        /// Another Lossless Scaling build would not fix it.
+        bool shadersNotAtFault{false};
     };
 
     /// The fingerprint of one model lane a DLL provides, for maintainers who

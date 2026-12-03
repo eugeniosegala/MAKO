@@ -93,3 +93,12 @@ bool mako::backend::isTestedModel(const ModelFingerprint& fingerprint,
         return entry.lane == fingerprint.lane && entry.sha256 == fingerprint.sha256;
     });
 }
+
+bool mako::backend::ls1ShadersTested(const DllResourceArchive& archive, const Ls1Mode mode,
+        const std::span<const detail::TestedLosslessModel> tested) {
+    try {
+        return isTestedModel(ls1ModelFingerprint(archive, mode), tested);
+    } catch (const std::exception&) {
+        return false;
+    }
+}
