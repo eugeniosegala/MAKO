@@ -4,7 +4,7 @@
 
 **Model card · Version V1.30 (1.30) · Released 2026-11-28**
 
-**Free, non-commercial research release.** Part of the training data is licensed for research and education or non-commercial use only: X4K1000FPS (X-TRAIN, reviewed subset). This model is released free of charge by a non-commercial research project and may not be used commercially.
+**Free, non-commercial research release.** You can use MAKO FG in other applications, including open-source projects, for non-commercial research and educational use under the [licence terms below](#licence-and-terms).
 
 ## Model details
 
@@ -88,7 +88,7 @@ The standalone default is `1` (Quality). Change the period between completed bat
 
 Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough current image detail and a small change between frames, so the cost of a preset depends on the scene as well as the multiplier.
 
-`external.hpp` documents the full contract. Use outside MAKO must follow the licence below, including its non-commercial condition and attribution.
+`external.hpp` documents the full contract. Use outside MAKO must follow the [licence and terms below](#licence-and-terms).
 
 ## Architecture
 
@@ -110,7 +110,7 @@ The learned blending stage was trained on real high-frame-rate video: given two 
 | Name | Used for | Terms | Release rights |
 | --- | --- | --- | --- |
 | [REDS (120 FPS originals, training split)](https://seungjunnah.github.io/Datasets/reds.html) | Real intermediate-frame targets; footage for teacher motion labels | CC BY 4.0 | cleared |
-| [X4K1000FPS (X-TRAIN, reviewed subset)](https://github.com/JihyongOh/XVFI#x4k1000fps) | Real intermediate-frame targets; footage for teacher motion labels | Official licence: the datasets can be freely used for research and education only, and any commercial use needs formal permission first. Its authors have permitted the open release of these weights under a strict non-commercial licence, provided their non-commercial research and educational use only condition passes on to every user; this release does so. Commercial use is not permitted | non-commercial |
+| [X4K1000FPS (X-TRAIN, reviewed subset)](https://github.com/JihyongOh/XVFI#x4k1000fps) | Real intermediate-frame targets; footage for teacher motion labels | The dataset is available for research and education only. Commercial use of the dataset requires formal permission. | non-commercial |
 
 ### Teacher models
 
@@ -168,13 +168,11 @@ Image-quality scores use full motion estimation (Quality mode) unless the row na
 
 **[Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/)**
 
-The model in `model/` (its weights and GPU shaders) is licensed under CC BY-NC 4.0. You may use, copy and share it and adapt it, including running it in your own software or porting it to another runtime, for non-commercial purposes only, provided you credit "MAKO FG by Eugenio Segala", link to the licence and say whether you made changes. Part of the training data, X4K1000FPS, is provided by its authors for non-commercial research and educational use only. They permitted this open release provided that their condition passes on to every user, so it applies to every use of this model. Commercial use is not permitted. MAKO FG is a non-commercial research project: the model is not sold and the project does not make money from it. The source code of the model, the runtime and the training is not published and is not covered by this licence.
+The MAKO FG weights and GPU shaders in `model/` are licensed under CC BY-NC 4.0. You may use, copy, share and adapt the model for non-commercial research and educational use only. This includes integrating it into another application, such as an open-source frame interpolation tool, or porting it to another runtime.
 
-### Model identification and attribution
+Credit "MAKO FG by Eugenio Segala", link to the licence and say whether you made changes. In an app, you can include this information in the credits or accompanying notices.
 
-If your application uses MAKO FG or an adaptation of the model, please display the exact name **MAKO FG** in the model selector. If your application has no model selector, display **MAKO FG** where users enable or configure frame generation. Include the credit **“MAKO FG by Eugenio Segala”** in your app's credits or accompanying notices.
-
-For V1.30, displaying the name in the app is a request. Releases whose licence includes the in-app naming condition require that display.
+We encourage you to label the model MAKO FG in your app's model selector or where users enable frame generation.
 
 ### Runtime library
 
@@ -184,7 +182,7 @@ The model and the runtime library are provided "as is", without warranty of any 
 
 ## Acknowledgements
 
-MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeonjun Sim, Jihyong Oh and Munchurl Kim at KAIST (Korea Advanced Institute of Science and Technology) for their paper XVFI: eXtreme Video Frame Interpolation, an oral presentation at ICCV 2021. Its authors kindly gave their permission for MAKO FG to be released as open weights under a non-commercial licence. We are grateful for their generosity and for the research that made this model possible. MAKO FG also learned from REDS, created by Seungjun Nah and colleagues for the NTIRE 2019 challenge, and the motion it trained with was distilled from Practical-RIFE by Zhewei Huang and colleagues. These acknowledgements do not mean that the authors or their institutions endorse MAKO FG.
+MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeonjun Sim, Jihyong Oh and Munchurl Kim at KAIST (Korea Advanced Institute of Science and Technology) for their paper XVFI: eXtreme Video Frame Interpolation, an oral presentation at ICCV 2021. MAKO FG also learned from REDS, created by Seungjun Nah and colleagues for the NTIRE 2019 challenge, and the motion it trained with was distilled from Practical-RIFE by Zhewei Huang and colleagues. These acknowledgements do not mean that the authors or their institutions endorse MAKO FG.
 
 ## Citations
 
