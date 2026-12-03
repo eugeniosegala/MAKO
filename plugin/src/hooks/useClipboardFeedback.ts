@@ -27,16 +27,10 @@ export function useClipboardFeedback(getText: () => Promise<string>) {
     setIsLoading(true);
     try {
       const text = await getText();
-      const { success, verified } = await copyWithVerification(text);
-
-      if (!success) {
+      if (await copyWithVerification(text)) {
+        setShowSuccess(true);
+      } else {
         showClipboardErrorToast();
-        return;
-      }
-
-      setShowSuccess(true);
-      if (!verified) {
-        console.log("Copy verification failed but copy likely worked");
       }
     } catch {
       showClipboardErrorToast();

@@ -29,6 +29,8 @@ Compatibility is unvalidated. Follow the [short off/on/off capture](../../engine
 
 ## Bazzite and multi-GPU systems
 
+If Steam's on-screen **Paste** types a single `v`, delete the stray character from the game's Launch Options. Open **Usage Instructions → Add Launch Option to Games** in MAKO Decky and turn on the game to apply its launch option directly. [Launch option setup](CONFIGURATION.md#adding-the-launch-option-from-mako-decky) · [Bazzite issue #6225](https://github.com/ublue-os/bazzite/issues/6225)
+
 Use MAKO's displayed wrapper path. Clear an unnecessary **GPU** override; multi-GPU Frame Generation is unsupported. For an unsupported AArch64/Armada host, see [Armada support](ARMADA.md).
 
 ## Updates and Flatpak runtimes

@@ -27,14 +27,13 @@ describe("clipboard feedback", () => {
   });
 
   test("locks copying while work is pending and keeps success visible for three seconds", async () => {
-    let finishCopy!: (result: { success: boolean; verified: boolean }) => void;
+    let finishCopy!: (copied: boolean) => void;
     mocks.copyWithVerification.mockReturnValue(
-      new Promise((resolve) => {
+      new Promise<boolean>((resolve) => {
         finishCopy = resolve;
       }),
     );
     const getText = vi.fn().mockResolvedValue("launch option");
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const { result } = renderHook(() => useClipboardFeedback(getText));
 
     let operation!: Promise<void>;
@@ -48,7 +47,7 @@ describe("clipboard feedback", () => {
     expect(getText).toHaveBeenCalledOnce();
 
     await act(async () => {
-      finishCopy({ success: true, verified: false });
+      finishCopy(true);
       await operation;
     });
 
@@ -56,9 +55,6 @@ describe("clipboard feedback", () => {
     expect(result.current.showSuccess).toBe(true);
     expect(mocks.copyWithVerification).toHaveBeenCalledWith("launch option");
     expect(mocks.showClipboardErrorToast).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith(
-      "Copy verification failed but copy likely worked",
-    );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2999);
@@ -86,10 +82,7 @@ describe("clipboard feedback", () => {
 
     mocks.showClipboardErrorToast.mockClear();
     const successfulProvider = vi.fn().mockResolvedValue("fgmod launch option");
-    mocks.copyWithVerification.mockResolvedValue({
-      success: false,
-      verified: false,
-    });
+    mocks.copyWithVerification.mockResolvedValue(false);
     rerender({ provider: successfulProvider });
 
     await act(() => result.current.copyToClipboard());

@@ -1,64 +1,44 @@
-/**
- * Clipboard utilities for reliable copy operations across different environments
- */
-
-/**
- * Reliably copy text to clipboard using multiple fallback methods
- * This is especially important in gaming mode where clipboard APIs may behave differently
- */
-export async function copyToClipboard(text: string): Promise<boolean> {
-  const tempInput = document.createElement('input');
-  tempInput.value = text;
-  tempInput.style.position = 'absolute';
-  tempInput.style.left = '-9999px';
-  document.body.appendChild(tempInput);
+function copySelection(text: string): boolean {
+  const previousFocus = document.activeElement;
+  const input = document.createElement("textarea");
+  input.value = text;
+  input.readOnly = true;
+  input.style.position = "fixed";
+  input.style.left = "-9999px";
+  document.body.appendChild(input);
 
   try {
-    tempInput.focus();
-    tempInput.select();
-
-    let copySuccess = false;
-    try {
-      if (document.execCommand('copy')) {
-        copySuccess = true;
-      }
-    } catch (e) {
-      try {
-        await navigator.clipboard.writeText(text);
-        copySuccess = true;
-      } catch (clipboardError) {
-        console.error('Both copy methods failed:', e, clipboardError);
-      }
-    }
-
-    return copySuccess;
+    input.focus({ preventScroll: true });
+    input.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
   } finally {
-    document.body.removeChild(tempInput);
+    input.remove();
+    if (previousFocus instanceof HTMLElement) {
+      previousFocus.focus({ preventScroll: true });
+    }
   }
 }
 
-/**
- * Verify that text was successfully copied to clipboard
- */
-export async function verifyCopy(expectedText: string): Promise<boolean> {
+async function clipboardMatchesWhenReadable(text: string): Promise<boolean> {
   try {
-    const readBack = await navigator.clipboard.readText();
-    return readBack === expectedText;
-  } catch (e) {
+    return (await navigator.clipboard.readText()) === text;
+  } catch {
+    // Steam can allow a write while denying readback. Use the writer's result.
     return true;
   }
 }
 
-/**
- * Copy text with verification and return success status
- */
-export async function copyWithVerification(text: string): Promise<{ success: boolean; verified: boolean }> {
-  const copySuccess = await copyToClipboard(text);
-
-  if (!copySuccess) {
-    return { success: false, verified: false };
+export async function copyWithVerification(text: string): Promise<boolean> {
+  if (copySelection(text) && (await clipboardMatchesWhenReadable(text))) {
+    return true;
   }
 
-  const verified = await verifyCopy(text);
-  return { success: true, verified };
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    return false;
+  }
+  return clipboardMatchesWhenReadable(text);
 }
