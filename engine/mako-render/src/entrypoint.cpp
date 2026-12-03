@@ -3094,6 +3094,7 @@ namespace {
                     newInfo.minImageCount, modification.surfaceMinImageCount
                 ),
             }).first->second;
+            present_diagnostics::recordApplicationSwapchainCreated(*swapchain);
 
             // An enabled implicit layer can run in a process that does not
             // match a configured game profile (launchers and helper processes
@@ -3347,6 +3348,11 @@ namespace {
                         const auto mapping = instance_info->swapchains.find(info->pSwapchains[i]);
                         if (mapping == instance_info->swapchains.end())
                             return VK_ERROR_INITIALIZATION_FAILED;
+                        present_diagnostics::recordApplicationSwapchainResult(
+                            info->pSwapchains[i],
+                            present_diagnostics::ApplicationSwapchainCall::Present,
+                            prepared,
+                            present_diagnostics::ApplicationSignalOrigin::SurfaceBridge);
                         return completeRejectedPresent(mapping->second.get().df().QueueSubmit,
                             queue, *info, prepared);
                     }
@@ -3369,6 +3375,14 @@ namespace {
             }
             const VkResult nativeResult =
                 mapping->second.get().df().QueuePresentKHR(queue, info);
+            for (uint32_t j = 0; j < info->swapchainCount; ++j) {
+                present_diagnostics::recordApplicationSwapchainResult(
+                    info->pSwapchains[j],
+                    present_diagnostics::ApplicationSwapchainCall::Present,
+                    info->pResults && info->swapchainCount > 1
+                        ? info->pResults[j] : nativeResult,
+                    present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver);
+            }
             // A prior managed swapchain may still be retiring on this surface.
             // Preserve native forwarding, then check its completion without waiting.
             collectRetiredSwapchainsAfterPresent(queue, *info);
@@ -3423,6 +3437,8 @@ namespace {
             }
 
             std::optional<uint64_t> presentingContextId;
+            auto signalOrigin =
+                present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver;
             try {
                 const auto metadata =
                     instance_info->swapchainInfos.find(swapchain);
@@ -3542,6 +3558,12 @@ namespace {
                                   << " action=application-image-submitted-before-recreation\n";
                     }
                     result = VK_ERROR_OUT_OF_DATE_KHR;
+                    using Origin = present_diagnostics::ApplicationSignalOrigin;
+                    signalOrigin = liveProfileRecreationRequested
+                        ? Origin::GuardedLiveProfileRequest
+                        : scalingAdmissionRetryRequested
+                            ? Origin::SpatialScalingAdmissionRetry
+                            : Origin::TransitionScopedAcquireTimeout;
                 }
                 if (result == VK_ERROR_OUT_OF_DATE_KHR &&
                         present_diagnostics::enabled()) {
@@ -3580,11 +3602,21 @@ namespace {
                 }
 
                 result = e.error();
+                // Only lower presentation results reach here as queued
+                // rejections; anything else means MAKO's own work failed.
+                if (!queuedPresentRejectionPriority(result))
+                    signalOrigin =
+                        present_diagnostics::ApplicationSignalOrigin::LayerError;
             } catch (const std::exception& e) {
                 std::cerr << "MAKO Renderer: swapchain presentation failed:\n";
                 std::cerr << "- " << e.what() << '\n';
                 result = VK_ERROR_UNKNOWN;
+                signalOrigin =
+                    present_diagnostics::ApplicationSignalOrigin::LayerError;
             }
+            present_diagnostics::recordApplicationSwapchainResult(swapchain,
+                present_diagnostics::ApplicationSwapchainCall::Present, result,
+                signalOrigin, presentingContextId.value_or(0));
 
             if (result != VK_SUCCESS && info->pResults)
                 info->pResults[i] = result;
@@ -3599,6 +3631,14 @@ namespace {
         // one-shot live-scaling recreation request, across the present batch.
         return swapchainOutOfDate ? VK_ERROR_OUT_OF_DATE_KHR : result;
 #pragma clang diagnostic pop
+    }
+
+    VkResult recordApplicationAcquire(const VkSwapchainKHR swapchain,
+            const VkResult result,
+            const present_diagnostics::ApplicationSignalOrigin origin) {
+        present_diagnostics::recordApplicationSwapchainResult(swapchain,
+            present_diagnostics::ApplicationSwapchainCall::Acquire, result, origin);
+        return result;
     }
 
     VkResult bridgeAcquisitionResult(const VkSwapchainKHR swapchain) {
@@ -3619,18 +3659,21 @@ namespace {
 
         const auto extentResult = bridgeAcquisitionResult(swapchain);
         if (extentResult != VK_SUCCESS)
-            return extentResult;
-        return present_diagnostics::observeApplicationAcquire(
-            device, swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr,
-            timeout, [&] {
-                return acquireWithinApplicationBudget(swapchain, timeout, [&] {
-                    return timeApplicationAcquire(swapchain, [&] {
-                        return mapping->second.get().df().AcquireNextImageKHR(
-                            device, swapchain, timeout, semaphore, fence,
-                            imageIndex);
+            return recordApplicationAcquire(swapchain, extentResult,
+                present_diagnostics::ApplicationSignalOrigin::SurfaceBridge);
+        return recordApplicationAcquire(swapchain,
+            present_diagnostics::observeApplicationAcquire(
+                device, swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr,
+                timeout, [&] {
+                    return acquireWithinApplicationBudget(swapchain, timeout, [&] {
+                        return timeApplicationAcquire(swapchain, [&] {
+                            return mapping->second.get().df().AcquireNextImageKHR(
+                                device, swapchain, timeout, semaphore, fence,
+                                imageIndex);
+                        });
                     });
-                });
-            });
+                }),
+            present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver);
     }
 
     VkResult myvkAcquireNextImage2KHR(VkDevice device,
@@ -3645,17 +3688,20 @@ namespace {
             return VK_ERROR_EXTENSION_NOT_PRESENT;
         const auto extentResult = bridgeAcquisitionResult(info->swapchain);
         if (extentResult != VK_SUCCESS)
-            return extentResult;
-        return present_diagnostics::observeApplicationAcquire(
-            device, info->swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr2,
-            info->timeout, [&] {
-                return acquireWithinApplicationBudget(info->swapchain,
-                        info->timeout, [&] {
-                    return timeApplicationAcquire(info->swapchain, [&] {
-                        return lower(device, info, imageIndex);
+            return recordApplicationAcquire(info->swapchain, extentResult,
+                present_diagnostics::ApplicationSignalOrigin::SurfaceBridge);
+        return recordApplicationAcquire(info->swapchain,
+            present_diagnostics::observeApplicationAcquire(
+                device, info->swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr2,
+                info->timeout, [&] {
+                    return acquireWithinApplicationBudget(info->swapchain,
+                            info->timeout, [&] {
+                        return timeApplicationAcquire(info->swapchain, [&] {
+                            return lower(device, info, imageIndex);
+                        });
                     });
-                });
-            });
+                }),
+            present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver);
     }
 
     void myvkDestroySwapchainKHR(
@@ -3689,15 +3735,9 @@ namespace {
                 surface, swapchain
             );
         }
-        if (present_diagnostics::enabled()) {
-            std::cerr << "MAKO Renderer: present diagnostics: "
-                         "operation=swapchain-destroy-observed"
-                      << " role=" << layerRoleName
-                      << " swapchain=" << swapchain
-                      << " surface=" << surface
-                      << " allocation_callbacks=" << (alloc ? 1 : 0)
-                      << '\n';
-        }
+        present_diagnostics::recordApplicationSwapchainDestroyed(
+            layerRoleName, swapchain, surface, alloc != nullptr
+        );
         auto context = layer_info->root.takeSwapchainContext(swapchain);
         instance_info->swapchainInfos.erase(swapchain);
         instance_info->swapchains.erase(swapchain);

@@ -661,6 +661,75 @@ int main() {
     }
     expect(forwardedAcquires == 12,
         "acquisition diagnostics retried or skipped an application call");
+    {
+        using present_diagnostics::ApplicationSignalOrigin;
+        using present_diagnostics::ApplicationSwapchainCall;
+        using present_diagnostics::ApplicationSwapchainLifetimes;
+        using present_diagnostics::applicationSwapchainLifetimeFields;
+        constexpr auto acquire = ApplicationSwapchainCall::Acquire;
+        constexpr auto present = ApplicationSwapchainCall::Present;
+        constexpr auto lower = ApplicationSignalOrigin::UpstreamOrDriver;
+        ApplicationSwapchainLifetimes lifetimes;
+        const auto looping = fakeHandle<VkSwapchainKHR>(91);
+        lifetimes.created(looping, start);
+        lifetimes.observe(looping, acquire, VK_SUCCESS, lower, 0, start + 1ms);
+        lifetimes.observe(looping, present, VK_SUCCESS, lower, 7, start + 2ms);
+        lifetimes.observe(looping, acquire, VK_TIMEOUT, lower, 0, start + 3ms);
+        lifetimes.observe(looping, acquire, VK_NOT_READY, lower, 0, start + 4ms);
+        lifetimes.observe(looping, acquire, VK_SUBOPTIMAL_KHR, lower, 0, start + 5ms);
+        lifetimes.observe(looping, present, VK_ERROR_OUT_OF_DATE_KHR,
+            ApplicationSignalOrigin::GuardedLiveProfileRequest, 7, start + 6ms);
+        const auto looped = lifetimes.destroyed(looping);
+        expect(looped && looped->acquires == 4 && looped->presents == 2 &&
+                looped->signals == 2 && looped->context == 7 && looped->firstSignal &&
+                looped->firstSignal->call == acquire &&
+                looped->firstSignal->result == VK_SUBOPTIMAL_KHR &&
+                looped->firstSignal->origin == lower &&
+                looped->firstSignal->afterPresents == 1,
+            "swapchain lifetime lost the first recreation signal or counted waits as signals");
+        expect(applicationSwapchainLifetimeFields(looped, start + 40ms) ==
+                " context=7 lifetime_ms=40 acquires=4 presents=2 signals=2"
+                " recreation_signal=suboptimal signal_result=1000001003"
+                " signal_call=acquire signal_origin=upstream-or-driver"
+                " signal_after_presents=1",
+            "swapchain destroy record changed its machine-readable fields");
+        expect(!lifetimes.destroyed(looping) && lifetimes.size() == 0,
+            "a destroyed swapchain kept its lifetime");
+
+        const auto replaced = fakeHandle<VkSwapchainKHR>(92);
+        lifetimes.observe(replaced, present, VK_ERROR_OUT_OF_DATE_KHR,
+            ApplicationSignalOrigin::SurfaceBridge, 0, start);
+        lifetimes.created(replaced, start + 10ms);
+        lifetimes.observe(replaced, present, VK_SUCCESS, lower, 8, start + 11ms);
+        const auto unsignalled = lifetimes.destroyed(replaced);
+        expect(unsignalled && unsignalled->presents == 1 && unsignalled->signals == 0 &&
+                !unsignalled->firstSignal &&
+                applicationSwapchainLifetimeFields(unsignalled, start + 12ms) ==
+                    " context=8 lifetime_ms=2 acquires=0 presents=1 signals=0"
+                    " recreation_signal=none",
+            "a reused swapchain handle inherited the previous lifetime's signal");
+        expect(applicationSwapchainLifetimeFields(std::nullopt, start) ==
+                " acquires=0 presents=0 signals=0 recreation_signal=none",
+            "an unobserved swapchain must report no calls and no signal");
+
+        for (uintptr_t handle = 1; handle <= ApplicationSwapchainLifetimes::capacity; ++handle)
+            lifetimes.created(fakeHandle<VkSwapchainKHR>(1000 + handle),
+                start + std::chrono::milliseconds(handle));
+        lifetimes.observe(fakeHandle<VkSwapchainKHR>(5000), present, VK_SUCCESS,
+            lower, 0, start + 1h);
+        expect(lifetimes.size() == ApplicationSwapchainLifetimes::capacity &&
+                !lifetimes.destroyed(fakeHandle<VkSwapchainKHR>(1001)) &&
+                lifetimes.destroyed(fakeHandle<VkSwapchainKHR>(1002)) &&
+                lifetimes.destroyed(fakeHandle<VkSwapchainKHR>(5000)),
+            "leaked swapchain lifetimes grew without bound or evicted a newer handle");
+
+        // The process-wide recorder follows the diagnostics switch and never throws.
+        present_diagnostics::recordApplicationSwapchainCreated(looping);
+        present_diagnostics::recordApplicationSwapchainResult(looping, present,
+            VK_SUBOPTIMAL_KHR, lower, 3);
+        present_diagnostics::recordApplicationSwapchainDestroyed("frame-generation",
+            looping, VK_NULL_HANDLE, false);
+    }
     const VkPresentModeKHR requestedMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
     const VkSwapchainPresentModeInfoEXT dynamicMode{
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT,

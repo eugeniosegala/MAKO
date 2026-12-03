@@ -71,6 +71,7 @@ MAKO Renderer: live profile resource change requested a game-owned swapchain rec
 MAKO Renderer: present diagnostics: operation=runtime-transition-recreation-requested context=1 state_revision=2 reason=profile-resources lower_present_result=0 signal=VK_ERROR_OUT_OF_DATE_KHR delivery=one-shot-after-semaphore-consumption
 MAKO Renderer: present diagnostics: operation=original-present-recreation-propagate context=2 frame=10 sequence=20 result=-1000001004 action=application-image-submitted-before-recreation
 MAKO Renderer: present diagnostics: operation=swapchain-recreation-observed context=2 role=frame-generation swapchain=1234 source=upstream-or-driver
+MAKO Renderer: present diagnostics: operation=swapchain-destroy-observed role=frame-generation swapchain=1234 surface=5678 allocation_callbacks=0 context=2 lifetime_ms=70 acquires=2 presents=1 signals=1 recreation_signal=suboptimal signal_result=1000001003 signal_call=acquire signal_origin=upstream-or-driver signal_after_presents=1
 MAKO Renderer: present diagnostics: operation=replacement-wsi-prime context=2 reason=null-old-swapchain spatial_scaling_active=1 wait_semaphores=1 frame=0 sequence=1 action=direct-application-present-before-spatial-work
 MAKO Renderer: present diagnostics: operation=replacement-backend-stabilization context=2 phase=started duration_ms=250 action=scaled-real-frame-only
 MAKO Renderer: present diagnostics: operation=runtime-state-applied context=2 state_revision=2 adaptive=1 target_fps=110 effective_flow_scale=0.75 lighter_model=1 generated_frame_capacity=3 hdr=1
@@ -828,6 +829,8 @@ class DiagnosticsHelperTests(unittest.TestCase):
         self.assertIn("original-present-recreation-propagate", result.stdout)
         self.assertIn("application-image-submitted-before-recreation", result.stdout)
         self.assertIn("swapchain-recreation-observed", result.stdout)
+        self.assertIn("recreation_signal=suboptimal", result.stdout)
+        self.assertIn("signal_origin=upstream-or-driver", result.stdout)
         self.assertNotIn("adaptive-ramp", result.stdout)
 
     def test_performance_preset_includes_fixed_multiplier_telemetry(self):
