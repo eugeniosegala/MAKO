@@ -94,7 +94,9 @@ for method in ls1 ls1-performance; do
     for sharpness in 0 0.25 0.5 0.75 1; do
         run_failure "$cli" inspect-dll --dll /tmp/mako-cli-missing-lossless.dll \
             --ls1 "$method" --sharpness "$sharpness"
-        [[ $command_output == *'{"schema_version":1,"compatible":false}'* ]] ||
+        # A DLL outside any Steam library has an unknown branch, so a failure
+        # still suggests the lsfg-vk branch.
+        [[ $command_output == *'{"schema_version":1,"compatible":false,"tested":null,"branch_advice":"lsfg-vk"}'* ]] ||
             fail "selected LS1 inspection did not emit its status contract: $command_output"
     done
 done

@@ -2,9 +2,12 @@
 
 #include "tools/inspect_dll.hpp"
 #include "mako-backend/dll_inspection.hpp"
+#include "mako-common/helpers/paths.hpp"
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -14,6 +17,18 @@ namespace {
     bool ls1Compatible = true;
     std::vector<mako::backend::Ls1Mode> checkedLs1Modes;
     std::vector<float> checkedSharpness;
+    std::optional<bool> tested = true;
+    std::optional<std::string> steamBranch = "public";
+    bool translatorUnavailable = false;
+
+    std::string expectedJson(const bool compatible, const std::optional<bool> isTested,
+            const bool advised) {
+        std::string json = std::string("{\"schema_version\":1,\"compatible\":") +
+            (compatible ? "true" : "false") + ",\"tested\":";
+        json += isTested ? (*isTested ? "true" : "false") : "null";
+        json += std::string(",\"branch_advice\":") + (advised ? "\"lsfg-vk\"" : "null") + "}\n";
+        return json;
+    }
 }
 
 // Exercise the actual CLI protocol and precision policy without licensed data
@@ -21,18 +36,24 @@ namespace {
 namespace mako::backend {
     ModelCompatibility inspectLsfgRegistry(const std::filesystem::path&, bool fp16) {
         checkedPrecisions.push_back(fp16);
-        return {.compatible = fp16 ? fp16Compatible : fp32Compatible, .reason = {}};
+        const bool compatible = fp16 ? fp16Compatible : fp32Compatible;
+        return {.compatible = compatible, .reason = {},
+            .tested = compatible ? tested : std::nullopt};
     }
     LosslessDllInspection inspectLosslessDll(const std::filesystem::path&) {
         throw std::runtime_error("LSFG-only inspection must not inspect LS1");
     }
-    Ls1ShaderSet loadLs1ShaderSet(const std::filesystem::path&, Ls1Mode mode, float sharpness, bool) {
+    ModelCompatibility inspectLs1Model(const std::filesystem::path&, Ls1Mode mode, float sharpness) {
         checkedLs1Modes.push_back(mode);
         checkedSharpness.push_back(sharpness);
-        if (!ls1Compatible)
-            throw std::runtime_error("synthetic LS1 failure");
-        return {};
+        return {.compatible = ls1Compatible, .reason = {},
+            .tested = ls1Compatible ? tested : std::nullopt,
+            .translatorUnavailable = !ls1Compatible && translatorUnavailable};
     }
+}
+
+std::optional<std::string> ls::losslessScalingSteamBranch(const std::filesystem::path&) {
+    return steamBranch;
 }
 
 int main() {
@@ -49,8 +70,8 @@ int main() {
                 });
                 std::cout.rdbuf(previous);
                 const bool compatible = allowFp16 ? fp16 : fp32;
-                const std::string expected = std::string("{\"schema_version\":1,\"compatible\":") +
-                    (compatible ? "true" : "false") + "}\n";
+                const std::string expected = expectedJson(
+                    compatible, compatible ? std::optional<bool>(true) : std::nullopt, !compatible);
                 const std::vector<bool> expectedPrecisions = std::vector<bool>{allowFp16};
                 if (status != (compatible ? 0 : 1) || output.str() != expected ||
                         checkedPrecisions != expectedPrecisions || !checkedLs1Modes.empty()) {
@@ -72,8 +93,8 @@ int main() {
                     .allowFp16 = allowFp16,
                 });
                 std::cout.rdbuf(previous);
-                const std::string expected = std::string("{\"schema_version\":1,\"compatible\":") +
-                    (compatible ? "true" : "false") + "}\n";
+                const std::string expected = expectedJson(
+                    compatible, compatible ? std::optional<bool>(true) : std::nullopt, !compatible);
                 if (status != (compatible ? 0 : 1) || output.str() != expected ||
                         !checkedPrecisions.empty() ||
                         checkedLs1Modes != std::vector<mako::backend::Ls1Mode>{mode} ||
@@ -82,5 +103,59 @@ int main() {
                     return 1;
                 }
             }
+
+    // Branch advice: suggest lsfg-vk for a failed or untested model unless the
+    // DLL is known to be on lsfg-vk; an unknown branch still gets the advice.
+    struct Case {
+        bool compatible;
+        std::optional<bool> tested;
+        std::optional<std::string> branch;
+        bool advised;
+    };
+    const std::vector<Case> cases{
+        {true, true, "public", false},
+        {true, false, "public", true},
+        {false, std::nullopt, "public", true},
+        {true, false, "lsfg-vk", false},
+        {false, std::nullopt, "lsfg-vk", false},
+        {true, false, std::nullopt, true},
+        {false, std::nullopt, std::nullopt, true},
+        {true, true, std::nullopt, false},
+        {true, false, "beta", true},
+    };
+    for (const auto& entry : cases) {
+        for (const bool lsfg : {true, false}) {
+            fp32Compatible = entry.compatible;
+            ls1Compatible = entry.compatible;
+            tested = entry.tested;
+            steamBranch = entry.branch;
+            std::ostringstream output;
+            auto* previous = std::cout.rdbuf(output.rdbuf());
+            const int status = lsfg
+                ? mako::cli::inspect_dll::run({.dll = "synthetic", .lsfg = true, .allowFp16 = false})
+                : mako::cli::inspect_dll::run({.dll = "synthetic",
+                    .ls1Mode = mako::backend::Ls1Mode::Quality, .sharpness = 0.5F});
+            std::cout.rdbuf(previous);
+            if (status != (entry.compatible ? 0 : 1) ||
+                    output.str() != expectedJson(entry.compatible, entry.tested, entry.advised)) {
+                std::cerr << "branch advice mismatch: " << output.str();
+                return 1;
+            }
+        }
+    }
+
+    // LS1 cannot run without a DirectX translator on any branch.
+    ls1Compatible = false;
+    translatorUnavailable = true;
+    steamBranch = "public";
+    std::ostringstream output;
+    auto* previous = std::cout.rdbuf(output.rdbuf());
+    const int status = mako::cli::inspect_dll::run({.dll = "synthetic",
+        .ls1Mode = mako::backend::Ls1Mode::Quality, .sharpness = 0.5F});
+    std::cout.rdbuf(previous);
+    if (status != 1 || output.str() != expectedJson(false, std::nullopt, false)) {
+        std::cerr << "a missing translator must not suggest another branch\n";
+        return 1;
+    }
     return 0;
 }

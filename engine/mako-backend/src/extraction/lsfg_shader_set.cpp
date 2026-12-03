@@ -37,7 +37,8 @@ mako::backend::LsfgShaderSet mako::backend::loadLsfgShaderSet(
         const bool fp16, const std::optional<bool> performance) {
     try {
         return {.selection = resolveLsfgModelResources(archive, fp16, performance),
-            .fp16 = fp16, .translated = {}};
+            .fp16 = fp16, .translated = {},
+            .sourceLane = fp16 ? LsfgLane::SpirvFp16 : LsfgLane::SpirvFp32};
     } catch (const ls::error& nativeError) {
         if (fp16) {
             if (!detail::experimentalLsfgFp16Available())
@@ -86,7 +87,8 @@ mako::backend::LsfgShaderSet mako::backend::loadLsfgShaderSet(
                 }
                 return {.selection = source.selection, .fp16 = true,
                     .translated = found->second.shaders,
-                    .convertedFp16Stages = found->second.convertedFp16Stages};
+                    .convertedFp16Stages = found->second.convertedFp16Stages,
+                    .sourceLane = source.sourceLane};
             } catch (const std::exception& error) {
                 throw ls::error(std::string("LSFG experimental FP16 fallback failed: ") + error.what());
             }
@@ -118,7 +120,8 @@ mako::backend::LsfgShaderSet mako::backend::loadLsfgShaderSet(
                 found = cache.emplace(key, LsfgTranslationCache::Entry{std::move(shaders), 0}).first;
             }
             // DirectX translation is available only for an explicit FP32 choice.
-            return {.selection = selection, .fp16 = false, .translated = found->second.shaders};
+            return {.selection = selection, .fp16 = false, .translated = found->second.shaders,
+                .sourceLane = LsfgLane::Dxbc};
         } catch (const std::exception& error) {
             throw ls::error(std::string(nativeError.what()) +
                 "; LSFG DirectX fallback failed: " + error.what());

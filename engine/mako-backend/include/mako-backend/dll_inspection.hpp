@@ -2,16 +2,34 @@
 
 #pragma once
 
+#include "mako-backend/ls1.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace mako::backend {
 
     struct ModelCompatibility {
         bool compatible{false};
         std::string reason;
+        /// Set only for a compatible model: whether MAKO was tested with
+        /// exactly these shaders. Untested shaders still load and run.
+        std::optional<bool> tested;
+        /// The model failed because no DirectX translator could be loaded,
+        /// which another Lossless Scaling build would not fix.
+        bool translatorUnavailable{false};
+    };
+
+    /// The fingerprint of one model lane a DLL provides, for maintainers who
+    /// add a tested build to engine/mako-backend/lossless-tested-models.json.
+    struct ModelFingerprintStatus {
+        std::string lane;
+        std::string sha256;
+        bool tested{false};
     };
 
     /// GPU-independent inspection of the model resources MAKO knows
@@ -27,6 +45,7 @@ namespace mako::backend {
         ModelCompatibility lsfgFp16Performance;
         ModelCompatibility ls1Quality;
         ModelCompatibility ls1Performance;
+        std::vector<ModelFingerprintStatus> fingerprints;
     };
 
     [[nodiscard]] LosslessDllInspection inspectLosslessDll(
@@ -38,6 +57,12 @@ namespace mako::backend {
     /// or any LS1 model. Native SPIR-V inspection needs no translator.
     [[nodiscard]] ModelCompatibility inspectLsfgRegistry(
         const std::filesystem::path& dll, bool fp16
+    );
+
+    /// Load the selected LS1 model exactly as the Renderer does, then report
+    /// whether MAKO was tested with that mode's shaders.
+    [[nodiscard]] ModelCompatibility inspectLs1Model(
+        const std::filesystem::path& dll, Ls1Mode mode, float sharpness
     );
 
 }

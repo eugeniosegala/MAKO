@@ -25,10 +25,18 @@ async function inspect(action: () => Promise<ModelStatusResult>) {
       compatible:
         typeof status.compatible === "boolean" ? status.compatible : null,
       reason: typeof status.reason === "string" ? status.reason : null,
+      tested: typeof status.tested === "boolean" ? status.tested : null,
+      branch_advice:
+        typeof status.branch_advice === "string" ? status.branch_advice : null,
     };
   } catch {
     // An older/missing backend is not proof that the model has failed.
-    return { compatible: null, reason: "inspection-unavailable" };
+    return {
+      compatible: null,
+      reason: "inspection-unavailable",
+      tested: null,
+      branch_advice: null,
+    };
   }
 }
 

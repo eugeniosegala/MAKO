@@ -71,7 +71,7 @@ class ScalingModelStatusTests(unittest.TestCase):
         original = self.dll.read_bytes()
         for method in ("ls1", "ls1-performance"):
             for sharpness in (0, 0.25, 0.5, 0.75, 1):
-                self.assertEqual(self.check(method, sharpness), {"compatible": True, "reason": None})
+                self.assertEqual(self.check(method, sharpness), {"compatible": True, "reason": None, "tested": None, "branch_advice": None})
                 args, kwargs = self.runner.call_args
                 self.assertEqual(args[0], [str(self.cli), "inspect-dll", "--dll", str(self.dll),
                                           "--ls1", method, "--sharpness", str(sharpness), "--no-fp16"])
@@ -109,7 +109,7 @@ class ScalingModelStatusTests(unittest.TestCase):
         self.assertEqual(self.runner.call_count, 1)
         self.assertEqual(self.service.check_scaling_model(
             str(self.dll), "ls1", 0.8, "true"),
-            {"compatible": None, "reason": "invalid-selection"})
+            {"compatible": None, "reason": "invalid-selection", "tested": None, "branch_advice": None})
 
     def test_missing_explicit_dll_does_not_silently_inspect_a_different_installation(self):
         self.dll.unlink()
@@ -126,8 +126,8 @@ class ScalingModelStatusTests(unittest.TestCase):
 
     def test_unavailable_selected_model_is_distinct_from_unknown_inspection(self):
         self.runner.return_value = self.output(False)
-        self.assertEqual(self.check(), {"compatible": False, "reason": "ls1-unavailable"})
-        self.assertEqual(self.check(), {"compatible": False, "reason": "ls1-unavailable"})
+        self.assertEqual(self.check(), {"compatible": False, "reason": "ls1-unavailable", "tested": None, "branch_advice": None})
+        self.assertEqual(self.check(), {"compatible": False, "reason": "ls1-unavailable", "tested": None, "branch_advice": None})
         self.runner.assert_called_once()
 
     def test_old_cli_crash_bad_response_and_timeout_are_unknown(self):
@@ -207,7 +207,7 @@ class ScalingModelStatusTests(unittest.TestCase):
         self.runner.return_value = self.output(False)
         check_fg = self.service.check_frame_generation_model
         self.assertEqual(check_fg(str(self.dll), True),
-                         {"compatible": False, "reason": "lsfg-unavailable"})
+                         {"compatible": False, "reason": "lsfg-unavailable", "tested": None, "branch_advice": None})
         self.assertEqual(self.runner.call_args.args[0][-1:], ["--lsfg"])
         self.assertTrue(self.check()["compatible"])
         self.assertFalse(check_fg(str(self.dll), True)["compatible"])
@@ -229,9 +229,52 @@ class ScalingModelStatusTests(unittest.TestCase):
         self.assertIsNone(check_fg(str(self.dll), True)["compatible"])
         self.dll.unlink()
         self.assertEqual(check_fg(str(self.dll), True),
-                         {"compatible": False, "reason": "dll-unavailable"})
+                         {"compatible": False, "reason": "dll-unavailable", "tested": None, "branch_advice": None})
         for value in ("false", 1, None):
             self.assertIsNone(check_fg(str(self.dll), value)["compatible"])
+
+    def reply(self, compatible, **fields):
+        return SimpleNamespace(
+            returncode=0 if compatible else 1,
+            stdout=json.dumps({"schema_version": 1, "compatible": compatible, **fields}),
+        )
+
+    def test_tested_state_and_branch_advice_pass_through(self):
+        check_fg = self.service.check_frame_generation_model
+        cases = (
+            (self.reply(True, tested=False, branch_advice="lsfg-vk"),
+             {"compatible": True, "reason": None, "tested": False, "branch_advice": "lsfg-vk"}),
+            (self.reply(True, tested=True, branch_advice=None),
+             {"compatible": True, "reason": None, "tested": True, "branch_advice": None}),
+            (self.reply(False, tested=None, branch_advice="lsfg-vk"),
+             {"compatible": False, "reason": "lsfg-unavailable", "tested": None,
+              "branch_advice": "lsfg-vk"}),
+        )
+        for reply, expected in cases:
+            with self.subTest(reply=reply.stdout):
+                self.runner.return_value = reply
+                self.dll.write_text(reply.stdout)  # A new file identity skips the cache.
+                self.assertEqual(check_fg(str(self.dll), True), expected)
+
+    def test_malformed_or_missing_new_fields_keep_the_compatibility_result(self):
+        cases = (
+            # An inspector from before these fields existed.
+            self.reply(True),
+            self.reply(True, tested="no", branch_advice=7),
+            self.reply(True, tested=None, branch_advice="--dll /tmp/x"),
+            self.reply(True, tested=1, branch_advice="LSFG-VK"),
+        )
+        for reply in cases:
+            with self.subTest(reply=reply.stdout):
+                self.runner.return_value = reply
+                self.dll.write_text(reply.stdout)
+                self.assertEqual(self.check(), {
+                    "compatible": True, "reason": None, "tested": None, "branch_advice": None,
+                })
+        # A failed model is never reported as tested or untested.
+        self.runner.return_value = self.reply(False, tested=True)
+        self.dll.write_text("failed")
+        self.assertEqual(self.check()["tested"], None)
 
 
 if __name__ == "__main__":

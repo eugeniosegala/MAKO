@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 
 namespace ls {
 
@@ -11,6 +12,13 @@ namespace ls {
     /// @returns the path to the DLL
     /// @throws ls::error if the DLL could not be found
     std::filesystem::path findShaderDll();
+
+    /// The Steam branch that installed this Lossless.dll, read from Lossless
+    /// Scaling's app manifest in the same Steam library. "public" when the
+    /// manifest names no branch; empty when the DLL is not in a Steam library
+    /// or the manifest cannot be read. Never throws.
+    std::optional<std::string> losslessScalingSteamBranch(
+        const std::filesystem::path& dll);
 
     /// Resolve the locally installed MAKO FG package, or its explicit override.
     /// Loading validates availability; choosing LSFG never reads this package.

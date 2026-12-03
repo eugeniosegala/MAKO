@@ -325,6 +325,9 @@ void test_lossless_model_inspection() {
     require_property("lsfg_incompatible", "bool", false, false);
     require_property("ls1_incompatible", "bool", false, false);
     require_property("model_inspection_unavailable", "bool", false, false);
+    require_property("lsfg_untested", "bool", false, false);
+    require_property("ls1_untested", "bool", false, false);
+    require_property("lossless_branch_advice", "QString", false, false);
     QTemporaryDir directory;
     require(directory.isValid(), "model inspection fixture failed");
     const auto previousConfig = qgetenv("MAKO_CONFIG"), previousLaunch = qgetenv("MAKO_LAUNCH_CONFIG");
@@ -367,54 +370,66 @@ void test_lossless_model_inspection() {
         }
         require(complete(), "model inspection did not complete");
     };
+    const auto reply = [](const char* json, const bool compatible) {
+        return QByteArray("printf '%s\\n' '") + json + "'" + (compatible ? "" : "; exit 1") + ";";
+    };
     fixture();
-    writeCommand("case \"$*\" in *--lsfg*) printf '%s\\n' '{\"schema_version\":1,\"compatible\":false}'; exit 1;; esac\n"
-        "printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
+    writeCommand("case \"$*\" in *--lsfg*) " + reply(
+            "{\"schema_version\":1,\"compatible\":false,\"tested\":null,\"branch_advice\":\"lsfg-vk\"}", false) +
+        "; esac\n" + reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
+        "\n");
     {
         mako::ui::Backend backend;
         require(!backend.isLosslessScalingMissing() && !backend.isModelInspectionUnavailable() &&
                 !backend.isLsfgIncompatible() && !backend.isLs1Incompatible(),
             "a pending inspection was presented as a failure");
         backend.frameGenerationEnabledUpdated(false);
-        wait([&] { return backend.getFrameGenerationModel() == QStringLiteral("mako-fg"); });
+        wait([&] { return backend.isLsfgIncompatible(); });
         require(!backend.losslessScalingFallback() && !backend.isModelInspectionUnavailable() &&
-                backend.isLsfgUnavailable() && !backend.isLs1Unavailable() &&
-                backend.isLsfgIncompatible() && !backend.isLs1Incompatible() &&
+                backend.isLsfgUnavailable() && !backend.isLs1Unavailable() && !backend.isLs1Incompatible() &&
+                !backend.isLsfgUntested() && backend.losslessBranchAdvice() == QStringLiteral("lsfg-vk") &&
+                backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
                 backend.getScalingMethod() == QStringLiteral("ls1"),
-            "an LSFG failure must repair only Frame Generation and explain the disabled LSFG choices");
+            "an LSFG failure must keep the saved choice, disable LSFG and suggest the branch");
         backend.frameGenerationProvisionedUpdated(false);
-        require(!backend.isLsfgIncompatible() && backend.isLsfgUnavailable(),
+        require(!backend.isLsfgIncompatible() && backend.isLsfgUnavailable() &&
+                backend.losslessBranchAdvice().isEmpty(),
             "a hidden Frame Generation picker showed an incompatibility warning");
         backend.frameGenerationProvisionedUpdated(true);
         backend.powerModeSelected(1);
         require(!backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "a previous power mode's inspection affected a fresh editor scope");
-        wait([&] { return backend.getFrameGenerationModel() == QStringLiteral("mako-fg"); });
-        require(backend.isLsfgIncompatible(),
-            "a confirmed unavailable model remained selected in the edited power mode");
+        wait([&] { return backend.isLsfgIncompatible(); });
+        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
+            "a failed check rewrote the edited power mode's model");
+        backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+        require(!backend.isLsfgIncompatible() && backend.losslessBranchAdvice().isEmpty(),
+            "a manual MAKO FG choice kept the LSFG warning");
         backend.powerModeSelected(0);
-        require(!backend.isLsfgIncompatible(),
-            "a MAKO-only scope retained an old compatibility warning after reentering it");
     }
     const auto saved = ls::ConfigFile(directory.filePath("conf.toml").toStdString()).profiles().front();
-    require(saved.frame_generation_model == ls::FrameGenerationModel::MakoFg &&
+    require(saved.frame_generation_model == ls::FrameGenerationModel::LosslessScaling &&
             saved.scaling_method == ls::ScalingMethod::Ls1 &&
             saved.power_profiles[0].frame_generation_model == ls::FrameGenerationModel::MakoFg &&
             saved.power_profiles[1].frame_generation_model == ls::FrameGenerationModel::LosslessScaling,
-        "inspection fallback did not persist exactly the edited models and power modes");
+        "a failed check changed saved models; only the player's own MAKO FG choice may persist");
 
     fixture();
-    writeCommand("case \"$*\" in *--ls1*) printf '%s\\n' '{\"schema_version\":1,\"compatible\":false}'; exit 1;; esac\n"
-        "printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
+    // An LS1 failure on a DLL already on the suggested branch: no tip.
+    writeCommand("case \"$*\" in *--ls1*) " + reply(
+            "{\"schema_version\":1,\"compatible\":false,\"tested\":null,\"branch_advice\":null}", false) +
+        "; esac\n" + reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
+        "\n");
     {
         mako::ui::Backend backend;
-        wait([&] { return backend.getScalingMethod() == QStringLiteral("mako"); });
+        wait([&] { return backend.isLs1Incompatible(); });
         require(!backend.losslessScalingFallback() && !backend.isModelInspectionUnavailable() &&
-                backend.isLs1Unavailable() && !backend.isLsfgUnavailable() &&
-                backend.isLs1Incompatible() && !backend.isLsfgIncompatible() &&
+                backend.isLs1Unavailable() && !backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
+                backend.losslessBranchAdvice().isEmpty() &&
+                backend.getScalingMethod() == QStringLiteral("ls1") &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
-            "an LS1 failure must preserve working LSFG and explain the disabled LS1 choices");
+            "an LS1 failure must keep both saved choices and give no tip on the suggested branch");
         backend.scalingEnabledUpdated(false);
         require(!backend.isLs1Incompatible() && backend.isLs1Unavailable(),
             "a hidden Scaling picker showed an incompatibility warning");
@@ -422,10 +437,52 @@ void test_lossless_model_inspection() {
         bool pickerRefreshed = false;
         QObject::connect(&backend, &mako::ui::Backend::refreshUI, &backend,
             [&] { pickerRefreshed = !backend.isLs1Incompatible(); });
-        writeCommand("printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
+        writeCommand(reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
+            "\n");
         backend.refreshLosslessScaling();
         require(!backend.isLs1Unavailable() && !backend.losslessScalingFallback() && pickerRefreshed,
             "inspector replacement did not invalidate the failed cached result");
+        wait([&] { return !backend.isLs1Incompatible() && !backend.isModelInspectionUnavailable() &&
+            backend.getScalingMethod() == QStringLiteral("ls1"); });
+    }
+
+    // Untested shaders warn and suggest the branch without disabling anything.
+    fixture();
+    writeCommand(reply("{\"schema_version\":1,\"compatible\":true,\"tested\":false,\"branch_advice\":\"lsfg-vk\"}",
+        true) + "\n");
+    {
+        mako::ui::Backend backend;
+        wait([&] { return backend.isLsfgUntested() && backend.isLs1Untested(); });
+        require(!backend.isLsfgUnavailable() && !backend.isLs1Unavailable() && !backend.isLsfgIncompatible() &&
+                !backend.isLs1Incompatible() && backend.losslessBranchAdvice() == QStringLiteral("lsfg-vk") &&
+                backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
+                backend.getScalingMethod() == QStringLiteral("ls1"),
+            "untested shaders must warn without disabling or changing the saved models");
+    }
+
+    // Older inspectors omit the new fields; malformed ones never discard a result.
+    const auto calls = directory.filePath("calls");
+    for (const auto& [json, untested] : {
+            std::pair{"{\"schema_version\":1,\"compatible\":true}", false},
+            std::pair{"{\"schema_version\":1,\"compatible\":true,\"tested\":\"no\",\"branch_advice\":\"--dll x\"}", false},
+            std::pair{"{\"schema_version\":1,\"compatible\":true,\"tested\":false,\"branch_advice\":\"LSFG-VK\"}", true}}) {
+        fixture();
+        QFile::remove(calls);
+        writeCommand("echo >> '" + calls.toUtf8() + "'\n" + reply(json, true) + "\n");
+        mako::ui::Backend backend;
+        const auto inspected = [&] {
+            QFile file(calls);
+            return file.open(QIODevice::ReadOnly) && file.readAll().count('\n') >= 2;
+        };
+        wait(inspected);
+        // Let the second reply finish before reading both results.
+        QElapsedTimer settle;
+        settle.start();
+        while (settle.elapsed() < 300) { QCoreApplication::processEvents(); QThread::msleep(5); }
+        wait([&] { return backend.isLsfgUntested() == untested && backend.isLs1Untested() == untested; }, 1000);
+        require(!backend.isModelInspectionUnavailable() && !backend.isLsfgUnavailable() &&
+                !backend.isLs1Unavailable() && backend.losslessBranchAdvice().isEmpty(),
+            "an older or malformed inspector reply lost its compatibility result");
     }
 
     // Crashes, old schemas, malformed output, and exit/protocol disagreement are

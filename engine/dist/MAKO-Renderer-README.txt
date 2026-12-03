@@ -3,7 +3,7 @@ MAKO Renderer standalone archive
 
 MAKO Renderer provides Frame Generation, spatial scaling, and shaders for Vulkan games on SteamOS and Linux. The archive includes matching 64-bit and 32-bit Vulkan layers, the MAKO FG program and model, bundled vkBasalt and shader effects, the Gamescope VRR/composition helper, native Steam Remote Play tools, the configuration UI, diagnostics, and the managed installer. These files are installed together; MAKO FG needs no separate download.
 
-MAKO FG and MAKO Scaler are the default models and, with Shaders, work without Lossless Scaling. Only the optional Lossless Scaling frame generation models and LS1 scaling require a user-owned installation of Lossless Scaling from Steam. Its default public branch is recommended; beta branches are not validated. The archive never includes Lossless.dll.
+MAKO FG and MAKO Scaler are the default models and, with Shaders, work without Lossless Scaling. Only the optional Lossless Scaling frame generation models and LS1 scaling require a user-owned installation of Lossless Scaling from Steam. Its default public branch is recommended. If MAKO warns that the installed version failed its check or is untested, switch Lossless Scaling to its lsfg-vk branch in Steam (Lossless Scaling > Properties > Betas). Other beta branches are not validated. The archive never includes Lossless.dll.
 
 Install or update
 -----------------

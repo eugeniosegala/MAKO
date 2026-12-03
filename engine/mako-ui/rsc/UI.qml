@@ -542,6 +542,7 @@ ApplicationWindow {
                     name: t.losslessWarningTitle
                     visible: backend.lossless_scaling_fallback || backend.model_inspection_unavailable
                         || backend.lsfg_incompatible || backend.ls1_incompatible
+                        || backend.lsfg_untested || backend.ls1_untested
 
                     Label {
                         Layout.fillWidth: true
@@ -569,8 +570,35 @@ ApplicationWindow {
 
                     Label {
                         Layout.fillWidth: true
+                        visible: backend.lsfg_untested
+                        text: "• " + t.losslessLsfgUntested
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: backend.ls1_untested
+                        text: "• " + t.losslessLs1Untested
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
                         visible: backend.model_inspection_unavailable
                         text: t.losslessInspectionWarning
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Label {
+                        objectName: "lossless_branch_tip"
+                        Layout.fillWidth: true
+                        // mako-cli names a branch only for a failed or untested
+                        // model, and never when the DLL is already on it.
+                        visible: backend.lossless_branch_advice !== ""
+                        text: t.losslessBranchTip.split("{branch}").join(backend.lossless_branch_advice)
                         textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                     }

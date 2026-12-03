@@ -3,6 +3,7 @@
 #pragma once
 
 #include "model_resource_validation.hpp"
+#include "mako-common/helpers/errors.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -10,6 +11,14 @@
 #include <vector>
 
 namespace mako::backend::detail {
+
+    /// No usable libvkd3d-shader was found. This is a problem with the system,
+    /// not with the DLL's shaders, so a different Lossless Scaling build
+    /// cannot fix it.
+    class TranslatorUnavailable : public ls::error {
+    public:
+        using ls::error::error;
+    };
 
     /// Shared, dynamically loaded vkd3d-shader boundary for licensed models.
     /// Translation and library discovery are setup-only; no payload is saved.

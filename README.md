@@ -79,7 +79,7 @@ The project consists of two closely integrated components:
 - **MAKO Decky** is the Decky Loader component, providing per-game controls, installation, updates, Flatpak preparation, and game launch integration.
 - **MAKO Renderer** is the Vulkan layer that provides the graphics pipeline for frame generation and spatial scaling; its packages also include optional bundled shader effects.
 
-To use the optional LSFG frame generation model or LS1 scaling with either installation, install the **default public version** of [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/) through Steam. Beta branches are unvalidated.
+To use the optional LSFG frame generation model or LS1 scaling with either installation, install the **default public version** of [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/) through Steam. If MAKO warns that the installed version failed its check or is untested, switch Lossless Scaling to its `lsfg-vk` Steam branch (Lossless Scaling → Properties → Betas). Other beta branches are unvalidated.
 
 ## In-game considerations
 

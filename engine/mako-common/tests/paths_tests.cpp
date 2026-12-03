@@ -7,7 +7,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <unistd.h>
 
 int main() {
@@ -50,6 +52,55 @@ int main() {
         try { static_cast<void>(ls::findShaderDll()); }
         catch (const ls::error&) { failed = true; }
         if (!failed) throw std::runtime_error("missing DLL was accepted");
+
+        // The Steam branch comes from Lossless Scaling's manifest in the DLL's library.
+        const auto library = temporary / "library/steamapps";
+        const auto installed = library / "common/Lossless Scaling/Lossless.dll";
+        const auto manifest = library / "appmanifest_993090.acf";
+        write(installed);
+        const auto writeManifest = [&](const std::string& text) {
+            std::ofstream(manifest, std::ios::trunc) << text;
+        };
+        const auto expectBranch = [](const std::filesystem::path& dll,
+                const std::optional<std::string>& expected, const char* what) {
+            if (ls::losslessScalingSteamBranch(dll) != expected)
+                throw std::runtime_error(std::string("Steam branch: ") + what);
+        };
+        expectBranch(installed, std::nullopt, "a missing manifest must be unknown");
+        writeManifest(R"("AppState"
+{
+	"appid"		"993090"
+	// Steam writes comments rarely, but they are valid KeyValues.
+	"installdir"		"Lossless Scaling"
+	"UserConfig" { "BetaKey" "lsfg-vk" }
+	"MountedConfig" { "language" "english" "BetaKey" "lsfg-vk" }
+})");
+        expectBranch(installed, "lsfg-vk", "the mounted branch was not read");
+        writeManifest(R"("AppState" { "appid" "993090" "installdir" "Lossless Scaling"
+            "UserConfig" { "BetaKey" "lsfg-vk" } "MountedConfig" { "language" "english" } })");
+        expectBranch(installed, "public",
+            "a pending branch choice must not hide the installed public files");
+        writeManifest(R"("AppState" { "appid" "993090" "installdir" "Lossless Scaling"
+            "UserConfig" { "BetaKey" "beta" } })");
+        expectBranch(installed, "beta", "the user branch was ignored without a mounted one");
+        writeManifest(R"("AppState" { "appid" "993090" "installdir" "Lossless Scaling" })");
+        expectBranch(installed, "public", "a manifest without a branch is the public branch");
+        writeManifest(R"("AppState" { "appid" "993090" "installdir" "Lossless Scaling"
+            "MountedConfig" { "BetaKey" "say \"hi\"" } })");
+        expectBranch(installed, std::nullopt, "an implausible branch name was accepted");
+        writeManifest(R"("AppState" { "appid" "993090" "installdir" "Other Folder"
+            "MountedConfig" { "BetaKey" "lsfg-vk" } })");
+        expectBranch(installed, std::nullopt, "a manifest for another folder was trusted");
+        writeManifest(R"("AppState" { "appid" "1" "MountedConfig" { "BetaKey" "lsfg-vk" } })");
+        expectBranch(installed, std::nullopt, "another app's manifest was trusted");
+        writeManifest(R"("AppState" { "appid" "993090" "MountedConfig" { "BetaKey" "lsfg-vk )");
+        expectBranch(installed, std::nullopt, "a truncated manifest was trusted");
+        writeManifest(R"("AppState" { "MountedConfig" { "BetaKey" "lsfg-vk" } })");
+        expectBranch(localDll, std::nullopt, "a DLL outside a Steam library has no branch");
+        const auto linked = temporary / "linked Lossless Scaling";
+        std::filesystem::create_directory_symlink(installed.parent_path(), linked);
+        expectBranch(linked / "Lossless.dll", "lsfg-vk",
+            "a configured path through a symlink lost its library");
 
         // Every MAKO FG program shares one shader cache under the XDG cache base.
         const auto cache = temporary / "custom cache";

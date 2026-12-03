@@ -15,11 +15,20 @@ namespace mako::backend {
 
     using TranslatedLsfgShaders = std::map<uint32_t, std::vector<uint8_t>>;
 
+    /// The DLL resource table a shader set was read from. Experimental FP16
+    /// conversion keeps the lane of its FP32 source.
+    enum class LsfgLane : uint8_t {
+        SpirvFp32,
+        SpirvFp16,
+        Dxbc,
+    };
+
     struct LsfgShaderSet {
         ModelResourceSelection selection;
         bool fp16{false};
         std::shared_ptr<const TranslatedLsfgShaders> translated;
         size_t convertedFp16Stages{0};
+        LsfgLane sourceLane{LsfgLane::SpirvFp32};
 
         [[nodiscard]] const std::vector<uint8_t>& resource(
             const DllResourceArchive& archive, uint32_t logicalId,

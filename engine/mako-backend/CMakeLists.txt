@@ -8,6 +8,7 @@ set(BACKEND_SOURCES
     "src/extraction/spirv_output_split.cpp"
     "src/extraction/spirv_fp16.cpp"
     "src/extraction/lsfg_shader_set.cpp"
+    "src/extraction/model_fingerprint.cpp"
     "src/extraction/model_resource_validation.cpp"
     "src/extraction/model_resources.cpp"
     "src/extraction/shader_registry.cpp"

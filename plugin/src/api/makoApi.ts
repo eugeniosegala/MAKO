@@ -51,6 +51,10 @@ export interface DllDetectionResult {
 export interface ModelStatusResult {
   compatible: boolean | null;
   reason: string | null;
+  /** Only for a compatible model: whether MAKO was tested with these shaders. */
+  tested: boolean | null;
+  /** The Lossless Scaling Steam branch to suggest, or null when it would not help. */
+  branch_advice: string | null;
 }
 
 // Use centralized configuration data type

@@ -94,7 +94,15 @@ vi.mock("../../src/components/LaunchOptionGamesModal", () => ({
   LaunchOptionGamesModal: () => null,
 }));
 vi.mock("../../src/i18n/i18n", () => ({
-  default: (_key: string, fallback: string) => fallback,
+  default: (
+    _key: string,
+    fallback: string,
+    replacements: Record<string, string | number> = {},
+  ) =>
+    Object.entries(replacements).reduce(
+      (text, [name, value]) => text.split(`{${name}}`).join(String(value)),
+      fallback,
+    ),
 }));
 
 import { InfoVisibility } from "../../src/components/InfoVisibility";
@@ -1251,7 +1259,7 @@ test.each<{ name: string; status: ModelWarningProps }>([
   { name: "detected missing DLL", status: { dllMissing: true } },
   {
     name: "model check's missing DLL",
-    status: { lsfg: { compatible: false, reason: "dll-unavailable" } },
+    status: { lsfg: { compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null } },
   },
 ])(
   "$name warning stays readable when reopening with info hidden",
@@ -1278,7 +1286,7 @@ test.each<{ name: string; status: ModelWarningProps }>([
 );
 
 test("one model notice follows missing-DLL, unverified, and recovered states", () => {
-  const unverified = { compatible: null, reason: "inspection-unavailable" };
+  const unverified = { compatible: null, reason: "inspection-unavailable", tested: null, branch_advice: null };
   const panel = (status: ModelWarningProps) => (
     <InfoVisibility>
       <ModelWarning {...status} />
@@ -1304,8 +1312,8 @@ test("one model notice follows missing-DLL, unverified, and recovered states", (
   // The editor supplies the confirmed incompatibility only for a visible picker.
   rerender(
     panel({
-      ls1: { compatible: false, reason: "ls1-unavailable" },
-      lsfg: { compatible: true, reason: null },
+      ls1: { compatible: false, reason: "ls1-unavailable", tested: null, branch_advice: null },
+      lsfg: { compatible: true, reason: null, tested: null, branch_advice: null },
     }),
   );
   expect(screen.queryByRole("alert")).toBeNull();
@@ -1324,32 +1332,68 @@ test("one incompatibility banner explains both disabled models with info hidden"
   expect(isDisplayed(warning)).toBe(true);
   expect(screen.queryByText("Optional advice")).toBeNull();
   expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "LSFG failed the compatibility check. Affected selections switch to MAKO FG.",
-    "LS1 failed the compatibility check. Affected selections switch to MAKO Scaler.",
+    "LSFG failed the compatibility check; MAKO FG runs instead.",
+    "LS1 failed the compatibility check; MAKO Scaler runs instead.",
+  ]);
+  expect(warning.querySelector("[data-mako-branch-tip]")).toBeNull();
+});
+
+test("untested and failed models share one alert with the branch tip", () => {
+  localStorage.setItem("mako-info-hidden", "true");
+  const panel = (props: ModelWarningProps) => (
+    <InfoVisibility>
+      <ModelWarning {...props} />
+    </InfoVisibility>
+  );
+  const { rerender } = render(
+    panel({ lsfgUntested: true, ls1Incompatible: true, branchAdvice: "lsfg-vk" }),
+  );
+  const warning = screen.getByRole("alert");
+  expect(isDisplayed(warning)).toBe(true);
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "LS1 failed the compatibility check; MAKO Scaler runs instead.",
+    "LSFG: this Lossless Scaling version is untested with MAKO and may show glitches.",
+  ]);
+  expect(warning.querySelector("[data-mako-branch-tip]")?.textContent).toBe(
+    "If Lossless Scaling isn't on its lsfg-vk branch, switch to it: in Steam, open Lossless Scaling's Properties > Betas and select lsfg-vk.",
+  );
+  // Already on the branch: the same warning without the tip.
+  rerender(panel({ lsfgUntested: true, ls1Incompatible: true, branchAdvice: null }));
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByRole("alert").querySelector("[data-mako-branch-tip]")).toBeNull();
+  // A missing DLL replaces model problems and never suggests a branch.
+  rerender(panel({ dllMissing: true, lsfgUntested: true, branchAdvice: "lsfg-vk" }));
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "Lossless Scaling unavailable. Unavailable models switch to MAKO automatically. FG model changes need a game restart; Shaders remain available.",
+  ]);
+  expect(screen.getByRole("alert").querySelector("[data-mako-branch-tip]")).toBeNull();
+  rerender(panel({ ls1Untested: true, branchAdvice: "lsfg-vk" }));
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "LS1: this Lossless Scaling version is untested with MAKO and may show glitches.",
   ]);
 });
 
 test.each<{ name: string; status: ModelWarningProps }>([
   {
     name: "LS1 only",
-    status: { ls1: { compatible: false, reason: "dll-unavailable" } },
+    status: { ls1: { compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null } },
   },
   {
     name: "LSFG only",
-    status: { lsfg: { compatible: false, reason: "dll-unavailable" } },
+    status: { lsfg: { compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null } },
   },
   {
     name: "both model families",
     status: {
-      ls1: { compatible: false, reason: "dll-unavailable" },
-      lsfg: { compatible: false, reason: "dll-unavailable" },
+      ls1: { compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null },
+      lsfg: { compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null },
     },
   },
   {
     name: "a DLL report alongside a model failure",
     status: {
-      ls1: { compatible: false, reason: "dll-unavailable" },
-      lsfg: { compatible: false, reason: "lsfg-unavailable" },
+      ls1: { compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null },
+      lsfg: { compatible: false, reason: "lsfg-unavailable", tested: null, branch_advice: null },
     },
   },
 ])(
@@ -1377,7 +1421,7 @@ test.each<{ name: string; status: ModelWarningProps }>([
     );
     rerender(
       panel({
-        lsfg: { compatible: false, reason: "lsfg-unavailable" },
+        lsfg: { compatible: false, reason: "lsfg-unavailable", tested: null, branch_advice: null },
       }),
     );
     expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();

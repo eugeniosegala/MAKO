@@ -65,6 +65,9 @@ namespace mako::ui {
         Q_PROPERTY(bool lsfg_incompatible READ isLsfgIncompatible NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_incompatible READ isLs1Incompatible NOTIFY refreshUI)
         Q_PROPERTY(bool model_inspection_unavailable READ isModelInspectionUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_untested READ isLsfgUntested NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_untested READ isLs1Untested NOTIFY refreshUI)
+        Q_PROPERTY(QString lossless_branch_advice READ losslessBranchAdvice NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_completed_steps READ makoFgShaderCompletedSteps NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_total_steps READ makoFgShaderTotalSteps NOTIFY makoFgShaderStatusChanged)
@@ -203,6 +206,12 @@ namespace mako::ui {
         [[nodiscard]] bool isLsfgIncompatible() const;
         [[nodiscard]] bool isLs1Incompatible() const;
         [[nodiscard]] bool isModelInspectionUnavailable() const;
+        /// The selected model loads, but MAKO was not tested with its shaders.
+        [[nodiscard]] bool isLsfgUntested() const;
+        [[nodiscard]] bool isLs1Untested() const;
+        /// The Lossless Scaling Steam branch mako-cli suggests for a failed or
+        /// untested selection; empty when switching branch would not help.
+        [[nodiscard]] QString losslessBranchAdvice() const;
         /// The shared MAKO FG shader cache: not-prepared, preparing, ready, failed or unavailable.
         [[nodiscard]] QString makoFgShaderState() const { return m_mako_fg_shader_state; }
         [[nodiscard]] int makoFgShaderCompletedSteps() const { return m_mako_fg_shader_completed_steps; }
@@ -820,8 +829,7 @@ namespace mako::ui {
         void powerModeSelected(int mode) {
             if (mode < 0 || mode > 2 || (mode > 0 && !getSeparatePowerModes())) return;
             m_power_mode = mode;
-            if (selectAvailableModels()) { MARK_DIRTY() }
-            else emit refreshUI();
+            emit refreshUI();
         }
         void separatePowerModesUpdated(bool enabled) {
             if (!isValidProfileIndex()) return;
@@ -834,7 +842,6 @@ namespace mako::ui {
                 base.power_profiles.clear();
                 m_power_mode = 0;
             }
-            selectAvailableModels();
             MARK_DIRTY()
         }
 
@@ -954,7 +961,6 @@ namespace mako::ui {
             const auto model = ls::frameGenerationModelFromName(value.toStdString());
             if (!model) return;
             conf.frame_generation_model = *model;
-            selectAvailableModels();
             if (conf.ultra_performance) conf.flow_scale = ls::effectiveFlowScale(conf);
             MARK_DIRTY()
         }
@@ -966,7 +972,6 @@ namespace mako::ui {
             );
             if (!parsed) return;
             conf.scaling_method = *parsed;
-            selectAvailableModels();
             MARK_DIRTY()
         }
         void scalingFactorUpdated(float scaling_factor) {
@@ -1227,6 +1232,8 @@ namespace mako::ui {
             QStringList arguments;
             ModelInspectionState state{ModelInspectionState::Unchecked};
             qint64 checkedAt{0};
+            bool untested{false};
+            QString branchAdvice;
         };
         ModelInspection m_lsfg_inspection;
         ModelInspection m_ls1_inspection;
@@ -1239,7 +1246,6 @@ namespace mako::ui {
         void initializeModelInspection();
         void updateModelInspectionKeys();
         void inspectSelectedModels();
-        bool selectAvailableModels();
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
         QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};

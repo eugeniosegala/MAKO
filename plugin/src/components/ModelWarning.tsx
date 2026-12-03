@@ -9,6 +9,10 @@ export interface ModelWarningProps {
   dllMissing?: boolean;
   lsfgIncompatible?: boolean;
   ls1Incompatible?: boolean;
+  lsfgUntested?: boolean;
+  ls1Untested?: boolean;
+  /** Steam branch to suggest; null when switching branch would not help. */
+  branchAdvice?: string | null;
 }
 
 const dllUnavailable = (status?: ModelStatusResult | null) =>
@@ -23,9 +27,15 @@ export function ModelWarning({
   dllMissing = false,
   lsfgIncompatible = false,
   ls1Incompatible = false,
+  lsfgUntested = false,
+  ls1Untested = false,
+  branchAdvice = null,
 }: ModelWarningProps) {
   const missingDll = dllMissing || dllUnavailable(ls1) || dllUnavailable(lsfg);
-  const hasWarning = missingDll || lsfgIncompatible || ls1Incompatible;
+  const modelProblem =
+    !missingDll &&
+    (lsfgIncompatible || ls1Incompatible || lsfgUntested || ls1Untested);
+  const hasWarning = missingDll || modelProblem;
   const inspectionUnavailable =
     !missingDll && (unverified(ls1) || unverified(lsfg));
   if (!hasWarning && !inspectionUnavailable) return null;
@@ -60,7 +70,7 @@ export function ModelWarning({
               <li>
                 {t(
                   "MODEL_WARNING_LSFG_INCOMPATIBLE",
-                  "LSFG failed the compatibility check. Affected selections switch to MAKO FG.",
+                  "LSFG failed the compatibility check; MAKO FG runs instead.",
                 )}
               </li>
             )}
@@ -68,7 +78,23 @@ export function ModelWarning({
               <li>
                 {t(
                   "MODEL_WARNING_LS1_INCOMPATIBLE",
-                  "LS1 failed the compatibility check. Affected selections switch to MAKO Scaler.",
+                  "LS1 failed the compatibility check; MAKO Scaler runs instead.",
+                )}
+              </li>
+            )}
+            {!missingDll && lsfgUntested && (
+              <li>
+                {t(
+                  "MODEL_WARNING_LSFG_UNTESTED",
+                  "LSFG: this Lossless Scaling version is untested with MAKO and may show glitches.",
+                )}
+              </li>
+            )}
+            {!missingDll && ls1Untested && (
+              <li>
+                {t(
+                  "MODEL_WARNING_LS1_UNTESTED",
+                  "LS1: this Lossless Scaling version is untested with MAKO and may show glitches.",
                 )}
               </li>
             )}
@@ -81,6 +107,15 @@ export function ModelWarning({
               </li>
             )}
           </ul>
+          {modelProblem && branchAdvice && (
+            <div data-mako-branch-tip="true" style={{ marginTop: "4px" }}>
+              {t(
+                "MODEL_WARNING_BRANCH_TIP",
+                "If Lossless Scaling isn't on its {branch} branch, switch to it: in Steam, open Lossless Scaling's Properties > Betas and select {branch}.",
+                { branch: branchAdvice },
+              )}
+            </div>
+          )}
         </MakoInlineTip>
       </div>
     </PanelSectionRow>

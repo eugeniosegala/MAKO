@@ -2,6 +2,7 @@
 
 #include "extraction/content_hash.hpp"
 #include "extraction/dll_reader.hpp"
+#include "extraction/model_fingerprint.hpp"
 #include "extraction/model_resource_validation.hpp"
 #include "extraction/model_resources.hpp"
 #include "extraction/lsfg_shader_set.hpp"
@@ -353,6 +354,8 @@ namespace {
         const auto shaders = loadLsfgShaderSet(fp32Archive, "synthetic.dll", false);
         require(!shaders.fp16 && shaders.translated && shaders.translated->size() == 48,
             "DirectX fallback misreported precision or lost stages");
+        require(shaders.sourceLane == LsfgLane::Dxbc,
+            "DirectX fallback did not report its source lane");
         require(calls() == begin + 48, "not every DirectX stage was translated once");
         const auto cached = loadLsfgShaderSet(fp32Archive, "synthetic.dll", false);
         require(cached.translated == shaders.translated && calls() == begin + 48,
@@ -385,6 +388,10 @@ namespace {
         const auto native = loadLsfgShaderSet({.resources = nativeResources}, "synthetic.dll", true);
         require(native.fp16 && !native.translated,
             "native Vulkan model did not take precedence over DirectX translation");
+        require(native.sourceLane == LsfgLane::SpirvFp16 &&
+            loadLsfgShaderSet({.resources = nativeResources}, "synthetic.dll", false).sourceLane ==
+                LsfgLane::SpirvFp32,
+            "native shader sets misreported their source lane");
     }
 
     void addLs1Table(Resources& resources, const int64_t offset) {
@@ -817,10 +824,85 @@ namespace {
     }
 }
 
+namespace {
+    void testModelFingerprints() {
+        using namespace mako::backend;
+        const auto hex = [](const std::string& digest) {
+            return digest.size() == 64 && std::ranges::all_of(digest, [](const char c) {
+                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            });
+        };
+        Resources canonical;
+        addLsfgTable(canonical, 0);
+        addLsfgDxbcTable(canonical, 0);
+        addLs1Table(canonical, 0);
+        const DllResourceArchive archive{.resources = canonical};
+        const std::array fingerprints{
+            lsfgModelFingerprint(archive, LsfgLane::SpirvFp32),
+            lsfgModelFingerprint(archive, LsfgLane::SpirvFp16),
+            lsfgModelFingerprint(archive, LsfgLane::Dxbc),
+            ls1ModelFingerprint(archive, Ls1Mode::Quality),
+            ls1ModelFingerprint(archive, Ls1Mode::Performance),
+        };
+        const std::array<std::string_view, 5> lanes{
+            "lsfg-spirv-fp32", "lsfg-spirv-fp16", "lsfg-dxbc", "ls1-quality", "ls1-performance"};
+        for (size_t index = 0; index < fingerprints.size(); ++index) {
+            require(fingerprints[index].lane == lanes[index], "fingerprint has the wrong lane");
+            require(hex(fingerprints[index].sha256), "fingerprint is not a SHA-256 digest");
+            for (size_t other = 0; other < index; ++other)
+                require(fingerprints[index].sha256 != fingerprints[other].sha256,
+                    "distinct lanes share a fingerprint");
+        }
+        require(lsfgModelFingerprint(archive, LsfgLane::SpirvFp32).sha256 ==
+            fingerprints[0].sha256, "a fingerprint is not deterministic");
+
+        // A renumbered table holds the same shaders, so it keeps its identity.
+        Resources relocated;
+        addLsfgTable(relocated, 1000);
+        addLsfgDxbcTable(relocated, 2000);
+        addLs1Table(relocated, 700);
+        const DllResourceArchive moved{.resources = relocated};
+        require(lsfgModelFingerprint(moved, LsfgLane::SpirvFp32).sha256 == fingerprints[0].sha256 &&
+            lsfgModelFingerprint(moved, LsfgLane::SpirvFp16).sha256 == fingerprints[1].sha256 &&
+            lsfgModelFingerprint(moved, LsfgLane::Dxbc).sha256 == fingerprints[2].sha256 &&
+            ls1ModelFingerprint(moved, Ls1Mode::Quality).sha256 == fingerprints[3].sha256 &&
+            ls1ModelFingerprint(moved, Ls1Mode::Performance).sha256 == fingerprints[4].sha256,
+            "relocating a table changed its fingerprint");
+
+        // The silent case: a changed shader that still passes every structural
+        // check loads normally but no longer matches its tested fingerprint.
+        auto changed = canonical;
+        auto& stage = changed.at(detail::lsfgResourceId(267U, false, false));
+        stage.at(8) ^= 0x5AU; // SPIR-V generator word, not checked structurally.
+        const DllResourceArchive edited{.resources = changed};
+        static_cast<void>(loadLsfgShaderSet(edited, "synthetic.dll", false));
+        require(lsfgModelFingerprint(edited, LsfgLane::SpirvFp32).sha256 != fingerprints[0].sha256,
+            "a changed shader kept its fingerprint");
+        require(lsfgModelFingerprint(edited, LsfgLane::SpirvFp16).sha256 == fingerprints[1].sha256,
+            "a change in one lane altered another lane's fingerprint");
+
+        const std::array<detail::TestedLosslessModel, 1> tested{{
+            {fingerprints[0].lane, fingerprints[0].sha256}}};
+        require(isTestedModel(fingerprints[0], tested), "a recorded fingerprint was untested");
+        require(!isTestedModel(fingerprints[1], tested), "an unrecorded lane was tested");
+        require(!isTestedModel({.lane = "lsfg-dxbc", .sha256 = fingerprints[0].sha256}, tested),
+            "a digest recorded for another lane was trusted");
+        require(!isTestedModel(lsfgModelFingerprint(edited, LsfgLane::SpirvFp32), tested),
+            "a changed shader was still tested");
+
+        Resources dxbcOnly;
+        addLsfgDxbcTable(dxbcOnly, 0);
+        requireFailure([&] { static_cast<void>(lsfgModelFingerprint(
+            {.resources = dxbcOnly}, LsfgLane::SpirvFp32)); },
+            "a missing lane produced a fingerprint");
+    }
+}
+
 int main() {
     try {
         const TemporaryDirectory temporary;
         testSha256();
+        testModelFingerprints();
         testLsfgDxbcResolutionAndTranslation();
         testPeExtractionAndIdentity(temporary);
         testShaderContainersAndRequiredBindings();

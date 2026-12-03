@@ -183,6 +183,9 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "MODEL_WARNING_INSPECTION_UNAVAILABLE": "losslessInspectionWarning",
             "MODEL_WARNING_LSFG_INCOMPATIBLE": "losslessLsfgIncompatible",
             "MODEL_WARNING_LS1_INCOMPATIBLE": "losslessLs1Incompatible",
+            "MODEL_WARNING_LSFG_UNTESTED": "losslessLsfgUntested",
+            "MODEL_WARNING_LS1_UNTESTED": "losslessLs1Untested",
+            "MODEL_WARNING_BRANCH_TIP": "losslessBranchTip",
         }
         for language, catalog in renderer.items():
             source = DECKY_I18N_ROOT / ("template.json" if language == "en" else f"{language}.json")

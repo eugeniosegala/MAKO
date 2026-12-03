@@ -19,7 +19,7 @@ Under **Support MAKO**, choose **Open Ko-fi** to visit the support page or **Sho
 
 Lossless Scaling warnings appear between **Profile Matching** and **Frame Generation** for the profile and power mode you're editing.
 
-If the DLL is missing or compatibility is unverified, the editor keeps your choice and warns when LSFG or LS1 is visible as the selected model. If the check confirms incompatibility, the editor explains the failure, selects MAKO FG or MAKO Scaler for the affected setting, and grays out the failed choice. Restart a running game to apply a Frame Generation model change.
+The editor never changes your LSFG or LS1 choice because of a check, and warns while that model is visible as the selected one. If the DLL is missing or compatibility is unverified, the choice stays available. If the check fails, the editor grays out the failed choice while keeping it selected, and the Renderer uses MAKO FG or MAKO Scaler instead; your choice returns by itself once a later check passes. If the check passes but MAKO hasn't been tested with exactly that Lossless Scaling version's shaders, the model keeps working and a short warning says it may show glitches. For a failed or untested model, the warning also tells you to switch Lossless Scaling to its `lsfg-vk` Steam branch (Lossless Scaling → Properties → Betas), unless Lossless Scaling is already on that branch. MAKO Decky shows the same warnings. Restart a running game to apply a Frame Generation model change.
 
 The Renderer uses MAKO FG or MAKO Scaler if the selected model cannot initialize. The editor still checks the selected Frame Generation model at `0x` if Frame Generation is enabled. Ultra Performance uses MAKO Scaler, so a hidden LS1 choice does not trigger a warning.
 

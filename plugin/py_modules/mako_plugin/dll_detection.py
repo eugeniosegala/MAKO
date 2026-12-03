@@ -25,6 +25,24 @@ FileIdentity = tuple[str, int, int, int, int, int]
 ModelCacheKey = tuple[FileIdentity, FileIdentity, tuple[str, ...]]
 
 
+_BRANCH_NAME = re.compile(r"[a-z0-9._-]{1,32}")
+
+
+def _model_status(
+    compatible: bool | None,
+    reason: str | None,
+    tested: bool | None = None,
+    branch_advice: str | None = None,
+) -> ModelStatusResponse:
+    """Build every model status with the same keys."""
+    return {
+        "compatible": compatible,
+        "reason": reason,
+        "tested": tested,
+        "branch_advice": branch_advice,
+    }
+
+
 @dataclass
 class _ModelInspectionCache:
     key: ModelCacheKey
@@ -52,14 +70,14 @@ class DllDetectionService(BaseService):
                 or isinstance(sharpness, bool)
                 or not isinstance(sharpness, (int, float))
                 or not math.isfinite(sharpness) or not 0 <= sharpness <= 1):
-            return {"compatible": None, "reason": "invalid-selection"}
+            return _model_status(None, "invalid-selection")
         arguments = ("--ls1", method, "--sharpness", str(sharpness), "--no-fp16")
         return self._check_model(dll, arguments, "ls1")
 
     def check_frame_generation_model(self, dll: str, allow_fp16: bool) -> ModelStatusResponse:
         """Inspect the LSFG registry at the selected arithmetic precision."""
         if type(allow_fp16) is not bool:
-            return {"compatible": None, "reason": "invalid-selection"}
+            return _model_status(None, "invalid-selection")
         arguments = ("--lsfg",) if allow_fp16 else ("--lsfg", "--no-fp16")
         return self._check_model(dll, arguments, "lsfg")
 
@@ -71,11 +89,9 @@ class DllDetectionService(BaseService):
         File replacement invalidates even same-size/restored-mtime inputs.
         The five-minute lifetime also retries translator/runtime updates.
         """
-        unknown: ModelStatusResponse = {
-            "compatible": None, "reason": "inspection-unavailable",
-        }
+        unknown = _model_status(None, "inspection-unavailable")
         if not isinstance(dll, str):
-            return {"compatible": None, "reason": "invalid-selection"}
+            return _model_status(None, "invalid-selection")
         if not self._model_lock.acquire(blocking=False):
             return unknown
         try:
@@ -88,12 +104,12 @@ class DllDetectionService(BaseService):
                 if detected["error"]:
                     return unknown
                 if not detected["path"]:
-                    return {"compatible": False, "reason": "dll-unavailable"}
+                    return _model_status(False, "dll-unavailable")
                 path = Path(detected["path"])
             cli = self._selected_renderer_bin_dir() / CLI_FILENAME
             try:
                 if not path.is_file():
-                    return {"compatible": False, "reason": "dll-unavailable"}
+                    return _model_status(False, "dll-unavailable")
                 def identity(candidate: Path) -> FileIdentity:
                     status = candidate.stat()
                     return (str(candidate.resolve()), status.st_dev, status.st_ino,
@@ -119,10 +135,18 @@ class DllDetectionService(BaseService):
                     return unknown
                 if key != (identity(path), identity(cli), arguments):
                     return unknown
-                response: ModelStatusResponse = {
-                    "compatible": result["compatible"],
-                    "reason": None if result["compatible"] else f"{family}-unavailable",
-                }
+                compatible = result["compatible"]
+                # Newer inspectors add these; older ones omit them, and a
+                # malformed value never discards the compatibility result.
+                tested = result.get("tested")
+                advice = result.get("branch_advice")
+                response = _model_status(
+                    compatible,
+                    None if compatible else f"{family}-unavailable",
+                    tested if compatible and type(tested) is bool else None,
+                    advice if isinstance(advice, str)
+                    and _BRANCH_NAME.fullmatch(advice) else None,
+                )
                 self._model_cache[family] = _ModelInspectionCache(
                     key, time.monotonic(), response.copy(),
                 )

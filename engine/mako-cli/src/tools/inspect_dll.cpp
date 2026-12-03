@@ -4,12 +4,22 @@
 
 #include "mako-backend/dll_inspection.hpp"
 #include "mako-backend/ls1.hpp"
+#include "mako-common/helpers/paths.hpp"
 
+#include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
+    // The Lossless Scaling Steam branch to suggest when the selected model
+    // fails its check or its shaders are untested. MAKO Decky and the Qt app
+    // show this name; neither decides it.
+    constexpr std::string_view recommendedBranch = "lsfg-vk";
+
     void printStatus(const std::string& name,
             const mako::backend::ModelCompatibility& status) {
         std::cout << "  " << name << ": "
@@ -22,16 +32,44 @@ namespace {
     [[nodiscard]] mako::backend::ModelCompatibility inspectTranslation(
             const std::filesystem::path& dll,
             const mako::backend::Ls1Mode mode) {
-        try {
-            for (uint32_t variant = 0; variant < 5U; ++variant) {
-                static_cast<void>(mako::backend::loadLs1ShaderSet(
-                    dll, mode, static_cast<float>(variant) / 4.0F
-                ));
-            }
-            return {.compatible = true, .reason = {}};
-        } catch (const std::exception& error) {
-            return {.compatible = false, .reason = error.what()};
+        for (uint32_t variant = 0; variant < 5U; ++variant) {
+            auto status = mako::backend::inspectLs1Model(
+                dll, mode, static_cast<float>(variant) / 4.0F);
+            if (!status.compatible)
+                return status;
         }
+        return {.compatible = true, .reason = {}};
+    }
+
+    /// Advise the recommended branch unless the DLL is known to be on it. An
+    /// unknown branch (a copied or custom DLL, an unreadable manifest) still
+    /// gets the advice; the apps word it so it reads correctly either way.
+    /// A missing DirectX translator is a system problem no branch can fix.
+    [[nodiscard]] std::optional<std::string_view> branchAdvice(
+            const std::filesystem::path& dll,
+            const mako::backend::ModelCompatibility& status) {
+        if (status.compatible ? status.tested.value_or(true) : status.translatorUnavailable)
+            return std::nullopt;
+        if (ls::losslessScalingSteamBranch(dll) == recommendedBranch)
+            return std::nullopt;
+        return recommendedBranch;
+    }
+
+    int report(const std::filesystem::path& dll,
+            const mako::backend::ModelCompatibility& status) {
+        const auto advice = branchAdvice(dll, status);
+        // Schema 1 consumers read only schema_version and compatible; tested
+        // and branch_advice are additive and null when they do not apply.
+        std::cout << "{\"schema_version\":1,\"compatible\":"
+                  << (status.compatible ? "true" : "false") << ",\"tested\":"
+                  << (status.tested ? (*status.tested ? "true" : "false") : "null")
+                  << ",\"branch_advice\":";
+        if (advice)
+            std::cout << '"' << *advice << '"';
+        else
+            std::cout << "null";
+        std::cout << "}\n";
+        return status.compatible ? 0 : 1;
     }
 }
 
@@ -39,31 +77,21 @@ int mako::cli::inspect_dll::run(const Options& options) {
     if (options.lsfg) {
         const auto selected = mako::backend::inspectLsfgRegistry(
             options.dll, options.allowFp16);
-        const bool compatible = selected.compatible;
-        if (!compatible)
+        if (!selected.compatible)
             std::cerr << "MAKO Renderer: LSFG availability inspection failed: "
                       << selected.reason << '\n';
-        std::cout << "{\"schema_version\":1,\"compatible\":"
-                  << (compatible ? "true" : "false") << "}\n";
-        return compatible ? 0 : 1;
+        return report(options.dll, selected);
     }
     if (options.ls1Mode) {
         // Use exactly the runtime loader and selected sharpness variant. An
         // unrelated LSFG family or LS1 variant must not veto this selection.
         // Only status leaves the process; no licensed payload is serialized.
-        bool compatible = false;
-        try {
-            static_cast<void>(mako::backend::loadLs1ShaderSet(
-                options.dll, *options.ls1Mode, options.sharpness
-            ));
-            compatible = true;
-        } catch (const std::exception& error) {
+        const auto selected = mako::backend::inspectLs1Model(
+            options.dll, *options.ls1Mode, options.sharpness);
+        if (!selected.compatible)
             std::cerr << "MAKO Renderer: LS1 availability inspection failed: "
-                      << error.what() << '\n';
-        }
-        std::cout << "{\"schema_version\":1,\"compatible\":"
-                  << (compatible ? "true" : "false") << "}\n";
-        return compatible ? 0 : 1;
+                      << selected.reason << '\n';
+        return report(options.dll, selected);
     }
     try {
         const auto inspection = mako::backend::inspectLosslessDll(options.dll);
@@ -73,12 +101,14 @@ int mako::cli::inspect_dll::run(const Options& options) {
         const auto performanceTranslation = inspectTranslation(
             options.dll, mako::backend::Ls1Mode::Performance
         );
+        const auto branch = ls::losslessScalingSteamBranch(options.dll);
         std::cout << "MAKO model DLL inspection\n"
                   << "  dll_sha256: " << inspection.fileSha256 << '\n'
                   << "  resource_layout_sha256: "
                   << inspection.resourceLayoutSha256 << '\n'
                   << "  file_size: " << inspection.fileSize << '\n'
-                  << "  resource_count: " << inspection.resourceCount << '\n';
+                  << "  resource_count: " << inspection.resourceCount << '\n'
+                  << "  steam_branch: " << branch.value_or("unknown") << '\n';
         printStatus("LSFG FP32 Quality", inspection.lsfgFp32Quality);
         printStatus("LSFG FP32 Performance", inspection.lsfgFp32Performance);
         printStatus("LSFG FP16 Quality", inspection.lsfgFp16Quality);
@@ -87,6 +117,12 @@ int mako::cli::inspect_dll::run(const Options& options) {
         printStatus("LS1 Performance resources", inspection.ls1Performance);
         printStatus("LS1 Quality translation", qualityTranslation);
         printStatus("LS1 Performance translation", performanceTranslation);
+        // Fingerprints are digests of the shaders MAKO consumes, never their
+        // contents; maintainers copy them into lossless-tested-models.json.
+        for (const auto& fingerprint : inspection.fingerprints)
+            std::cout << "  fingerprint " << fingerprint.lane << ": "
+                      << fingerprint.sha256 << " ("
+                      << (fingerprint.tested ? "tested" : "untested") << ")\n";
 
         const bool coreCompatible =
             inspection.lsfgFp32Quality.compatible &&

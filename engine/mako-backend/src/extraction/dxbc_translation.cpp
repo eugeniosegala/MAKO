@@ -196,7 +196,7 @@ namespace {
             }
         }
 
-        throw ls::error(
+        throw mako::backend::detail::TranslatorUnavailable(
             "unable to load libvkd3d-shader.so.1 for model translation" +
             (lastError.empty() ? std::string{} : ": " + lastError)
         );

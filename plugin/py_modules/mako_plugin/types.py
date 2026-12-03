@@ -88,10 +88,17 @@ class DllDetectionResponse(TypedDict):
 
 
 class ModelStatusResponse(TypedDict):
-    """Model preflight only; null means the inspector could not establish support."""
+    """Model preflight only; null means the inspector could not establish support.
+
+    ``tested`` is set only for a compatible model: whether MAKO was tested with
+    exactly these shaders. ``branch_advice`` names the Lossless Scaling Steam
+    branch to suggest, or is null when switching branch would not help.
+    """
 
     compatible: Optional[bool]
     reason: Optional[str]
+    tested: Optional[bool]
+    branch_advice: Optional[str]
 
 
 class ConfigurationPathFields(TypedDict, total=False):

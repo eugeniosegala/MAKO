@@ -32,7 +32,7 @@ import { InstallationButton } from "./InstallationButton";
 import { RemotePlaySection } from "./RemotePlaySection";
 import { ConfigurationSection } from "./ConfigurationSection";
 import { useModelStatus } from "../hooks/useModelStatus";
-import { useModelFallback } from "../hooks/useModelFallback";
+import { useModelWarnings } from "../hooks/useModelWarnings";
 import { ProfileManagement } from "./ProfileManagement";
 import { UsageInstructions } from "./UsageInstructions";
 import { FgmodClipboardButton } from "./FgmodClipboardButton";
@@ -178,15 +178,11 @@ export function Content() {
     replaceConfig,
   });
   flushConfigChangesRef.current = flushConfigChanges;
-  const availableModelStatus = useModelFallback({
+  const availableModelStatus = useModelWarnings({
     config,
-    profileName: editingProfile,
-    powerMode,
     enabled: canCheckModels,
     dllMissing,
-    dllDetected,
     ...modelStatus,
-    saveConfigChanges: handleConfigChanges,
   });
 
   const customizeShaders = async () => {
