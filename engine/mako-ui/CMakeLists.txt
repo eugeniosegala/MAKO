@@ -1,5 +1,24 @@
 find_package(Qt6 6.2 REQUIRED COMPONENTS Quick)
 
+set(MAKO_UI_RELEASE_NOTES "${CMAKE_CURRENT_SOURCE_DIR}/../RELEASE_NOTES.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" "${MAKO_UI_RELEASE_NOTES}")
+file(STRINGS "${MAKO_UI_RELEASE_NOTES}" MAKO_UI_RELEASE_HEADING LIMIT_COUNT 1 REGEX "[^ \t]")
+string(STRIP "${MAKO_UI_RELEASE_HEADING}" MAKO_UI_RELEASE_HEADING)
+set(MAKO_UI_RELEASE_CODENAME "")
+# Draft notes may describe a newer release than the version this binary carries.
+if(MAKO_UI_RELEASE_HEADING STREQUAL "## What's new in MAKO Renderer v${MAKO_VERSION}")
+    file(STRINGS "${MAKO_UI_RELEASE_NOTES}" MAKO_UI_RELEASE_CODENAME LIMIT_COUNT 1
+        REGEX "^### Release codename:" ENCODING UTF-8)
+    string(REGEX REPLACE "^### Release codename:" "" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
+    string(TOLOWER "${MAKO_UI_RELEASE_CODENAME}" MAKO_UI_RELEASE_CODENAME)
+    string(REGEX REPLACE "[^a-z0-9]+" "-" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
+    string(REGEX REPLACE "^-|-$" "" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
+endif()
+set(MAKO_UI_RELEASE_DEFINITIONS
+    MAKO_BUILD_VERSION="${MAKO_VERSION}"
+    MAKO_UI_RELEASE_CODENAME="${MAKO_UI_RELEASE_CODENAME}")
+
 set(UI_SOURCES
     "src/backend.cpp"
     "src/mako_cli.cpp"
@@ -62,6 +81,7 @@ target_link_libraries(mako-ui
 set(MAKO_VKBASALT_SHADER_SOURCE_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/../../plugin/py_modules/mako_plugin/vkbasalt_shaders")
 target_compile_definitions(mako-ui PRIVATE
+    ${MAKO_UI_RELEASE_DEFINITIONS}
     MAKO_UI_VKBASALT_SHADER_SOURCE_DIR="${MAKO_VKBASALT_SHADER_SOURCE_DIR}")
 
 if(BUILD_TESTING)
@@ -169,6 +189,7 @@ if(BUILD_TESTING)
         PRIVATE mako-ui-localization
         PRIVATE Qt6::Quick)
     target_compile_definitions(mako-ui-main-window-tests PRIVATE
+        ${MAKO_UI_RELEASE_DEFINITIONS}
         MAKO_UI_VKBASALT_SHADER_SOURCE_DIR="${MAKO_VKBASALT_SHADER_SOURCE_DIR}")
     set(MAKO_UI_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/ui-main-window-home")
     add_test(NAME ui-main-window COMMAND mako-ui-main-window-tests)

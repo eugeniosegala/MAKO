@@ -11,6 +11,8 @@
 
 Detection finds the executable; MAKO activates on the next launch. The configuration window can be closed during play. Try display modes and V-Sync on/off if a feature does not work smoothly.
 
+The top of the settings pane shows the MAKO Renderer version and release codename, for example `v5.5.0 - deep-sea`. A source build shows just the version when its release notes describe a different version.
+
 Under **Support MAKO**, choose **Open Ko-fi** to visit the support page or **Show QR Code** to scan it with your device. The section starts expanded and remembers when you collapse it.
 
 ## Lossless Scaling availability

@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
             QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 
     QGuiApplication application(argc, argv);
+    application.setApplicationVersion(QStringLiteral(MAKO_BUILD_VERSION));
     QTemporaryDir profileDirectory;
     if (!profileDirectory.isValid())
         return 1;
@@ -61,6 +62,8 @@ int main(int argc, char** argv) {
         });
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("localization", &localization);
+    const auto releaseCodename = QStringLiteral(MAKO_UI_RELEASE_CODENAME);
+    engine.setInitialProperties({{"releaseCodename", releaseCodename}});
     backend.overlayUpdated(true);
     backend.overlayStyleUpdated(QStringLiteral("bar"));
     backend.overlayPositionUpdated(QStringLiteral("bottom-right"));
@@ -75,8 +78,20 @@ int main(int argc, char** argv) {
     // Let startup bindings, timers and Component.onCompleted handlers run.
     QTimer::singleShot(500, &application, &QCoreApplication::quit);
     QCoreApplication::exec();
-    // A style switch must show the saved selection even when it is not the first entry.
     QObject* window = engine.rootObjects().front();
+    auto* releaseIdentity = window->findChild<QQuickItem*>(QStringLiteral("releaseIdentity"));
+    const auto versionLabel = QStringLiteral("v" MAKO_BUILD_VERSION);
+    const auto expectedIdentity = releaseCodename.isEmpty()
+        ? versionLabel : versionLabel + QStringLiteral(" - ") + releaseCodename;
+    if (!releaseIdentity || !releaseIdentity->isVisible() ||
+            releaseIdentity->property("text").toString() != expectedIdentity) {
+        problems << QStringLiteral("Main window did not display the Renderer release identity");
+    } else {
+        window->setProperty("releaseCodename", QString{});
+        if (releaseIdentity->property("text").toString() != versionLabel)
+            problems << QStringLiteral("Main window did not display the version by itself without a codename");
+    }
+
     // Exercise the real QML rows on each transition, including returning to Fixed.
     const auto checkRow = [&](const char* descriptionKey, bool expected) {
         const QString description = localization.strings().value(descriptionKey).toString();
@@ -100,6 +115,7 @@ int main(int argc, char** argv) {
         checkRow("multiplierDesc", !adaptive);
         checkRow("smoothCadenceDesc", true);
     }
+    // A style switch must show the saved selection even when it is not the first entry.
     auto* style = window->findChild<QObject*>("overlayStyle");
     auto* position = window->findChild<QObject*>("overlayPosition");
     const auto selected = [&](int styleIndex, int count, int index) {

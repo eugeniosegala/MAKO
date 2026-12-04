@@ -11,6 +11,7 @@ import "kofi.mjs" as KoFi
 
 ApplicationWindow {
     id: mainWindow
+    required property string releaseCodename
     property var t: localization.strings
     property string profileErrorText: {
         switch (backend.profile_operation_error) {
@@ -350,6 +351,16 @@ ApplicationWindow {
             ColumnLayout {
                 width: settings_scroll.availableWidth
                 spacing: 12
+
+                Label {
+                    objectName: "releaseIdentity"
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    text: "v" + Qt.application.version + (mainWindow.releaseCodename ? " - " + mainWindow.releaseCodename : "")
+                }
 
                 Group {
                     id: supportSection
