@@ -2,6 +2,8 @@
 
 Use mpv's Vulkan renderer for video Frame Generation. MAKO changes displayed frames, not the video file, playback speed, or audio timing.
 
+For game streams and video in Chromium or Google Chrome, see [Browser streaming with MAKO](BROWSER_STREAMING_WITH_MAKO.md).
+
 ## Setup
 
 1. Install mpv. For Flatpak:

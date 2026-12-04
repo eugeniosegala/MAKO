@@ -119,6 +119,7 @@ The [build guide](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path) cove
 - [Optional graphics integrations](docs/LAYER-CHAINING.md): bundled vkBasalt chaining and isolation.
 - [Flatpak guide](docs/FLATPAK-GUIDE.md): runtime extensions and application preparation.
 - [Videos with MAKO](docs/VIDEOS_WITH_MAKO.md): Frame Generation and scaling with mpv.
+- [Browser streaming with MAKO](docs/BROWSER_STREAMING_WITH_MAKO.md) covers Frame Generation for game streams and web video in Chromium and Google Chrome.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): activation, presentation, and diagnostics.
 - [Collect diagnostics](docs/COLLECT_DIAGNOSTICS.md): create a standalone support report.
 - [Building from source](docs/BUILDING-FROM-SOURCE.md): development and packaging requirements.
