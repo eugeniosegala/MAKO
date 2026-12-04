@@ -2333,7 +2333,8 @@ namespace mako::layer {
                 1, static_cast<size_t>(std::floor(this->outputCredit + 1e-9))
             );
             const size_t generated = std::min(
-                requestedOutputs - 1, maximumGeneratedFrames
+                requestedOutputs - 1,
+                stableOutputCeiling(desiredOutputs, maximumGeneratedFrames + 1) - 1
             );
             this->outputCredit -= static_cast<double>(generated + 1);
             if (this->outputCredit < 0.0)
@@ -2351,12 +2352,37 @@ namespace mako::layer {
             this->lastRealFrame.reset();
             this->smoothedIntervalSeconds = 0.0;
             this->outputCredit = 0.0;
+            this->outputCeiling = 0;
         }
 
     private:
+        /// The most outputs a real frame may take while the display fits
+        /// about that many. Credit alone gives a source slightly faster than
+        /// refresh/k an occasional extra output: at Fixed 3x a 60 FPS game on
+        /// a 120 Hz display then mixes one midpoint with rare thirds and rare
+        /// real-only pairs, which looks like a frame popping out of place.
+        /// The ceiling rises only once at least a quarter output more fits
+        /// and falls once fewer than 0.15 of its last output fits, so timing
+        /// jitter around refresh/k never changes the phases. A fractional
+        /// fit still alternates, as before.
+        size_t stableOutputCeiling(const double desiredOutputs, const size_t maximumOutputs) {
+            const auto fitted = [&](const double margin) {
+                return std::clamp<size_t>(static_cast<size_t>(
+                    std::ceil(std::max(1.0, desiredOutputs - margin) - 1e-9)), 1, maximumOutputs);
+            };
+            if (this->outputCeiling == 0 || this->outputCeiling > maximumOutputs)
+                this->outputCeiling = fitted(0.15);
+            else if (fitted(0.25) > this->outputCeiling)
+                this->outputCeiling = fitted(0.25);
+            else if (fitted(0.15) < this->outputCeiling)
+                this->outputCeiling = fitted(0.15);
+            return this->outputCeiling;
+        }
+
         std::optional<TimePoint> lastRealFrame;
         double smoothedIntervalSeconds{0.0};
         double outputCredit{0.0};
+        size_t outputCeiling{0};
     };
 
     /// Share of one source interval the application spent inside MAKO's

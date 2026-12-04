@@ -95,6 +95,9 @@ namespace {
             left.overlay_position == right.overlay_position &&
             left.overlay_size == right.overlay_size &&
             left.overlay_opacity == right.overlay_opacity &&
+            left.fg_camera_input == right.fg_camera_input &&
+            left.fg_movement_input == right.fg_movement_input &&
+            left.fg_camera_view == right.fg_camera_view &&
             left.power_profiles.size() == right.power_profiles.size() &&
             std::equal(left.power_profiles.begin(), left.power_profiles.end(),
                 right.power_profiles.begin(), sameGameConf);
@@ -223,6 +226,67 @@ namespace {
         profile.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
         expect(ls::appliedFlowScale(profile, 3840, 2160) == 0.8F,
             "Lossless Scaling keeps the profile Flow Scale at every resolution");
+    }
+
+    void testFgInputMapping(const std::filesystem::path& directory) {
+        const auto path = directory / "fg-input.toml";
+        const ls::GameConf defaults;
+        expect(defaults.fg_camera_input == ls::FgCameraInput::Off &&
+                defaults.fg_movement_input == ls::FgMovementInput::Off,
+            "MAKO FG input mapping defaults off");
+        writeText(path, "version = 2\n[[profile]]\nname = 'unset'\n");
+        const auto unset = ls::ConfigFile(path).profiles().front();
+        expect(unset.fg_camera_input == ls::FgCameraInput::Off &&
+                unset.fg_movement_input == ls::FgMovementInput::Off,
+            "Profiles without input mapping read no input");
+        writeText(path, "version = 2\n[[profile]]\nname = 'mapped'\n"
+            "fg_camera_input = 'mouse'\nfg_movement_input = 'wasd'\n");
+        ls::ConfigFile saved(path);
+        expect(saved.profiles().front().fg_camera_input == ls::FgCameraInput::Mouse &&
+                saved.profiles().front().fg_movement_input == ls::FgMovementInput::Wasd,
+            "A saved camera and movement mapping is read");
+        expect(unset.fg_camera_view == ls::FgCameraView::ThirdPerson, "The camera view defaults to third person");
+        saved.profiles().front().fg_camera_view = ls::FgCameraView::FirstPerson;
+        saved.profiles().front().fg_camera_input = ls::FgCameraInput::RightStick;
+        saved.profiles().front().fg_movement_input = ls::FgMovementInput::LeftStick;
+        saved.write(path);
+        const auto rewritten = ls::ConfigFile(path).profiles().front();
+        expect(rewritten.fg_camera_input == ls::FgCameraInput::RightStick &&
+                rewritten.fg_movement_input == ls::FgMovementInput::LeftStick &&
+                rewritten.fg_camera_view == ls::FgCameraView::FirstPerson,
+            "Input mapping and camera view survive a write");
+        for (const auto view : {ls::FgCameraView::ThirdPerson, ls::FgCameraView::FirstPerson})
+            expect(ls::fgCameraViewFromName(ls::fgCameraViewName(view)) == view, "Camera view names round-trip");
+        for (const auto camera : {ls::FgCameraInput::Off, ls::FgCameraInput::RightStick,
+                ls::FgCameraInput::LeftStick, ls::FgCameraInput::Mouse})
+            expect(ls::fgCameraInputFromName(ls::fgCameraInputName(camera)) == camera,
+                "Camera input names round-trip");
+        for (const auto movement : {ls::FgMovementInput::Off, ls::FgMovementInput::LeftStick,
+                ls::FgMovementInput::RightStick, ls::FgMovementInput::Wasd, ls::FgMovementInput::Arrows})
+            expect(ls::fgMovementInputFromName(ls::fgMovementInputName(movement)) == movement,
+                "Movement input names round-trip");
+        for (const auto* invalid : {"fg_camera_input = 'gyro'\n", "fg_camera_input = 1\n",
+                "fg_movement_input = 'joystick'\n", "fg_movement_input = true\n",
+                "fg_camera_view = 'top-down'\n", "fg_camera_view = 3\n"}) {
+            writeText(path, "version = 2\n[[profile]]\nname = 'invalid'\n" + std::string(invalid));
+            bool rejected = false;
+            try { const ls::ConfigFile rejectedConfig(path); } catch (const std::exception&) { rejected = true; }
+            expect(rejected, "Malformed input mapping keys are rejected");
+        }
+        setenv("MAKO_ENV", "1", 1);
+        setenv("MAKO_FG_CAMERA_INPUT", "left-stick", 1);
+        setenv("MAKO_FG_MOVEMENT_INPUT", "arrows", 1);
+        const auto environment = ls::WatchedConfig{}.get().profiles().front();
+        expect(environment.fg_camera_input == ls::FgCameraInput::LeftStick &&
+                environment.fg_movement_input == ls::FgMovementInput::Arrows,
+            "Environment-only mode supports input mapping");
+        setenv("MAKO_FG_CAMERA_INPUT", "trackball", 1);
+        bool rejected = false;
+        try { const ls::WatchedConfig invalid; } catch (const std::exception&) { rejected = true; }
+        expect(rejected, "An unknown environment camera input is rejected");
+        unsetenv("MAKO_FG_CAMERA_INPUT");
+        unsetenv("MAKO_FG_MOVEMENT_INPUT");
+        unsetenv("MAKO_ENV");
     }
 
     void testOverlay(const std::filesystem::path& directory) {
@@ -645,6 +709,7 @@ int main() {
     testMakoFgResolutionFlowScale();
     testGpuHeadroom(directory);
     testOverlay(directory);
+    testFgInputMapping(directory);
     testOptionalLosslessScaling(directory);
     testPowerProfiles(directory);
 

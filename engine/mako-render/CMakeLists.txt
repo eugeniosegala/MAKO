@@ -299,6 +299,17 @@ if(BUILD_TESTING)
     mako_register_portable_policy_test(
         mako-generated-frame-plan-tests generated-frame-plan)
 
+    add_executable(mako-fg-input-monitor-tests
+        "tests/fg_input_monitor_tests.cpp")
+    target_include_directories(mako-fg-input-monitor-tests
+        PRIVATE "src"
+        PRIVATE "../mako-common/include"
+        PRIVATE "../mako-backend/include")
+    add_test(NAME fg-input-monitor
+        COMMAND mako-fg-input-monitor-tests)
+    mako_register_portable_policy_test(
+        mako-fg-input-monitor-tests fg-input-monitor)
+
     add_executable(mako-runtime-transition-tests
         "tests/runtime_transition_tests.cpp")
     target_include_directories(mako-runtime-transition-tests

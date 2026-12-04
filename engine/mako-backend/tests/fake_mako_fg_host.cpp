@@ -34,7 +34,13 @@ void serve(int socket,bool crash) {
             case Schedule:
                 if(request.count==3&&crash)_exit(9);
                 if(request.count==3)refuse(socket,"fake schedule failure");
-                else if(request.interval!=0) {
+                else if(request.period!=0) {
+                    // Reports mapped input from the fields only Open otherwise reads.
+                    char text[96];std::snprintf(text,sizeof text,"fake input %d camera %g %g movement %g %g count %u",request.period,
+                        double(request.times[inputSlot]),double(request.times[inputSlot+1]),double(request.times[inputSlot+2]),
+                        double(request.times[inputSlot+3]),request.count);
+                    refuse(socket,text);
+                } else if(request.interval!=0) {
                     // Reports the real-frame interval it received, so the test can check it arrives.
                     char text[64];std::snprintf(text,sizeof text,"fake interval %g count %u",double(request.interval),request.count);
                     refuse(socket,text);

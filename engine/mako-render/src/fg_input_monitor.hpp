@@ -1,0 +1,445 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+#pragma once
+
+#include "mako-backend/mako.hpp"
+#include "mako-common/configuration/config.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <ctime>
+#include <dirent.h>
+#include <fcntl.h>
+#include <iostream>
+#include <linux/input.h>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#include <vector>
+
+namespace mako::layer {
+
+    /// Summarises the controls a profile maps for MAKO FG over each real-frame
+    /// interval: the time-weighted mean stick deflection, key direction or mouse
+    /// speed. It holds no devices; FgInputMonitor feeds it evdev events.
+    class FgInputAccumulator {
+    public:
+        using Seconds = double;
+        enum class Stick : uint8_t { Left, Right };
+        static constexpr size_t maximumDevices = 32;
+
+        void configure(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
+            if (camera == this->camera && movement == this->movement)
+                return;
+            this->camera = camera;
+            this->movement = movement;
+            this->reset();
+        }
+
+        /// Records a stick axis range for one device; flat values below it read as rest.
+        void axisRange(const size_t device, const uint16_t code,
+                const int32_t minimum, const int32_t maximum, const int32_t flat) {
+            if (device >= maximumDevices)
+                return;
+            if (auto* axis = this->axis(device, code)) {
+                axis->minimum = minimum;
+                axis->maximum = maximum;
+                const double half = std::max(1.0, 0.5 * (static_cast<double>(maximum) - minimum));
+                // Some pads report no dead zone. A tenth of the travel keeps a resting stick at rest.
+                axis->flat = std::clamp(static_cast<double>(flat) / half, 0.1, 0.5);
+                axis->value = 0.0;
+            }
+        }
+
+        void forget(const size_t device) {
+            if (device >= maximumDevices)
+                return;
+            this->devices[device] = {};
+        }
+
+        void event(const size_t device, const input_event& value, const Seconds when) {
+            this->advance(when);
+            if (value.type == EV_ABS) {
+                if (auto* axis = device < maximumDevices ? this->axis(device, value.code) : nullptr)
+                    axis->value = axis->normalised(value.value);
+            } else if (value.type == EV_REL) {
+                if (value.code == REL_X) this->pointer[0] += value.value;
+                if (value.code == REL_Y) this->pointer[1] += value.value;
+            } else if (value.type == EV_KEY && device < maximumDevices) {
+                auto& keys = this->devices[device].keys;
+                const bool pressed = value.value != 0;
+                switch (value.code) {
+                    case KEY_W: keys[0] = pressed; break;
+                    case KEY_A: keys[1] = pressed; break;
+                    case KEY_S: keys[2] = pressed; break;
+                    case KEY_D: keys[3] = pressed; break;
+                    case KEY_UP: keys[4] = pressed; break;
+                    case KEY_LEFT: keys[5] = pressed; break;
+                    case KEY_DOWN: keys[6] = pressed; break;
+                    case KEY_RIGHT: keys[7] = pressed; break;
+                    default: break;
+                }
+            }
+        }
+
+        /// Ends the current interval at `when` and returns its summary. The flags
+        /// say which mapped controls had a readable device.
+        [[nodiscard]] backend::FrameInput take(const Seconds when,
+                const bool cameraReadable, const bool movementReadable) {
+            this->advance(when);
+            backend::FrameInput result;
+            const double span = this->started ? when - *this->started : 0.0;
+            // A first sample has no elapsed time: it reports which controls are readable, at rest.
+            if (this->camera != ls::FgCameraInput::Off && cameraReadable) {
+                result.flags |= backend::FrameInput::cameraMapped;
+                if (span <= 0.0) {
+                    if (this->camera == ls::FgCameraInput::Mouse)
+                        result.flags |= backend::FrameInput::cameraPointer;
+                } else if (this->camera == ls::FgCameraInput::Mouse) {
+                    result.flags |= backend::FrameInput::cameraPointer;
+                    const double milliseconds = 1000.0 * span;
+                    result.camera = {clampPointer(this->pointer[0] / milliseconds),
+                                     clampPointer(this->pointer[1] / milliseconds)};
+                } else {
+                    const size_t base = this->camera == ls::FgCameraInput::LeftStick ? 0 : 2;
+                    result.camera = {static_cast<float>(this->integral[base] / span),
+                                     static_cast<float>(this->integral[base + 1] / span)};
+                }
+            }
+            if (this->movement != ls::FgMovementInput::Off && movementReadable) {
+                result.flags |= backend::FrameInput::movementMapped;
+            }
+            if (this->movement != ls::FgMovementInput::Off && movementReadable && span > 0.0) {
+                const size_t base = this->movement == ls::FgMovementInput::LeftStick ? 0
+                    : this->movement == ls::FgMovementInput::RightStick ? 2
+                    : this->movement == ls::FgMovementInput::Wasd ? 4 : 6;
+                result.movement = {static_cast<float>(this->integral[base] / span),
+                                   static_cast<float>(this->integral[base + 1] / span)};
+            }
+            this->integral.fill(0.0);
+            this->pointer = {};
+            this->started = when;
+            return result;
+        }
+
+        void reset() {
+            this->integral.fill(0.0);
+            this->pointer = {};
+            this->started.reset();
+            this->latest.reset();
+        }
+
+        [[nodiscard]] ls::FgCameraInput cameraMapping() const { return this->camera; }
+        [[nodiscard]] ls::FgMovementInput movementMapping() const { return this->movement; }
+
+    private:
+        struct Axis {
+            int32_t minimum{-32768};
+            int32_t maximum{32767};
+            double flat{0.1};
+            double value{0.0};
+            [[nodiscard]] double normalised(const int32_t raw) const {
+                const double centre = 0.5 * (static_cast<double>(minimum) + maximum);
+                const double half = std::max(1.0, 0.5 * (static_cast<double>(maximum) - minimum));
+                const double position = std::clamp((raw - centre) / half, -1.0, 1.0);
+                const double magnitude = std::abs(position);
+                if (magnitude <= flat)
+                    return 0.0;
+                return std::copysign((magnitude - flat) / (1.0 - flat), position);
+            }
+        };
+        struct Device {
+            std::array<Axis, 4> axes{};  // ABS_X, ABS_Y, ABS_RX, ABS_RY
+            std::array<bool, 8> keys{};  // W A S D, Up Left Down Right
+        };
+
+        Axis* axis(const size_t device, const uint16_t code) {
+            switch (code) {
+                case ABS_X: return &this->devices[device].axes[0];
+                case ABS_Y: return &this->devices[device].axes[1];
+                case ABS_RX: return &this->devices[device].axes[2];
+                case ABS_RY: return &this->devices[device].axes[3];
+                default: return nullptr;
+            }
+        }
+
+        static float clampPointer(const double value) {
+            return static_cast<float>(std::clamp(value, -64.0, 64.0));
+        }
+
+        // The stick whose device deflects furthest, so a physical pad and the
+        // virtual pad Steam Input derives from it count once.
+        [[nodiscard]] std::array<double, 2> stick(const size_t first) const {
+            std::array<double, 2> best{};
+            double strongest = 0.0;
+            for (const auto& device : this->devices) {
+                const double x = device.axes[first].value, y = device.axes[first + 1].value;
+                const double magnitude = x * x + y * y;
+                if (magnitude > strongest) {
+                    strongest = magnitude;
+                    best = {x, y};
+                }
+            }
+            return best;
+        }
+
+        [[nodiscard]] std::array<double, 2> keys(const size_t first) const {
+            std::array<bool, 4> held{};
+            for (const auto& device : this->devices)
+                for (size_t i = 0; i < 4; ++i)
+                    held[i] = held[i] || device.keys[first + i];
+            // Forward is up the screen: W/Up give -1 on the vertical axis, as a stick does.
+            return {static_cast<double>(held[3]) - static_cast<double>(held[1]),
+                    static_cast<double>(held[2]) - static_cast<double>(held[0])};
+        }
+
+        void advance(const Seconds when) {
+            if (!this->started)
+                this->started = when;
+            if (this->latest && when > *this->latest) {
+                const double step = when - *this->latest;
+                const auto left = this->stick(0), right = this->stick(2);
+                const auto wasd = this->keys(0), arrows = this->keys(4);
+                const std::array<double, 8> state{left[0], left[1], right[0], right[1],
+                                                  wasd[0], wasd[1], arrows[0], arrows[1]};
+                for (size_t i = 0; i < state.size(); ++i)
+                    this->integral[i] += state[i] * step;
+            }
+            if (!this->latest || when > *this->latest)
+                this->latest = when;
+        }
+
+        ls::FgCameraInput camera{ls::FgCameraInput::Off};
+        ls::FgMovementInput movement{ls::FgMovementInput::Off};
+        std::array<Device, maximumDevices> devices{};
+        std::array<double, 8> integral{};
+        std::array<double, 2> pointer{};
+        std::optional<Seconds> started;
+        std::optional<Seconds> latest;
+    };
+
+    /// Reads the evdev devices a profile's MAKO FG input mapping needs, without
+    /// grabbing them: the game keeps every event. It opens nothing while both
+    /// mappings are off, and a device it cannot read simply leaves its control
+    /// unreported.
+    class FgInputMonitor {
+    public:
+        using Clock = std::chrono::steady_clock;
+
+        static FgInputMonitor& shared() {
+            static FgInputMonitor monitor;
+            return monitor;
+        }
+
+        FgInputMonitor() = default;
+        FgInputMonitor(const FgInputMonitor&) = delete;
+        FgInputMonitor& operator=(const FgInputMonitor&) = delete;
+        ~FgInputMonitor() { this->closeAll(); }
+
+        /// One summary since the previous call. Both mappings off returns an
+        /// empty summary and releases every device.
+        [[nodiscard]] backend::FrameInput sample(const ls::FgCameraInput camera,
+                const ls::FgMovementInput movement, const Clock::time_point now = Clock::now()) {
+            const std::lock_guard lock(this->mutex);
+            if (camera == ls::FgCameraInput::Off && movement == ls::FgMovementInput::Off) {
+                this->closeAll();
+                this->accumulator.configure(camera, movement);
+                return {};
+            }
+            if (camera != this->accumulator.cameraMapping() || movement != this->accumulator.movementMapping()) {
+                this->closeAll();
+                this->accumulator.configure(camera, movement);
+            }
+            const double seconds = std::chrono::duration<double>(now.time_since_epoch()).count();
+            if (!this->scanned || now - *this->scanned > std::chrono::seconds(2)) {
+                this->scan(camera, movement);
+                this->scanned = now;
+            }
+            this->drain(seconds);
+            bool cameraReadable = false, movementReadable = false;
+            for (const auto& device : this->open) {
+                cameraReadable = cameraReadable || serves(device.kind, camera);
+                movementReadable = movementReadable || serves(device.kind, movement);
+            }
+            return this->accumulator.take(seconds, cameraReadable, movementReadable);
+        }
+
+    private:
+        enum Kind : uint8_t { Pad = 1, Pointer = 2, Keys = 4 };
+        struct Open {
+            int descriptor{-1};
+            size_t slot{0};
+            uint8_t kind{0};
+            std::string node;
+        };
+
+        static uint8_t needed(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
+            uint8_t kinds = 0;
+            if (camera == ls::FgCameraInput::Mouse) kinds |= Pointer;
+            else if (camera != ls::FgCameraInput::Off) kinds |= Pad;
+            if (movement == ls::FgMovementInput::Wasd || movement == ls::FgMovementInput::Arrows) kinds |= Keys;
+            else if (movement != ls::FgMovementInput::Off) kinds |= Pad;
+            return kinds;
+        }
+        static bool serves(const uint8_t kind, const ls::FgCameraInput camera) {
+            return camera != ls::FgCameraInput::Off && (kind & needed(camera, ls::FgMovementInput::Off));
+        }
+        static bool serves(const uint8_t kind, const ls::FgMovementInput movement) {
+            return movement != ls::FgMovementInput::Off && (kind & needed(ls::FgCameraInput::Off, movement));
+        }
+
+        template<size_t Bits>
+        static bool bit(const std::array<unsigned long, Bits>& bits, const size_t index) {
+            constexpr size_t width = sizeof(unsigned long) * 8;
+            return index / width < Bits && (bits[index / width] >> (index % width)) & 1UL;
+        }
+
+        static uint8_t classify(const int descriptor) {
+            constexpr size_t width = sizeof(unsigned long) * 8;
+            std::array<unsigned long, (EV_MAX + width) / width> events{};
+            std::array<unsigned long, (KEY_MAX + width) / width> keys{};
+            std::array<unsigned long, (ABS_MAX + width) / width> axes{};
+            std::array<unsigned long, (REL_MAX + width) / width> relative{};
+            if (ioctl(descriptor, EVIOCGBIT(0, sizeof events), events.data()) < 0)
+                return 0;
+            if (bit(events, EV_KEY)) (void)ioctl(descriptor, EVIOCGBIT(EV_KEY, sizeof keys), keys.data());
+            if (bit(events, EV_ABS)) (void)ioctl(descriptor, EVIOCGBIT(EV_ABS, sizeof axes), axes.data());
+            if (bit(events, EV_REL)) (void)ioctl(descriptor, EVIOCGBIT(EV_REL, sizeof relative), relative.data());
+            uint8_t kind = 0;
+            if (bit(axes, ABS_X) && bit(axes, ABS_Y) && (bit(keys, BTN_GAMEPAD) || bit(keys, BTN_JOYSTICK)))
+                kind |= Pad;
+            if (bit(relative, REL_X) && bit(relative, REL_Y))
+                kind |= Pointer;
+            if (bit(keys, KEY_W) && bit(keys, KEY_A) && bit(keys, KEY_S) && bit(keys, KEY_D))
+                kind |= Keys;
+            return kind;
+        }
+
+        void scan(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
+            const uint8_t wanted = needed(camera, movement);
+            DIR* directory = opendir("/dev/input");
+            if (!directory)
+                return;
+            while (const dirent* entry = readdir(directory)) {
+                if (std::strncmp(entry->d_name, "event", 5) != 0)
+                    continue;
+                const std::string node = std::string("/dev/input/") + entry->d_name;
+                if (std::any_of(this->open.begin(), this->open.end(),
+                        [&](const Open& device) { return device.node == node; }))
+                    continue;
+                if (this->open.size() >= FgInputAccumulator::maximumDevices)
+                    break;
+                const int descriptor = ::open(node.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+                if (descriptor < 0)
+                    continue;
+                const uint8_t kind = classify(descriptor) & wanted;
+                if (!kind) {
+                    ::close(descriptor);
+                    continue;
+                }
+                int clock = CLOCK_MONOTONIC;
+                (void)ioctl(descriptor, EVIOCSCLOCKID, &clock);
+                size_t slot = 0;
+                while (std::any_of(this->open.begin(), this->open.end(),
+                        [&](const Open& device) { return device.slot == slot; }))
+                    ++slot;
+                this->accumulator.forget(slot);
+                if (kind & Pad) {
+                    for (const uint16_t code : {ABS_X, ABS_Y, ABS_RX, ABS_RY}) {
+                        input_absinfo info{};
+                        if (ioctl(descriptor, EVIOCGABS(code), &info) == 0 && info.maximum > info.minimum)
+                            this->accumulator.axisRange(slot, code, info.minimum, info.maximum, info.flat);
+                    }
+                }
+                this->open.push_back({descriptor, slot, kind, node});
+            }
+            closedir(directory);
+        }
+
+        void drain(const double now) {
+            std::array<input_event, 64> events{};
+            for (auto device = this->open.begin(); device != this->open.end();) {
+                bool lost = false;
+                for (;;) {
+                    const ssize_t got = ::read(device->descriptor, events.data(), sizeof events);
+                    if (got < 0) {
+                        lost = errno != EAGAIN && errno != EINTR;
+                        break;
+                    }
+                    if (got == 0) {
+                        lost = true;
+                        break;
+                    }
+                    const size_t count = static_cast<size_t>(got) / sizeof(input_event);
+                    for (size_t i = 0; i < count; ++i) {
+                        const auto& value = events[i];
+                        const double stamped = static_cast<double>(value.input_event_sec) +
+                            1e-6 * static_cast<double>(value.input_event_usec);
+                        // A device that kept its realtime clock still orders events within the interval.
+                        const double when = std::abs(stamped - now) < 1.0 ? std::min(stamped, now) : now;
+                        this->accumulator.event(device->slot, value, when);
+                    }
+                    if (count < events.size())
+                        break;
+                }
+                if (lost) {
+                    this->accumulator.forget(device->slot);
+                    ::close(device->descriptor);
+                    device = this->open.erase(device);
+                } else {
+                    ++device;
+                }
+            }
+        }
+
+        void closeAll() {
+            for (const auto& device : this->open) {
+                this->accumulator.forget(device.slot);
+                ::close(device.descriptor);
+            }
+            this->open.clear();
+            this->scanned.reset();
+        }
+
+        std::mutex mutex;
+        FgInputAccumulator accumulator;
+        std::vector<Open> open;
+        std::optional<Clock::time_point> scanned;
+    };
+
+    /// Attaches the profile's mapped controls to the context's next MAKO FG
+    /// batch. Both mappings off reads nothing and releases any open device.
+    inline void attachMappedFrameInput(backend::Instance& instance, backend::Context& context,
+            const ls::GameConf& profile) {
+        const bool mako = profile.frame_generation_model == ls::FrameGenerationModel::MakoFg;
+        const auto camera = mako ? profile.fg_camera_input : ls::FgCameraInput::Off;
+        const auto movement = mako ? profile.fg_movement_input : ls::FgMovementInput::Off;
+        auto input = FgInputMonitor::shared().sample(camera, movement);
+        // The camera view travels with every MAKO FG batch, mapped controls or not.
+        if (mako) {
+            input.flags |= backend::FrameInput::viewReported;
+            if (profile.fg_camera_view == ls::FgCameraView::FirstPerson)
+                input.flags |= backend::FrameInput::firstPersonView;
+        }
+        // Report each change of mapping or readable devices once, so a playtest log shows what MAKO FG received.
+        static std::atomic<uint32_t> reported{~0U};
+        const uint32_t state = (static_cast<uint32_t>(camera) << 8) | (static_cast<uint32_t>(movement) << 4) |
+            (input.flags & (backend::FrameInput::cameraMapped | backend::FrameInput::movementMapped));
+        if (reported.exchange(state) != state && (camera != ls::FgCameraInput::Off || movement != ls::FgMovementInput::Off))
+            std::cerr << "MAKO Renderer: fg-input camera=" << ls::fgCameraInputName(camera)
+                      << " camera_readable=" << ((input.flags & backend::FrameInput::cameraMapped) != 0)
+                      << " movement=" << ls::fgMovementInputName(movement)
+                      << " movement_readable=" << ((input.flags & backend::FrameInput::movementMapped) != 0) << '\n';
+        if (input.flags)
+            instance.setFrameInput(context, input);
+    }
+
+}

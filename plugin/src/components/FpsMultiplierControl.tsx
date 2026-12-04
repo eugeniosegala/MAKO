@@ -26,6 +26,9 @@ import {
   type AdaptiveFractionalRealFramePriority,
   FRAME_GENERATION_ENABLED,
   MAKO_FG_MODE,
+  FG_CAMERA_INPUT,
+  FG_MOVEMENT_INPUT,
+  FG_CAMERA_VIEW,
   FRAME_GENERATION_PROVISIONED,
   GAMESCOPE_VRR_MODE,
   getDefaults,
@@ -54,6 +57,16 @@ import {
   makoFgModeLabel,
   type MakoFgMode,
 } from "../config/makoFgMode";
+import {
+  FG_CAMERA_INPUT_CHOICES,
+  FG_MOVEMENT_INPUT_CHOICES,
+  effectiveFgCameraInput,
+  effectiveFgMovementInput,
+  fgInputLabel,
+  FG_CAMERA_VIEW_CHOICES,
+  effectiveFgCameraView,
+  fgCameraViewLabel,
+} from "../config/fgInput";
 import t from "../i18n/i18n";
 import { MakoRestartLabel, MakoSettingRelationship } from "./MakoUi";
 
@@ -330,6 +343,80 @@ export function FpsMultiplierControl({
                   selectedOption={effectiveMakoFgMode(config)}
                   onChange={(option) =>
                     onConfigChange(MAKO_FG_MODE, option.data as MakoFgMode)
+                  }
+                />
+              </Field>
+            </PanelSectionRow>
+          )}
+          {config.frame_generation_model === "mako-fg" && (
+            <PanelSectionRow>
+              <Field
+                label={t("CONFIG_FG_CAMERA_VIEW", "Camera View")}
+                description={t(
+                  "CONFIG_FG_CAMERA_VIEW_DESC",
+                  "The game's camera view. Third person keeps characters steady during camera turns. First person suits shooters with reticles, weapons and layered scenery.",
+                )}
+                childrenLayout="below"
+                childrenContainerWidth="max"
+              >
+                <Dropdown
+                  rgOptions={FG_CAMERA_VIEW_CHOICES.map((value) => ({
+                    data: value,
+                    label: fgCameraViewLabel(value),
+                  }))}
+                  selectedOption={effectiveFgCameraView(config.fg_camera_view)}
+                  onChange={(option) =>
+                    onConfigChange(FG_CAMERA_VIEW, option.data as string)
+                  }
+                />
+              </Field>
+            </PanelSectionRow>
+          )}
+          {config.frame_generation_model === "mako-fg" && (
+            <PanelSectionRow>
+              <Field
+                label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
+                description={t(
+                  "CONFIG_FG_CAMERA_INPUT_DESC",
+                  "Optional. The control that turns the camera in this game. MAKO FG reads it to work out motion again when the camera starts, stops or changes direction, and to save GPU time during steady stick turns. Off reads no input.",
+                )}
+                childrenLayout="below"
+                childrenContainerWidth="max"
+              >
+                <Dropdown
+                  rgOptions={FG_CAMERA_INPUT_CHOICES.map((value) => ({
+                    data: value,
+                    label: fgInputLabel(value),
+                  }))}
+                  selectedOption={effectiveFgCameraInput(config.fg_camera_input)}
+                  onChange={(option) =>
+                    onConfigChange(FG_CAMERA_INPUT, option.data as string)
+                  }
+                />
+              </Field>
+            </PanelSectionRow>
+          )}
+          {config.frame_generation_model === "mako-fg" && (
+            <PanelSectionRow>
+              <Field
+                label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control")}
+                description={t(
+                  "CONFIG_FG_MOVEMENT_INPUT_DESC",
+                  "Optional. The control that moves your character. MAKO FG treats starting, stopping and turning like a camera change. Off reads no input.",
+                )}
+                childrenLayout="below"
+                childrenContainerWidth="max"
+              >
+                <Dropdown
+                  rgOptions={FG_MOVEMENT_INPUT_CHOICES.map((value) => ({
+                    data: value,
+                    label: fgInputLabel(value),
+                  }))}
+                  selectedOption={effectiveFgMovementInput(
+                    config.fg_movement_input,
+                  )}
+                  onChange={(option) =>
+                    onConfigChange(FG_MOVEMENT_INPUT, option.data as string)
                   }
                 />
               </Field>

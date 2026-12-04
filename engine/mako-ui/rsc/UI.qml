@@ -723,6 +723,64 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "fg_camera_view"
+                        title: t.fgCameraView
+                        description: t.fgCameraViewDesc
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["third-person", "first-person"]
+                            model: [t.fgViewThirdPerson, t.fgViewFirstPerson]
+                            currentIndex: Math.max(values.indexOf(backend.fg_camera_view), 0)
+                            onActivated: backend.fg_camera_view = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        objectName: "fg_camera_input"
+                        title: t.fgCameraInput
+                        description: t.fgCameraInputDesc
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "right-stick", "left-stick", "mouse"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "right-stick": t.fgInputRightStick,
+                                "left-stick": t.fgInputLeftStick,
+                                "mouse": t.fgInputMouse
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_camera_input), 0)
+                            onActivated: backend.fg_camera_input = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        objectName: "fg_movement_input"
+                        title: t.fgMovementInput
+                        description: t.fgMovementInputDesc
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "left-stick", "right-stick", "wasd", "arrows"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "left-stick": t.fgInputLeftStick,
+                                "right-stick": t.fgInputRightStick,
+                                "wasd": t.fgInputWasd,
+                                "arrows": t.fgInputArrows
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_movement_input), 0)
+                            onActivated: backend.fg_movement_input = values[index]
+                        }
+                    }
+
+                    GroupEntry {
                         objectName: "mako_fg_shaders"
                         title: t.makoFgShaders
                         // Why the last preparation failed, as the app's other warnings: after the description.

@@ -292,6 +292,9 @@ void test_scaling_properties() {
         "Ultra Performance does not select MAKO Scaler with MAKO FG");
 
     require_property("mako_fg_mode", "QString", true, false);
+    require_property("fg_camera_input", "QString", true, false);
+    require_property("fg_movement_input", "QString", true, false);
+    require_property("fg_camera_view", "QString", true, false);
     require_property("scaling_enabled", "bool", true, false);
     require_property(
         "swapchain_image_count_compatibility", "bool", true, false
@@ -970,9 +973,9 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 16 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 19 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 15,
+                "visible: backend.frame_generation_provisioned")) == 18,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
     // The shared shader cache status follows the MAKO FG selection and hides where MAKO FG is unavailable.
     const qsizetype shader_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"mako_fg_shaders\""));

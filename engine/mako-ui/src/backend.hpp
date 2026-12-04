@@ -106,6 +106,9 @@ namespace mako::ui {
         Q_PROPERTY(bool frame_generation_provisioned READ getFrameGenerationProvisioned WRITE frameGenerationProvisionedUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_model READ getFrameGenerationModel WRITE frameGenerationModelUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_mode READ getMakoFgMode WRITE makoFgModeUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_camera_input READ getFgCameraInput WRITE fgCameraInputUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_movement_input READ getFgMovementInput WRITE fgMovementInputUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_camera_view READ getFgCameraView WRITE fgCameraViewUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool frame_generation_enabled READ getFrameGenerationEnabled WRITE frameGenerationEnabledUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint frame_generation_factor_index READ getFrameGenerationFactorIndex WRITE frameGenerationFactorIndexUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_enabled READ getScalingEnabled WRITE scalingEnabledUpdated NOTIFY refreshUI)
@@ -481,6 +484,18 @@ namespace mako::ui {
         [[nodiscard]] QString getMakoFgMode() const {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::makoFgModeName(ls::GameConfDefaults::makoFgMode)))
             return QString::fromUtf8(ls::makoFgModeName(conf.mako_fg_mode));
+        }
+        [[nodiscard]] QString getFgCameraInput() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgCameraInputName(ls::GameConfDefaults::fgCameraInput)))
+            return QString::fromUtf8(ls::fgCameraInputName(conf.fg_camera_input));
+        }
+        [[nodiscard]] QString getFgCameraView() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgCameraViewName(ls::GameConfDefaults::fgCameraView)))
+            return QString::fromUtf8(ls::fgCameraViewName(conf.fg_camera_view));
+        }
+        [[nodiscard]] QString getFgMovementInput() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgMovementInputName(ls::GameConfDefaults::fgMovementInput)))
+            return QString::fromUtf8(ls::fgMovementInputName(conf.fg_movement_input));
         }
         [[nodiscard]] QString getScalingMethod() const {
             VALIDATE_AND_GET_PROFILE(
@@ -954,6 +969,27 @@ namespace mako::ui {
             const auto mode = ls::makoFgModeFromName(value.toStdString());
             if (!mode) return;
             conf.mako_fg_mode = *mode;
+            MARK_DIRTY()
+        }
+        void fgCameraInputUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto mapping = ls::fgCameraInputFromName(value.toStdString());
+            if (!mapping) return;
+            conf.fg_camera_input = *mapping;
+            MARK_DIRTY()
+        }
+        void fgCameraViewUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto view = ls::fgCameraViewFromName(value.toStdString());
+            if (!view) return;
+            conf.fg_camera_view = *view;
+            MARK_DIRTY()
+        }
+        void fgMovementInputUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto mapping = ls::fgMovementInputFromName(value.toStdString());
+            if (!mapping) return;
+            conf.fg_movement_input = *mapping;
             MARK_DIRTY()
         }
         void frameGenerationModelUpdated(const QString& value) {

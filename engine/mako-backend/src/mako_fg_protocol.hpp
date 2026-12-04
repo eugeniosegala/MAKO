@@ -11,6 +11,10 @@ constexpr size_t maxOutputs=32;
 constexpr int hostDescriptor=3;
 enum Op:uint32_t {Hello=1,Devices,Supports,Open,Schedule,Ready,EnableProfiling,ReadProfile};
 // Schedule's `interval` is the time in seconds between the batch's two real frames, 0 when unknown.
+// Schedule also carries optional mapped input in fields that only Open reads, so a Renderer that sends none leaves
+// them zero and an older host ignores them: `period` holds the FrameInput flags and the last four `times` slots hold
+// camera x/y and movement x/y. A batch with input has at most inputSlot timestamps.
+constexpr size_t inputSlot=maxOutputs-4;
 struct alignas(8) Request {
     uint32_t op,count;uint64_t timeout;int32_t device,encoding,period;uint32_t half,width,height;
     float flow,times[maxOutputs],interval;

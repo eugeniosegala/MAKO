@@ -3700,6 +3700,41 @@ int main() {
         }
     }
 
+    // A source at refresh/k with timing jitter keeps k outputs per real frame.
+    // Fixed 3x from about 60 FPS on a 120 Hz display must not mix rare thirds
+    // and real-only pairs into its midpoints, at either jitter sign.
+    for (const double jitterSeconds : {0.0003, 0.0008, 0.0015}) {
+        budget.reset();
+        (void)budget.plan(start, 120, 2);
+        size_t thirds = 0, midpoints = 0;
+        for (size_t frame = 1; frame <= 1200; ++frame) {
+            const double seconds = static_cast<double>(frame) / 60.0 +
+                (frame % 3 == 0 ? jitterSeconds : (frame % 3 == 1 ? -jitterSeconds : 0.0));
+            const auto when = start + std::chrono::duration_cast<
+                std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+            const size_t count = budget.plan(when, 120, 2);
+            if (frame > 600) {
+                thirds += count == 2;
+                midpoints += count == 1;
+            }
+        }
+        expect(thirds == 0, "60 FPS Fixed 3x at 120 Hz occasionally scheduled thirds");
+        expect(midpoints >= 590, "60 FPS Fixed 3x at 120 Hz stopped generating its midpoints");
+    }
+    // A fractional fit still alternates to fill the display: 48 FPS at 3x
+    // shows 2.5 outputs per real frame on 120 Hz.
+    budget.reset();
+    generated = 0;
+    for (size_t frame = 0; frame <= 960; ++frame) {
+        const auto when = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(static_cast<double>(frame) / 48.0));
+        const size_t count = budget.plan(when, 120, 2);
+        if (frame > 480)
+            generated += count;
+    }
+    expect(generated >= 715 && generated <= 725,
+        "48 FPS Fixed 3x should still fill a 120 Hz display");
+
     // A slow period may leave one output of credit, not a multi-frame bank
     // capable of defeating the display ceiling after a source-rate increase.
     budget.reset();
