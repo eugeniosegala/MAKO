@@ -10,11 +10,19 @@ The MAKO FG weights and GPU shaders in `model/` are licensed under CC BY-NC 4.0.
 
 Credit "MAKO FG by Eugenio Segala", link to the licence and say whether you made changes. In an app, you can include this information in the credits or accompanying notices.
 
-We encourage you to label the model MAKO FG in your app's model selector or where users enable frame generation.
-
 MAKO FG runtime library (runtime/)
 
+If your application uses the prebuilt MAKO FG runtime and has a model selector or a setting where users enable frame generation, you must display the name "MAKO FG" in that selector or setting.
+
+This requirement applies to copies supplied under these runtime terms. Earlier copies retain their original licence.
+
+Linux and SteamOS
+
 The prebuilt MAKO FG runtime in `runtime/` (the `mako-fg-host` program, `libmako-fg-runtime.a` and its headers) may be used, run or linked from your own software and redistributed unmodified, free of charge and for non-commercial purposes only, to run MAKO FG models. It is published in binary form; its source code is not published. It contains ncnn and glslang under the licences reproduced in `runtime/THIRD_PARTY_NOTICES`; keep that file with every copy of the runtime and of software built with it.
+
+Apple Silicon macOS
+
+The macOS helper is a prebuilt MAKO FG runtime distributed under the same runtime terms. Its third-party components and licences are listed in the helper's Resources directory in THIRD_PARTY_NOTICES and SPIRV-Cross-LICENSE. Keep both notices with the helper.
 
 Commercial use of these weights is prohibited.
 

@@ -1,0 +1,41 @@
+# MAKO FG on Linux and SteamOS
+
+For MAKO users, the installer includes the model and runtime. The steps below integrate the runtime into another application. Run compiler commands from the downloaded release directory.
+
+MAKO FG also runs standalone. Download the model and the prebuilt runtime from [Hugging Face](https://huggingface.co/eugeniosegala/MAKO-FG); other software runs it through the runtime library in `runtime/`. The files in `model/` need it: the motion search, the HUD and thin-object stages and the order of all stages live in the library. The licence also allows your own non-commercial runtime, but the model's file formats are not documented or supported.
+
+**Requirements**
+
+- Linux on 64-bit x86 (`runtime/x64`) or 32-bit x86 (`runtime/x86`), as new as Ubuntu 22.04 or newer (glibc 2.35, GCC 11), and a C++20 compiler.
+- A Vulkan 1.1 GPU and driver with push descriptors (`VK_KHR_push_descriptor`), timeline semaphores, and external memory and semaphores as opaque file descriptors (`VK_KHR_external_memory_fd`, `VK_KHR_external_semaphore_fd`). The library loads Vulkan at run time and creates its own device on the GPU you choose; frames are shared with it as exported Vulkan images.
+
+**Steps**
+
+1. Build with the headers and the library, for example `g++ -std=c++20 -Iruntime/x64/include app.cpp runtime/x64/lib/libmako-fg-runtime.a -lpthread -ldl`, and include `external.hpp`.
+2. Load the model with `mfg::readPackageDirectory("model")`, or with `mfg::packageFromFiles(weights, ops, transport, mixture)` when its files are already in memory.
+3. Choose a GPU from `mfg::devices()`. On that GPU, in your own Vulkan code, create two source images and one output image per generated frame, at the frame size, with optimal tiling, storage and sampled usage and dedicated memory, in `VK_FORMAT_R8G8B8A8_UNORM` for 8-bit SDR (`mfg::supportsEncoding` and `external.hpp` list the HDR formats), and a timeline semaphore. Export each as an opaque file descriptor.
+4. Create `mfg::ExternalContext context(model, device_index, half_storage, width, height, source_a, source_b, outputs, timeline, flow_scale, mfg::Encoding::Sdr8)`. It takes ownership of the file descriptors. `half_storage = true` selects half-precision storage, `flow_scale` (0.25 to 1) the motion-analysis resolution.
+5. Keep a timeline value `v`, starting at 1. For each real frame: once the previous frame's generated frames are finished (`context.ready()`), write the frame into source A on even frames and source B on odd frames, signal the timeline to `v` after the write, and call `context.schedule(times, interval)` with the generated times in increasing order between 0 and 1, for example `{0.5f}` for 2x or `{0.25f, 0.5f, 0.75f}` for 4x, and the seconds since the previous real frame (0 when unknown). Frames that generate nothing call `context.schedule({}, interval)`. Generated frame `i` (counting from 1) is in its output image when the timeline reaches `v + i`; then add `times.size() + 1` to `v`. The first frame only primes the model.
+
+Create and keep the context outside the frame loop. The first context compiles GPU pipelines for the selected driver. Keeping the driver's shader cache across launches shortens later starts, including when the resolution changes.
+
+**Motion-estimation frequency**
+
+After creating the context, call `setMotionPeriod(period)` before scheduling frames to select the same motion-estimation frequency as MAKO FG Mode. For example, to match MAKO's default Balanced preset, pass `0.8f` as the constructor's `flow_scale` and call:
+
+```cpp
+context.setMotionPeriod(2);
+```
+
+| MAKO FG Mode | Standalone call | Motion estimation at 2x and 3x |
+| --- | --- | --- |
+| Quality | `context.setMotionPeriod(1)` | Every real-frame pair |
+| Balanced (MAKO default) | `context.setMotionPeriod(2)` | One pair in two, or fewer on steady motion; the others corrected |
+| Performance | `context.setMotionPeriod(3)` | One pair in three, or fewer on steady motion; the others corrected |
+| Extra Performance | `context.setMotionPeriod(4)` | One pair in four; the others moved forward while frames arrive evenly and corrected otherwise |
+
+The standalone default is `1` (Quality). Change the period between completed batches without recreating the context; `flow_scale` independently controls analysis resolution. Between full solves, the runtime reuses motion and the HUD map but reconstructs every output from the current two real frames. Correction refines reused motion using the new frame; uncorrected reuse assumes steady motion. At 2x and 3x, Balanced and Performance can correct up to two additional pairs before the next full solve when recent motion estimates agree and real frames arrive evenly. Fast reversals can still show artifacts outside Quality.
+
+Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough current image detail and a small change between frames, so the cost of a preset depends on the scene as well as the multiplier.
+
+`external.hpp` documents the full contract. Use outside MAKO must follow the [licence and terms below](MODEL_CARD.md#licence-and-terms).
