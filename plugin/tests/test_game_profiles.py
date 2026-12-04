@@ -686,6 +686,35 @@ class GameProfileTests(unittest.TestCase):
                     field: invalid,
                 })
 
+    def test_cross12_scaling_methods_are_validated_and_persisted(self):
+        defaults = ConfigurationManager.get_defaults()
+        self.assertEqual(defaults["scaling_method"], "mako")
+
+        for method in ("cross12", "cross12-smaa"):
+            with self.subTest(method=method):
+                configured = ConfigurationManager.validate_config({
+                    **defaults,
+                    "scaling_enabled": True,
+                    "scaling_method": method.upper(),
+                })
+                self.assertEqual(configured["scaling_method"], method)
+                content = ConfigurationManager.generate_toml_content(configured)
+                self.assertIn(f'scaling_method = "{method}"', content)
+                self.assertEqual(
+                    ConfigurationManager.parse_toml_content(content)[
+                        "scaling_method"
+                    ],
+                    method,
+                )
+
+        with self.assertRaisesRegex(
+            ValueError, "scaling_method must be 'native', 'mako', 'cross12'"
+        ):
+            ConfigurationManager.validate_config({
+                **defaults,
+                "scaling_method": "cross12-quality",
+            })
+
     def test_scaling_and_frame_generation_patches_are_independent(self):
         existing = {
             **ConfigurationManager.get_defaults(),

@@ -68,6 +68,8 @@ from shared_config import (
     PROFILE_KIND_VALUES,
     SCALING_FACTOR_MAX,
     SCALING_FACTOR_MIN,
+    SCALING_METHOD_CROSS12,
+    SCALING_METHOD_CROSS12_SMAA,
     SCALING_METHOD_LS1,
     SCALING_METHOD_LS1_PERFORMANCE,
     SCALING_METHOD_MAKO,
@@ -223,12 +225,18 @@ def generate_typescript_schema():
         f"export const SCALING_FACTOR_MAX = {SCALING_FACTOR_MAX} as const;",
         f'export const SCALING_METHOD_NATIVE = "{SCALING_METHOD_NATIVE}" as const;',
         f'export const SCALING_METHOD_MAKO = "{SCALING_METHOD_MAKO}" as const;',
+        "export const SCALING_METHOD_CROSS12 = "
+        f'"{SCALING_METHOD_CROSS12}" as const;',
+        "export const SCALING_METHOD_CROSS12_SMAA = "
+        f'"{SCALING_METHOD_CROSS12_SMAA}" as const;',
         f'export const SCALING_METHOD_LS1 = "{SCALING_METHOD_LS1}" as const;',
         "export const SCALING_METHOD_LS1_PERFORMANCE = "
         f'"{SCALING_METHOD_LS1_PERFORMANCE}" as const;',
         "export const SCALING_METHOD_VALUES = [",
         "  SCALING_METHOD_NATIVE,",
         "  SCALING_METHOD_MAKO,",
+        "  SCALING_METHOD_CROSS12,",
+        "  SCALING_METHOD_CROSS12_SMAA,",
         "  SCALING_METHOD_LS1,",
         "  SCALING_METHOD_LS1_PERFORMANCE,",
         "] as const;",

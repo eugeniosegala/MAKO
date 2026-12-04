@@ -803,9 +803,17 @@ void Swapchain::configureDirectSpatialFrameGenerationOutputs(
         for (const auto& output : outputs)
             references.push_back(std::cref(output));
         scaler.configureDirectFrameGenerationOutputs(vk, references);
+        const auto count = scaler.directFrameGenerationOutputCount();
+        if (count == 0) {
+            std::cerr << "MAKO Renderer: spatial scaling FG source transport: "
+                         "mode=copy-private-output; direct-output-unavailable="
+                         "scaler-requires-private-output; reason="
+                      << reason << '\n';
+            return;
+        }
         std::cerr << "MAKO Renderer: spatial scaling FG source transport: "
                      "mode=direct-reconstruction; outputs="
-                  << scaler.directFrameGenerationOutputCount()
+                     << count
                   << "; fallback=copy-private-output"
                   << "; reason=" << reason << '\n';
     } catch (const std::exception& error) {

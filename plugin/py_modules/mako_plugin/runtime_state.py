@@ -28,7 +28,8 @@ _SCHEMA_VERSION = 5
 _MAXIMUM_STATUS_BYTES = 64 * 1024
 _VALID_ROLES = frozenset(("frame-generation", "spatial-scaling"))
 _VALID_SCALING_METHODS = frozenset((
-    "native", "mako", "ls1", "ls1-performance",
+    "native", "mako", "cross12", "cross12-smaa",
+    "ls1", "ls1-performance",
 ))
 _VALID_SPATIAL_PIPELINES = frozenset((
     "inactive", "pre-frame-generation", "post-frame-generation",

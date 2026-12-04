@@ -217,6 +217,7 @@ struct GamescopeScalingSurface::Impl {
         uint64_t diagnosticId{};
         uint64_t refreshCycleNs{};
         uint64_t refreshIntervalNs{};
+        bool limiterIgnoredLogged{};
         ~Content() {
             if (owner)
                 owner->release(proxy);
@@ -1433,6 +1434,20 @@ VkResult GamescopeScalingSurface::preparePresent(
             if (validCycle(cycle) && (!validCycle(interval) || cycle >= interval) &&
                     (followLimiterCycle || !generationEnabled))
                 outputRate = std::min(outputRate, 1e9 / static_cast<double>(cycle));
+            else if (generationEnabled && !followLimiterCycle && validCycle(cycle) &&
+                    (!validCycle(interval) || cycle > interval + 1000) &&
+                    present_diagnostics::enabled() &&
+                    !content->second->limiterIgnoredLogged) {
+                content->second->limiterIgnoredLogged = true;
+                std::cerr << "MAKO Renderer: present diagnostics: "
+                             "operation=gamescope-limiter-ignored"
+                          << " bridge=" << content->second->diagnosticId
+                          << " timing_protocol=" << content->second->timingVersion
+                          << " limiter_hz=" << (1e9 / static_cast<double>(cycle))
+                          << " refresh_hz=" << refreshRate
+                          << " reason=adaptive-keeps-refresh-spacing"
+                          << " action=use-base-fps-cap-or-fixed\n";
+            }
         } else if (followLimiterCycle && generationEnabled && validCycle(cycle)) {
             // The legacy cycle also includes Gamescope's frame limiter, such as
             // 16.7 ms for a 60 FPS limit at 120 Hz. Spacing a Fixed plan's
@@ -1444,6 +1459,21 @@ VkResult GamescopeScalingSurface::preparePresent(
             // 200 ms of source stall every 1.3 s. A shorter cycle cannot
             // raise the refresh ceiling.
             outputRate = std::min(outputRate, 1e9 / static_cast<double>(cycle));
+        } else if (generationEnabled && !followLimiterCycle && validCycle(cycle) &&
+                present_diagnostics::enabled() &&
+                !content->second->limiterIgnoredLogged) {
+            const double limiterHz = 1e9 / static_cast<double>(cycle);
+            if (limiterHz + 0.5 < refreshRate) {
+                content->second->limiterIgnoredLogged = true;
+                std::cerr << "MAKO Renderer: present diagnostics: "
+                             "operation=gamescope-limiter-ignored"
+                          << " bridge=" << content->second->diagnosticId
+                          << " timing_protocol=" << content->second->timingVersion
+                          << " limiter_hz=" << limiterHz
+                          << " refresh_hz=" << refreshRate
+                          << " reason=adaptive-keeps-refresh-spacing"
+                          << " action=use-base-fps-cap-or-fixed\n";
+            }
         }
         slot = content->second->presentTimeline.schedule(
             now, outputRate, refreshRate, outputBatchSize, generationEnabled, sourceDeadline);

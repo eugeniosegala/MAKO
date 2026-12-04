@@ -75,11 +75,15 @@ export const SCALING_FACTOR_MIN = 1.0 as const;
 export const SCALING_FACTOR_MAX = 2.0 as const;
 export const SCALING_METHOD_NATIVE = "native" as const;
 export const SCALING_METHOD_MAKO = "mako" as const;
+export const SCALING_METHOD_CROSS12 = "cross12" as const;
+export const SCALING_METHOD_CROSS12_SMAA = "cross12-smaa" as const;
 export const SCALING_METHOD_LS1 = "ls1" as const;
 export const SCALING_METHOD_LS1_PERFORMANCE = "ls1-performance" as const;
 export const SCALING_METHOD_VALUES = [
   SCALING_METHOD_NATIVE,
   SCALING_METHOD_MAKO,
+  SCALING_METHOD_CROSS12,
+  SCALING_METHOD_CROSS12_SMAA,
   SCALING_METHOD_LS1,
   SCALING_METHOD_LS1_PERFORMANCE,
 ] as const;
@@ -284,7 +288,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "scaling_method",
     fieldType: ConfigFieldType.STRING,
     default: "mako",
-    description: "live spatial selection inside a provisioned engine: Native Resolution, MAKO Scaler, LS1 Quality, or LS1 Performance"
+    description: "live spatial selection inside a provisioned engine: Native Resolution, MAKO Scaler, Cross12, Cross12 + SMAA, LS1 Quality, or LS1 Performance"
   },
   scaling_factor: {
     name: "scaling_factor",

@@ -148,6 +148,22 @@ class RuntimeStateTests(unittest.TestCase):
         self._write("headroom.json", record)
         self.assertIsNone(self.service._read_context(path))
 
+    def test_cross12_scaling_methods_are_valid_runtime_status(self):
+        record = self._record(role="spatial-scaling")
+        for method in ("cross12", "cross12-smaa"):
+            with self.subTest(method=method):
+                record["spatial_scaling"]["requested_method"] = method
+                record["spatial_scaling"]["active_method"] = method
+                path = self._write("cross12.json", record)
+                context = self.service._read_context(path)
+                self.assertIsNotNone(context)
+                self.assertEqual(
+                    context["spatial_scaling"]["requested_method"], method
+                )
+                self.assertEqual(
+                    context["spatial_scaling"]["active_method"], method
+                )
+
     def test_frame_generation_unavailable_is_nullable_and_validated(self):
         record = self._record()
         path = self._write("offscreen.json", record)

@@ -289,8 +289,8 @@ class ConfigurationManager:
         scaling_method = validated["scaling_method"].strip().lower()
         if scaling_method not in SCALING_METHOD_VALUES:
             raise ValueError(
-                "scaling_method must be 'native', 'mako', 'ls1', or "
-                "'ls1-performance'"
+                "scaling_method must be 'native', 'mako', 'cross12', "
+                "'cross12-smaa', 'ls1', or 'ls1-performance'"
             )
         validated["scaling_method"] = scaling_method
         overlay_style = validated["overlay_style"].strip().lower()

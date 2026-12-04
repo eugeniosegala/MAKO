@@ -28,6 +28,22 @@ MAKO Renderer descends directly from PancakeTAS's GPL-3.0-or-later lsfg-vk versi
 
 Copyright in the incorporated portions remains with the respective lsfg-vk copyright holders. The incorporated source files identify themselves as `GPL-3.0-or-later`, and MAKO remains distributed under that license. The MIT License used for lsfg-vk version 1 does not describe MAKO Renderer's version 2 lineage.
 
+## SMAA for Cross12
+
+Cross12 + SMAA uses the reference SMAA algorithm and lookup textures from [iryoku/smaa at commit `71c806a838bdd7d517df19192a20f0c61b3ca29d`](https://github.com/iryoku/smaa/tree/71c806a838bdd7d517df19192a20f0c61b3ca29d), under the following terms:
+
+> Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
+> Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
+> Copyright (C) 2013 Belen Masia (bmasia@unizar.es)
+> Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com)
+> Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. As clarification, there is no requirement that the copyright notice and permission be included in binary distributions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Gamescope surface protocol
 
 [`engine/gamescope-compatibility.json`](engine/gamescope-compatibility.json) owns the protocol revision/hash and compatibility review record; [ongoing maintenance](MAINTENANCE.md) describes how to update it alongside this notice.

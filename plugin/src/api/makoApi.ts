@@ -263,7 +263,12 @@ export interface RuntimePendingState {
 }
 
 export type RuntimeScalingMethod =
-  "native" | "mako" | "ls1" | "ls1-performance";
+  | "native"
+  | "mako"
+  | "cross12"
+  | "cross12-smaa"
+  | "ls1"
+  | "ls1-performance";
 
 export type RuntimeScalingPipeline =
   "inactive" | "pre-frame-generation" | "post-frame-generation";

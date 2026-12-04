@@ -19,6 +19,10 @@ function methodLabel(method: string): string {
   switch (method) {
     case "mako":
       return t("SCALING_METHOD_MAKO", "MAKO Scaler");
+    case "cross12":
+      return t("SCALING_METHOD_CROSS12", "Cross12");
+    case "cross12-smaa":
+      return t("SCALING_METHOD_CROSS12_SMAA", "Cross12 + SMAA");
     case "ls1":
       return t("SCALING_METHOD_LS1", "LS1 Quality");
     case "ls1-performance":

@@ -93,6 +93,8 @@ namespace {
             case ls::ScalingMethod::Mako: return "MAKO Scaler";
             case ls::ScalingMethod::Ls1: return "LS1 Quality";
             case ls::ScalingMethod::Ls1Performance: return "LS1 Performance";
+            case ls::ScalingMethod::Cross12: return "Cross12";
+            case ls::ScalingMethod::Cross12Smaa: return "Cross12 + SMAA";
         }
         return "MAKO Scaler";
     }

@@ -92,6 +92,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
         # Brands, algorithm identifiers and units remain literal in every locale.
         invariant_names = {
             "CAS", "DLS", "FXAA", "SMAA", "DPX / Cineon",
+            "Cross12", "Cross12 + SMAA",
             "Technicolor", "Technicolor 2", "MAKO Scaler", "MAKO Renderer",
             "MAKO + DeckyFG", "Lossless Scaling", "Gamescope VRR", "FPS", "FPS)",
         }
