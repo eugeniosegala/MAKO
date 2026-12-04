@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
+#include <unistd.h>
+#include <cstdio>
+#include <fstream>
 #include "fg_input_monitor.hpp"
 
 #include <cmath>
@@ -97,6 +100,40 @@ int main() {
     // A monitor with both mappings off opens no device.
     expect(FgInputMonitor::shared().sample(ls::FgCameraInput::Off, ls::FgMovementInput::Off).flags == 0,
         "The monitor reads nothing while both mappings are off");
+
+    // Scanning never reopens a node it already checked, whether it matched or not; only a new or recreated
+    // node is opened, and sampling itself opens nothing (the presentation path only reads open devices).
+    {
+        char pattern[] = "/tmp/mako-fg-input-XXXXXX";
+        const char* folder = mkdtemp(pattern);
+        expect(folder != nullptr, "A temporary device folder is created");
+        const std::string root(folder);
+        const auto touch = [&](const char* name) { std::ofstream(root + "/" + name) << "not a device"; };
+        touch("event0");
+        touch("event1");
+        touch("mouse0");
+        FgInputMonitor monitor(root, false);
+        (void)monitor.sample(ls::FgCameraInput::RightStick, ls::FgMovementInput::Off);
+        expect(monitor.probeCount() == 0, "Sampling opens no device");
+        monitor.scanOnce();
+        expect(monitor.probeCount() == 2, "The first scan checks each event node once");
+        monitor.scanOnce();
+        (void)monitor.sample(ls::FgCameraInput::RightStick, ls::FgMovementInput::Off);
+        expect(monitor.probeCount() == 2, "Later scans leave checked nodes closed");
+        touch("event2");
+        monitor.scanOnce();
+        expect(monitor.probeCount() == 3, "A new node is checked once");
+        std::remove((root + "/event0").c_str());
+        touch("event0");
+        monitor.scanOnce();
+        expect(monitor.probeCount() == 4, "A recreated node is checked again");
+        (void)monitor.sample(ls::FgCameraInput::Mouse, ls::FgMovementInput::Off);
+        monitor.scanOnce();
+        expect(monitor.probeCount() == 7, "A new mapping checks every node again");
+        for (const char* name : {"event0", "event1", "event2", "mouse0"})
+            std::remove((root + "/" + name).c_str());
+        rmdir(folder);
+    }
 
     std::cout << "MAKO FG input mapping tests passed\n";
     return 0;

@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -18,10 +19,14 @@
 #include <fcntl.h>
 #include <iostream>
 #include <linux/input.h>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
+#include <sys/stat.h>
 #include <sys/ioctl.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -239,18 +244,32 @@ namespace mako::layer {
             return monitor;
         }
 
-        FgInputMonitor() = default;
+        /// `background` false leaves scanning to scanOnce(), for tests.
+        explicit FgInputMonitor(std::string directory = "/dev/input", const bool background = true)
+            : directory(std::move(directory)), background(background) {}
         FgInputMonitor(const FgInputMonitor&) = delete;
         FgInputMonitor& operator=(const FgInputMonitor&) = delete;
-        ~FgInputMonitor() { this->closeAll(); }
+        ~FgInputMonitor() {
+            if (this->worker.joinable()) {
+                this->worker.request_stop();
+                this->wake.notify_all();
+                this->worker.join();
+            }
+            const std::lock_guard lock(this->mutex);
+            this->closeAll();
+        }
 
-        /// One summary since the previous call. Both mappings off returns an
-        /// empty summary and releases every device.
+        /// One summary since the previous call. It only reads devices that are
+        /// already open, so the presentation path never waits on a driver: a
+        /// background thread finds and opens devices. Both mappings off returns
+        /// an empty summary and releases every device.
         [[nodiscard]] backend::FrameInput sample(const ls::FgCameraInput camera,
                 const ls::FgMovementInput movement, const Clock::time_point now = Clock::now()) {
-            const std::lock_guard lock(this->mutex);
+            std::unique_lock lock(this->mutex);
             if (camera == ls::FgCameraInput::Off && movement == ls::FgMovementInput::Off) {
-                this->closeAll();
+                if (this->wanted != 0 || !this->open.empty())
+                    this->closeAll();
+                this->wanted = 0;
                 this->accumulator.configure(camera, movement);
                 return {};
             }
@@ -258,11 +277,14 @@ namespace mako::layer {
                 this->closeAll();
                 this->accumulator.configure(camera, movement);
             }
-            const double seconds = std::chrono::duration<double>(now.time_since_epoch()).count();
-            if (!this->scanned || now - *this->scanned > std::chrono::seconds(2)) {
-                this->scan(camera, movement);
-                this->scanned = now;
+            const uint8_t kinds = needed(camera, movement);
+            if (kinds != this->wanted) {
+                this->wanted = kinds;
+                this->wake.notify_all();
             }
+            if (this->background && !this->worker.joinable())
+                this->worker = std::jthread([this](const std::stop_token stop) { this->run(stop); });
+            const double seconds = std::chrono::duration<double>(now.time_since_epoch()).count();
             this->drain(seconds);
             bool cameraReadable = false, movementReadable = false;
             for (const auto& device : this->open) {
@@ -272,6 +294,90 @@ namespace mako::layer {
             return this->accumulator.take(seconds, cameraReadable, movementReadable);
         }
 
+        /// One scan pass: open and classify only the device nodes not checked
+        /// before (by name and inode), outside the lock, then hand matching
+        /// devices to the present path. A node checked once is never reopened,
+        /// whether it matched or not, until it is removed or recreated.
+        void scanOnce() {
+            std::unique_lock lock(this->mutex);
+            const uint8_t kinds = this->wanted;
+            const uint64_t generation = this->generation;
+            if (kinds == 0)
+                return;
+            const auto checked = this->known;
+            lock.unlock();
+            std::vector<Found> found;
+            std::vector<std::pair<std::string, ino_t>> seen;
+            if (DIR* folder = opendir(this->directory.c_str())) {
+                while (const dirent* entry = readdir(folder)) {
+                    if (std::strncmp(entry->d_name, "event", 5) != 0)
+                        continue;
+                    const std::string node = this->directory + "/" + entry->d_name;
+                    struct stat info{};
+                    if (::stat(node.c_str(), &info) != 0)
+                        continue;
+                    const auto previous = checked.find(node);
+                    if (previous != checked.end() && previous->second == info.st_ino)
+                        continue;
+                    seen.emplace_back(node, info.st_ino);
+                    ++this->probes;
+                    const int descriptor = ::open(node.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+                    if (descriptor < 0)
+                        continue;
+                    const uint8_t kind = classify(descriptor) & kinds;
+                    if (!kind) {
+                        ::close(descriptor);
+                        continue;
+                    }
+                    int clock = CLOCK_MONOTONIC;
+                    (void)ioctl(descriptor, EVIOCSCLOCKID, &clock);
+                    Found device{descriptor, kind, node, {}};
+                    if (kind & Pad) {
+                        for (const uint16_t code : {ABS_X, ABS_Y, ABS_RX, ABS_RY}) {
+                            input_absinfo axis{};
+                            if (ioctl(descriptor, EVIOCGABS(code), &axis) == 0 && axis.maximum > axis.minimum)
+                                device.ranges.push_back({code, axis.minimum, axis.maximum, axis.flat});
+                        }
+                    }
+                    found.push_back(std::move(device));
+                }
+                closedir(folder);
+            }
+            lock.lock();
+            if (generation != this->generation) {
+                // The mapping changed during the pass; the next pass rechecks with the new one.
+                lock.unlock();
+                for (const auto& device : found)
+                    ::close(device.descriptor);
+                return;
+            }
+            for (const auto& [node, inode] : seen)
+                this->known[node] = inode;
+            std::vector<int> surplus;
+            for (auto& device : found) {
+                const bool present = std::any_of(this->open.begin(), this->open.end(),
+                    [&](const Open& existing) { return existing.node == device.node; });
+                if (present || this->open.size() >= FgInputAccumulator::maximumDevices) {
+                    surplus.push_back(device.descriptor);
+                    continue;
+                }
+                size_t slot = 0;
+                while (std::any_of(this->open.begin(), this->open.end(),
+                        [&](const Open& existing) { return existing.slot == slot; }))
+                    ++slot;
+                this->accumulator.forget(slot);
+                for (const auto& range : device.ranges)
+                    this->accumulator.axisRange(slot, static_cast<uint16_t>(range[0]), range[1], range[2], range[3]);
+                this->open.push_back({device.descriptor, slot, device.kind, std::move(device.node)});
+            }
+            lock.unlock();
+            for (const int descriptor : surplus)
+                ::close(descriptor);
+        }
+
+        /// Device nodes opened to check them so far (tests).
+        [[nodiscard]] size_t probeCount() const { return this->probes.load(); }
+
     private:
         enum Kind : uint8_t { Pad = 1, Pointer = 2, Keys = 4 };
         struct Open {
@@ -279,6 +385,13 @@ namespace mako::layer {
             size_t slot{0};
             uint8_t kind{0};
             std::string node;
+        };
+        /// A device the scanner opened for the present path to adopt.
+        struct Found {
+            int descriptor{-1};
+            uint8_t kind{0};
+            std::string node;
+            std::vector<std::array<int, 4>> ranges;   // axis code, minimum, maximum, flat
         };
 
         static uint8_t needed(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
@@ -323,45 +436,15 @@ namespace mako::layer {
             return kind;
         }
 
-        void scan(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
-            const uint8_t wanted = needed(camera, movement);
-            DIR* directory = opendir("/dev/input");
-            if (!directory)
-                return;
-            while (const dirent* entry = readdir(directory)) {
-                if (std::strncmp(entry->d_name, "event", 5) != 0)
-                    continue;
-                const std::string node = std::string("/dev/input/") + entry->d_name;
-                if (std::any_of(this->open.begin(), this->open.end(),
-                        [&](const Open& device) { return device.node == node; }))
-                    continue;
-                if (this->open.size() >= FgInputAccumulator::maximumDevices)
-                    break;
-                const int descriptor = ::open(node.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-                if (descriptor < 0)
-                    continue;
-                const uint8_t kind = classify(descriptor) & wanted;
-                if (!kind) {
-                    ::close(descriptor);
-                    continue;
-                }
-                int clock = CLOCK_MONOTONIC;
-                (void)ioctl(descriptor, EVIOCSCLOCKID, &clock);
-                size_t slot = 0;
-                while (std::any_of(this->open.begin(), this->open.end(),
-                        [&](const Open& device) { return device.slot == slot; }))
-                    ++slot;
-                this->accumulator.forget(slot);
-                if (kind & Pad) {
-                    for (const uint16_t code : {ABS_X, ABS_Y, ABS_RX, ABS_RY}) {
-                        input_absinfo info{};
-                        if (ioctl(descriptor, EVIOCGABS(code), &info) == 0 && info.maximum > info.minimum)
-                            this->accumulator.axisRange(slot, code, info.minimum, info.maximum, info.flat);
-                    }
-                }
-                this->open.push_back({descriptor, slot, kind, node});
+        void run(const std::stop_token stop) {
+            while (!stop.stop_requested()) {
+                this->scanOnce();
+                std::unique_lock lock(this->mutex);
+                // A new mapping wakes the scanner at once; otherwise it looks for added devices once a second.
+                const uint8_t kinds = this->wanted;
+                this->wake.wait_for(lock, stop, std::chrono::seconds(1),
+                    [&] { return this->wanted != kinds && this->wanted != 0; });
             }
-            closedir(directory);
         }
 
         void drain(const double now) {
@@ -393,6 +476,7 @@ namespace mako::layer {
                 if (lost) {
                     this->accumulator.forget(device->slot);
                     ::close(device->descriptor);
+                    this->known.erase(device->node);   // a device that returns is checked again
                     device = this->open.erase(device);
                 } else {
                     ++device;
@@ -406,13 +490,21 @@ namespace mako::layer {
                 ::close(device.descriptor);
             }
             this->open.clear();
-            this->scanned.reset();
+            this->known.clear();
+            ++this->generation;
         }
 
+        std::string directory;
+        bool background;
         std::mutex mutex;
+        std::condition_variable_any wake;
         FgInputAccumulator accumulator;
         std::vector<Open> open;
-        std::optional<Clock::time_point> scanned;
+        std::map<std::string, ino_t> known;   // nodes already checked for this mapping, by inode
+        uint8_t wanted{0};
+        uint64_t generation{0};
+        std::atomic<size_t> probes{0};
+        std::jthread worker;   // last: stops before the members it uses are destroyed
     };
 
     /// Attaches the profile's mapped controls to the context's next MAKO FG
