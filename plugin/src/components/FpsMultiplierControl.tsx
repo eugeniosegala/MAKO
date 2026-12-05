@@ -354,7 +354,7 @@ export function FpsMultiplierControl({
                 label={t("CONFIG_FG_CAMERA_VIEW", "Camera View")}
                 description={t(
                   "CONFIG_FG_CAMERA_VIEW_DESC",
-                  "The game's camera view. Third person keeps characters steady during camera turns. First person suits shooters with reticles, weapons and layered scenery.",
+                  "The game's camera view. Third person keeps characters steady during camera turns. First person suits shooters with reticles, weapons and layered scenery. Automatic picks between them from the picture as the camera moves.",
                 )}
                 childrenLayout="below"
                 childrenContainerWidth="max"

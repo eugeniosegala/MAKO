@@ -55,20 +55,28 @@ export function fgInputLabel(value: FgCameraInput | FgMovementInput): string {
 }
 
 /** The game's camera view; `fg_camera_view` in the shared schema. */
-export type FgCameraView = "third-person" | "first-person";
+export type FgCameraView = "third-person" | "first-person" | "automatic";
 
 export const FG_CAMERA_VIEW_CHOICES: readonly FgCameraView[] = [
   "third-person",
   "first-person",
+  "automatic",
 ];
 
 /** Unknown saved values read as third person, the reconstruction older releases used. */
 export function effectiveFgCameraView(value: unknown): FgCameraView {
-  return value === "first-person" ? "first-person" : "third-person";
+  return value === "first-person" || value === "automatic"
+    ? value
+    : "third-person";
 }
 
 export function fgCameraViewLabel(value: FgCameraView): string {
-  return value === "first-person"
-    ? t("CONFIG_FG_VIEW_FIRST_PERSON", "First person")
-    : t("CONFIG_FG_VIEW_THIRD_PERSON", "Third person");
+  switch (value) {
+    case "first-person":
+      return t("CONFIG_FG_VIEW_FIRST_PERSON", "First person");
+    case "automatic":
+      return t("CONFIG_FG_VIEW_AUTOMATIC", "Automatic");
+    default:
+      return t("CONFIG_FG_VIEW_THIRD_PERSON", "Third person");
+  }
 }

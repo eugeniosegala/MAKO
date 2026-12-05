@@ -160,13 +160,15 @@ namespace ls {
         return std::nullopt;
     }
 
-    /// The game's camera view, which selects MAKO FG's reconstruction for its scenes.
-    enum class FgCameraView : uint8_t { ThirdPerson, FirstPerson };
+    /// The game's camera view, which selects MAKO FG's reconstruction for its scenes. Automatic asks the MAKO FG host
+    /// to detect it from the frames; a host without detection keeps third person.
+    enum class FgCameraView : uint8_t { ThirdPerson, FirstPerson, Automatic };
 
     [[nodiscard]] constexpr const char* fgCameraViewName(FgCameraView value) noexcept {
         switch (value) {
             case FgCameraView::ThirdPerson: return "third-person";
             case FgCameraView::FirstPerson: return "first-person";
+            case FgCameraView::Automatic: return "automatic";
         }
         return "third-person";
     }
@@ -174,6 +176,7 @@ namespace ls {
     [[nodiscard]] constexpr std::optional<FgCameraView> fgCameraViewFromName(std::string_view value) noexcept {
         if (value == "third-person") return FgCameraView::ThirdPerson;
         if (value == "first-person") return FgCameraView::FirstPerson;
+        if (value == "automatic") return FgCameraView::Automatic;
         return std::nullopt;
     }
 
@@ -559,7 +562,8 @@ namespace ls {
         FgCameraInput fg_camera_input{GameConfDefaults::fgCameraInput};
         /// Optional character movement control MAKO FG reads beside the camera control
         FgMovementInput fg_movement_input{GameConfDefaults::fgMovementInput};
-        /// The game's camera view: MAKO FG uses its first-person reconstruction when set to first person
+        /// The game's camera view: MAKO FG uses its first-person reconstruction when set to first person, and detects
+        /// the view from the frames when set to automatic
         FgCameraView fg_camera_view{GameConfDefaults::fgCameraView};
         /// Optional handheld/docked settings, in that order. Identity stays shared.
         std::vector<GameConf> power_profiles;

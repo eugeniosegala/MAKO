@@ -76,7 +76,7 @@ overlay_size = 'medium'
 overlay_opacity = 100 # whole-panel opacity in percent (10-100)
 fg_camera_input = 'off' # MAKO FG camera control: off, right-stick, left-stick or mouse
 fg_movement_input = 'off' # MAKO FG movement control: off, left-stick, right-stick, wasd or arrows
-fg_camera_view = 'third-person' # MAKO FG camera view: third-person or first-person
+fg_camera_view = 'third-person' # MAKO FG camera view: third-person, first-person or automatic
 
 [[profile]]
 name = "2x FG / 100%"
@@ -213,7 +213,7 @@ namespace {
     FgCameraView fgCameraViewFromString(const std::string& value) {
         if (const auto parsed = fgCameraViewFromName(value))
             return *parsed;
-        throw ls::error("fg_camera_view must be 'third-person' or 'first-person'");
+        throw ls::error("fg_camera_view must be 'third-person', 'first-person' or 'automatic'");
     }
     OverlayBarPosition overlayBarPositionFromString(const std::string& value) {
         if (const auto parsed = overlayBarPositionFromName(value))

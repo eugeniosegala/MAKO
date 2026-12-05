@@ -542,6 +542,7 @@ describe("Frame Generation controls", () => {
     expect(JSON.parse(view.getAttribute("data-options") ?? "[]")).toEqual([
       "third-person",
       "first-person",
+      "automatic",
     ]);
   });
 

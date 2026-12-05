@@ -58,6 +58,9 @@ namespace mako::backend {
         static constexpr uint32_t firstPersonView = 1U << 3;
         /// The camera view bit is meaningful: every MAKO FG batch from this Renderer sets it.
         static constexpr uint32_t viewReported = 1U << 4;
+        /// The player asked MAKO FG to detect the camera view from the frames. firstPersonView is then clear, so a
+        /// host without detection keeps third person.
+        static constexpr uint32_t automaticView = 1U << 5;
         uint32_t flags{0};
         /// Mean stick deflection in [-1, 1], or mouse counts per millisecond.
         std::array<float, 2> camera{};

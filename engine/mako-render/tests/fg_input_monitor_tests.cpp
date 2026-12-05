@@ -37,6 +37,11 @@ namespace {
 }
 
 int main() {
+    expect(cameraViewFlags(ls::FgCameraView::ThirdPerson) == FrameInput::viewReported, "Third person reports the view alone");
+    expect(cameraViewFlags(ls::FgCameraView::FirstPerson) == (FrameInput::viewReported | FrameInput::firstPersonView),
+        "First person sets its bit");
+    expect(cameraViewFlags(ls::FgCameraView::Automatic) == (FrameInput::viewReported | FrameInput::automaticView),
+        "Automatic asks the host to detect the view and leaves the first-person bit clear");
     FgInputAccumulator input;
     input.configure(ls::FgCameraInput::RightStick, ls::FgMovementInput::LeftStick);
     input.axisRange(0, ABS_RX, -32768, 32767, 0);

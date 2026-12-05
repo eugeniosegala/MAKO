@@ -255,7 +255,11 @@ namespace {
                 rewritten.fg_movement_input == ls::FgMovementInput::LeftStick &&
                 rewritten.fg_camera_view == ls::FgCameraView::FirstPerson,
             "Input mapping and camera view survive a write");
-        for (const auto view : {ls::FgCameraView::ThirdPerson, ls::FgCameraView::FirstPerson})
+        saved.profiles().front().fg_camera_view = ls::FgCameraView::Automatic;
+        saved.write(path);
+        expect(ls::ConfigFile(path).profiles().front().fg_camera_view == ls::FgCameraView::Automatic,
+            "The automatic camera view survives a write");
+        for (const auto view : {ls::FgCameraView::ThirdPerson, ls::FgCameraView::FirstPerson, ls::FgCameraView::Automatic})
             expect(ls::fgCameraViewFromName(ls::fgCameraViewName(view)) == view, "Camera view names round-trip");
         for (const auto camera : {ls::FgCameraInput::Off, ls::FgCameraInput::RightStick,
                 ls::FgCameraInput::LeftStick, ls::FgCameraInput::Mouse})

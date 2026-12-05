@@ -730,8 +730,8 @@ ApplicationWindow {
 
                         ComboBox {
                             Layout.alignment: Qt.AlignRight
-                            readonly property var values: ["third-person", "first-person"]
-                            model: [t.fgViewThirdPerson, t.fgViewFirstPerson]
+                            readonly property var values: ["third-person", "first-person", "automatic"]
+                            model: [t.fgViewThirdPerson, t.fgViewFirstPerson, t.fgViewAutomatic]
                             currentIndex: Math.max(values.indexOf(backend.fg_camera_view), 0)
                             onActivated: backend.fg_camera_view = values[index]
                         }

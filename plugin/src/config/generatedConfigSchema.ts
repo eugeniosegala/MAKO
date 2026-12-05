@@ -281,7 +281,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "fg_camera_view",
     fieldType: ConfigFieldType.STRING,
     default: "third-person",
-    description: "the game's camera view, which selects MAKO FG's reconstruction: third-person or first-person"
+    description: "the game's camera view, which selects MAKO FG's reconstruction: third-person, first-person or automatic (detected from the frames)"
   },
   dll: {
     name: "dll",

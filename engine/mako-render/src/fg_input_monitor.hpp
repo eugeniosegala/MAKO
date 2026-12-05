@@ -507,6 +507,16 @@ namespace mako::layer {
         std::jthread worker;   // last: stops before the members it uses are destroyed
     };
 
+    /// The camera view flags every MAKO FG batch carries.
+    [[nodiscard]] inline uint32_t cameraViewFlags(const ls::FgCameraView view) noexcept {
+        uint32_t flags = backend::FrameInput::viewReported;
+        if (view == ls::FgCameraView::FirstPerson)
+            flags |= backend::FrameInput::firstPersonView;
+        else if (view == ls::FgCameraView::Automatic)
+            flags |= backend::FrameInput::automaticView;
+        return flags;
+    }
+
     /// Attaches the profile's mapped controls to the context's next MAKO FG
     /// batch. Both mappings off reads nothing and releases any open device.
     inline void attachMappedFrameInput(backend::Instance& instance, backend::Context& context,
@@ -516,11 +526,8 @@ namespace mako::layer {
         const auto movement = mako ? profile.fg_movement_input : ls::FgMovementInput::Off;
         auto input = FgInputMonitor::shared().sample(camera, movement);
         // The camera view travels with every MAKO FG batch, mapped controls or not.
-        if (mako) {
-            input.flags |= backend::FrameInput::viewReported;
-            if (profile.fg_camera_view == ls::FgCameraView::FirstPerson)
-                input.flags |= backend::FrameInput::firstPersonView;
-        }
+        if (mako)
+            input.flags |= cameraViewFlags(profile.fg_camera_view);
         // Report each change of mapping or readable devices once, so a playtest log shows what MAKO FG received.
         static std::atomic<uint32_t> reported{~0U};
         const uint32_t state = (static_cast<uint32_t>(camera) << 8) | (static_cast<uint32_t>(movement) << 4) |
