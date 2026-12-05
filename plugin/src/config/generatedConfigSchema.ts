@@ -280,8 +280,8 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
   fg_camera_view: {
     name: "fg_camera_view",
     fieldType: ConfigFieldType.STRING,
-    default: "third-person",
-    description: "the game's camera view, which selects MAKO FG's reconstruction: third-person, first-person or automatic (detected from the frames)"
+    default: "automatic",
+    description: "the game's camera view, which selects MAKO FG's reconstruction: automatic (detected from the frames), third-person or first-person"
   },
   dll: {
     name: "dll",
@@ -693,7 +693,7 @@ export function getDefaults(): ConfigurationData {
     mako_fg_mode: "balanced",
     fg_camera_input: "off",
     fg_movement_input: "off",
-    fg_camera_view: "third-person",
+    fg_camera_view: "automatic",
     dll: "",
     allow_fp16: true,
     scaling_enabled: false,

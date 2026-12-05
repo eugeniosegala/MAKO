@@ -58,16 +58,16 @@ export function fgInputLabel(value: FgCameraInput | FgMovementInput): string {
 export type FgCameraView = "third-person" | "first-person" | "automatic";
 
 export const FG_CAMERA_VIEW_CHOICES: readonly FgCameraView[] = [
+  "automatic",
   "third-person",
   "first-person",
-  "automatic",
 ];
 
-/** Unknown saved values read as third person, the reconstruction older releases used. */
+/** Unknown or missing saved values read as automatic, the default. */
 export function effectiveFgCameraView(value: unknown): FgCameraView {
-  return value === "first-person" || value === "automatic"
+  return value === "first-person" || value === "third-person"
     ? value
-    : "third-person";
+    : "automatic";
 }
 
 export function fgCameraViewLabel(value: FgCameraView): string {

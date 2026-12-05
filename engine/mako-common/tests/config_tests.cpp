@@ -245,7 +245,7 @@ namespace {
         expect(saved.profiles().front().fg_camera_input == ls::FgCameraInput::Mouse &&
                 saved.profiles().front().fg_movement_input == ls::FgMovementInput::Wasd,
             "A saved camera and movement mapping is read");
-        expect(unset.fg_camera_view == ls::FgCameraView::ThirdPerson, "The camera view defaults to third person");
+        expect(unset.fg_camera_view == ls::FgCameraView::Automatic, "The camera view defaults to automatic");
         saved.profiles().front().fg_camera_view = ls::FgCameraView::FirstPerson;
         saved.profiles().front().fg_camera_input = ls::FgCameraInput::RightStick;
         saved.profiles().front().fg_movement_input = ls::FgMovementInput::LeftStick;

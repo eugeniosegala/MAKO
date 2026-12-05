@@ -30,7 +30,7 @@ vi.mock("@decky/ui", () => ({
               ? "fg-camera-input-dropdown"
               : rgOptions.some((option) => option.data === "wasd")
                 ? "fg-movement-input-dropdown"
-                : rgOptions[0]?.data === "third-person"
+                : rgOptions[0]?.data === "automatic"
                   ? "fg-camera-view-dropdown"
                   : "gamescope-vrr-dropdown"
       }
@@ -538,11 +538,11 @@ describe("Frame Generation controls", () => {
       />,
     );
     const view = screen.getByTestId("fg-camera-view-dropdown");
-    expect(view.textContent).toBe("Third person");
+    expect(view.textContent).toBe("Automatic");
     expect(JSON.parse(view.getAttribute("data-options") ?? "[]")).toEqual([
+      "automatic",
       "third-person",
       "first-person",
-      "automatic",
     ]);
   });
 

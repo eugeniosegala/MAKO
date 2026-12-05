@@ -174,9 +174,9 @@ namespace ls {
     }
 
     [[nodiscard]] constexpr std::optional<FgCameraView> fgCameraViewFromName(std::string_view value) noexcept {
+        if (value == "automatic") return FgCameraView::Automatic;
         if (value == "third-person") return FgCameraView::ThirdPerson;
         if (value == "first-person") return FgCameraView::FirstPerson;
-        if (value == "automatic") return FgCameraView::Automatic;
         return std::nullopt;
     }
 
@@ -424,7 +424,7 @@ namespace ls {
         static constexpr uint32_t overlayOpacity = 100;
         static constexpr FgCameraInput fgCameraInput = FgCameraInput::Off;
         static constexpr FgMovementInput fgMovementInput = FgMovementInput::Off;
-        static constexpr FgCameraView fgCameraView = FgCameraView::ThirdPerson;
+        static constexpr FgCameraView fgCameraView = FgCameraView::Automatic;
     };
 
     /// ranges accepted by the Renderer configuration parser

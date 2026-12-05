@@ -245,7 +245,7 @@ FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
 FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
 FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")
-FG_CAMERA_VIEW_VALUES = ("third-person", "first-person", "automatic")
+FG_CAMERA_VIEW_VALUES = ("automatic", "third-person", "first-person")
 
 CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "frame_generation_model": {
@@ -274,8 +274,8 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     },
     "fg_camera_view": {
         "fieldType": ConfigFieldType.STRING,
-        "default": "third-person",
-        "description": "the game's camera view, which selects MAKO FG's reconstruction: third-person, first-person or automatic (detected from the frames)",
+        "default": "automatic",
+        "description": "the game's camera view, which selects MAKO FG's reconstruction: automatic (detected from the frames), third-person or first-person",
         "location": "toml"
     },
     "dll": {
