@@ -131,7 +131,6 @@ vi.mock("../../src/i18n/i18n", () => ({
   default: (_key: string, fallback: string) => fallback,
 }));
 
-import { ModelWarning } from "../../src/components/ModelWarning";
 import { ScalingControl } from "../../src/components/ScalingControl";
 import {
   SCALING_ENABLED,
@@ -148,20 +147,23 @@ import {
 afterEach(cleanup);
 
 describe("Scaling controls", () => {
-  test("missing Lossless Scaling blocks LS1 selection while built-in scaling stays editable", () => {
+  test("LS1 stays selectable without Lossless Scaling and built-in scaling stays editable", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
     render(
       <ScalingControl
-        losslessAvailable={false}
         config={{ ...getDefaults(), scaling_enabled: true }}
         onConfigChange={onConfigChange}
       />,
     );
-    expect(screen.queryByText("LS1 Quality")).toBeNull();
-    expect(screen.queryByText("LS1 Performance")).toBeNull();
+    expect(screen.getByText("LS1 Quality")).toBeTruthy();
+    expect(screen.getByText("LS1 Performance")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Scaling Method" }));
-    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(onConfigChange).toHaveBeenCalledWith(
+      SCALING_METHOD,
+      SCALING_METHOD_LS1,
+    );
     const sharpness = screen.getByText(
       "Scaling Sharpness (80%)",
     ) as HTMLButtonElement;
@@ -170,7 +172,7 @@ describe("Scaling controls", () => {
     expect(onConfigChange).toHaveBeenCalledWith(SCALING_SHARPNESS, 0.81);
   });
   test.each(["ls1", "ls1-performance"])(
-    "keeps saved %s controls alongside one shared Lossless Scaling warning",
+    "warns directly above the picker while saved %s falls back to MAKO Scaler",
     (method) => {
       window.SP_REACT = React;
       const saved = {
@@ -180,25 +182,35 @@ describe("Scaling controls", () => {
       };
       const onConfigChange = vi.fn(async () => undefined);
       const { container } = render(
-        <>
-          <ModelWarning
-            ls1={{ compatible: false, reason: "dll-unavailable", tested: null, branch_advice: null }}
-          />
-          <ScalingControl config={saved} onConfigChange={onConfigChange} />
-        </>,
+        <ScalingControl
+          config={saved}
+          modelWarning={{
+            missing: true,
+            incompatible: false,
+            untested: false,
+            unverified: false,
+            branchAdvice: null,
+          }}
+          onConfigChange={onConfigChange}
+        />,
       );
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
-      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+      const field = container.querySelector(
+        '[data-field-label="Scaling Method"]',
+      )!;
+      const warning = screen.getByRole("alert");
+      expect(field.contains(warning)).toBe(true);
+      expect(warning.getAttribute("data-mako-model-warning")).toBe("scaling");
+      expect(warning.textContent).toBe(
+        "Lossless Scaling was not found, so MAKO Scaler runs instead. Your LS1 choice stays saved for when it is installed.",
+      );
+      const picker = screen.getByRole("button", { name: "Scaling Method" });
+      // The warning sits between the setting's description and its picker.
       expect(
-        container
-          .querySelector('[data-field-label="Scaling Method"]')
-          ?.querySelector('[data-tone="warning"]'),
-      ).toBeNull();
-      expect(
-        screen
-          .getByRole("button", { name: "Scaling Method" })
-          .getAttribute("data-selected"),
-      ).toBe(method);
+        warning.compareDocumentPosition(picker) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(picker.getAttribute("data-selected")).toBe(method);
+      expect((picker as HTMLButtonElement).disabled).toBe(false);
       expect(saved.scaling_method).toBe(method);
       expect(onConfigChange).not.toHaveBeenCalled();
     },

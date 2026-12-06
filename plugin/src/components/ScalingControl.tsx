@@ -1,6 +1,13 @@
 import type { ConfigurationControlProps } from "./settings/types";
-import { ModelDropdown } from "./ModelDropdown";
-import { Field, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
+import type { ModelFamilyWarning } from "../hooks/useModelWarnings";
+import { ModelWarning } from "./ModelWarning";
+import {
+  Dropdown,
+  Field,
+  PanelSectionRow,
+  SliderField,
+  ToggleField,
+} from "@decky/ui";
 import {
   SCALING_ENABLED,
   SCALING_FACTOR,
@@ -21,7 +28,7 @@ import { effectiveScalingMethod as resolveScalingMethod } from "../config/ultraP
 import { MakoExperimentalSettingLabel, MakoInlineTip } from "./MakoUi";
 
 interface ScalingControlProps extends ConfigurationControlProps {
-  losslessAvailable?: boolean;
+  modelWarning?: ModelFamilyWarning | null;
   disabled?: boolean;
   runtimeActivationSupported?: boolean | null;
   runtimeInactiveReason?: string | null;
@@ -30,7 +37,7 @@ interface ScalingControlProps extends ConfigurationControlProps {
 
 export function ScalingControl({
   config,
-  losslessAvailable = true,
+  modelWarning = null,
   disabled = false,
   runtimeActivationSupported = null,
   runtimeInactiveReason = null,
@@ -76,12 +83,10 @@ export function ScalingControl({
     },
     {
       data: SCALING_METHOD_LS1,
-      disabled: !losslessAvailable,
       label: t("SCALING_METHOD_LS1", "LS1 Quality"),
     },
     {
       data: SCALING_METHOD_LS1_PERFORMANCE,
-      disabled: !losslessAvailable,
       label: t("SCALING_METHOD_LS1_PERFORMANCE", "LS1 Performance"),
     },
   ];
@@ -142,12 +147,13 @@ export function ScalingControl({
                       </span>
                     </MakoInlineTip>
                   )}
+                  <ModelWarning family="scaling" warning={modelWarning} />
                 </>
               }
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <ModelDropdown
+              <Dropdown
                 menuLabel={t("SCALING_METHOD", "Scaling Method")}
                 rgOptions={scalingMethodOptions}
                 selectedOption={effectiveScalingMethod}

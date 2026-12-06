@@ -178,8 +178,8 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_lossless_scaling_notice_copy_agrees_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         messages = {
-            "MODEL_WARNING_TITLE": "losslessWarningTitle",
-            "LOSSLESS_WARNING_REQUIRED": "losslessWarningRequired",
+            "MODEL_WARNING_LSFG_MISSING": "losslessLsfgMissing",
+            "MODEL_WARNING_LS1_MISSING": "losslessLs1Missing",
             "MODEL_WARNING_INSPECTION_UNAVAILABLE": "losslessInspectionWarning",
             "MODEL_WARNING_LSFG_INCOMPATIBLE": "losslessLsfgIncompatible",
             "MODEL_WARNING_LS1_INCOMPATIBLE": "losslessLs1Incompatible",

@@ -182,6 +182,13 @@ vi.mock("@decky/ui", () => ({
   },
 }));
 vi.mock("../../src/components/MakoUi", () => ({
+  MakoInlineTip: ({
+    children,
+    tone,
+  }: {
+    children: React.ReactNode;
+    tone?: string;
+  }) => <div data-tone={tone}>{children}</div>,
   MakoRestartLabel: ({ label }: { label: string }) => label,
   MakoSettingRelationship: ({ children }: { children: React.ReactNode }) => (
     <div data-mako-setting-relationship="true">{children}</div>
@@ -235,6 +242,55 @@ describe("Frame Generation controls", () => {
       JSON.stringify(["mako-fg", "lsfg-performance"]),
     );
     expect(picker().textContent).toBe("LSFG Performance");
+  });
+  test("keeps LSFG selectable and warns above the picker while MAKO FG runs instead", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn(async () => undefined);
+    const config = {
+      ...getDefaults(),
+      frame_generation_model: "lossless-scaling",
+      performance_mode: true,
+    };
+    const { rerender } = render(
+      <FpsMultiplierControl
+        config={config}
+        modelWarning={{
+          missing: true,
+          incompatible: false,
+          untested: false,
+          unverified: false,
+          branchAdvice: null,
+        }}
+        onConfigChange={vi.fn()}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const picker = screen.getByTestId("fg-model-dropdown");
+    const warning = screen.getByRole("alert");
+    expect(warning.getAttribute("data-mako-model-warning")).toBe(
+      "frame-generation",
+    );
+    expect(warning.textContent).toBe(
+      "Lossless Scaling was not found, so MAKO FG runs instead. Your LSFG choice stays saved for when it is installed.",
+    );
+    // The warning sits between the model's description and its picker.
+    expect(
+      warning.compareDocumentPosition(picker) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(picker.getAttribute("data-options")).toBe(
+      JSON.stringify(["mako-fg", "lsfg-quality", "lsfg-performance"]),
+    );
+    expect(picker.textContent).toBe("LSFG Performance");
+    expect(onConfigUpdate).not.toHaveBeenCalled();
+    rerender(
+      <FpsMultiplierControl
+        config={config}
+        onConfigChange={vi.fn()}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
   test("refresh matching follows the target and locks its saved fallback until matching is off", () => {
     window.SP_REACT = React;

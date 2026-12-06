@@ -548,87 +548,6 @@ ApplicationWindow {
                 }
 
                 Group {
-                    objectName: "mako_fg_warning"
-                    name: "MAKO FG"
-                    visible: backend.mako_fg_warning
-
-                    Label {
-                        Layout.fillWidth: true
-                        text: t.makoFgMissing
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                Group {
-                    id: lossless_scaling_warning
-                    objectName: "lossless_scaling_warning"
-                    name: t.losslessWarningTitle
-                    visible: backend.lossless_scaling_fallback || backend.model_inspection_unavailable
-                        || backend.lsfg_incompatible || backend.ls1_incompatible
-                        || backend.lsfg_untested || backend.ls1_untested
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.lossless_scaling_fallback
-                        text: "• " + t.losslessWarningRequired
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.lsfg_incompatible
-                        text: "• " + t.losslessLsfgIncompatible
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.ls1_incompatible
-                        text: "• " + t.losslessLs1Incompatible
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.lsfg_untested
-                        text: "• " + t.losslessLsfgUntested
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.ls1_untested
-                        text: "• " + t.losslessLs1Untested
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.model_inspection_unavailable
-                        text: t.losslessInspectionWarning
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        objectName: "lossless_branch_tip"
-                        Layout.fillWidth: true
-                        // mako-cli names a branch only for a failed or untested
-                        // model, and never when the DLL is already on it.
-                        visible: backend.lossless_branch_advice !== ""
-                        text: t.losslessBranchTip.split("{branch}").join(backend.lossless_branch_advice)
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                Group {
                     name: t.frameGeneration
                     enabled: backend.available
 
@@ -646,10 +565,25 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "fg_model"
                         title: t.fgModel
                         description: t.fgModelDesc
                         visible: backend.frame_generation_provisioned
                         compactRestartMarker: true
+                        // Every model stays selectable. The notice says what runs instead of
+                        // a missing or failed LSFG, and whether MAKO FG itself is missing.
+                        notice: [
+                            backend.lsfg_missing ? t.losslessLsfgMissing
+                                : backend.lsfg_incompatible ? t.losslessLsfgIncompatible
+                                : backend.lsfg_untested ? t.losslessLsfgUntested
+                                : backend.lsfg_unverified ? t.losslessInspectionWarning : "",
+                            // mako-cli names a branch only for a failed or untested
+                            // model, and never when the DLL is already on it.
+                            backend.lsfg_branch_advice !== ""
+                                ? t.losslessBranchTip.split("{branch}").join(backend.lsfg_branch_advice) : "",
+                            backend.mako_fg_warning ? t.makoFgMissing : ""
+                        ].filter(text => text !== "").join("\n\n")
+                        noticeIsWarning: !backend.lsfg_unverified || backend.mako_fg_warning
 
                         ModelComboBox {
                             id: fg_model_picker
@@ -671,7 +605,6 @@ ApplicationWindow {
                                 : backend.performance_mode ? "lsfg-performance" : "lsfg-quality") }
                             selectionIndex: savedIndex()
                             unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf("mako-fg")] : []
-                            unavailableFromIndex: backend.lsfg_unavailable ? 1 : -1
                             onChoiceActivated: index => {
                                 const choice = choices[index]
                                 backend.frame_generation_model = choice === "mako-fg" ? "mako-fg" : "lossless-scaling"
@@ -1002,10 +935,22 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "scaling_method"
                         title: t.scalingMethod
                         description: t.scalingMethodDesc
                         visible: backend.scaling_enabled
                         enabled: backend.scaling_enabled && !backend.ultra_performance
+                        // Every method stays selectable. The notice says when MAKO Scaler
+                        // runs instead of a missing or failed LS1.
+                        notice: [
+                            backend.ls1_missing ? t.losslessLs1Missing
+                                : backend.ls1_incompatible ? t.losslessLs1Incompatible
+                                : backend.ls1_untested ? t.losslessLs1Untested
+                                : backend.ls1_unverified ? t.losslessInspectionWarning : "",
+                            backend.ls1_branch_advice !== ""
+                                ? t.losslessBranchTip.split("{branch}").join(backend.ls1_branch_advice) : ""
+                        ].filter(text => text !== "").join("\n\n")
+                        noticeIsWarning: !backend.ls1_unverified
 
                         ModelComboBox {
                             Layout.fillWidth: true
@@ -1013,7 +958,6 @@ ApplicationWindow {
                             id: scaling_model_picker
                             function savedIndex() { return backend.ultra_performance ? 1 : backend.scaling_method === "native" ? 0 : backend.scaling_method === "ls1" ? 2 : backend.scaling_method === "ls1-performance" ? 3 : 1 }
                             selectionIndex: savedIndex()
-                            unavailableFromIndex: backend.ls1_unavailable ? 2 : -1
                             onChoiceActivated: index => {
                                 backend.scaling_method = index === 0 ? "native" : index === 2 ? "ls1" : index === 3 ? "ls1-performance" : "mako"
                             }

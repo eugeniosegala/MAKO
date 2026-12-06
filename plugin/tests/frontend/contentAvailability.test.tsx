@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   installed: true,
   updateRequired: false,
   liveLs1Fallback: false,
+  ls1WithoutDll: false,
   save: vi.fn(),
   saveChanges: vi.fn(async () => undefined),
 }));
@@ -22,13 +23,16 @@ vi.mock("@decky/ui", () => ({
   showModal: vi.fn(),
   Field: ({
     label,
+    description,
     children,
   }: {
     label: React.ReactNode;
+    description?: React.ReactNode;
     children: React.ReactNode;
   }) => (
     <div>
       {label}
+      {description}
       {children}
     </div>
   ),
@@ -117,7 +121,7 @@ vi.mock("../../src/hooks/useMakoHooks", () => ({
     configProfile: "mako",
     config: {
       ...getDefaults(),
-      ...(state.liveLs1Fallback
+      ...(state.liveLs1Fallback || state.ls1WithoutDll
         ? { scaling_enabled: true, scaling_method: "ls1" }
         : { frame_generation_model: "lossless-scaling" }),
     },
@@ -239,23 +243,61 @@ afterEach(() => {
   state.installed = true;
   state.updateRequired = false;
   state.liveLs1Fallback = false;
+  state.ls1WithoutDll = false;
   state.save.mockClear();
   state.saveChanges.mockClear();
 });
 
-test("missing Lossless Scaling warns above the feature tabs without changing the saved model", () => {
+test("missing Lossless Scaling warns at the model picker and keeps LSFG selectable", () => {
   render(<Content />);
   const warning = screen.getByRole("alert");
   const tabs = screen.getByRole("tablist", { name: "Image Processing" });
+  const picker = screen.getByRole<HTMLOptionElement>("option", {
+    name: "LSFG Quality",
+  }).parentElement as HTMLSelectElement;
+  expect(warning.getAttribute("data-mako-model-warning")).toBe(
+    "frame-generation",
+  );
+  expect(warning.textContent).toContain("so MAKO FG runs instead");
+  // The warning sits inside the Frame-gen panel, directly above the picker.
   expect(
-    screen.getByText("Profile editor").compareDocumentPosition(warning) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
+    tabs.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(warning.parentElement?.nextElementSibling?.contains(tabs)).toBe(true);
+  expect(
+    warning.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(picker.value).toBe("lsfg-quality");
+  expect(picker.disabled).toBe(false);
+  fireEvent.change(picker, { target: { value: "lsfg-performance" } });
+  expect(state.saveChanges).toHaveBeenCalledWith({
+    frame_generation_model: "lossless-scaling",
+    performance_mode: true,
+  });
+  // LS1 is not selected, so the Scaling panel has nothing to explain.
   fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
-  expect(screen.getByRole("alert")).toBe(warning);
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();
-  expect(state.saveChanges).not.toHaveBeenCalled();
+});
+
+test("missing Lossless Scaling warns at the Scaling Method picker and keeps LS1 selectable", () => {
+  state.ls1WithoutDll = true;
+  render(<Content />);
+  // MAKO FG is selected, so the Frame-gen panel has nothing to explain.
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Scaling" }));
+  const warning = screen.getByRole("alert");
+  const picker = screen.getByRole<HTMLOptionElement>("option", {
+    name: "LS1 Quality",
+  }).parentElement as HTMLSelectElement;
+  expect(warning.getAttribute("data-mako-model-warning")).toBe("scaling");
+  expect(warning.textContent).toContain("so MAKO Scaler runs instead");
+  expect(
+    warning.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(picker.value).toBe("ls1");
+  expect(picker.disabled).toBe(false);
+  fireEvent.change(picker, { target: { value: "ls1-performance" } });
+  expect(state.save).toHaveBeenCalledWith("scaling_method", "ls1-performance");
 });
 
 test("a runtime-only scaling fallback leaves the saved LS1 selection available", () => {

@@ -178,7 +178,7 @@ export function Content() {
     replaceConfig,
   });
   flushConfigChangesRef.current = flushConfigChanges;
-  const availableModelStatus = useModelWarnings({
+  const modelWarnings = useModelWarnings({
     config,
     enabled: canCheckModels,
     dllMissing,
@@ -454,13 +454,7 @@ export function Content() {
             <div hidden={isConfigLoadingShown}>
               <FeatureSettings
                 config={config}
-                modelWarning={availableModelStatus.warning}
-                losslessFrameGenerationAvailable={
-                  dllDetected && availableModelStatus.lsfg?.compatible !== false
-                }
-                losslessScalingAvailable={
-                  dllDetected && availableModelStatus.ls1?.compatible !== false
-                }
+                modelWarnings={modelWarnings}
                 runtimeState={shownRuntimeState}
                 profileName={editingProfile}
                 vkBasaltConfigPath={vkBasaltConfigPath}

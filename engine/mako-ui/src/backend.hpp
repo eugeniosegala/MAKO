@@ -59,15 +59,16 @@ namespace mako::ui {
 
         Q_PROPERTY(QString dll READ getDll WRITE dllUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool lossless_scaling_missing READ isLosslessScalingMissing NOTIFY refreshUI)
-        Q_PROPERTY(bool lossless_scaling_fallback READ losslessScalingFallback NOTIFY refreshUI)
-        Q_PROPERTY(bool lsfg_unavailable READ isLsfgUnavailable NOTIFY refreshUI)
-        Q_PROPERTY(bool ls1_unavailable READ isLs1Unavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_missing READ isLsfgMissing NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_missing READ isLs1Missing NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_incompatible READ isLsfgIncompatible NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_incompatible READ isLs1Incompatible NOTIFY refreshUI)
-        Q_PROPERTY(bool model_inspection_unavailable READ isModelInspectionUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_unverified READ isLsfgUnverified NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_unverified READ isLs1Unverified NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_untested READ isLsfgUntested NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_untested READ isLs1Untested NOTIFY refreshUI)
-        Q_PROPERTY(QString lossless_branch_advice READ losslessBranchAdvice NOTIFY refreshUI)
+        Q_PROPERTY(QString lsfg_branch_advice READ lsfgBranchAdvice NOTIFY refreshUI)
+        Q_PROPERTY(QString ls1_branch_advice READ ls1BranchAdvice NOTIFY refreshUI)
         Q_PROPERTY(bool mako_fg_unavailable READ isMakoFgUnavailable NOTIFY refreshUI)
         Q_PROPERTY(bool mako_fg_warning READ makoFgWarning NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
@@ -205,18 +206,24 @@ namespace mako::ui {
         Q_INVOKABLE bool deleteSelectedCustomShaders();
         Q_INVOKABLE void refreshLosslessScaling();
         [[nodiscard]] bool isLosslessScalingMissing() const { return m_lossless_scaling_missing; }
-        [[nodiscard]] bool losslessScalingFallback() const;
+        /// The model cannot run, so the Renderer would use MAKO FG or MAKO Scaler.
         [[nodiscard]] bool isLsfgUnavailable() const;
         [[nodiscard]] bool isLs1Unavailable() const;
+        /// The visible selection's Lossless.dll is missing; MAKO FG or MAKO Scaler runs instead.
+        [[nodiscard]] bool isLsfgMissing() const;
+        [[nodiscard]] bool isLs1Missing() const;
         [[nodiscard]] bool isLsfgIncompatible() const;
         [[nodiscard]] bool isLs1Incompatible() const;
-        [[nodiscard]] bool isModelInspectionUnavailable() const;
+        /// The visible selection's check could not finish; the choice is unchanged.
+        [[nodiscard]] bool isLsfgUnverified() const;
+        [[nodiscard]] bool isLs1Unverified() const;
         /// The selected model loads, but MAKO was not tested with its shaders.
         [[nodiscard]] bool isLsfgUntested() const;
         [[nodiscard]] bool isLs1Untested() const;
         /// The Lossless Scaling Steam branch mako-cli suggests for a failed or
         /// untested selection; empty when switching branch would not help.
-        [[nodiscard]] QString losslessBranchAdvice() const;
+        [[nodiscard]] QString lsfgBranchAdvice() const;
+        [[nodiscard]] QString ls1BranchAdvice() const;
         /// This app's MAKO Renderer has no mako-fg-host, as after a source build that
         /// staged no MAKO FG release. A sandboxed app cannot see the host's install
         /// and never reports it missing.

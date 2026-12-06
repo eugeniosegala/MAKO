@@ -148,6 +148,51 @@ int main(int argc, char** argv) {
             !activate(style, 1) || !selected(1, 2, 0))
         problems << QStringLiteral("Overlay pickers did not restore the selected position for each style");
 
+    // Without Lossless Scaling, LSFG and LS1 stay selectable in the real pickers,
+    // and each picker's own entry says what runs instead.
+    const auto entryNotice = [&](const char* entryName) -> QObject* {
+        auto* entry = window->findChild<QObject*>(QString::fromLatin1(entryName));
+        return entry ? entry->findChild<QObject*>(QStringLiteral("group_entry_notice")) : nullptr;
+    };
+    const auto entryPicker = [&](const char* entryName) -> QObject* {
+        auto* entry = window->findChild<QObject*>(QString::fromLatin1(entryName));
+        for (auto* child : entry ? entry->findChildren<QObject*>() : QList<QObject*>{})
+            if (child->inherits("QQuickComboBox"))
+                return child;
+        return nullptr;
+    };
+    const auto strings = localization.strings();
+    const auto makoFgNotice = [&](QStringList notices) {
+        if (backend.makoFgWarning())
+            notices << strings.value(QStringLiteral("makoFgMissing")).toString();
+        return notices.join(QStringLiteral("\n\n"));
+    };
+    const auto noticeShows = [&](const char* entryName, const QString& expected) {
+        QCoreApplication::processEvents();
+        auto* notice = entryNotice(entryName);
+        if (notice && notice->property("text").toString() == expected &&
+                notice->property("visible").toBool() == !expected.isEmpty())
+            return true;
+        problems << QStringLiteral("%1 notice showed \"%2\" instead of \"%3\"").arg(QString::fromLatin1(entryName),
+            notice ? notice->property("text").toString() : QStringLiteral("<missing>"), expected);
+        return false;
+    };
+    backend.dllUpdated(profileDirectory.filePath(QStringLiteral("missing/Lossless.dll")));
+    backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+    backend.scalingEnabledUpdated(true);
+    QCoreApplication::processEvents();
+    if (!backend.isLosslessScalingMissing() || !activate(entryPicker("fg_model"), 2) ||
+            backend.getFrameGenerationModel() != QStringLiteral("lossless-scaling") || !backend.getPerformanceMode() ||
+            !activate(entryPicker("scaling_method"), 2) || backend.getScalingMethod() != QStringLiteral("ls1"))
+        problems << QStringLiteral("LSFG or LS1 could not be selected without Lossless Scaling");
+    noticeShows("fg_model", makoFgNotice({strings.value(QStringLiteral("losslessLsfgMissing")).toString()}));
+    noticeShows("scaling_method", strings.value(QStringLiteral("losslessLs1Missing")).toString());
+    backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+    backend.scalingMethodUpdated(QStringLiteral("mako"));
+    noticeShows("fg_model", makoFgNotice({}));
+    noticeShows("scaling_method", QString{});
+    backend.scalingEnabledUpdated(false);
+
     // The groups keep the same inset on both sides, and the slim settings
     // scrollbar stays inside the trailing margin instead of covering them.
     auto* settings = window->findChild<QQuickItem*>(QStringLiteral("settings_scroll"));

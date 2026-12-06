@@ -41,9 +41,18 @@ bool Backend::isLs1Unavailable() const {
     return m_lossless_scaling_missing || m_ls1_inspection.state == ModelInspectionState::Unavailable;
 }
 
-// Warnings follow the visible selection, which a failed or untested check
-// never changes. The Renderer runs MAKO FG or MAKO Scaler instead of a failed
-// model, and the saved choice resumes once a later check passes.
+// Warnings follow the visible selection, which neither a missing DLL nor a
+// check ever changes, and every model stays selectable. The Renderer runs MAKO
+// FG or MAKO Scaler instead of a missing or failed model, and the saved choice
+// resumes once the DLL returns or a later check passes.
+bool Backend::isLsfgMissing() const {
+    return m_lossless_scaling_missing && losslessFrameGenerationShown();
+}
+
+bool Backend::isLs1Missing() const {
+    return m_lossless_scaling_missing && losslessScalingShown();
+}
+
 bool Backend::isLsfgIncompatible() const {
     return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
         m_lsfg_inspection.state == ModelInspectionState::Unavailable;
@@ -64,12 +73,22 @@ bool Backend::isLs1Untested() const {
         m_ls1_inspection.state == ModelInspectionState::Available && m_ls1_inspection.untested;
 }
 
-QString Backend::losslessBranchAdvice() const {
-    if ((isLsfgIncompatible() || isLsfgUntested()) && !m_lsfg_inspection.branchAdvice.isEmpty())
-        return m_lsfg_inspection.branchAdvice;
-    if (isLs1Incompatible() || isLs1Untested())
-        return m_ls1_inspection.branchAdvice;
-    return {};
+QString Backend::lsfgBranchAdvice() const {
+    return isLsfgIncompatible() || isLsfgUntested() ? m_lsfg_inspection.branchAdvice : QString{};
+}
+
+QString Backend::ls1BranchAdvice() const {
+    return isLs1Incompatible() || isLs1Untested() ? m_ls1_inspection.branchAdvice : QString{};
+}
+
+bool Backend::isLsfgUnverified() const {
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
+        m_lsfg_inspection.state == ModelInspectionState::Unknown;
+}
+
+bool Backend::isLs1Unverified() const {
+    return !m_lossless_scaling_missing && losslessScalingShown() &&
+        m_ls1_inspection.state == ModelInspectionState::Unknown;
 }
 
 // Missing and inconclusive notices follow the visible selection. The FG picker
@@ -82,16 +101,6 @@ bool Backend::losslessFrameGenerationShown() const {
 bool Backend::losslessScalingShown() const {
     return isValidProfileIndex() && editingProfile().scaling_enabled &&
         ls::licensedScalingModelRequested(ls::effectiveScalingMethod(editingProfile()));
-}
-
-bool Backend::losslessScalingFallback() const {
-    return m_lossless_scaling_missing && (losslessFrameGenerationShown() || losslessScalingShown());
-}
-
-bool Backend::isModelInspectionUnavailable() const {
-    if (m_lossless_scaling_missing) return false;
-    return (losslessFrameGenerationShown() && m_lsfg_inspection.state == ModelInspectionState::Unknown) ||
-        (losslessScalingShown() && m_ls1_inspection.state == ModelInspectionState::Unknown);
 }
 
 void Backend::initializeModelInspection() {
@@ -119,8 +128,9 @@ void Backend::updateModelInspectionKeys() {
     QStringList fg{QStringLiteral("--lsfg")};
     if (!getAllowFP16()) fg.append(QStringLiteral("--no-fp16"));
     update(m_lsfg_inspection, fg);
-    // Retain the checked LS1 variant after the player picks another method so a
-    // failed choice stays disabled until its DLL, sharpness, or inspector changes.
+    // Retain the checked LS1 variant after the player picks another method so
+    // reselecting a failed choice warns at once, until its DLL, sharpness, or
+    // inspector changes.
     auto method = getScalingMethod();
     if (method != QStringLiteral("ls1") && method != QStringLiteral("ls1-performance"))
         method = m_ls1_inspection.arguments.value(1, QStringLiteral("ls1"));

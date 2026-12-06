@@ -7,6 +7,9 @@ RowLayout {
     property string description
     property string experimentalLabel: ""
     property bool compactRestartMarker: false
+    // A notice about this setting's current choice, shown beside its control.
+    property string notice: ""
+    property bool noticeIsWarning: true
     default property alias content: inner.children
 
     function escapeRichText(value) {
@@ -77,6 +80,18 @@ RowLayout {
                 palette.text.b,
                 0.7
             )
+        }
+
+        Label {
+            objectName: "group_entry_notice"
+            Layout.fillWidth: true
+            visible: root.notice.length > 0
+            text: root.notice
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            // The app's warning colour, as the Remote Play attention message.
+            color: root.noticeIsWarning ? "#f4a259" : palette.text
         }
     }
 

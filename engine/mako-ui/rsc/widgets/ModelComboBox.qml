@@ -4,12 +4,11 @@ import QtQuick.Controls
 ComboBox {
     id: control
     property int selectionIndex: 0
-    property int unavailableFromIndex: -1
     property var unavailableIndexes: []
     signal choiceActivated(int index)
 
     function unavailable(index) {
-        return (unavailableFromIndex >= 0 && index >= unavailableFromIndex) || unavailableIndexes.indexOf(index) >= 0
+        return unavailableIndexes.indexOf(index) >= 0
     }
 
     // Replacing a ComboBox model resets its index, even if the saved choice

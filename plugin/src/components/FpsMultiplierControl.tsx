@@ -1,5 +1,6 @@
 import type { ConfigurationEditorProps } from "./settings/types";
-import { ModelDropdown } from "./ModelDropdown";
+import type { ModelFamilyWarning } from "../hooks/useModelWarnings";
+import { ModelWarning } from "./ModelWarning";
 import {
   Dropdown,
   Field,
@@ -109,11 +110,11 @@ function multiplierAtSliderPosition(position: number): number | undefined {
 }
 
 export function FpsMultiplierControl({
-  losslessAvailable = true,
+  modelWarning = null,
   config,
   onConfigChange,
   onConfigUpdate,
-}: ConfigurationEditorProps & { losslessAvailable?: boolean }) {
+}: ConfigurationEditorProps & { modelWarning?: ModelFamilyWarning | null }) {
   const pendingMultiplierFocus = useRef<{
     mode: "adaptive" | "fixed";
     ownerDocument: Document;
@@ -294,14 +295,24 @@ export function FpsMultiplierControl({
                   )}
                 />
               }
-              description={t(
-                "CONFIG_FG_MODEL_DESC",
-                "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG Quality and LSFG Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. Changing to or from MAKO FG needs a restart.",
-              )}
+              description={
+                <>
+                  <div>
+                    {t(
+                      "CONFIG_FG_MODEL_DESC",
+                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG Quality and LSFG Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. Changing to or from MAKO FG needs a restart.",
+                    )}
+                  </div>
+                  <ModelWarning
+                    family="frame-generation"
+                    warning={modelWarning}
+                  />
+                </>
+              }
               childrenLayout="below"
               childrenContainerWidth="max"
             >
-              <ModelDropdown
+              <Dropdown
                 menuLabel={t(
                   "CONFIG_FG_MODEL",
                   "Frame Generation Model (Restart)",
@@ -310,7 +321,6 @@ export function FpsMultiplierControl({
                   (choice) => ({
                     data: choice,
                     label: frameGenerationModelLabel(choice),
-                    disabled: choice !== "mako-fg" && !losslessAvailable,
                   }),
                 )}
                 selectedOption={frameGenerationModelChoice(config)}
