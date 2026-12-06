@@ -26,8 +26,10 @@ void expect(bool condition, const char* message) {
 // lookup made after vkCreateInstance returned answers from the instance's
 // top-level dispatch table instead of reaching the driver.
 bool instanceCreated = false;
+bool refuseCreateDevice = false;
 int lowerSurfaces = 0;
 int topOfChainSurfaces = 0;
+int lowerDestroys = 0;
 void* instanceObject = nullptr;
 
 VkResult VKAPI_CALL lowerCreateInstance(const VkInstanceCreateInfo*, const VkAllocationCallbacks*,
@@ -35,7 +37,9 @@ VkResult VKAPI_CALL lowerCreateInstance(const VkInstanceCreateInfo*, const VkAll
     *instance = reinterpret_cast<VkInstance>(&instanceObject);
     return VK_SUCCESS;
 }
-void VKAPI_CALL lowerDestroyInstance(VkInstance, const VkAllocationCallbacks*) {}
+void VKAPI_CALL lowerDestroyInstance(VkInstance, const VkAllocationCallbacks*) {
+    ++lowerDestroys;
+}
 VkResult VKAPI_CALL lowerCreateXlibSurface(VkInstance, const VkXlibSurfaceCreateInfoKHR*,
         const VkAllocationCallbacks*, VkSurfaceKHR* surface) {
     ++lowerSurfaces;
@@ -55,6 +59,12 @@ PFN_vkVoidFunction VKAPI_CALL lowerGetInstanceProcAddr(VkInstance, const char* n
         return reinterpret_cast<PFN_vkVoidFunction>(lowerCreateInstance);
     if (command == "vkDestroyInstance")
         return reinterpret_cast<PFN_vkVoidFunction>(lowerDestroyInstance);
+    // Chromium bundles a loader built without unknown-function support. Its
+    // terminator answers an instance-level vkGetDeviceProcAddr lookup with null.
+    if (command == "vkGetDeviceProcAddr")
+        return nullptr;
+    if (command == "vkCreateDevice" && refuseCreateDevice)
+        return nullptr;
     if (command == "vkCreateXlibSurfaceKHR")
         return instanceCreated
             ? reinterpret_cast<PFN_vkVoidFunction>(topOfChainCreateXlibSurface)
@@ -133,6 +143,22 @@ int main(int argc, char** argv) {
     const auto destroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(
         getInstanceProcAddr(instance, "vkDestroyInstance"));
     destroyInstance(instance, nullptr);
+    expect(lowerDestroys == 1, "destroying the instance must reach the lower command");
+
+    // When the layer fails after the lower instance exists, Vulkan-Loader
+    // destroys the driver instances itself. A lower vkDestroyInstance from the
+    // layer makes the loader free its driver list a second time.
+    lowerDestroys = 0;
+    instanceCreated = false;
+    refuseCreateDevice = true;
+    chain.u.pLayerInfo = &link;
+    const auto retryCreateInstance = reinterpret_cast<PFN_vkCreateInstance>(
+        getInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
+    VkInstance failed{};
+    expect(retryCreateInstance(&info, nullptr, &failed) != VK_SUCCESS,
+        "a layer initialization failure must fail instance creation");
+    expect(lowerDestroys == 0,
+        "a failed instance creation must leave lower instance cleanup to the loader");
     std::filesystem::remove_all(root);
     return 0;
 }

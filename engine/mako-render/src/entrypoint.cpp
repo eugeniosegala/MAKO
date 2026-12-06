@@ -578,22 +578,12 @@ namespace {
             return VK_ERROR_INITIALIZATION_FAILED;
         }
 
-        bool lowerInstanceCreated = false;
-        const auto rollbackCreatedInstance = [&]() noexcept {
-            if (!lowerInstanceCreated || !instance || *instance == VK_NULL_HANDLE)
-                return;
-
-            auto* vkDestroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(
-                layer_info->GetInstanceProcAddr(*instance, "vkDestroyInstance"));
-            if (vkDestroyInstance) {
-                vkDestroyInstance(*instance, alloc);
-                *instance = VK_NULL_HANDLE;
-            } else {
-                std::cerr << "MAKO Renderer: failed to roll back a lower Vulkan instance "
-                             "after layer initialization failed\n";
-            }
-            lowerInstanceCreated = false;
-        };
+        // A failure after the lower instance exists is returned without
+        // calling the lower vkDestroyInstance. The loader destroys the driver
+        // instances itself when vkCreateInstance fails. Its terminator for
+        // vkDestroyInstance frees the driver list but leaves the instance
+        // pointing at it, so destroying here makes the loader free that list
+        // twice, which Chromium's allocator traps (exit code 133).
         const auto releaseIdleLayerState = []() noexcept {
             if (instance_info)
                 return;
@@ -686,7 +676,6 @@ namespace {
                     auto res = vkCreateInstance(newInfo, alloc, instance);
                     if (res != VK_SUCCESS)
                         throw ls::vulkan_error(res, "vkCreateInstance() failed");
-                    lowerInstanceCreated = true;
                 }
             );
 
@@ -747,18 +736,18 @@ namespace {
                           << " instances=" << instance_info->handles.size()
                           << '\n';
             }
-            lowerInstanceCreated = false;
 
             return VK_SUCCESS;
         } catch (const ls::vulkan_error& e) {
-            rollbackCreatedInstance();
             releaseIdleLayerState();
             if (e.error() == VK_ERROR_EXTENSION_NOT_PRESENT)
                 std::cerr << "MAKO Renderer: required Vulkan instance extensions are not present. "
                     "Your GPU driver is not supported.\n";
+            else
+                std::cerr << "MAKO Renderer: instance initialization failed:\n"
+                          << "- " << e.what() << '\n';
             return e.error();
         } catch (const std::exception& e) {
-            rollbackCreatedInstance();
             releaseIdleLayerState();
             std::cerr << "MAKO Renderer: instance initialization failed:\n";
             std::cerr << "- " << e.what() << '\n';

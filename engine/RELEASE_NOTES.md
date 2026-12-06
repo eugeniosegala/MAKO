@@ -22,3 +22,4 @@ Pandora improves compatibility reporting and recovery after a slowdown.
 - **Adaptive recovery:** With Smooth Cadence enabled, Steady and Fractional Adaptive can retry a lower multiplier sooner after a near miss.
 - **Swapchain diagnostics:** Reports capture the first warning or error returned to a game before it replaced a swapchain, when available.
 - **Version display:** Qt shows the version and release codename above the settings. [#133](https://github.com/eugeniosegala/MAKO/issues/133)
+- **Chromium and Electron apps:** Microsoft Edge and Electron apps that bundle their own Vulkan loader no longer crash their GPU process (exit code 133) when MAKO is enabled, in Flatpak or natively.
