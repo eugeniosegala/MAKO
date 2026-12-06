@@ -17,6 +17,7 @@
 
 Pandora improves compatibility reporting and recovery after a slowdown.
 
+- **MAKO FG V1.31:** Automatic Camera View, the new default, tells first-person and third-person games apart from the picture, so MAKO FG keeps characters steady in third person and weapons and reticles sharp in first person. Optional Camera Control and Movement Control mapping lets MAKO FG react the moment the camera or character starts, stops or turns. On recorded camera paths, Balanced and lower use less GPU time than V1.30. [Model card](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md)
 - **Lossless Scaling:** Qt warns about untested LSFG and LS1 shaders and suggests the `lsfg-vk` Steam branch when it may help. If a model fails, MAKO falls back while keeping your choice saved. [Compatibility guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/CONFIGURATION.md#lossless-scaling-availability)
 - **Adaptive recovery:** With Smooth Cadence enabled, Steady and Fractional Adaptive can retry a lower multiplier sooner after a near miss.
 - **Swapchain diagnostics:** Reports capture the first warning or error returned to a game before it replaced a swapchain, when available.
