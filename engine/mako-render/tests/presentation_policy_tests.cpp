@@ -1643,6 +1643,59 @@ void testSourceIntervalSpacing() {
             "recovery probes skipped a steady source or disturbed it more than once per interval");
     }
 
+    // MAKO's own cap times every arrival on deadlines that never catch up,
+    // so a source it holds at the baseline cannot look faster: its probe
+    // only dropped a generated frame every 10 s at 30 FPS x2 on the
+    // desktop. A probe that came due under the cap runs once the cap rises,
+    // and a source slower than its cap keeps probing.
+    {
+        const auto period = [](const double fps) {
+            return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / fps));
+        };
+        const auto cap30 = period(30.0);
+        Spacing spacing;
+        auto arrival = start;
+        size_t engagements = 0;
+        size_t unspaced = 0;
+        for (; arrival < start + 60s; arrival += cap30) {
+            const auto observed = spacing.observe(arrival, true);
+            expect(observed.transition == Transition::None ||
+                    observed.transition == Transition::Engaged,
+                "a source held at its cap released spacing");
+            engagements += observed.transition == Transition::Engaged;
+            const bool engaged = spacing.engaged();
+            if (!spacing.schedule(arrival + prepare, 2, std::nullopt, std::nullopt,
+                    std::nullopt, true, cap30) && engaged)
+                ++unspaced;
+        }
+        expect(engagements == 1 && unspaced == 0,
+            "a source held at MAKO's cap lost a spaced batch to the faster-source probe");
+
+        const auto raisedAt = arrival;
+        std::vector<Clock::time_point> probes;
+        for (; arrival < raisedAt + 1s; arrival += cap30) {
+            expect(spacing.observe(arrival, true).transition == Transition::None,
+                "a probe at an unchanged cadence released spacing");
+            if (!spacing.schedule(arrival + prepare, 2, std::nullopt, std::nullopt,
+                    std::nullopt, true, period(60.0)))
+                probes.push_back(arrival);
+        }
+        expect(probes.size() == 1 && probes.front() == raisedAt,
+            "a probe due under the cap did not run on the first batch after the cap rose");
+
+        Spacing slower;
+        size_t slowerUnspaced = 0;
+        for (auto at = start; at < start + 60s; at += 40ms) {
+            static_cast<void>(slower.observe(at, true));
+            const bool engaged = slower.engaged();
+            if (!slower.schedule(at + prepare, 2, std::nullopt, std::nullopt,
+                    std::nullopt, true, cap30) && engaged)
+                ++slowerUnspaced;
+        }
+        expect(slowerUnspaced == 5,
+            "a source slower than its cap stopped probing for a faster cadence");
+    }
+
     // A game that qualifies on a 15 FPS timer-driven loading screen and then
     // needs 28 ms per frame returns within the hold. Its spaced cadence
     // (2 + 33.3 + 28 ms) stays inside the slowdown guard, so only the probe

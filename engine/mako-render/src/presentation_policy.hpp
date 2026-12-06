@@ -2443,8 +2443,12 @@ namespace mako::layer {
         /// screen and then needs about half that interval per frame returns
         /// within the hold, keeps its spaced cadence near the baseline and
         /// would otherwise stay at half its frame rate. Low-rate video pays
-        /// one ordinary batch per probe.
+        /// one ordinary batch per probe. A source MAKO's own real-frame cap
+        /// holds near the baseline cannot look faster (see schedule), so its
+        /// due probe waits until the cap no longer bounds it.
         static constexpr std::chrono::seconds probeInterval{10};
+        /// A source interval below this share of the baseline is faster.
+        static constexpr double fasterSourceRatio = 0.9;
 
         enum class Transition { None, Engaged, Slowed, Faster, Changed, Stalled, Ineligible };
 
@@ -2467,7 +2471,7 @@ namespace mako::layer {
             if (interval <= Clock::duration::zero() || interval > maximumInterval)
                 return this->release(Transition::Stalled);
             if (std::exchange(this->probing, false))
-                return interval < scaled(*this->baseline, 0.9)
+                return interval < scaled(*this->baseline, fasterSourceRatio)
                     ? this->release(Transition::Faster) : Observation{};
             return this->baseline
                 ? this->observeSpaced(arrival, interval, held)
@@ -2482,12 +2486,20 @@ namespace mako::layer {
         /// even when the first output is displayed a full refresh after
         /// readyAt (see anchorToDisplay). A known vblank phase places the
         /// first output with placeFirstOutput; `waitForSlot` passes on.
+        /// `capInterval` is the period of MAKO's own real-frame cap on this
+        /// frame. Arrivals are timed on its deadlines, which rebase rather
+        /// than catch up, so no interval is shorter: once that period is
+        /// the faster share of the baseline or more, a probe could never
+        /// release spacing and would only drop a generated frame (one every
+        /// 10 s at 30 FPS x2 on the desktop). A source slower than its cap
+        /// keeps the probe, as does any source when the cap rises.
         [[nodiscard]] std::optional<OutputBatch> schedule(
                 const TimePoint readyAt, const size_t count,
                 const std::optional<uint32_t> refreshHz = std::nullopt,
                 const std::optional<TimePoint> latestOutput = std::nullopt,
                 const std::optional<TimePoint> displayedVblank = std::nullopt,
-                const bool waitForSlot = true) {
+                const bool waitForSlot = true,
+                const std::optional<Clock::duration> capInterval = std::nullopt) {
             if (!this->baseline || !this->lastArrival || count < 2 ||
                     count > GeneratedFramePlan::capacity + 1)
                 return std::nullopt;
@@ -2517,7 +2529,9 @@ namespace mako::layer {
                     lastOutput >= *this->lastArrival + *this->baseline ||
                     (latestOutput && lastOutput > *latestOutput))
                 return std::nullopt;
-            if (*this->lastArrival >= this->nextProbeAt) {
+            const bool capHidesFaster = capInterval &&
+                *capInterval >= scaled(*this->baseline, fasterSourceRatio);
+            if (*this->lastArrival >= this->nextProbeAt && !capHidesFaster) {
                 this->nextProbeAt = *this->lastArrival + probeInterval;
                 this->probing = true;
                 return std::nullopt;
@@ -2789,7 +2803,7 @@ namespace mako::layer {
             if (median > scaled(*this->baseline, 1.01) + std::chrono::microseconds(250))
                 return this->window.anySpaced()
                     ? this->slowed(arrival) : this->release(Transition::Changed);
-            if (median < scaled(*this->baseline, 0.9))
+            if (median < scaled(*this->baseline, fasterSourceRatio))
                 return this->release(Transition::Faster);
             // A start-up cadence can qualify slightly slow. Lowering only
             // shortens waits; a spaced window never raises the baseline. Only

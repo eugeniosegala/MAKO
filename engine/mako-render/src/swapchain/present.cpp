@@ -1151,7 +1151,13 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
             // Fractional mixes batch sizes, and its real-only frames go out
             // when ready: holding its spaced batches for their mid-refresh
             // slot would shift them against those frames by up to a refresh.
-            !(this->profile.adaptive && !this->profile.adaptive_auto_base_fps_cap));
+            !(this->profile.adaptive && !this->profile.adaptive_auto_base_fps_cap),
+            // Whichever cap applies (manual, Steady, priority, Zink or
+            // Headroom) times this frame's arrival on its deadline.
+            std::isfinite(baseFpsCap) && baseFpsCap > 0.0
+                ? std::optional{std::chrono::duration_cast<DiagnosticsClock::duration>(
+                    std::chrono::duration<double>(1.0 / baseFpsCap))}
+                : std::nullopt);
         if (invocation.pacedOutputs)
             invocation.originalPresentDeadline = invocation.pacedOutputs->at(
                 invocation.pacedOutputs->count - 1);
