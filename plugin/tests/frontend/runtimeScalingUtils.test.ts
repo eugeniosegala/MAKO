@@ -342,6 +342,29 @@ describe("runtime scaling availability", () => {
     });
   });
 
+  test("names a multiplier that waits for room in the game's swapchain", () => {
+    const waiting = {
+      ...context,
+      pending: {
+        ...context.pending,
+        swapchain_recreation: true,
+        frame_generation_policy: { adaptive: false, multiplier: 5 },
+      },
+      applied: { ...context.applied, adaptive: false, multiplier: 4 },
+    };
+    expect(runtimeScalingUiState(status([waiting]), "game")).toMatchObject({
+      frameGenerationMode: "fixed",
+      frameGenerationMultiplier: 4,
+      frameGenerationPending: false,
+      frameGenerationPolicyPending: { adaptive: false, multiplier: 5 },
+    });
+    // Renderers before 5.6.0 publish no waiting policy.
+    expect(
+      runtimeScalingUiState(status([context]), "game")
+        .frameGenerationPolicyPending,
+    ).toBeNull();
+  });
+
   test("reports Steady Adaptive from the applied automatic base cap", () => {
     expect(
       runtimeScalingUiState(

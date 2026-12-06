@@ -167,6 +167,26 @@ class RuntimeStateTests(unittest.TestCase):
         self._write("offscreen.json", record)
         self.assertIsNone(self.service._read_context(path))
 
+    def test_waiting_frame_generation_policy_is_optional_and_validated(self):
+        record = self._record()
+        path = self._write("waiting.json", record)
+        context = self.service._read_context(path)
+        self.assertIsNotNone(context)
+        self.assertIsNone(context["pending"]["frame_generation_policy"])
+        record["pending"]["swapchain_recreation"] = True
+        record["pending"]["frame_generation_policy"] = {"adaptive": False, "multiplier": 5}
+        self._write("waiting.json", record)
+        context = self.service._read_context(path)
+        self.assertEqual(
+            context["pending"]["frame_generation_policy"],
+            {"adaptive": False, "multiplier": 5},
+        )
+        for invalid in ({"adaptive": False, "multiplier": 6}, {"adaptive": "no", "multiplier": 4}, 5):
+            with self.subTest(invalid=invalid):
+                record["pending"]["frame_generation_policy"] = invalid
+                self._write("waiting.json", record)
+                self.assertIsNone(self.service._read_context(path))
+
     def test_valid_contexts_are_filtered_sorted_and_aggregated(self):
         self._write(
             "fg.json",

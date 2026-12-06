@@ -235,6 +235,13 @@ class RuntimeProfileSnapshot(TypedDict):
     required_generated_capacity: int
 
 
+class RuntimePendingFrameGenerationPolicy(TypedDict):
+    """A Fixed multiplier or Adaptive ceiling waiting for room in the game's swapchain."""
+
+    adaptive: bool
+    multiplier: int
+
+
 class RuntimePendingState(TypedDict):
     """Outstanding runtime boundaries for one Renderer context."""
 
@@ -242,6 +249,7 @@ class RuntimePendingState(TypedDict):
     spatial_private: bool
     swapchain_recreation: bool
     process_restart: bool
+    frame_generation_policy: Optional[RuntimePendingFrameGenerationPolicy]
 
 
 RuntimeScalingMethod = Literal["native", "mako", "ls1", "ls1-performance"]

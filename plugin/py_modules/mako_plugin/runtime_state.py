@@ -15,6 +15,7 @@ from .types import (
     RuntimeApplicationPhase,
     RuntimeContextState,
     RuntimeFrameGenerationUnavailable,
+    RuntimePendingFrameGenerationPolicy,
     RuntimePendingState,
     RuntimeProfileSnapshot,
     RuntimeScalingMethod,
@@ -183,6 +184,27 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
     }
 
 
+def _pending_frame_generation_policy(
+        value: object,
+) -> Optional[RuntimePendingFrameGenerationPolicy]:
+    # Renderers before 5.6.0 do not publish a waiting policy.
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("pending.frame_generation_policy must be an object or null")
+    multiplier = _integer(
+        value.get("multiplier"), "pending.frame_generation_policy.multiplier"
+    )
+    if not 2 <= multiplier <= 5:
+        raise ValueError("pending.frame_generation_policy.multiplier must be 2 to 5")
+    return {
+        "adaptive": _boolean(
+            value.get("adaptive"), "pending.frame_generation_policy.adaptive"
+        ),
+        "multiplier": multiplier,
+    }
+
+
 def _pending(value: object) -> RuntimePendingState:
     if not isinstance(value, dict):
         raise ValueError("pending must be an object")
@@ -200,6 +222,9 @@ def _pending(value: object) -> RuntimePendingState:
         ),
         "process_restart": _boolean(
             value.get("process_restart"), "pending.process_restart"
+        ),
+        "frame_generation_policy": _pending_frame_generation_policy(
+            value.get("frame_generation_policy")
         ),
     }
 

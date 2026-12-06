@@ -46,6 +46,9 @@ Swapchain::LiveStatusFacts Swapchain::liveStatusFacts() const {
                 this->info.applicationExtent.height
         )
         : 1.0;
+    facts.frameGenerationPolicyPending = pendingFrameGenerationPolicy(
+        this->runtimeStatusState.requestedProfile, this->profile,
+        this->runtimeStatusState.swapchainRecreationPending || this->runtimeStatusState.processRestartPending);
     facts.supersamplingActive = this->spatialScaler &&
         this->profile.scaling_supersampling &&
         this->info.gamescopePresentationTarget &&
@@ -107,6 +110,7 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
     }
 
     const auto facts = this->liveStatusFacts();
+    const auto& policyPending = facts.frameGenerationPolicyPending;
     RuntimeStatusRecord record{
         .phase = phase,
         .reason = std::string(reason),
@@ -129,6 +133,9 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
             this->runtimeStatusState.swapchainRecreationPending,
         .processRestartPending =
             this->runtimeStatusState.processRestartPending,
+        .pendingFrameGenerationMultiplier =
+            policyPending ? std::optional{policyPending->multiplier} : std::nullopt,
+        .pendingFrameGenerationAdaptive = policyPending && policyPending->adaptive,
         .spatialScalingActive = this->spatialScaler.has_value(),
         .spatialScalingActivationSupported =
             this->info.spatialScalingActivationSupported,
@@ -232,6 +239,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
     if (requested.frame_generation_model != this->profile.frame_generation_model &&
             requested.frame_generation_model != this->frameGenerationModelFallbackFrom)
         modelPending = requested.frame_generation_model;
+    const auto& policyPending = facts.frameGenerationPolicyPending;
     const auto generationExtent = this->frameGenerationResourceExtent();
     const float appliedFlowScale = ls::appliedFlowScale(
         this->profile, generationExtent.width, generationExtent.height);
@@ -269,6 +277,8 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .modelPending = modelPending,
         .restartPending = this->runtimeStatusState.processRestartPending,
         .recreationPending = this->runtimeStatusState.swapchainRecreationPending,
+        .pendingMultiplier = policyPending ? std::optional{policyPending->multiplier} : std::nullopt,
+        .pendingAdaptive = policyPending && policyPending->adaptive,
         .scalingEnabled = this->profile.scaling_enabled,
         .scalingActive = this->spatialScaler.has_value(),
         .scalingMethod = this->spatialScaler

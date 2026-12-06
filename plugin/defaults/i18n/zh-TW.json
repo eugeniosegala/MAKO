@@ -420,6 +420,8 @@
   "LIVE_STATUS_SCALING_MEMORY_CONSTRAINED": "請求 {requested}×；受限於此 GPU 的顯示記憶體安全上限，實際限制為 {effective}×。",
   "LIVE_STATUS_SCALING_NO_HEADROOM": "此輸入畫面已填滿螢幕目標。請嘗試視窗模式、降低遊戲內解析度或啟用畫質超採樣。",
   "LIVE_STATUS_PENDING": "已儲存的變更仍在套用中，或需要重新啟動遊戲。",
+  "LIVE_STATUS_FIXED_MULTIPLIER_WAITING": "固定 {multiplier}× 將在重新啟動遊戲後生效。若要即時切換，請在啟動前設定你需要的最高倍率。",
+  "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING": "自適應最高 {multiplier}× 將在重新啟動遊戲後生效。若要即時切換，請在啟動前設定你需要的最高倍率。",
   "LIVE_STATUS_OTHER_PROFILE": "此遊戲目前使用「{profile}」設定檔。這裡顯示的是另一個設定檔，變更不會影響執行中的遊戲。",
   "LIVE_STATUS_SUPERSAMPLING": "畫質超採樣已啟用。",
   "LIVE_STATUS_SCALING_FALLBACK": "你選擇了 {requested}；MAKO 目前改用 {active}。",

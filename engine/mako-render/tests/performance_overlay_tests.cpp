@@ -677,6 +677,25 @@ void testLines() {
     expect(contains(overlayLines(status, metrics), "Note|Some changes need a game restart"),
         "other restart-bound changes get a generic note");
 
+    // A multiplier the game's swapchain has no room for keeps the old one running; name the one that waits.
+    status = activeStatus();
+    status.multiplier = 4;
+    status.recreationPending = true;
+    status.pendingMultiplier = 5;
+    lines = overlayLines(status, metrics);
+    expect(contains(lines, "|Fixed 4×") && contains(lines, "Note|Fixed 5× starts after a game restart") &&
+            !contains(lines, "Changes wait for a resolution change"),
+        "a waiting Fixed multiplier is named beside the one that runs");
+    status.pendingAdaptive = true;
+    expect(contains(overlayLines(status, metrics), "Note|Adaptive ≤5× starts after a game restart"),
+        "a waiting Adaptive ceiling is named in the policy row's terms");
+    lines = overlayLines(status, metrics, ls::OverlayStyle::Bar);
+    expect(contains(lines, "MAKO FG|4×") && contains(lines, "Pending|≤5× after restart"),
+        "the bar keeps the running multiplier and adds the waiting one");
+    status.pendingMultiplier.reset();
+    expect(!find(overlayLines(status, metrics, ls::OverlayStyle::Bar), "Pending"),
+        "nothing waits once the multiplier applies");
+
     status = activeStatus();
     status.model = ls::FrameGenerationModel::LosslessScaling;
     status.lighterModel = true;

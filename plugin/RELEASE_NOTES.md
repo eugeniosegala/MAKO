@@ -19,5 +19,6 @@ Pandora makes game setup and troubleshooting easier from Decky.
 
 - **Lossless Scaling:** Decky flags untested LSFG and LS1 shaders, suggests `lsfg-vk` when it may help, and keeps your model choice saved if the Renderer falls back. [Compatibility guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
 - **Game FPS Limit:** Base FPS Cap is now Game FPS Limit and sits first under **Advanced**. Its description shows how Fixed multiplies the limit and Fractional Adaptive fills the rest of Target FPS with generated frames. The MAKO Overlay uses the new name.
+- **Waiting multipliers:** Live Status names a higher Fixed or Adaptive multiplier that starts after a game restart, and suggests setting the highest multiplier before launch so you can switch live.
 - **Copy launch options:** Decky verifies clipboard writes when Steam allows it and retries with another method if needed.
 - **Bundled Renderer:** Smooth Cadence can retry lower Adaptive multipliers sooner. Support reports include more detail about swapchain replacements.

@@ -193,6 +193,38 @@ describe("authoritative live status", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
   });
 
+  test("names a multiplier that waits for a game restart", () => {
+    window.SP_REACT = React;
+    const waiting = {
+      ...EMPTY_RUNTIME_SCALING_UI_STATE,
+      hasContext: true,
+      frameGenerationEnabled: true,
+      frameGenerationMode: "fixed" as const,
+      frameGenerationMultiplier: 4,
+      frameGenerationPolicyPending: { adaptive: false, multiplier: 5 },
+    };
+    const view = render(<RuntimeStatusCard runtimeState={waiting} />);
+    expect(
+      screen.getByText(
+        "Fixed 5× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("A saved change is still applying or needs a restart."),
+    ).toBeNull();
+    view.rerender(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...waiting,
+          frameGenerationPolicyPending: { adaptive: true, multiplier: 5 },
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/^Adaptive up to 5× starts after a game restart\./),
+    ).toBeTruthy();
+  });
+
   test("combines the fixed menu policy and restart notice in the shared footer", () => {
     window.SP_REACT = React;
     const { container } = render(

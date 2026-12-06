@@ -342,7 +342,13 @@ std::string mako::layer::runtimeStatusJson(
            << ",\"swapchain_recreation\":"
            << status.swapchainRecreationPending
            << ",\"process_restart\":" << status.processRestartPending
-           << '}'
+           << ",\"frame_generation_policy\":";
+    if (status.pendingFrameGenerationMultiplier)
+        stream << "{\"adaptive\":" << status.pendingFrameGenerationAdaptive
+               << ",\"multiplier\":" << *status.pendingFrameGenerationMultiplier << '}';
+    else
+        stream << "null";
+    stream << '}'
            << ",\"applied_generated_capacity\":"
            << status.appliedGeneratedCapacity
            << ",\"frame_generation_active\":"

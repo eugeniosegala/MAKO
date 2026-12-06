@@ -420,6 +420,8 @@
   "LIVE_STATUS_SCALING_MEMORY_CONSTRAINED": "请求 {requested}×；受此 GPU 的显存安全限制，实际限制为 {effective}×。",
   "LIVE_STATUS_SCALING_NO_HEADROOM": "此输入已填满显示目标。请尝试窗口模式、降低游戏内分辨率或启用质量超采样。",
   "LIVE_STATUS_PENDING": "已保存的更改仍在应用中，或需要重启。",
+  "LIVE_STATUS_FIXED_MULTIPLIER_WAITING": "固定 {multiplier}× 将在重启游戏后生效。若要实时切换，请在启动前设置你需要的最高倍率。",
+  "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING": "自适应最高 {multiplier}× 将在重启游戏后生效。若要实时切换，请在启动前设置你需要的最高倍率。",
   "LIVE_STATUS_OTHER_PROFILE": "此游戏正在使用你的“{profile}”配置文件运行，而不是此处显示的配置文件，因此此处的更改不会影响它。",
   "LIVE_STATUS_SUPERSAMPLING": "画质超采样已启用。",
   "LIVE_STATUS_SCALING_FALLBACK": "你选择了 {requested}；MAKO 当前改用 {active}。",

@@ -664,6 +664,7 @@ namespace mako::layer {
             bool supersamplingActive{false};
             bool displayCeilingOwnsConstraint{false};
             bool memoryConstraintApplies{false};
+            std::optional<PendingFrameGenerationPolicy> frameGenerationPolicyPending;
         };
         [[nodiscard]] LiveStatusFacts liveStatusFacts() const;
         [[nodiscard]] PerformanceOverlayStatus performanceOverlayStatus() const;

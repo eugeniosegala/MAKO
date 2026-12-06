@@ -259,11 +259,17 @@ export interface RuntimeProfileSnapshot {
   required_generated_capacity: number;
 }
 
+export interface RuntimePendingFrameGenerationPolicy {
+  adaptive: boolean;
+  multiplier: number;
+}
+
 export interface RuntimePendingState {
   frame_generation_private: boolean;
   spatial_private: boolean;
   swapchain_recreation: boolean;
   process_restart: boolean;
+  frame_generation_policy: Nullable<RuntimePendingFrameGenerationPolicy>;
 }
 
 export type RuntimeScalingMethod =

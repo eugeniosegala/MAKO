@@ -420,6 +420,8 @@
   "LIVE_STATUS_SCALING_MEMORY_CONSTRAINED": "Pedido: {requested}×; limitado a {effective}× pelo limite seguro de memória desta GPU.",
   "LIVE_STATUS_SCALING_NO_HEADROOM": "Esta entrada já preenche o ecrã de destino. Experimente o modo de janela, reduza a resolução no jogo ou ative a Superamostragem de qualidade.",
   "LIVE_STATUS_PENDING": "Uma alteração guardada ainda está a ser aplicada ou requer um reinício.",
+  "LIVE_STATUS_FIXED_MULTIPLIER_WAITING": "Fixo {multiplier}× começa depois de reiniciar o jogo. Defina o maior multiplicador que pretende antes de iniciar para mudar em direto.",
+  "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING": "Adaptativo até {multiplier}× começa depois de reiniciar o jogo. Defina o maior multiplicador que pretende antes de iniciar para mudar em direto.",
   "LIVE_STATUS_OTHER_PROFILE": "Este jogo está a ser executado com o seu perfil \"{profile}\", não com o apresentado aqui, por isso as alterações aqui não o afetam.",
   "LIVE_STATUS_SUPERSAMPLING": "Superamostragem de qualidade ativa.",
   "LIVE_STATUS_SCALING_FALLBACK": "Selecionou {requested}; o MAKO está a utilizar {active} em alternativa.",

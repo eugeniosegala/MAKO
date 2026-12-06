@@ -123,6 +123,15 @@ int main() {
         "schema version missing");
     expect(json.find("\"frame_generation_unavailable\":null") != std::string::npos,
         "available Frame Generation must publish a null unavailable reason");
+    expect(json.find("\"process_restart\":false,\"frame_generation_policy\":null}") != std::string::npos,
+        "an applied multiplier must publish no waiting policy");
+    auto waitingRecord = record;
+    waitingRecord.swapchainRecreationPending = true;
+    waitingRecord.pendingFrameGenerationMultiplier = 5;
+    waitingRecord.pendingFrameGenerationAdaptive = true;
+    expect(mako::layer::runtimeStatusJson(waitingRecord, 123, 321, 456, "frame-generation", 789)
+                .find("\"frame_generation_policy\":{\"adaptive\":true,\"multiplier\":5}}") != std::string::npos,
+        "a multiplier waiting for the game's swapchain must be named in the pending block");
     auto offscreenRecord = record;
     offscreenRecord.frameGenerationActive = false;
     offscreenRecord.frameGenerationUnavailableReason = "offscreen-x11-window";

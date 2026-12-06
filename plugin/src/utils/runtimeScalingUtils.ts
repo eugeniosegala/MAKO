@@ -1,6 +1,7 @@
 import type {
   RuntimeApplicationPhase,
   RuntimeContextState,
+  RuntimePendingFrameGenerationPolicy,
   RuntimeScalingMethod,
   RuntimeScalingPipeline,
   RuntimeStatusResult,
@@ -41,6 +42,8 @@ export interface RuntimeScalingUiState {
   frameGenerationTargetFps: number | null;
   frameGenerationMultiplier: number | null;
   frameGenerationPending: boolean;
+  /** A multiplier that waits for room in the game's swapchain, usually until a restart. */
+  frameGenerationPolicyPending: RuntimePendingFrameGenerationPolicy | null;
   frameGenerationUnavailableReason: string | null;
   gpuHeadroomState: string;
   gpuHeadroomPercent: number;
@@ -79,6 +82,7 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   frameGenerationTargetFps: null,
   frameGenerationMultiplier: null,
   frameGenerationPending: false,
+  frameGenerationPolicyPending: null,
   gpuHeadroomState: "off",
   gpuHeadroomPercent: 0,
   scalingActive: false,
@@ -198,6 +202,8 @@ export function runtimeScalingUiState(
       (frameContext.pending.frame_generation_private ||
         frameContext.pending.process_restart),
     ),
+    frameGenerationPolicyPending:
+      frameContext?.pending.frame_generation_policy ?? null,
     scalingActive: Boolean(
       spatialContext?.applied.scaling_enabled &&
       spatialContext.spatial_scaling.active,

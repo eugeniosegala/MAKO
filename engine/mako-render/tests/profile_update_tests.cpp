@@ -50,6 +50,43 @@ namespace {
 
 int main() {
     {
+        // GTA V reached Fixed 4x live, then asked for 5x on a game swapchain with room for 3 generated frames.
+        ls::GameConf fixed;
+        fixed.frame_generation_provisioned = true;
+        fixed.frame_generation_enabled = true;
+        fixed.multiplier = 4;
+        fixed.adaptive_max_multiplier = 3;
+        auto five = fixed;
+        five.multiplier = 5;
+        auto plan = planProfileUpdate(fixed, five, 3, true);
+        expect(plan.decision.swapchainRecreationDeferred && plan.appliedProfile.multiplier == 4 &&
+                pendingFrameGenerationPolicy(five, plan.appliedProfile, true) ==
+                    PendingFrameGenerationPolicy{false, 5},
+            "A Fixed multiplier beyond the game swapchain must be named as waiting");
+        auto adaptive = fixed;
+        adaptive.adaptive = true;
+        adaptive.adaptive_max_multiplier = 5;
+        plan = planProfileUpdate(fixed, adaptive, 3, true);
+        expect(plan.decision.swapchainRecreationDeferred && !plan.appliedProfile.adaptive &&
+                pendingFrameGenerationPolicy(adaptive, plan.appliedProfile, true) ==
+                    PendingFrameGenerationPolicy{true, 5} &&
+                !pendingFrameGenerationPolicy(adaptive, adaptive, true),
+            "A waiting switch to Adaptive must name its ceiling and clear once applied");
+        plan = planProfileUpdate(fixed, five, 3, true, false, true);
+        expect(plan.decision.frameGenerationPrivateRebuild && !plan.decision.swapchainRecreationDeferred &&
+                !pendingFrameGenerationPolicy(five, plan.appliedProfile, plan.decision.swapchainRecreationDeferred),
+            "A private rebuild in progress is still applying, not waiting for the game");
+        auto three = fixed;
+        three.multiplier = 3;
+        plan = planProfileUpdate(fixed, three, 3, true);
+        expect(plan.appliedProfile.multiplier == 3 &&
+                !pendingFrameGenerationPolicy(three, plan.appliedProfile, true),
+            "A lower multiplier applies live and never waits");
+        five.frame_generation_provisioned = false;
+        expect(!pendingFrameGenerationPolicy(five, fixed, true),
+            "Without Frame Generation no multiplier waits");
+    }
+    {
         ls::GameConf current;
         current.overlay_position = ls::OverlayPosition::BottomRight;
         auto requested = current;

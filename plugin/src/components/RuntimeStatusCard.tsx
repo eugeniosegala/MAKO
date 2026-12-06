@@ -311,6 +311,23 @@ export function RuntimeStatusCard({
       ),
     });
   }
+  const policyPending = runtimeState.frameGenerationPolicyPending;
+  if (policyPending) {
+    notices.push({
+      key: "multiplier-waiting",
+      content: policyPending.adaptive
+        ? t(
+            "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING",
+            "Adaptive up to {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+            { multiplier: policyPending.multiplier },
+          )
+        : t(
+            "LIVE_STATUS_FIXED_MULTIPLIER_WAITING",
+            "Fixed {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+            { multiplier: policyPending.multiplier },
+          ),
+    });
+  }
   if (pendingNotice) {
     notices.push({
       key: "pending",

@@ -101,6 +101,11 @@ namespace {
         return model == ls::FrameGenerationModel::MakoFg ? "MAKO FG" : "LSFG";
     }
 
+    // The waiting policy in the policy row's own terms: "Fixed 5×" or "Adaptive ≤5×".
+    std::string pendingPolicyLabel(const PerformanceOverlayStatus& status) {
+        return (status.pendingAdaptive ? "Adaptive ≤" : "Fixed ") + std::to_string(*status.pendingMultiplier) + "×";
+    }
+
     const char* priorityLabel(const ls::AdaptiveFractionalRealFramePriority priority) noexcept {
         switch (priority) {
             case ls::AdaptiveFractionalRealFramePriority::Low: return "Low";
@@ -349,6 +354,9 @@ namespace {
                 field(Core, modelLabel(status.model), {{detail, status.frameGenerationPaused ? Tone::Warning : Tone::Value}},
                     Tone::Label, status.adaptive && delivering ? policy : "FG " + policy);
             }
+            if (status.frameGenerationProvisioned && status.pendingMultiplier)
+                field(Primary, "Pending", {{(status.pendingAdaptive ? "≤" : "") +
+                    std::to_string(*status.pendingMultiplier) + "× after restart", Tone::Warning}});
             if (fgEnabled && status.adaptive && status.targetFps)
                 field(Primary, "Target", {{std::to_string(status.targetFps) + " FPS", Tone::Value}});
             if (fgEnabled)
@@ -525,7 +533,11 @@ namespace {
             note(std::string(modelLabel(*status.modelPending)) + " starts after a game restart", Tone::Muted);
         else if (status.restartPending)
             note("Some changes need a game restart", Tone::Muted);
-        if (status.recreationPending)
+        // A multiplier the game's swapchain has no room for starts when the game recreates it, which most games
+        // do only at a restart.
+        if (status.frameGenerationProvisioned && status.pendingMultiplier)
+            note(pendingPolicyLabel(status) + " starts after a game restart", Tone::Warning);
+        else if (status.recreationPending)
             note("Changes wait for a resolution change", Tone::Muted);
 
         // The cap handed to the real-frame pacer for the latest game frame,

@@ -60,6 +60,10 @@ namespace mako::layer {
         bool spatialPrivatePending{false};
         bool swapchainRecreationPending{false};
         bool processRestartPending{false};
+        // The Fixed multiplier or Adaptive ceiling that waits for a game
+        // swapchain with room for it, so Live Status can name it.
+        std::optional<size_t> pendingFrameGenerationMultiplier;
+        bool pendingFrameGenerationAdaptive{false};
         // Private spatial work; publication also requires applied Scaling.
         bool spatialScalingActive{false};
         bool spatialScalingActivationSupported{true};

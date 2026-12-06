@@ -63,7 +63,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 
 | Control | What it does |
 | --- | --- |
-| **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. |
+| **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising it, or **Maximum Adaptive Multiplier**, above the highest value set at launch can wait for a game restart; the MAKO Overlay names the multiplier that waits. |
 | **Adaptive Frame Generation** | Varies generation toward **Target FPS** (10–1000), up to **Maximum Adaptive Multiplier** (2x–5x). |
 | **Match Display Refresh Rate** | Uses Gamescope's refresh as the Adaptive target; **Fallback Target FPS** applies without feedback. Turn matching off to edit the target. |
 | **Steady Base Cap** | Initially caps real FPS at half the target for even cadence; may reduce responsiveness. |

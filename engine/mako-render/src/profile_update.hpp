@@ -1007,6 +1007,32 @@ namespace mako::layer {
         return std::max(profile.multiplier, profile.adaptive_max_multiplier) - 1;
     }
 
+    /// The Fixed multiplier or Adaptive ceiling a context is waiting for.
+    struct PendingFrameGenerationPolicy {
+        bool adaptive{false};
+        size_t multiplier{0};
+        bool operator==(const PendingFrameGenerationPolicy&) const = default;
+    };
+
+    /// planProfileUpdate keeps the active policy when the requested one needs
+    /// more game swapchain images than exist, and the change then waits for a
+    /// swapchain recreation or restart. Name what waits, so the overlay and
+    /// Live Status do not show the old multiplier as if it were the choice.
+    [[nodiscard]] inline std::optional<PendingFrameGenerationPolicy>
+    pendingFrameGenerationPolicy(
+            const ls::GameConf& requested, const ls::GameConf& applied,
+            const bool recreationOrRestartPending) {
+        if (!recreationOrRestartPending || !requested.frame_generation_provisioned)
+            return std::nullopt;
+        const auto activeMultiplier = [](const ls::GameConf& profile) {
+            return profile.adaptive ? profile.adaptive_max_multiplier : profile.multiplier;
+        };
+        if (requested.adaptive == applied.adaptive &&
+                activeMultiplier(requested) == activeMultiplier(applied))
+            return std::nullopt;
+        return PendingFrameGenerationPolicy{requested.adaptive, activeMultiplier(requested)};
+    }
+
     [[nodiscard]] inline size_t fixedGeneratedFrameCount(
             const size_t multiplier, const size_t generatedFrameCapacity) {
         return std::min(multiplier - 1, generatedFrameCapacity);
