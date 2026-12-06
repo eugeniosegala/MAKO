@@ -373,23 +373,33 @@ namespace mako::layer {
 
     /// A recreation request is safe only when the resource owner's final
     /// present is protected by swapchain-maintenance1 retirement proof.
-    /// Managed Gamescope may use that path only for the role that owns the
-    /// active scaler's extent change; frame-generation-only resource changes
-    /// remain private-context transitions.
+    /// Managed Gamescope may use that path for the role that owns the active
+    /// scaler's extent change. The layer that owns both frame generation and
+    /// the scaler, as in direct launches and MAKO Decky's combined split, may
+    /// also use it when a larger generated batch needs more images than the
+    /// game's swapchain has: that growth has no private alternative, and most
+    /// games recreate their swapchain only at a restart. Other frame-generation
+    /// changes stay private-context transitions, and the legacy split's upper
+    /// role keeps waiting for a natural recreation.
     [[nodiscard]] inline bool guardedLiveProfileResourceRecreationAvailable(
             const ProfileUpdateDecision& decision,
             const bool frameGenerationResourcesAvailable,
             const bool presentRetirementEnabled,
             const bool gamescopeDetected,
-            const bool spatialResourceOwner) {
+            const bool spatialResourceOwner,
+            const bool frameGenerationResourceOwner) {
         if (!presentRetirementEnabled ||
                 !liveProfileResourceRecreationAvailable(
                     decision, frameGenerationResourcesAvailable
                 )) {
             return false;
         }
-        return !gamescopeDetected ||
-            (spatialResourceOwner && decision.spatialScalingChanged);
+        if (!gamescopeDetected ||
+                (spatialResourceOwner && decision.spatialScalingChanged))
+            return true;
+        return frameGenerationResourceOwner && spatialResourceOwner &&
+            decision.generatedFrameCapacityExceeded &&
+            !decision.frameGenerationPrivateRebuild;
     }
 
     /// A natural swapchain recreation reuses Root's process-wide backend. Keep

@@ -46,9 +46,12 @@ Swapchain::LiveStatusFacts Swapchain::liveStatusFacts() const {
                 this->info.applicationExtent.height
         )
         : 1.0;
-    facts.frameGenerationPolicyPending = pendingFrameGenerationPolicy(
-        this->runtimeStatusState.requestedProfile, this->profile,
-        this->runtimeStatusState.swapchainRecreationPending || this->runtimeStatusState.processRestartPending);
+    // A queued one-shot recreation applies the multiplier within a second; name it only while it still waits.
+    facts.frameGenerationPolicyPending = this->liveProfileResourceRecreation.armed()
+        ? std::nullopt
+        : pendingFrameGenerationPolicy(
+            this->runtimeStatusState.requestedProfile, this->profile,
+            this->runtimeStatusState.swapchainRecreationPending || this->runtimeStatusState.processRestartPending);
     facts.supersamplingActive = this->spatialScaler &&
         this->profile.scaling_supersampling &&
         this->info.gamescopePresentationTarget &&

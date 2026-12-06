@@ -85,6 +85,32 @@ int main() {
         five.frame_generation_provisioned = false;
         expect(!pendingFrameGenerationPolicy(five, fixed, true),
             "Without Frame Generation no multiplier waits");
+
+        // In Game Mode most games recreate their swapchain only at a restart, so the frame-generation role asks
+        // for one maintenance1-fenced recreation instead of waiting for one.
+        five.frame_generation_provisioned = true;
+        const auto growth = planProfileUpdate(fixed, five, 3, true).decision;
+        expect(growth.generatedFrameCapacityExceeded && !growth.frameGenerationPrivateRebuild &&
+                guardedLiveProfileResourceRecreationAvailable(growth, true, true, true, true, true),
+            "Capacity growth beyond the game's swapchain must request one recreation from the Gamescope FG role");
+        expect(!guardedLiveProfileResourceRecreationAvailable(growth, true, true, true, false, false),
+            "A capability-only Gamescope role must not request recreation for capacity growth");
+        expect(!guardedLiveProfileResourceRecreationAvailable(growth, true, false, true, true, true),
+            "Capacity growth must keep waiting without retirement proof");
+        expect(!guardedLiveProfileResourceRecreationAvailable(growth, true, true, true, false, true),
+            "The legacy split's upper FG role keeps waiting for a natural recreation");
+        auto growthWithFactor = five;
+        growthWithFactor.scaling_enabled = true;
+        growthWithFactor.scaling_method = ls::ScalingMethod::Mako;
+        auto scaledFixed = fixed;
+        scaledFixed.scaling_enabled = true;
+        scaledFixed.scaling_method = ls::ScalingMethod::Mako;
+        growthWithFactor.scaling_factor = scaledFixed.scaling_factor + 0.25F;
+        const auto combined = planProfileUpdate(scaledFixed, growthWithFactor, 3, true, true).decision;
+        expect(combined.spatialScalingChanged && combined.generatedFrameCapacityExceeded &&
+                !guardedLiveProfileResourceRecreationAvailable(combined, true, true, true, false, true) &&
+                guardedLiveProfileResourceRecreationAvailable(combined, true, true, true, true, true),
+            "With a pending extent change, only the layer that owns the scaler sends the single recreation request");
     }
     {
         ls::GameConf current;
@@ -2161,15 +2187,15 @@ int main() {
         nativeScalingEngine, gamescopeFactorRequest, 3, true, true
     ).decision;
     expect(guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFactorDecision, true, true, true, true
+            gamescopeFactorDecision, true, true, true, true, true
         ),
         "A maintenance1-fenced Gamescope resource owner must request recreation for an extent change");
     expect(!guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFactorDecision, true, true, true, false
+            gamescopeFactorDecision, true, true, true, false, false
         ),
         "A capability-only Gamescope role must not request recreation for an extent change");
     expect(!guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFactorDecision, true, false, true, true
+            gamescopeFactorDecision, true, false, true, true, true
         ),
         "A Gamescope extent change must remain deferred without retirement proof");
 
@@ -2197,9 +2223,9 @@ int main() {
             generatedFrameCapacityForProfile(combinedFixedRequest) == 2,
         "A combined factor and Fixed 3x update must retain both old active shapes until their safe transitions");
     expect(guardedLiveProfileResourceRecreationAvailable(
-            combinedFixedPlan.decision, true, true, true, true
+            combinedFixedPlan.decision, true, true, true, true, true
         ) && !guardedLiveProfileResourceRecreationAvailable(
-            combinedFixedPlan.decision, true, true, true, false
+            combinedFixedPlan.decision, true, true, true, false, false
         ),
         "Only the Gamescope spatial resource owner may request recreation for a combined factor and Fixed update");
 
@@ -2221,9 +2247,9 @@ int main() {
             generatedFrameCapacityForProfile(combinedAdaptiveRequest) == 3,
         "A combined factor and Fixed-to-Adaptive 4x update must wait atomically for the required resource shapes");
     expect(guardedLiveProfileResourceRecreationAvailable(
-            combinedAdaptivePlan.decision, true, true, true, true
+            combinedAdaptivePlan.decision, true, true, true, true, true
         ) && !guardedLiveProfileResourceRecreationAvailable(
-            combinedAdaptivePlan.decision, true, true, true, false
+            combinedAdaptivePlan.decision, true, true, true, false, false
         ),
         "A combined Adaptive capacity change must emit only the spatial owner's recreation request");
 
@@ -2235,7 +2261,7 @@ int main() {
     expect(fixedCapacityOnlyPlan.decision.frameGenerationPrivateRebuild &&
             !fixedCapacityOnlyPlan.decision.spatialScalingChanged &&
             !guardedLiveProfileResourceRecreationAvailable(
-                fixedCapacityOnlyPlan.decision, true, true, true, true
+                fixedCapacityOnlyPlan.decision, true, true, true, true, true
             ),
         "A Fixed capacity-only change must remain private and never request game-owned recreation");
 
@@ -2245,11 +2271,11 @@ int main() {
         current, gamescopeFrameGenerationRequest, 2, true, false, false
     ).decision;
     expect(!guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFrameGenerationDecision, true, true, true, true
+            gamescopeFrameGenerationDecision, true, true, true, true, true
         ),
         "Gamescope frame-generation resources must not provoke an application-visible recreation");
     expect(guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFrameGenerationDecision, true, true, false, false
+            gamescopeFrameGenerationDecision, true, true, false, false, false
         ),
         "A compatible non-Gamescope context must retain the guarded fallback recreation path");
 

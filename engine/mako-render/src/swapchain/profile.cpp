@@ -310,7 +310,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
             this->instance && resourcesAvailable &&
                 this->colorPipeline.generationSupported,
             this->presentRetirementEnabled(), this->gamescopeDetected,
-            spatialScalingOwnedByLayer()
+            spatialScalingOwnedByLayer(), frameGenerationLayer
         );
     this->liveProfileResourceRecreation.update(
         this->profile,
