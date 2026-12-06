@@ -868,7 +868,7 @@ namespace mako::layer {
         // automatic integer cap holds the source, and Fractional may probe
         // native cadence from a held 2x. Fixed keeps its workload.
         bool fifoHeldSourceRecovery{false};
-        // Fractional's explicit Real Frame Priority or manual Base FPS Cap;
+        // Fractional's explicit Real Frame Priority or manual Game FPS Limit;
         // 0 without one and for Steady. A held-source probe needs room
         // below it for the rise it must confirm.
         double fractionalSourceCapFps{0.0};

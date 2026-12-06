@@ -600,7 +600,7 @@ void testLines() {
             !mako::layer::antiLagApplied("0", true) &&
             !mako::layer::antiLagApplied(nullptr, true),
         "Anti-Lag counts as applied only when the launch set it for DXVK or VKD3D-Proton");
-    expect(contains(lines, "Real cap|60 FPS · Base FPS Cap"), "the live cap names its owner");
+    expect(contains(lines, "Real cap|60 FPS · Game FPS Limit"), "the live cap names its owner");
 
     // Fractional Adaptive with every option, Ultra and GPU Headroom limiting.
     metrics.outputFps = 120;

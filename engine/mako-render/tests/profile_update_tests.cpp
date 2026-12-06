@@ -1856,7 +1856,7 @@ int main() {
     disabled.frame_generation_enabled = false;
     disabled.base_fps_cap = 30;
     expect(effectiveBaseFpsCap(disabled) == 0.0,
-        "Frame Generation Off must make the saved Base FPS Cap dormant");
+        "Frame Generation Off must make the saved Game FPS Limit dormant");
     auto enabledWithSavedCap = disabled;
     enabledWithSavedCap.frame_generation_enabled = true;
     decision = classifyProfileUpdate(disabled, enabledWithSavedCap, 3, true);
@@ -2679,7 +2679,7 @@ int main() {
         auto capped = zink;
         capped.base_fps_cap = 50;
         expect(zinkRefreshLimitedBaseFpsCap(capped, 120) == 0.0,
-            "An explicit Base FPS Cap must stay authoritative");
+            "An explicit Game FPS Limit must stay authoritative");
         auto adaptive = zink;
         adaptive.adaptive = true;
         expect(zinkRefreshLimitedBaseFpsCap(adaptive, 120) == 0.0,

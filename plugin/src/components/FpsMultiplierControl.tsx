@@ -375,30 +375,6 @@ export function FpsMultiplierControl({
           {config.frame_generation_model === "mako-fg" && (
             <PanelSectionRow>
               <Field
-                label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
-                description={t(
-                  "CONFIG_FG_CAMERA_INPUT_DESC",
-                  "Optional. The control that turns the camera in this game. MAKO FG reads it to work out motion again when the camera starts, stops or changes direction, and to save GPU time during steady stick turns. Off reads no input.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  rgOptions={FG_CAMERA_INPUT_CHOICES.map((value) => ({
-                    data: value,
-                    label: fgInputLabel(value),
-                  }))}
-                  selectedOption={effectiveFgCameraInput(config.fg_camera_input)}
-                  onChange={(option) =>
-                    onConfigChange(FG_CAMERA_INPUT, option.data as string)
-                  }
-                />
-              </Field>
-            </PanelSectionRow>
-          )}
-          {config.frame_generation_model === "mako-fg" && (
-            <PanelSectionRow>
-              <Field
                 label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control")}
                 description={t(
                   "CONFIG_FG_MOVEMENT_INPUT_DESC",
@@ -417,6 +393,30 @@ export function FpsMultiplierControl({
                   )}
                   onChange={(option) =>
                     onConfigChange(FG_MOVEMENT_INPUT, option.data as string)
+                  }
+                />
+              </Field>
+            </PanelSectionRow>
+          )}
+          {config.frame_generation_model === "mako-fg" && (
+            <PanelSectionRow>
+              <Field
+                label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
+                description={t(
+                  "CONFIG_FG_CAMERA_INPUT_DESC",
+                  "Optional. The control that turns the camera in this game. MAKO FG reads it to work out motion again when the camera starts, stops or changes direction, and to save GPU time during steady stick turns. Off reads no input.",
+                )}
+                childrenLayout="below"
+                childrenContainerWidth="max"
+              >
+                <Dropdown
+                  rgOptions={FG_CAMERA_INPUT_CHOICES.map((value) => ({
+                    data: value,
+                    label: fgInputLabel(value),
+                  }))}
+                  selectedOption={effectiveFgCameraInput(config.fg_camera_input)}
+                  onChange={(option) =>
+                    onConfigChange(FG_CAMERA_INPUT, option.data as string)
                   }
                 />
               </Field>
@@ -482,7 +482,7 @@ export function FpsMultiplierControl({
                           fractionalGeneratedFpsLabel !== undefined
                             ? t(
                                 "ADAPTIVE_REAL_FRAME_PRIORITY_ACTIVE_RELATION",
-                                "At a {target} FPS target: about {cap} real / {generated_fps} generated FPS ({real}:{generated}) if reached. Actual rates vary; this overrides Base FPS Cap.",
+                                "At a {target} FPS target: about {cap} real / {generated_fps} generated FPS ({real}:{generated}) if reached. Actual rates vary; this overrides Game FPS Limit.",
                                 {
                                   real: fractionalPriorityRatio.real,
                                   generated: fractionalPriorityRatio.generated,
@@ -493,7 +493,7 @@ export function FpsMultiplierControl({
                               )
                             : t(
                                 "ADAPTIVE_REAL_FRAME_PRIORITY_AUTO_RELATION",
-                                "Automatic keeps Fractional Adaptive's current behavior. Base FPS Cap remains available.",
+                                "Automatic keeps Fractional Adaptive's current behavior. Game FPS Limit remains available.",
                               )}
                         </MakoSettingRelationship>
                       </>
@@ -571,7 +571,7 @@ export function FpsMultiplierControl({
                       <MakoSettingRelationship>
                         {t(
                           "ADAPTIVE_AUTO_BASE_FPS_CAP_RELATION",
-                          "Overrides Base FPS Cap. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
+                          "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
                         )}
                       </MakoSettingRelationship>
                     </>

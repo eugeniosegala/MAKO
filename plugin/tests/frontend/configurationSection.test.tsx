@@ -345,7 +345,7 @@ describe("Configuration controls", () => {
   });
 
   test.each([
-    ["advanced", "Advanced Rendering Settings", "Base FPS Cap (Off)"],
+    ["advanced", "Advanced Rendering Settings", "Game FPS Limit (Off)"],
     ["compatibility", "Compatibility Settings", "Gamescope WSI (Restart)"],
   ] as const)(
     "opens the %s tab's controls even with a saved collapsed state",
@@ -1320,7 +1320,7 @@ describe("Configuration controls", () => {
 
     expect(
       screen.getByText(
-        "Recovery disables Steady Base Cap and Base FPS Cap and resets Real Frame Priority to Automatic. Changing either cap or priority turns Recovery off.",
+        "Recovery disables Steady Base Cap and Game FPS Limit and resets Real Frame Priority to Automatic. Changing either limit or priority turns Recovery off.",
       ),
     ).toBeTruthy();
     expect(
@@ -1329,7 +1329,7 @@ describe("Configuration controls", () => {
     ).toBe(2);
   });
 
-  test("locks Base FPS Cap while the Frame Generation factor is 0x", () => {
+  test("locks Game FPS Limit while the Frame Generation factor is 0x", () => {
     render(
       <ConfigurationSection
         config={{
@@ -1346,7 +1346,7 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Base FPS Cap (Off)",
+          name: "Game FPS Limit (Off)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1786,7 +1786,7 @@ describe("Configuration controls", () => {
     );
   });
 
-  test("enabling the Base FPS Cap turns cadence recovery off", () => {
+  test("enabling the Game FPS Limit turns cadence recovery off", () => {
     const onConfigUpdate = vi.fn(async () => undefined);
     render(
       <ConfigurationSection
@@ -1802,7 +1802,7 @@ describe("Configuration controls", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Base FPS Cap (Off)"));
+    fireEvent.click(screen.getByText("Game FPS Limit (Off)"));
 
     expect(onConfigUpdate).toHaveBeenCalledWith({
       base_fps_cap: 30,
@@ -1835,7 +1835,7 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Base FPS Cap (35 FPS)",
+          name: "Game FPS Limit (35 FPS)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1858,14 +1858,14 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Base FPS Cap (35 FPS)",
+          name: "Game FPS Limit (35 FPS)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
     expect(screen.queryByText(/Controlled by Real Frame Priority/)).toBeNull();
   });
 
-  test("offers manual Base FPS caps through 120 FPS", () => {
+  test("offers manual Game FPS Limits through 120 FPS", () => {
     render(
       <ConfigurationSection
         config={getDefaults()}
@@ -1875,8 +1875,27 @@ describe("Configuration controls", () => {
     );
 
     expect(
-      screen.getByText("Base FPS Cap (Off)").getAttribute("data-maximum"),
+      screen.getByText("Game FPS Limit (Off)").getAttribute("data-maximum"),
     ).toBe("120");
+  });
+
+  test("lists Game FPS Limit first in Advanced, above the MAKO Overlay", () => {
+    render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={getDefaults()}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+
+    const limit = screen.getByText("Game FPS Limit (Off)");
+    const overlay = screen.getByText("MAKO Overlay");
+    expect(
+      limit.compareDocumentPosition(overlay) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   test("enables and configures the per-profile refresh-rate guard", () => {

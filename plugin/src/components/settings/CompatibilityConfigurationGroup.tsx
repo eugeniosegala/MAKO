@@ -113,7 +113,7 @@ export function CompatibilityConfigurationGroup({
                   <MakoSettingRelationship>
                     {t(
                       "DYNAMIC_CADENCE_RECOVERY_RELATION",
-                      "Recovery disables Steady Base Cap and Base FPS Cap and resets Real Frame Priority to Automatic. Changing either cap or priority turns Recovery off.",
+                      "Recovery disables Steady Base Cap and Game FPS Limit and resets Real Frame Priority to Automatic. Changing either limit or priority turns Recovery off.",
                     )}
                   </MakoSettingRelationship>
                 </>

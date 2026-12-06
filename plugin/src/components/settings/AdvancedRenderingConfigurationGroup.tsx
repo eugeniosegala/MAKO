@@ -139,6 +139,56 @@ export function AdvancedRenderingConfigurationGroup({
       {!collapsed && (
         <>
           <PanelSectionRow>
+            <SliderField
+              label={`${t("CONFIG_BASE_FPS_CAP", "Game FPS Limit")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
+              description={
+                <>
+                  <div>
+                    {t(
+                      "CONFIG_BASE_FPS_CAP_DESC",
+                      "Limits the game's real FPS. Fixed multiplies it; Fractional Adaptive fills the rest of Target FPS with generated frames, e.g. 70 real + 30 generated at a 100 target. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                    )}
+                  </div>
+                  {config.adaptive && config.adaptive_auto_base_fps_cap ? (
+                    <MakoSettingRelationship>
+                      {t(
+                        "CONFIG_BASE_FPS_CAP_STEADY_RELATION",
+                        "Controlled by Steady Base Cap ({fps} FPS). Your manual value remains saved.",
+                        { fps: steadyBaseFpsCapLabel },
+                      )}
+                    </MakoSettingRelationship>
+                  ) : fractionalPriorityOwnsCap ? (
+                    <MakoSettingRelationship>
+                      {t(
+                        "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION",
+                        "Controlled by Real Frame Priority ({fps} FPS). Your manual value remains saved.",
+                        { fps: fractionalPriorityCapLabel },
+                      )}
+                    </MakoSettingRelationship>
+                  ) : config.dynamic_cadence_recovery ? (
+                    <MakoSettingRelationship>
+                      {t(
+                        "CONFIG_BASE_FPS_CAP_RECOVERY_RELATION",
+                        "Changing this limit turns Dynamic Cadence Recovery off.",
+                      )}
+                    </MakoSettingRelationship>
+                  ) : null}
+                </>
+              }
+              value={config.base_fps_cap}
+              min={BASE_FPS_CAP_MIN}
+              max={BASE_FPS_CAP_UI_MAX}
+              step={1}
+              disabled={
+                !config.frame_generation_enabled ||
+                (config.adaptive && config.adaptive_auto_base_fps_cap) ||
+                fractionalPriorityOwnsCap
+              }
+              onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
+            />
+          </PanelSectionRow>
+
+          <PanelSectionRow>
             <ToggleField
               label={t("CONFIG_MAKO_OVERLAY", "MAKO Overlay")}
               description={t(
@@ -237,56 +287,6 @@ export function AdvancedRenderingConfigurationGroup({
               />
             </PanelSectionRow>
           )}
-
-          <PanelSectionRow>
-            <SliderField
-              label={`${t("CONFIG_BASE_FPS_CAP", "Base FPS Cap")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
-              description={
-                <>
-                  <div>
-                    {t(
-                      "CONFIG_BASE_FPS_CAP_DESC",
-                      "Caps real application frames before frame generation. Works with DirectX, OpenGL through Zink, and Vulkan.",
-                    )}
-                  </div>
-                  {config.adaptive && config.adaptive_auto_base_fps_cap ? (
-                    <MakoSettingRelationship>
-                      {t(
-                        "CONFIG_BASE_FPS_CAP_STEADY_RELATION",
-                        "Controlled by Steady Base Cap ({fps} FPS). Your manual value remains saved.",
-                        { fps: steadyBaseFpsCapLabel },
-                      )}
-                    </MakoSettingRelationship>
-                  ) : fractionalPriorityOwnsCap ? (
-                    <MakoSettingRelationship>
-                      {t(
-                        "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION",
-                        "Controlled by Real Frame Priority ({fps} FPS). Your manual value remains saved.",
-                        { fps: fractionalPriorityCapLabel },
-                      )}
-                    </MakoSettingRelationship>
-                  ) : config.dynamic_cadence_recovery ? (
-                    <MakoSettingRelationship>
-                      {t(
-                        "CONFIG_BASE_FPS_CAP_RECOVERY_RELATION",
-                        "Changing this cap turns Dynamic Cadence Recovery off.",
-                      )}
-                    </MakoSettingRelationship>
-                  ) : null}
-                </>
-              }
-              value={config.base_fps_cap}
-              min={BASE_FPS_CAP_MIN}
-              max={BASE_FPS_CAP_UI_MAX}
-              step={1}
-              disabled={
-                !config.frame_generation_enabled ||
-                (config.adaptive && config.adaptive_auto_base_fps_cap) ||
-                fractionalPriorityOwnsCap
-              }
-              onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
-            />
-          </PanelSectionRow>
 
           <PanelSectionRow>
             <ToggleField

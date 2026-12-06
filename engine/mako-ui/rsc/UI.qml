@@ -646,38 +646,6 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: t.baseFpsCap
-                        description: t.baseFpsCapDesc
-                        visible: backend.frame_generation_provisioned
-                        enabled: !(backend.adaptive && backend.adaptive_auto_base_fps_cap)
-                            && !(backend.fractional_adaptive
-                                && backend.adaptive_fractional_real_frame_priority !== "auto")
-
-                        SpinBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            from: backend.minimum_base_fps_cap
-                            to: backend.maximum_base_fps_cap
-                            editable: true
-
-                            value: backend.base_fps_cap
-                            textFromValue: function (value) {
-                                return value === 0 ? t.off : value + t.fps;
-                            }
-                            valueFromText: function (text) {
-                                var parsed = parseInt(text);
-                                return isNaN(parsed)
-                                    ? backend.minimum_base_fps_cap
-                                    : Math.max(
-                                        backend.minimum_base_fps_cap,
-                                        Math.min(backend.maximum_base_fps_cap, parsed)
-                                    );
-                            }
-                            onValueModified: backend.base_fps_cap = value
-                        }
-                    }
-
-                    GroupEntry {
                         title: t.fgModel
                         description: t.fgModelDesc
                         visible: backend.frame_generation_provisioned
@@ -752,27 +720,6 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        objectName: "fg_camera_input"
-                        title: t.fgCameraInput
-                        description: t.fgCameraInputDesc
-                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
-
-                        ComboBox {
-                            Layout.alignment: Qt.AlignRight
-                            readonly property var values: ["off", "right-stick", "left-stick", "mouse"]
-                            readonly property var labels: ({
-                                "off": t.fgInputOff,
-                                "right-stick": t.fgInputRightStick,
-                                "left-stick": t.fgInputLeftStick,
-                                "mouse": t.fgInputMouse
-                            })
-                            model: values.map(value => labels[value])
-                            currentIndex: Math.max(values.indexOf(backend.fg_camera_input), 0)
-                            onActivated: backend.fg_camera_input = values[index]
-                        }
-                    }
-
-                    GroupEntry {
                         objectName: "fg_movement_input"
                         title: t.fgMovementInput
                         description: t.fgMovementInputDesc
@@ -791,6 +738,27 @@ ApplicationWindow {
                             model: values.map(value => labels[value])
                             currentIndex: Math.max(values.indexOf(backend.fg_movement_input), 0)
                             onActivated: backend.fg_movement_input = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        objectName: "fg_camera_input"
+                        title: t.fgCameraInput
+                        description: t.fgCameraInputDesc
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "right-stick", "left-stick", "mouse"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "right-stick": t.fgInputRightStick,
+                                "left-stick": t.fgInputLeftStick,
+                                "mouse": t.fgInputMouse
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_camera_input), 0)
+                            onActivated: backend.fg_camera_input = values[index]
                         }
                     }
 
@@ -1568,6 +1536,39 @@ ApplicationWindow {
 
                 Group {
                     name: t.advancedSettings
+
+                    GroupEntry {
+                        title: t.baseFpsCap
+                        description: t.baseFpsCapDesc
+                        visible: backend.frame_generation_provisioned
+                        enabled: backend.available
+                            && !(backend.adaptive && backend.adaptive_auto_base_fps_cap)
+                            && !(backend.fractional_adaptive
+                                && backend.adaptive_fractional_real_frame_priority !== "auto")
+
+                        SpinBox {
+                            Layout.alignment: Qt.AlignRight
+
+                            from: backend.minimum_base_fps_cap
+                            to: backend.maximum_base_fps_cap
+                            editable: true
+
+                            value: backend.base_fps_cap
+                            textFromValue: function (value) {
+                                return value === 0 ? t.off : value + t.fps;
+                            }
+                            valueFromText: function (text) {
+                                var parsed = parseInt(text);
+                                return isNaN(parsed)
+                                    ? backend.minimum_base_fps_cap
+                                    : Math.max(
+                                        backend.minimum_base_fps_cap,
+                                        Math.min(backend.maximum_base_fps_cap, parsed)
+                                    );
+                            }
+                            onValueModified: backend.base_fps_cap = value
+                        }
+                    }
 
                     GroupEntry {
                         title: t.enableHdr

@@ -5561,7 +5561,7 @@ namespace {
             "a cap without room for the confirmed rise started a probe: " +
                 describeHeldSourceRun(low));
 
-        // A manual Base FPS Cap below target behaves the same way.
+        // A manual Game FPS Limit below target behaves the same way.
         auto manual = heldSourceProfile(false, true);
         manual.base_fps_cap = 50;
         const auto manualRun = runDirectFifoHeldSource(manual,

@@ -1052,10 +1052,26 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 19 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 18 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 18,
+                "visible: backend.frame_generation_provisioned")) == 17,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
+    // Camera View comes first, then Movement Control above Camera Control.
+    const qsizetype camera_view_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_view\""));
+    const qsizetype movement_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_movement_input\""));
+    const qsizetype camera_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_input\""));
+    require(camera_view_entry >= 0 && camera_view_entry < movement_entry && movement_entry < camera_entry,
+        "MAKO FG must list Camera View, then Movement Control above Camera Control");
+    // Game FPS Limit is the first Advanced Settings entry, above HDR and the MAKO Overlay.
+    require(!frame_generation_group.contains(QStringLiteral("title: t.baseFpsCap")),
+        "Game FPS Limit must live in Advanced Settings, not Frame Generation");
+    const qsizetype advanced_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
+    const qsizetype first_advanced_entry = qml.indexOf(QStringLiteral("GroupEntry {"), advanced_group_start);
+    require(advanced_group_start >= 0 &&
+            qml.indexOf(QStringLiteral("title: t.baseFpsCap"), first_advanced_entry) ==
+                qml.indexOf(QStringLiteral("title:"), first_advanced_entry) &&
+            qml.indexOf(QStringLiteral("title: t.baseFpsCap")) < qml.indexOf(QStringLiteral("title: t.makoOverlay")),
+        "Game FPS Limit must be the first Advanced Settings entry, above the MAKO Overlay");
     // The shared shader cache status follows the MAKO FG selection and hides where MAKO FG is unavailable.
     const qsizetype shader_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"mako_fg_shaders\""));
     require(shader_entry > frame_generation_group.indexOf(QStringLiteral("title: t.makoFgMode")) &&

@@ -69,19 +69,19 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 | **Steady Base Cap** | Initially caps real FPS at half the target for even cadence; may reduce responsiveness. |
 | **Fractional Adaptive** | Keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Base FPS Cap** | Limits real FPS. **Off** adds no manual cap; Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
+| **Game FPS Limit** | Under **Advanced Settings**. Limits the game's real FPS. Fixed multiplies it; Fractional Adaptive fills the rest of **Target FPS** with generated frames, so a 100 FPS target with a 70 FPS limit gives 70 real + 30 generated FPS when the game holds 70. **Off** adds no manual limit; Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 
 Select **Adaptive Frame Generation** to show the target, refresh matching, Fractional mode and Steady Base Cap controls.
 
-With Fixed Frame Generation through Zink and **Base FPS Cap** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
+With Fixed Frame Generation through Zink and **Game FPS Limit** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
-Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Base FPS Cap** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
+Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Game FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
 
-With **Fractional Adaptive** and **Automatic** Real Frame Priority, a game that can sustain the target on its own can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS when **Base FPS Cap** is off or set to 90. This works with Smooth Cadence on or off. A manual cap below the target, an explicit priority, or Steady keeps its selected pacing.
+With **Fractional Adaptive** and **Automatic** Real Frame Priority, a game that can sustain the target on its own can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS when **Game FPS Limit** is off or set to 90. This works with Smooth Cadence on or off. A manual cap below the target, an explicit priority, or Steady keeps its selected pacing.
 
-After a heavy scene, Fractional Adaptive can automatically recover real FPS if MAKO’s queued frames are holding the game back. It briefly tries real frames alone or increases their share in small steps. The selected Real Frame Priority or Base FPS Cap still applies. You can leave **Dynamic Cadence Recovery** off for this. [Adaptive recovery after a slow scene](ADAPTIVE-VALIDATION.md#sources-held-by-mako)
+After a heavy scene, Fractional Adaptive can automatically recover real FPS if MAKO’s queued frames are holding the game back. It briefly tries real frames alone or increases their share in small steps. The selected Real Frame Priority or Game FPS Limit still applies. You can leave **Dynamic Cadence Recovery** off for this. [Adaptive recovery after a slow scene](ADAPTIVE-VALIDATION.md#sources-held-by-mako)
 
 For games switching between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz display, try Fractional Adaptive with a 2x ceiling, a 60 FPS target, and **Dynamic Cadence Recovery** enabled. Recovery clears base caps and selects **Automatic** Real Frame Priority; keep those settings to let gameplay reach its native rate. Its checks can briefly lower output FPS or hitch. **Match Display Refresh Rate** can supply the target. **Auto-disable Frame Generation by Refresh Rate** instead checks display Hz, not the game's real FPS.
 
@@ -160,7 +160,7 @@ If the editor requests an update, install the matching Renderer. Custom effects 
 
 Under **Compatibility**, keep defaults unless a game needs a change:
 
-- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold:** pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains.
+- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold:** pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Game FPS Limit remains.
 - **Dynamic Cadence Recovery:** off by default. Rechecks games that change native FPS by briefly reducing generated work; these checks can lower output FPS or cause hitches under sustained GPU load. Clears base caps and GPU Headroom, and resets Real Frame Priority. Enabling a cap or GPU Headroom, or changing priority, turns Recovery off.
 - **Cadence Probe Interval:** 0.1–3 seconds between recovery checks; default 2 seconds. Shorter intervals react sooner but can hitch more often.
 - **Game Swapchain Images (Restart):** may help games that fail to start, with less generated-frame headroom.

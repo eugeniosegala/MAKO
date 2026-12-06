@@ -415,7 +415,7 @@ describe("Frame Generation controls", () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Overrides Base FPS Cap. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
+        "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
       ),
     ).toBeTruthy();
     expect(
@@ -477,6 +477,10 @@ describe("Frame Generation controls", () => {
     const movement = screen.getByTestId("fg-movement-input-dropdown");
     expect(camera.textContent).toBe("Off");
     expect(movement.textContent).toBe("Off");
+    expect(
+      movement.compareDocumentPosition(camera) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(JSON.parse(camera.getAttribute("data-options") ?? "[]")).toEqual([
       "off",
       "right-stick",
@@ -583,7 +587,7 @@ describe("Frame Generation controls", () => {
     expect(onConfigChange).toHaveBeenCalledWith("gamescope_vrr_mode", "off");
     expect(
       screen.getByText(
-        "Automatic keeps Fractional Adaptive's current behavior. Base FPS Cap remains available.",
+        "Automatic keeps Fractional Adaptive's current behavior. Game FPS Limit remains available.",
       ),
     ).toBeTruthy();
     const realFramePriority = screen.getByTestId(
@@ -687,7 +691,7 @@ describe("Frame Generation controls", () => {
     );
     expect(
       screen.getByText(
-        "At a 120 FPS target: about 80 real / 40 generated FPS (2:1) if reached. Actual rates vary; this overrides Base FPS Cap.",
+        "At a 120 FPS target: about 80 real / 40 generated FPS (2:1) if reached. Actual rates vary; this overrides Game FPS Limit.",
       ),
     ).toBeTruthy();
   });
