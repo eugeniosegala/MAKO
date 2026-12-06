@@ -325,6 +325,32 @@ class RuntimeStateTests(unittest.TestCase):
         self.assertEqual(90, contexts[2]["requested"]["target_fps"])
         self.assertEqual(60, contexts[2]["applied"]["target_fps"])
 
+    def test_scaler_anti_aliasing_defaults_for_older_records_and_is_validated(self):
+        record = self._record()
+        path = self._write("anti-aliasing.json", record)
+        context = self.service._read_context(path)
+        self.assertIsNotNone(context)
+        self.assertFalse(context["applied"]["scaling_anti_aliasing"])
+        self.assertFalse(context["spatial_scaling"]["anti_aliasing_active"])
+        self.assertIsNone(context["spatial_scaling"]["anti_aliasing_inactive_reason"])
+
+        record["applied"]["scaling_anti_aliasing"] = True
+        record["spatial_scaling"]["anti_aliasing_active"] = False
+        record["spatial_scaling"]["anti_aliasing_inactive_reason"] = "hdr-output"
+        self._write("anti-aliasing.json", record)
+        context = self.service._read_context(path)
+        self.assertTrue(context["applied"]["scaling_anti_aliasing"])
+        self.assertEqual("hdr-output", context["spatial_scaling"]["anti_aliasing_inactive_reason"])
+
+        for field, value in (
+            ("anti_aliasing_active", "yes"),
+            ("anti_aliasing_inactive_reason", 7),
+        ):
+            invalid = json.loads(json.dumps(record))
+            invalid["spatial_scaling"][field] = value
+            self._write("anti-aliasing.json", invalid)
+            self.assertIsNone(self.service._read_context(path), field)
+
     def test_hdr_precision_defaults_for_older_records_and_preserves_pending_choice(self):
         self._write("old-hdr.json", self._record(context=1))
         pending = self._record(context=2)

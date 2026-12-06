@@ -269,6 +269,7 @@ namespace {
                << ",\"scaling_supersampling\":"
                << profile.scaling_supersampling
                << ",\"scaling_sharpness\":" << profile.scaling_sharpness
+               << ",\"scaling_anti_aliasing\":" << profile.scaling_anti_aliasing
                << ",\"hdr_quality\":\"" << ls::hdrQualityName(profile.hdr_quality) << "\""
                << ",\"frame_generation_refresh_threshold\":"
                << profile.frame_generation_refresh_threshold
@@ -398,6 +399,13 @@ std::string mako::layer::runtimeStatusJson(
            << ",\"fallback_reason\":";
     if (status.spatialFallbackReason)
         stream << jsonString(*status.spatialFallbackReason);
+    else
+        stream << "null";
+    stream << ",\"anti_aliasing_active\":"
+           << (scalingActive && status.spatialAntiAliasingActive)
+           << ",\"anti_aliasing_inactive_reason\":";
+    if (scalingActive && status.spatialAntiAliasingInactiveReason)
+        stream << jsonString(*status.spatialAntiAliasingInactiveReason);
     else
         stream << "null";
     stream << ",\"non_supersampling_factor_ceiling\":";

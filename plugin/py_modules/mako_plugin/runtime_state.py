@@ -121,6 +121,11 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
         "scaling_sharpness": _number(
             value.get("scaling_sharpness"), f"{field}.scaling_sharpness"
         ),
+        # Renderers before anti-aliasing omit the field.
+        "scaling_anti_aliasing": _boolean(
+            value.get("scaling_anti_aliasing", False),
+            f"{field}.scaling_anti_aliasing",
+        ),
         "hdr_quality": _hdr_quality(value.get("hdr_quality", "quality"), f"{field}.hdr_quality"),
         "frame_generation_refresh_threshold": _integer(
             value.get("frame_generation_refresh_threshold"),
@@ -241,6 +246,12 @@ def _spatial_scaling(value: object) -> RuntimeSpatialScalingState:
     fallback_reason = value.get("fallback_reason")
     if fallback_reason is not None and not isinstance(fallback_reason, str):
         raise ValueError("spatial_scaling.fallback_reason must be a string or null")
+    anti_aliasing_inactive_reason = value.get("anti_aliasing_inactive_reason")
+    if anti_aliasing_inactive_reason is not None and not isinstance(
+            anti_aliasing_inactive_reason, str):
+        raise ValueError(
+            "spatial_scaling.anti_aliasing_inactive_reason must be a string or null"
+        )
     ceiling = value.get("non_supersampling_factor_ceiling")
     if ceiling is not None:
         ceiling = _number(
@@ -305,6 +316,12 @@ def _spatial_scaling(value: object) -> RuntimeSpatialScalingState:
             "spatial_scaling.supersampling_active",
         ),
         "fallback_reason": fallback_reason,
+        # Renderers before anti-aliasing omit both fields.
+        "anti_aliasing_active": _boolean(
+            value.get("anti_aliasing_active", False),
+            "spatial_scaling.anti_aliasing_active",
+        ),
+        "anti_aliasing_inactive_reason": anti_aliasing_inactive_reason,
         "non_supersampling_factor_ceiling": ceiling,
     }
 

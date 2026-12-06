@@ -67,6 +67,9 @@ export interface RuntimeScalingUiState {
   pipeline: RuntimeScalingPipeline;
   supersamplingActive: boolean;
   fallbackReason: string | null;
+  /** MAKO Scaler's SMAA stage, and the Renderer's code for why a requested one is not running. */
+  antiAliasingActive: boolean;
+  antiAliasingInactiveReason: string | null;
 }
 
 export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
@@ -105,6 +108,8 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   pipeline: "inactive",
   supersamplingActive: false,
   fallbackReason: null,
+  antiAliasingActive: false,
+  antiAliasingInactiveReason: null,
 };
 
 function newestContext(
@@ -246,6 +251,11 @@ export function runtimeScalingUiState(
       spatialContext?.spatial_scaling.supersampling_active,
     ),
     fallbackReason: spatialContext?.spatial_scaling.fallback_reason ?? null,
+    antiAliasingActive: Boolean(
+      spatialContext?.spatial_scaling.anti_aliasing_active,
+    ),
+    antiAliasingInactiveReason:
+      spatialContext?.spatial_scaling.anti_aliasing_inactive_reason ?? null,
   };
 }
 

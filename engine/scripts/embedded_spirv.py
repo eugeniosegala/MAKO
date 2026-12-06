@@ -1,5 +1,5 @@
-"""Shared generation and freshness checks for one GLSL compute shader embedded
-in MAKO Renderer as SPIR-V variants, with its header and hash manifest."""
+"""Shared generation and freshness checks for GLSL compute shaders embedded in
+MAKO Renderer as SPIR-V variants, each with its header and hash manifest."""
 
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ class EmbeddedShader:
     # How messages name the payload, for example "spatial-scaling".
     label: str
     temp_prefix: str
+    # The generated header's licence, which follows its shader source.
+    spdx: str = "GPL-3.0-or-later"
 
 
 def format_words(data: bytes) -> str:
@@ -125,7 +127,7 @@ def generate(config: EmbeddedShader) -> None:
             payloads[symbol] = binary.read_bytes()
 
     header_lines = [
-        "/* SPDX-License-Identifier: GPL-3.0-or-later */",
+        f"/* SPDX-License-Identifier: {config.spdx} */",
         "",
         f"// Generated from {config.shader.name} with glslangValidator -V -Os.",
         f"// {config.shader.name} sha256:",
@@ -152,11 +154,12 @@ def generate(config: EmbeddedShader) -> None:
     )
 
 
-def main(config: EmbeddedShader) -> None:
+def main(*configs: EmbeddedShader) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     arguments = parser.parse_args()
-    if arguments.check:
-        check(config)
-    else:
-        generate(config)
+    for config in configs:
+        if arguments.check:
+            check(config)
+        else:
+            generate(config)

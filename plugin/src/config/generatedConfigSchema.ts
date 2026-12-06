@@ -194,6 +194,7 @@ export const SCALING_METHOD = "scaling_method" as const;
 export const SCALING_FACTOR = "scaling_factor" as const;
 export const SCALING_SUPERSAMPLING = "scaling_supersampling" as const;
 export const SCALING_SHARPNESS = "scaling_sharpness" as const;
+export const SCALING_ANTI_ALIASING = "scaling_anti_aliasing" as const;
 export const FRAME_GENERATION_PROVISIONED = "frame_generation_provisioned" as const;
 export const FRAME_GENERATION_ENABLED = "frame_generation_enabled" as const;
 export const FRAME_GENERATION_REFRESH_THRESHOLD = "frame_generation_refresh_threshold" as const;
@@ -324,6 +325,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.FLOAT,
     default: 0.8,
     description: "scaling sharpness from zero to one"
+  },
+  scaling_anti_aliasing: {
+    name: "scaling_anti_aliasing",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: false,
+    description: "anti-alias SDR frames with SMAA before MAKO Scaler reconstructs them; dormant for other methods"
   },
   frame_generation_provisioned: {
     name: "frame_generation_provisioned",
@@ -629,6 +636,7 @@ export interface ConfigurationData {
   scaling_factor: number;
   scaling_supersampling: boolean;
   scaling_sharpness: number;
+  scaling_anti_aliasing: boolean;
   frame_generation_provisioned: boolean;
   frame_generation_enabled: boolean;
   frame_generation_refresh_threshold: number;
@@ -701,6 +709,7 @@ export function getDefaults(): ConfigurationData {
     scaling_factor: 1.5,
     scaling_supersampling: false,
     scaling_sharpness: 0.8,
+    scaling_anti_aliasing: false,
     frame_generation_provisioned: true,
     frame_generation_enabled: true,
     frame_generation_refresh_threshold: 0,
@@ -766,6 +775,7 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     scaling_factor: ConfigFieldType.FLOAT,
     scaling_supersampling: ConfigFieldType.BOOLEAN,
     scaling_sharpness: ConfigFieldType.FLOAT,
+    scaling_anti_aliasing: ConfigFieldType.BOOLEAN,
     frame_generation_provisioned: ConfigFieldType.BOOLEAN,
     frame_generation_enabled: ConfigFieldType.BOOLEAN,
     frame_generation_refresh_threshold: ConfigFieldType.INTEGER,

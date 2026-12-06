@@ -393,6 +393,7 @@ namespace ls {
         static constexpr float scalingFactor = 1.5F;
         static constexpr bool scalingSupersampling = false;
         static constexpr float scalingSharpness = 0.8F;
+        static constexpr bool scalingAntiAliasing = false;
         static constexpr HdrQuality hdrQuality = HdrQuality::Performance;
         static constexpr uint32_t frameGenerationRefreshThreshold = 0;
         static constexpr uint32_t baseFpsCap = 0;
@@ -503,6 +504,8 @@ namespace ls {
         bool scaling_supersampling{GameConfDefaults::scalingSupersampling};
         /// normalized scaler sharpening strength
         float scaling_sharpness{GameConfDefaults::scalingSharpness};
+        /// anti-alias the source with SMAA before MAKO Scaler reconstructs it
+        bool scaling_anti_aliasing{GameConfDefaults::scalingAntiAliasing};
         /// Select full precision, compact buffers, or approximate HDR10 generation.
         HdrQuality hdr_quality{GameConfDefaults::hdrQuality};
         /// pause synthesis at or below a confirmed refresh rate; zero disables it
@@ -597,6 +600,15 @@ namespace ls {
         return profile.scaling_enabled && profile.ultra_performance
             ? ScalingMethod::Mako
             : profile.scaling_method;
+    }
+
+    /// Anti-aliasing is a MAKO Scaler stage. A saved choice stays dormant
+    /// under Native Resolution and LS1, including MAKO Scaler running as
+    /// their fallback, so changing it there rebuilds nothing.
+    [[nodiscard]] constexpr bool effectiveScalingAntiAliasing(
+            const GameConf& profile) noexcept {
+        return profile.scaling_anti_aliasing &&
+            effectiveScalingMethod(profile) == ScalingMethod::Mako;
     }
 
     /// Whether this method requires user-supplied licensed model resources.

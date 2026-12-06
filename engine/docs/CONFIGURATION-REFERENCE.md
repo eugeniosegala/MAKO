@@ -28,6 +28,7 @@ scaling_method = "mako"
 scaling_factor = 1.5
 scaling_supersampling = false
 scaling_sharpness = 0.8
+scaling_anti_aliasing = false
 ```
 
 ### AC and battery settings
@@ -94,6 +95,7 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 | `scaling_factor` | `1.5` | Target output-to-source ratio per dimension from 1.0–2.0; the surface, display target, and resource limits may reduce the effective ratio. |
 | `scaling_supersampling` | `false` | Allows supported variable Gamescope surfaces to render beyond the display target before downsampling. |
 | `scaling_sharpness` | `0.8` | Sharpening strength from 0.0–1.0. |
+| `scaling_anti_aliasing` | `false` | Anti-aliases SDR frames with SMAA 1x before MAKO Scaler reconstructs them. Dormant for Native Resolution and LS1; HDR output scales without it. See [anti-aliasing](SCALING.md#anti-aliasing). |
 | `hdr_quality` | `'performance'` | Live HDR quality: `'quality'` retains full-precision shader/scaling buffers; `'balanced'` uses compact shader/scaling buffers; with LSFG it retains full motion analysis and linear-light generation. `'performance'` also uses approximate HDR10 interpolation and halves motion Flow Scale for LSFG, bounded at 0.25. MAKO FG uses its own HDR processing and selected Flow Scale. Output resolution and saved Flow Scale are preserved. SDR ignores it. See [HDR quality](HDR-PIPELINE.md#hdr-quality). |
 | `swapchain_image_count_compatibility` | `false` | Preserves the game's requested swapchain image minimum. Use only for games that otherwise fail to start. Requires restart. |
 | `mailbox_presentation_compatibility` | `false` | Presents ordered Frame Generation through MAILBOX instead of FIFO when the driver advertises it. Use only for games that hang or fail with FIFO presentation; a newer frame can replace a generated frame before it is shown. Requires restart. |
@@ -177,7 +179,7 @@ The bar keeps FPS and three seconds of real-frame history together. The graph oc
 | **Note** | A saved model that could not start and the model running instead, a model change waiting for a game restart, other restart-bound changes, and changes waiting for a resolution change. |
 | **Real cap** | The real-frame cap applied to the latest frame and its owner: Game FPS Limit, Steady, Real Frame Priority, Smooth Cadence, Zink pacing or GPU Headroom. |
 | **Headroom** | A GPU Headroom reserve that is set but not currently limiting. |
-| **Scaling** | The running model and effective factor, source and output resolution, a factor lowered by display or memory limits, and an LS1 fallback with its reason. |
+| **Scaling** | The running model and effective factor, with **SMAA** when [anti-aliasing](SCALING.md#anti-aliasing) runs before MAKO Scaler; source and output resolution; a factor lowered by display or memory limits; an LS1 fallback with its reason; and why saved anti-aliasing is off. |
 | **Shaders** | Effects from the active vkBasalt configuration in order, using MAKO Decky's names, or "Requested, layer not loaded" when the launcher asked for shaders but the layer is absent from the game. |
 | **GPU** | Busy percentage, clock, temperature and power for the whole GPU; on integrated GPUs such as the Steam Deck's, power covers the whole chip. |
 | **Memory** | VRAM and, on AMD, GTT use; integrated GPUs keep most game memory in GTT. |
@@ -213,7 +215,7 @@ Set `MAKO_ENV=1` to build one profile from environment variables instead of TOML
 - Adaptive: `MAKO_ADAPTIVE`, `MAKO_ADAPTIVE_AUTO_BASE_FPS_CAP`, `MAKO_ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY`, `MAKO_TARGET_FPS`, `MAKO_ADAPTIVE_TARGET_REFRESH_RATE`, `MAKO_ADAPTIVE_MAX_MULTIPLIER`, `MAKO_ADAPTIVE_STABLE_CADENCE`, `MAKO_DYNAMIC_CADENCE_RECOVERY`, `MAKO_DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS`;
 - Gamescope VRR: `MAKO_GAMESCOPE_VRR_MODE` (`follow-steam`, `on`, or `off`);
 - HDR quality: `MAKO_HDR_QUALITY` (`quality`, `balanced`, or `performance`; defaults to `performance`);
-- Scaling: `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, `MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY`, `MAKO_MAILBOX_PRESENTATION_COMPATIBILITY`;
+- Scaling: `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, `MAKO_SCALING_ANTI_ALIASING`, `MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY`, `MAKO_MAILBOX_PRESENTATION_COMPATIBILITY`;
 - `MAKO_GPU_HEADROOM_PERCENT` accepts only `0`, `5`, `10`, `15`, or `20` for the GPU Headroom reserve.
 - resources: `MAKO_ULTRA_PERFORMANCE`, `MAKO_FG_MODE`, `MAKO_FLOW_SCALE`, `MAKO_PERFORMANCE_MODE`, `MAKO_PACING`;
 - MAKO FG mapped controls: `MAKO_FG_CAMERA_INPUT` (`off`, `right-stick`, `left-stick`, or `mouse`) and `MAKO_FG_MOVEMENT_INPUT` (`off`, `left-stick`, `right-stick`, `wasd`, or `arrows`) and `MAKO_FG_CAMERA_VIEW` (`third-person`, `first-person` or `automatic`); and

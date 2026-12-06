@@ -1011,6 +1011,23 @@ ApplicationWindow {
                             onUpdate: value => backend.scaling_sharpness = value
                         }
                     }
+
+                    GroupEntry {
+                        objectName: "scaling_anti_aliasing"
+                        title: t.scalingAntiAliasing
+                        description: t.scalingAntiAliasingDesc
+                        // A MAKO Scaler stage, which Ultra Performance also selects.
+                        visible: backend.scaling_enabled &&
+                            (backend.ultra_performance || backend.scaling_method === "mako")
+                        enabled: visible
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+
+                            checked: backend.scaling_anti_aliasing
+                            onToggled: backend.scaling_anti_aliasing = checked
+                        }
+                    }
                 }
 
                 Group {

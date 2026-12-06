@@ -112,7 +112,7 @@ Stable SDR/HDR feedback may rebuild private exchange images, backend resources, 
 
 ## Scaling and shaders
 
-Full-precision HDR scaling uses RGBA16F boundaries. Native Resolution and MAKO Scaler preserve source encoding. LS1 caches a high-precision reconstruction shader while retaining model-defined feature formats. For linear scRGB, it converts to bounded PQ BT.2020 before reconstruction and back afterwards; only this path needs extra storage/sampling usages. Where available, the final conversion writes directly into FG input, avoiding a full-resolution copy. Private output remains available for FG-off and transitions. Scaling retains RGBA16F FG transport so live scaler changes preserve compatible bindings.
+Full-precision HDR scaling uses RGBA16F boundaries. Native Resolution and MAKO Scaler preserve source encoding. MAKO Scaler's optional [anti-aliasing](SCALING.md#anti-aliasing) detects edges in gamma-encoded SDR luma, so HDR10 PQ and linear scRGB frames scale without it and report why. LS1 caches a high-precision reconstruction shader while retaining model-defined feature formats. For linear scRGB, it converts to bounded PQ BT.2020 before reconstruction and back afterwards; only this path needs extra storage/sampling usages. Where available, the final conversion writes directly into FG input, avoiding a full-resolution copy. Private output remains available for FG-off and transitions. Scaling retains RGBA16F FG transport so live scaler changes preserve compatible bindings.
 
 ### HDR quality
 

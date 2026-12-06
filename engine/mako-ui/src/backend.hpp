@@ -128,6 +128,7 @@ namespace mako::ui {
         Q_PROPERTY(float scaling_factor READ getScalingFactor WRITE scalingFactorUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_supersampling READ getScalingSupersampling WRITE scalingSupersamplingUpdated NOTIFY refreshUI)
         Q_PROPERTY(float scaling_sharpness READ getScalingSharpness WRITE scalingSharpnessUpdated NOTIFY refreshUI)
+        Q_PROPERTY(bool scaling_anti_aliasing READ getScalingAntiAliasing WRITE scalingAntiAliasingUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString hdr_quality READ getHdrQuality WRITE hdrQualityUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint frame_generation_refresh_threshold READ getFrameGenerationRefreshThreshold WRITE frameGenerationRefreshThresholdUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint gpu_headroom_percent READ getGpuHeadroomPercent WRITE gpuHeadroomPercentUpdated NOTIFY refreshUI)
@@ -538,6 +539,10 @@ namespace mako::ui {
         [[nodiscard]] float getScalingSharpness() const {
             VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::scalingSharpness)
             return conf.scaling_sharpness;
+        }
+        [[nodiscard]] bool getScalingAntiAliasing() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::scalingAntiAliasing)
+            return conf.scaling_anti_aliasing;
         }
         [[nodiscard]] uint getFrameGenerationRefreshThreshold() const {
             VALIDATE_AND_GET_PROFILE(
@@ -1049,6 +1054,11 @@ namespace mako::ui {
                 ls::GameConfLimits::minimumScalingSharpness,
                 ls::GameConfLimits::maximumScalingSharpness
             );
+            MARK_DIRTY()
+        }
+        void scalingAntiAliasingUpdated(bool scaling_anti_aliasing) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.scaling_anti_aliasing = scaling_anti_aliasing;
             MARK_DIRTY()
         }
         void frameGenerationRefreshThresholdUpdated(

@@ -644,6 +644,27 @@ void testLines() {
             contains(lines, "|Limited from 2.00× by display") &&
             contains(lines, "|LS1 Quality failed · ls1 shader translation failed"),
         "scaling lists model, extents, a lowered factor and a fallback");
+    expect(!contains(lines, "|SMAA off · hdr output"), "anti-aliasing stays silent when it was not saved");
+    const auto antiAliasingNote = [&](const std::string_view text) -> std::optional<Tone> {
+        for (const auto& line : overlayLines(status, metrics))
+            if (joined(line) == text)
+                return line.runs.back().tone;
+        return std::nullopt;
+    };
+    status.scalingAntiAliasingInactiveReason = "hdr-output";
+    expect(antiAliasingNote("|SMAA off · hdr output") == Tone::Muted,
+        "HDR output names the anti-aliasing limit");
+    status.scalingAntiAliasingInactiveReason = "setup-failed";
+    expect(antiAliasingNote("|SMAA off · setup failed") == Tone::Warning,
+        "an anti-aliasing failure is a warning");
+    status.scalingAntiAliasingInactiveReason = "scaler-unavailable";
+    expect(!contains(overlayLines(status, metrics), "SMAA off"),
+        "a MAKO Scaler fallback is left to the scaling row");
+    status.scalingAntiAliasingInactiveReason.clear();
+    status.scalingAntiAliasing = true;
+    expect(contains(overlayLines(status, metrics), "Scaling|MAKO Scaler 1.50× · SMAA"),
+        "active anti-aliasing is named on the scaling row");
+    status.scalingAntiAliasing = false;
     expect(contains(lines, "Display|90 Hz · VRR · FIFO · HDR10"), "VRR and HDR are reported");
     expect(std::none_of(lines.begin(), lines.end(), [](const Line& line) {
             return joined(line).find("→") != std::string::npos; }),

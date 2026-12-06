@@ -123,6 +123,7 @@ Turn on **Enable Scaling (Restart)**. Gamescope/Game Mode is recommended. Set St
 
 - **Scale Factor:** targets 1.0x–2.0x output dimensions, within display limits.
 - **Sharpness:** adjusts sharpening; hidden for Native Resolution.
+- **Anti-Alias Before Scaling:** shown for MAKO Scaler. Smooths jagged edges with SMAA at the game's resolution before MAKO Scaler upscales it; suits games without their own anti-aliasing. It costs less than **Shaders** anti-aliasing, which works on the upscaled output, so use one or the other. HDR output scales without it, and **Live Status** says when it is active or why it is not.
 - **Quality Supersampling:** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
 
 If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
@@ -207,7 +208,7 @@ For one MangoHud layout across profiles, create `~/.config/mako-render/mangohud.
 | Timing | Common settings |
 | --- | --- |
 | **Restart** | Enabling Frame Generation, Scaling, or Shaders; switching between MAKO FG and LSFG; Ultra Performance; FP16; DLL path; GPU; Anti-Lag; launcher compatibility controls |
-| **Live** | Most Frame Generation controls; switching between LSFG Quality and LSFG Performance; scaling method and sharpness; shader selections and adjustments; MAKO Overlay visibility, style, position, size and opacity |
+| **Live** | Most Frame Generation controls; switching between LSFG Quality and LSFG Performance; scaling method, sharpness and Anti-Alias Before Scaling; shader selections and adjustments; MAKO Overlay visibility, style, position, size and opacity |
 | **May wait for resolution change or restart** | Scale Factor, Quality Supersampling, and changes needing more Frame Generation capacity |
 
 ## Panel helpers

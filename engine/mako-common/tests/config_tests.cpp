@@ -66,6 +66,7 @@ namespace {
             left.scaling_factor == right.scaling_factor &&
             left.scaling_supersampling == right.scaling_supersampling &&
             left.scaling_sharpness == right.scaling_sharpness &&
+            left.scaling_anti_aliasing == right.scaling_anti_aliasing &&
             left.hdr_quality == right.hdr_quality &&
             left.frame_generation_refresh_threshold ==
                 right.frame_generation_refresh_threshold &&
@@ -595,6 +596,7 @@ scaling_method = "ls1"
 scaling_factor = 1.75
 scaling_supersampling = true
 scaling_sharpness = 0.6
+scaling_anti_aliasing = true
 frame_generation_refresh_threshold = 60
 base_fps_cap = 60
 adaptive_auto_base_fps_cap = true
@@ -634,6 +636,9 @@ int main() {
                 ls::GameConfDefaults::scalingSupersampling &&
             defaults.scaling_sharpness ==
                 ls::GameConfDefaults::scalingSharpness &&
+            defaults.scaling_anti_aliasing ==
+                ls::GameConfDefaults::scalingAntiAliasing &&
+            !defaults.scaling_anti_aliasing &&
             defaults.frame_generation_refresh_threshold ==
                 ls::GameConfDefaults::frameGenerationRefreshThreshold &&
             defaults.base_fps_cap == ls::GameConfDefaults::baseFpsCap &&
@@ -839,8 +844,31 @@ int main() {
             config.get().profiles().front().scaling_method ==
                 ls::ScalingMethod::Ls1 &&
             config.get().profiles().front().scaling_factor == 1.75F &&
-            config.get().profiles().front().scaling_sharpness == 0.6F,
+            config.get().profiles().front().scaling_sharpness == 0.6F &&
+            config.get().profiles().front().scaling_anti_aliasing,
         "The accepted configuration must expose the scaling policy");
+    // Anti-aliasing is a MAKO Scaler stage: the saved LS1 choice above keeps
+    // it dormant, and Ultra Performance's MAKO Scaler or an explicit one
+    // applies it.
+    {
+        auto profile = config.get().profiles().front();
+        profile.ultra_performance = false;
+        expect(!ls::effectiveScalingAntiAliasing(profile),
+            "Anti-aliasing must stay dormant under LS1");
+        profile.scaling_method = ls::ScalingMethod::Native;
+        expect(!ls::effectiveScalingAntiAliasing(profile),
+            "Anti-aliasing must stay dormant under Native Resolution");
+        profile.scaling_method = ls::ScalingMethod::Mako;
+        expect(ls::effectiveScalingAntiAliasing(profile),
+            "MAKO Scaler must apply saved anti-aliasing");
+        profile.scaling_method = ls::ScalingMethod::Ls1;
+        profile.ultra_performance = true;
+        expect(ls::effectiveScalingAntiAliasing(profile),
+            "Ultra Performance's MAKO Scaler must apply saved anti-aliasing");
+        profile.scaling_anti_aliasing = false;
+        expect(!ls::effectiveScalingAntiAliasing(profile),
+            "MAKO Scaler must not anti-alias unless the profile asks");
+    }
     expect(config.get().profiles().front().ultra_performance &&
             config.get().profiles().front().flow_scale == 0.95F &&
             !config.get().profiles().front().performance_mode &&
@@ -1337,6 +1365,7 @@ scaling_sharpness = 0.5
     setenv("MAKO_SCALING_FACTOR", "2", 1);
     setenv("MAKO_SCALING_SUPERSAMPLING", "1", 1);
     setenv("MAKO_SCALING_SHARPNESS", "0.75", 1);
+    setenv("MAKO_SCALING_ANTI_ALIASING", "1", 1);
     const ls::WatchedConfig environmentConfig;
     expect(environmentConfig.get().profiles().front().adaptive_target_refresh_rate,
         "Environment profiles must accept automatic refresh targeting");
@@ -1367,7 +1396,8 @@ scaling_sharpness = 0.5
                 environmentConfig.get().profiles().front()) &&
             environmentConfig.get().profiles().front().scaling_factor == 2.0F &&
             environmentConfig.get().profiles().front().scaling_supersampling &&
-            environmentConfig.get().profiles().front().scaling_sharpness == 0.75F,
+            environmentConfig.get().profiles().front().scaling_sharpness == 0.75F &&
+            environmentConfig.get().profiles().front().scaling_anti_aliasing,
         "Environment configuration must expose scaling and cadence policy");
     unsetenv("MAKO_DYNAMIC_CADENCE_RECOVERY");
     unsetenv("MAKO_DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS");
@@ -1381,6 +1411,7 @@ scaling_sharpness = 0.5
     unsetenv("MAKO_SCALING_FACTOR");
     unsetenv("MAKO_SCALING_SUPERSAMPLING");
     unsetenv("MAKO_SCALING_SHARPNESS");
+    unsetenv("MAKO_SCALING_ANTI_ALIASING");
     unsetenv("MAKO_ADAPTIVE");
     unsetenv("MAKO_ADAPTIVE_AUTO_BASE_FPS_CAP");
     unsetenv("MAKO_ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY");

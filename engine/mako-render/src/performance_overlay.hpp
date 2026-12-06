@@ -105,6 +105,9 @@ namespace mako::layer {
         std::optional<std::string_view> scalingInactiveReason;
         std::optional<ls::ScalingMethod> scalingFallbackFrom;
         std::string scalingFallbackReason;
+        // SMAA before MAKO Scaler, or why saved anti-aliasing is not running.
+        bool scalingAntiAliasing{false};
+        std::string scalingAntiAliasingInactiveReason;
         // Saved factor when display or memory limits lower the active one.
         std::optional<double> scalingRequestedFactor;
         bool scalingLimitedByMemory{false};

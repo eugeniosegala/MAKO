@@ -184,6 +184,8 @@ namespace mako::layer {
             profile.scaling_factor = ls::GameConfDefaults::scalingFactor;
             profile.scaling_sharpness =
                 ls::GameConfDefaults::scalingSharpness;
+            profile.scaling_anti_aliasing =
+                ls::GameConfDefaults::scalingAntiAliasing;
         }
         return profile;
     }

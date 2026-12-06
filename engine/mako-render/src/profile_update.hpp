@@ -245,6 +245,7 @@ namespace mako::layer {
         float scalingFactor{1.0F};
         bool scalingSupersampling{false};
         float scalingSharpness{0.5F};
+        bool scalingAntiAliasing{false};
         ls::HdrQuality hdrQuality{ls::HdrQuality::Quality};
         float effectiveFlowScale{ls::GameConfDefaults::flowScale};
         bool effectivePerformanceMode{false};
@@ -269,6 +270,8 @@ namespace mako::layer {
                 ? profile.scaling_supersampling : false,
             .scalingSharpness = scalingActive
                 ? profile.scaling_sharpness : 0.5F,
+            .scalingAntiAliasing = scalingActive &&
+                ls::effectiveScalingAntiAliasing(profile),
             .hdrQuality = (scalingActive || profile.frame_generation_provisioned)
                 ? profile.hdr_quality : ls::HdrQuality::Quality,
             .effectiveFlowScale = ls::effectiveFlowScale(profile),
@@ -1127,11 +1130,18 @@ namespace mako::layer {
             !internalNativeSpatialResize && current.scaling_supersampling != next.scaling_supersampling;
         const bool scalingSharpnessChanged =
             current.scaling_sharpness != next.scaling_sharpness;
+        // Like the method, compare against the applied profile: a deferred
+        // Ultra Performance or Scaling toggle must not make a dormant saved
+        // choice look live.
+        const bool scalingAntiAliasingChanged =
+            ls::effectiveScalingAntiAliasing(current) !=
+                ls::effectiveScalingAntiAliasing(applied);
         const bool hdrPrecisionChanged = hdrScalingActive &&
             ls::hdrCompactBuffers(current.hdr_quality) != ls::hdrCompactBuffers(next.hdr_quality);
         const bool scalerSettingsChanged = scalingMethodChanged ||
             scalingFactorChanged || scalingSupersamplingChanged ||
-            scalingSharpnessChanged || hdrPrecisionChanged;
+            scalingSharpnessChanged || scalingAntiAliasingChanged ||
+            hdrPrecisionChanged;
         const bool spatialScalingResourcesChanged =
             // The internal Native output resize owns only precision. Saved
             // scaler choices remain dormant while the Scaling toggle is off.
@@ -1140,13 +1150,14 @@ namespace mako::layer {
             (ls::spatialScalingRequested(current) ||
              ls::spatialScalingRequested(next)) &&
             scalerSettingsChanged;
-        // Method and sharpness are dormant profile choices when this
-        // swapchain has no scaler (for example an extent that cannot upscale
-        // inside the allocation envelope). Save them immediately so the next
-        // eligible natural recreation uses the latest choice, but do not
-        // disturb the WSI or frame-generation contexts merely to rebuild a
-        // resource that does not exist. Factor remains extent-bound because
-        // changing it can make the current source eligible.
+        // Method, sharpness and anti-aliasing are dormant profile choices
+        // when this swapchain has no scaler (for example an extent that
+        // cannot upscale inside the allocation envelope). Save them
+        // immediately so the next eligible natural recreation uses the latest
+        // choice, but do not disturb the WSI or frame-generation contexts
+        // merely to rebuild a resource that does not exist. Factor remains
+        // extent-bound because changing it can make the current source
+        // eligible.
         const bool spatialScalingDormantUpdate =
             spatialScalingResourcesChanged && !spatialScalerActive &&
             (!(scalingFactorChanged || scalingSupersamplingChanged) ||
@@ -1173,13 +1184,16 @@ namespace mako::layer {
                 applied.scaling_method = current.scaling_method;
             // A precision rebuild can accompany extent-neutral profile edits.
             // Those values need no resource commit: the private scaler owns
-            // only method, sharpness and precision, not the saved geometry.
+            // only method, sharpness, anti-aliasing and precision, not the
+            // saved geometry.
             if (!spatialScalingLiveRebuild) {
                 applied.scaling_factor = current.scaling_factor;
                 applied.scaling_supersampling = current.scaling_supersampling;
             }
-            if (!internalNativeSpatialResize)
+            if (!internalNativeSpatialResize) {
                 applied.scaling_sharpness = current.scaling_sharpness;
+                applied.scaling_anti_aliasing = current.scaling_anti_aliasing;
+            }
             if (hdrPrecisionChanged)
                 applied.hdr_quality = current.hdr_quality;
             swapchainRecreationDeferred = !spatialScalingLiveRebuild;

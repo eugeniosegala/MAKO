@@ -110,6 +110,8 @@ Enable Scaling before launching. Set Steam's **Game Resolution** to the display 
 
 **Scale Factor** targets 1.0x–2.0x output dimensions, within display limits; **Sharpness** adjusts sharpening except in Native Resolution. **Quality Supersampling** can improve quality on supported Gamescope surfaces, with higher GPU and memory use. LS1 failures fall back to MAKO Scaler.
 
+**Anti-Alias Before Scaling**, shown for MAKO Scaler, smooths jagged edges with SMAA at the game's resolution before MAKO Scaler upscales it. It suits games without their own anti-aliasing and costs less than **Shaders** anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it. See [anti-aliasing](SCALING.md#anti-aliasing).
+
 ### Performance and device selection
 
 | Control | What it does |
@@ -181,7 +183,7 @@ For 1920×1080 output at 1.5x, aim for a 1280×720 input. Raising the factor wit
 | Timing | Common settings |
 | --- | --- |
 | **Restart** | Enabling Frame Generation, Scaling, or Shaders; switching between MAKO FG and LSFG; DLL; FP16; GPU; Ultra Performance; Anti-Lag; launcher compatibility controls |
-| **Live** | Most Frame Generation controls; switching between LSFG Quality and LSFG Performance; scaling method and sharpness; Flow Scale; shader adjustments; MAKO Overlay visibility, style, position, size and opacity |
+| **Live** | Most Frame Generation controls; switching between LSFG Quality and LSFG Performance; scaling method, sharpness and Anti-Alias Before Scaling; Flow Scale; shader adjustments; MAKO Overlay visibility, style, position, size and opacity |
 | **May wait for resolution change or restart** | Scale Factor, Quality Supersampling, and changes needing more Frame Generation capacity |
 
 Some live changes rebuild resources and may briefly hitch. See [Runtime transitions](RUNTIME-TRANSITIONS.md) for details.

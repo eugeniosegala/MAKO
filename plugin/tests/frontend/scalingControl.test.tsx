@@ -133,6 +133,7 @@ vi.mock("../../src/i18n/i18n", () => ({
 
 import { ScalingControl } from "../../src/components/ScalingControl";
 import {
+  SCALING_ANTI_ALIASING,
   SCALING_ENABLED,
   SCALING_FACTOR,
   SCALING_METHOD,
@@ -147,6 +148,55 @@ import {
 afterEach(cleanup);
 
 describe("Scaling controls", () => {
+  test("Anti-Alias Before Scaling belongs to MAKO Scaler and writes its own profile key", () => {
+    window.SP_REACT = React;
+    const onConfigChange = vi.fn(async () => undefined);
+    const { rerender } = render(
+      <ScalingControl
+        config={{ ...getDefaults(), scaling_enabled: true }}
+        onConfigChange={onConfigChange}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: "Anti-Alias Before Scaling" });
+    expect(toggle.getAttribute("data-checked")).toBe("false");
+    expect(screen.getByText(/Smooths jagged edges with SMAA at the game's resolution/)).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(onConfigChange).toHaveBeenCalledWith(SCALING_ANTI_ALIASING, true);
+
+    for (const method of [SCALING_METHOD_NATIVE, SCALING_METHOD_LS1]) {
+      rerender(
+        <ScalingControl
+          config={{
+            ...getDefaults(),
+            scaling_enabled: true,
+            scaling_method: method,
+            scaling_anti_aliasing: true,
+          }}
+          onConfigChange={onConfigChange}
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Anti-Alias Before Scaling" })).toBeNull();
+    }
+
+    // Ultra Performance runs MAKO Scaler whatever method is saved.
+    rerender(
+      <ScalingControl
+        config={{
+          ...getDefaults(),
+          scaling_enabled: true,
+          scaling_method: SCALING_METHOD_LS1,
+          ultra_performance: true,
+          scaling_anti_aliasing: true,
+        }}
+        onConfigChange={onConfigChange}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Anti-Alias Before Scaling" })
+        .getAttribute("data-checked"),
+    ).toBe("true");
+  });
   test("LS1 stays selectable without Lossless Scaling and built-in scaling stays editable", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
@@ -485,7 +535,7 @@ describe("Scaling controls", () => {
     );
 
     const warning = screen.getByText(
-      "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, and Sharpness are locked until a supported surface is detected. Frame Generation remains available.",
+      "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, Sharpness, and anti-aliasing are locked until a supported surface is detected. Frame Generation remains available.",
     );
     expect(warning.closest('[data-tone="warning"]')).toBeTruthy();
     expect(warning.closest('[data-field-label="Scaling Method"]')).toBeTruthy();
@@ -513,7 +563,7 @@ describe("Scaling controls", () => {
     ).toBe(false);
     expect(
       container.querySelectorAll(".MAKO_ScalingUnavailableControl"),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
   });
 
   test("writes only the selected scaling field when combined with frame generation", () => {

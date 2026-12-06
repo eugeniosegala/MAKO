@@ -29,11 +29,11 @@ namespace mako::layer {
         SpatialScaler(const vk::Vulkan& vk,
             VkExtent2D sourceExtent, VkExtent2D presentationExtent,
             VkFormat workingFormat, ls::ScalingMethod requestedMethod,
-            float sharpness,
+            float sharpness, bool antiAliasingRequested,
             const std::optional<std::filesystem::path>& shaderDllPath,
             bool fp16Requested,
             backend::FrameEncoding encoding = backend::FrameEncoding::Sdr8,
-            bool hdrReducedPrecision = false);
+            bool hdrReducedPrecision = false, bool linearSource = false);
         ~SpatialScaler();
 
         SpatialScaler(const SpatialScaler&) = delete;
@@ -102,6 +102,16 @@ namespace mako::layer {
         [[nodiscard]] ls::ScalingMethod requestedMethod() const;
         [[nodiscard]] ls::ScalingMethod activeMethod() const;
         [[nodiscard]] std::string_view fallbackReason() const;
+        /// MAKO Scaler's optional SMAA stage: whether the profile asked for
+        /// it and whether reconstruction samples its output. A request that
+        /// is not running has a stable reason code: `method` (not MAKO
+        /// Scaler), `scaler-unavailable` (MAKO Scaler's Native fallback),
+        /// `hdr-output`, `input-format` or `setup-failed`, plus a detail for
+        /// logs. Both are empty when it runs or was not requested.
+        [[nodiscard]] bool antiAliasingRequested() const;
+        [[nodiscard]] bool antiAliasingActive() const;
+        [[nodiscard]] std::string_view antiAliasingInactiveReason() const;
+        [[nodiscard]] std::string_view antiAliasingFallbackReason() const;
         [[nodiscard]] std::string_view precisionName() const;
         [[nodiscard]] uint32_t ls1ModelVariant() const;
         [[nodiscard]] std::string_view ls1Translator() const;

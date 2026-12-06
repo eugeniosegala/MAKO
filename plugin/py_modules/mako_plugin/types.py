@@ -213,6 +213,7 @@ class RuntimeProfileSnapshot(TypedDict):
     scaling_factor: float
     scaling_supersampling: bool
     scaling_sharpness: float
+    scaling_anti_aliasing: bool
     hdr_quality: str
     frame_generation_refresh_threshold: int
     base_fps_cap: int
@@ -277,6 +278,8 @@ class RuntimeSpatialScalingState(TypedDict):
     pipeline: RuntimeScalingPipeline
     supersampling_active: bool
     fallback_reason: Optional[str]
+    anti_aliasing_active: bool
+    anti_aliasing_inactive_reason: Optional[str]
     non_supersampling_factor_ceiling: Optional[float]
 
 

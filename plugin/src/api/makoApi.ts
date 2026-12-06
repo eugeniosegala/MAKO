@@ -237,6 +237,7 @@ export interface RuntimeProfileSnapshot {
   scaling_factor: number;
   scaling_supersampling: boolean;
   scaling_sharpness: number;
+  scaling_anti_aliasing: boolean;
   hdr_quality: "quality" | "balanced" | "performance";
   frame_generation_refresh_threshold: number;
   base_fps_cap: number;
@@ -299,6 +300,9 @@ export interface RuntimeSpatialScalingState {
   pipeline: RuntimeScalingPipeline;
   supersampling_active: boolean;
   fallback_reason: Nullable<string>;
+  anti_aliasing_active: boolean;
+  /** hdr-output, setup-failed or scaler-unavailable; older or defensive builds may name others. */
+  anti_aliasing_inactive_reason: Nullable<string>;
   non_supersampling_factor_ceiling: Nullable<number>;
 }
 

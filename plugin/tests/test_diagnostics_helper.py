@@ -100,6 +100,8 @@ MAKO Renderer: spatial scaling swapchain policy: requested=854x532; surface_curr
 MAKO Renderer: spatial scaling swapchain policy: requested=1280x800; surface_current=1280x800; surface_extent_mode=fixed; advertised_source=854x532; advertised_presentation=1280x800; actual_source=1280x800; actual_presentation=1280x800; policy_revision=4; contract_policy_revision=4; query_generation=9; selected_source=0x0; selected_presentation=0x0; format=44; format_supported=1; shape_supported=1; queue_presentation_support=not-checked; queue_commands_supported=1; variable_feedback_suppressed=0; inactive_reason=application-extent-override-no-source-presentation-split; source_presentation_split=0; active=0
 MAKO Renderer: spatial scaling active: source=854x532; presentation=1280x800; factor=1.5; requested_method=ls1; active_method=ls1; sharpness=0.5; ls1_model_variant=2; ls1_translator=/runtime/libvkd3d-shader.so.1; working_format=37; pipeline=pre-frame-generation; placement_reason=presentation-within-low-resolution-budget
 MAKO Renderer: LS1 scaling unavailable; using MAKO fallback: test translator unavailable
+MAKO Renderer: requested scaling model unavailable; using mako fallback: test translator unavailable
+MAKO Renderer: requested scaling anti-aliasing unavailable: anti-aliasing supports SDR frames; HDR output runs MAKO Scaler without it
 MAKO Renderer: fg-model operation=fallback requested=lossless-scaling next=mako-fg reason=backend-initialization-failed
 - test DLL unavailable
 MAKO Renderer: temporarily bypassing frame generation after backend scheduling failure; native presentation retained: Unable to schedule frames
@@ -612,6 +614,8 @@ class DiagnosticsHelperTests(unittest.TestCase):
         self.assertIn("ls1_model_variant=2", result.stdout)
         self.assertIn("pipeline=pre-frame-generation", result.stdout)
         self.assertIn("LS1 scaling unavailable; using MAKO fallback", result.stdout)
+        self.assertIn("requested scaling model unavailable; using mako fallback", result.stdout)
+        self.assertIn("requested scaling anti-aliasing unavailable: anti-aliasing supports SDR frames", result.stdout)
         self.assertIn("fg-model operation=fallback requested=lossless-scaling next=mako-fg", result.stdout)
         self.assertIn("test DLL unavailable", result.stdout)
         self.assertIn("MAKO FG host stopped responding", result.stdout)

@@ -768,7 +768,7 @@ int quality::runSpatial(const SpatialOptions& opts) {
             presentationExtent,
             VK_FORMAT_R8G8B8A8_UNORM,
             *method,
-            opts.sharpness,
+            opts.sharpness, opts.anti_aliasing,
             dll, opts.allow_fp16
         };
         if (scaler.activeMethod() != *method) {
@@ -776,6 +776,12 @@ int quality::runSpatial(const SpatialOptions& opts) {
                 "requested spatial method fell back to " +
                 std::string(ls::scalingMethodName(scaler.activeMethod())) +
                 ": " + std::string(scaler.fallbackReason())
+            );
+        }
+        if (opts.anti_aliasing && !scaler.antiAliasingActive()) {
+            throw ls::error(
+                "requested anti-aliasing is unavailable: " +
+                std::string(scaler.antiAliasingFallbackReason())
             );
         }
 
@@ -826,6 +832,7 @@ int quality::runSpatial(const SpatialOptions& opts) {
             << "  spatial precision: " << scaler.precisionName() << '\n'
             << "  factor: " << opts.scaling_factor << '\n'
             << "  sharpness: " << opts.sharpness << '\n'
+            << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  scene time: " << opts.scene_time << '\n'
             << "  extent: " << sourceExtent.width << 'x' << sourceExtent.height
             << " -> " << presentationExtent.width << 'x'
@@ -996,7 +1003,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             presentationExtent,
             presentationFormat.working,
             *method,
-            opts.sharpness,
+            opts.sharpness, opts.anti_aliasing,
             dll, opts.allow_fp16, presentationFormat.encoding
         };
         if (scaler.activeMethod() != *method) {
@@ -1004,6 +1011,12 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
                 "requested spatial profile method fell back to " +
                 std::string(ls::scalingMethodName(scaler.activeMethod())) +
                 ": " + std::string(scaler.fallbackReason())
+            );
+        }
+        if (opts.anti_aliasing && !scaler.antiAliasingActive()) {
+            throw ls::error(
+                "requested anti-aliasing is unavailable: " +
+                std::string(scaler.antiAliasingFallbackReason())
             );
         }
 
@@ -1113,6 +1126,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             << "  spatial precision: " << scaler.precisionName() << '\n'
             << "  factor: " << opts.scaling_factor << '\n'
             << "  sharpness: " << opts.sharpness << '\n'
+            << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  frame-generation handoff: "
             << (opts.frame_generation_handoff ? "yes" : "no") << '\n'
             << "  presentation format: " << opts.presentation_format << '\n'
@@ -1295,7 +1309,7 @@ int quality::runCombined(const CombinedOptions& opts) {
             presentationExtent,
             VK_FORMAT_R8G8B8A8_UNORM,
             *method,
-            opts.sharpness,
+            opts.sharpness, opts.anti_aliasing,
             dll, opts.allow_fp16
         };
         if (scaler.activeMethod() != *method) {
@@ -1303,6 +1317,12 @@ int quality::runCombined(const CombinedOptions& opts) {
                 "requested combined spatial method fell back to " +
                 std::string(ls::scalingMethodName(scaler.activeMethod())) +
                 ": " + std::string(scaler.fallbackReason())
+            );
+        }
+        if (opts.anti_aliasing && !scaler.antiAliasingActive()) {
+            throw ls::error(
+                "requested anti-aliasing is unavailable: " +
+                std::string(scaler.antiAliasingFallbackReason())
             );
         }
 
@@ -1414,6 +1434,7 @@ int quality::runCombined(const CombinedOptions& opts) {
             << "  spatial precision: " << scaler.precisionName() << '\n'
             << "  factor: " << opts.scaling_factor << '\n'
             << "  sharpness: " << opts.sharpness << '\n'
+            << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  interpolation: " << opts.interpolation << '\n'
             << "  Flow Scale: " << opts.flow_scale << '\n'
             << "  model: " << (opts.performance_mode ? "performance" : "quality") << '\n'

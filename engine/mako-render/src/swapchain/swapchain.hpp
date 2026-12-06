@@ -448,13 +448,23 @@ namespace mako::layer {
         struct SpatialResourceRequest {
             ls::ScalingMethod method{ls::ScalingMethod::Native};
             float sharpness{0.5F};
+            // The saved choice; only MAKO Scaler applies it.
+            bool antiAliasing{false};
             ls::HdrQuality hdrQuality{ls::HdrQuality::Quality};
 
+            [[nodiscard]] bool appliesAntiAliasing() const {
+                return this->antiAliasing && this->method == ls::ScalingMethod::Mako;
+            }
+
+            // Requests that build the same scaler compare equal, so a dormant
+            // anti-aliasing edit keeps a prepared scaler; the transition still
+            // stores the newest saved choice for the commit.
             friend bool operator==(
                     const SpatialResourceRequest& left,
                     const SpatialResourceRequest& right) {
                 return left.method == right.method &&
                     left.sharpness == right.sharpness &&
+                    left.appliesAntiAliasing() == right.appliesAntiAliasing() &&
                     ls::hdrCompactBuffers(left.hdrQuality) == ls::hdrCompactBuffers(right.hdrQuality);
             }
         };

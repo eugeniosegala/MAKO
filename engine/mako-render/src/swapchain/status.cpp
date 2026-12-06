@@ -182,6 +182,14 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
                 this->spatialScaler->fallbackReason()
             }
             : std::nullopt,
+        .spatialAntiAliasingActive = this->spatialScaler &&
+            this->spatialScaler->antiAliasingActive(),
+        .spatialAntiAliasingInactiveReason = this->spatialScaler &&
+                !this->spatialScaler->antiAliasingInactiveReason().empty()
+            ? std::optional<std::string>{
+                this->spatialScaler->antiAliasingInactiveReason()
+            }
+            : std::nullopt,
         .nonSupersamplingFactorCeiling =
             facts.nonSupersamplingFactorCeiling,
         .error = generationStopped && !error
@@ -306,6 +314,11 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
             this->spatialScaler->requestedMethod() != this->spatialScaler->activeMethod()) {
         status.scalingFallbackFrom = this->spatialScaler->requestedMethod();
         status.scalingFallbackReason = std::string(this->spatialScaler->fallbackReason());
+    }
+    if (this->spatialScaler) {
+        status.scalingAntiAliasing = this->spatialScaler->antiAliasingActive();
+        status.scalingAntiAliasingInactiveReason =
+            std::string(this->spatialScaler->antiAliasingInactiveReason());
     }
     if (facts.displayCeilingOwnsConstraint || facts.memoryConstraintApplies) {
         status.scalingRequestedFactor = requested.scaling_factor;

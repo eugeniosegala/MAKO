@@ -81,6 +81,10 @@ namespace mako::layer {
         std::string spatialPipeline{"inactive"};
         bool spatialSupersamplingActive{false};
         std::optional<std::string> spatialFallbackReason;
+        // MAKO Scaler's optional SMAA stage and the stable code for why a
+        // request is not running (see SpatialScaler).
+        bool spatialAntiAliasingActive{false};
+        std::optional<std::string> spatialAntiAliasingInactiveReason;
         std::optional<double> nonSupersamplingFactorCeiling;
         std::optional<std::string> error;
 

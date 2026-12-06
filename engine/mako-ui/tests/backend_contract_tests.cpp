@@ -1187,10 +1187,16 @@ void test_feature_group_order_and_ownership() {
     require(scaling_group.contains(QStringLiteral("backend.scaling_sharpness")),
         "Scaling group does not bind the sharpness property");
     require(scaling_group.count(
-            QStringLiteral("visible: backend.scaling_enabled")) == 4 &&
+            QStringLiteral("visible: backend.scaling_enabled")) == 5 &&
             scaling_group.count(QStringLiteral(
                 "visible: backend.scaling_enabled && backend.scaling_method !== \"native\"")) == 1,
         "Native must retain Scale Factor while hiding model-only sharpness");
+    // Anti-aliasing is a MAKO Scaler stage, which Ultra Performance selects too.
+    require(scaling_group.contains(
+                QStringLiteral("checked: backend.scaling_anti_aliasing")) &&
+            scaling_group.contains(QStringLiteral(
+                "(backend.ultra_performance || backend.scaling_method === \"mako\")")),
+        "Scaling must show anti-aliasing only for MAKO Scaler");
     require(scaling_group.contains(QStringLiteral(
             "model: [t.scalingMethodNative, t.scalingMethodMako, t.scalingMethodLs1, t.scalingMethodLs1Performance]")),
         "Scaling method order must expose Native before every scaler");

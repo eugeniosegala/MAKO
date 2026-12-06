@@ -327,6 +327,13 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "location": "toml"
     },
 
+    "scaling_anti_aliasing": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": False,
+        "description": "anti-alias SDR frames with SMAA before MAKO Scaler reconstructs them; dormant for other methods",
+        "location": "toml"
+    },
+
     "frame_generation_provisioned": {
         "fieldType": ConfigFieldType.BOOLEAN,
         "default": True,

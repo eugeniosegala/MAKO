@@ -9,6 +9,7 @@ import {
   ToggleField,
 } from "@decky/ui";
 import {
+  SCALING_ANTI_ALIASING,
   SCALING_ENABLED,
   SCALING_FACTOR,
   SCALING_FACTOR_MAX,
@@ -134,7 +135,7 @@ export function ScalingControl({
                     <MakoInlineTip tone="warning">
                       {t(
                         "SCALING_RUNTIME_SURFACE_UNSUPPORTED",
-                        "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, and Sharpness are locked until a supported surface is detected. Frame Generation remains available.",
+                        "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, Sharpness, and anti-aliasing are locked until a supported surface is detected. Frame Generation remains available.",
                       )}
                     </MakoInlineTip>
                   ) : (
@@ -270,6 +271,29 @@ export function ScalingControl({
                   onConfigChange(SCALING_SHARPNESS, Number(value.toFixed(2)))
                 }
               />
+            </PanelSectionRow>
+          )}
+
+          {effectiveScalingMethod === SCALING_METHOD_MAKO && (
+            <PanelSectionRow>
+              <div
+                className={unavailableControlClassName}
+                style={{ width: "100%" }}
+              >
+                <ToggleField
+                  label={t("SCALING_ANTI_ALIASING", "Anti-Alias Before Scaling")}
+                  description={t(
+                    "SCALING_ANTI_ALIASING_DESC",
+                    "Smooths jagged edges with SMAA at the game's resolution, then MAKO Scaler upscales the result. This costs less than Shaders anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it.",
+                  )}
+                  checked={config.scaling_anti_aliasing}
+                  disabled={disabled || runningSurfaceUnsupported}
+                  bottomSeparator="none"
+                  onChange={(value) =>
+                    onConfigChange(SCALING_ANTI_ALIASING, value)
+                  }
+                />
+              </div>
             </PanelSectionRow>
           )}
         </>

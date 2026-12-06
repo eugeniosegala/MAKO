@@ -51,6 +51,7 @@ scaling_method = 'mako'
 scaling_factor = 1.5
 scaling_supersampling = false
 scaling_sharpness = 0.8
+scaling_anti_aliasing = false
 frame_generation_refresh_threshold = 0
 base_fps_cap = 0
 gpu_headroom_percent = 0
@@ -114,6 +115,7 @@ ConfigFile::ConfigFile() {
         .scaling_factor = GameConfDefaults::scalingFactor,
         .scaling_supersampling = GameConfDefaults::scalingSupersampling,
         .scaling_sharpness = GameConfDefaults::scalingSharpness,
+        .scaling_anti_aliasing = GameConfDefaults::scalingAntiAliasing,
         .frame_generation_refresh_threshold =
             GameConfDefaults::frameGenerationRefreshThreshold,
         .base_fps_cap = GameConfDefaults::baseFpsCap,
@@ -463,6 +465,9 @@ namespace {
             .scaling_sharpness = tbl["scaling_sharpness"].value_or(
                 GameConfDefaults::scalingSharpness
             ),
+            .scaling_anti_aliasing = tbl["scaling_anti_aliasing"].value_or(
+                GameConfDefaults::scalingAntiAliasing
+            ),
             .hdr_quality = hdrQualityFromString(tbl["hdr_quality"].value_or<std::string>(
                 hdrQualityName(GameConfDefaults::hdrQuality)
             )),
@@ -590,6 +595,7 @@ namespace {
         profile.insert("scaling_factor", conf.scaling_factor);
         profile.insert("scaling_supersampling", conf.scaling_supersampling);
         profile.insert("scaling_sharpness", conf.scaling_sharpness);
+        profile.insert("scaling_anti_aliasing", conf.scaling_anti_aliasing);
         profile.insert("hdr_quality", hdrQualityName(conf.hdr_quality));
         profile.insert(
             "frame_generation_refresh_threshold",
@@ -674,6 +680,7 @@ namespace {
             .scaling_factor = GameConfDefaults::scalingFactor,
             .scaling_supersampling = GameConfDefaults::scalingSupersampling,
             .scaling_sharpness = GameConfDefaults::scalingSharpness,
+            .scaling_anti_aliasing = GameConfDefaults::scalingAntiAliasing,
             .frame_generation_refresh_threshold =
                 GameConfDefaults::frameGenerationRefreshThreshold,
             .base_fps_cap = GameConfDefaults::baseFpsCap,
@@ -741,6 +748,11 @@ namespace {
         const char* scaling_sharpness = std::getenv("MAKO_SCALING_SHARPNESS");
         if (scaling_sharpness)
             conf.scaling_sharpness = std::stof(scaling_sharpness);
+        const char* scaling_anti_aliasing =
+            std::getenv("MAKO_SCALING_ANTI_ALIASING");
+        if (scaling_anti_aliasing)
+            conf.scaling_anti_aliasing =
+                std::string(scaling_anti_aliasing) != "0";
         const char* hdr_quality = std::getenv("MAKO_HDR_QUALITY");
         if (hdr_quality)
             conf.hdr_quality = hdrQualityFromString(hdr_quality);

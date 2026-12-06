@@ -272,6 +272,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
             .method = this->info.bridgeDisplayResize ? ls::ScalingMethod::Native
                 : ls::effectiveScalingMethod(nextProfile),
             .sharpness = this->info.bridgeDisplayResize ? 0.0F : nextProfile.scaling_sharpness,
+            .antiAliasing = !this->info.bridgeDisplayResize &&
+                nextProfile.scaling_anti_aliasing,
             .hdrQuality = nextProfile.hdr_quality,
         };
         if (this->spatialTransition.pendingRequest() &&
@@ -293,13 +295,17 @@ ProfileUpdateDecision Swapchain::updateProfile(
                           request.method)
                       << " requested_sharpness="
                       << request.sharpness
+                      << " requested_anti_aliasing="
+                      << request.antiAliasing
                       << " action=rebuild-private-scaler\n";
         }
     } else if ((this->info.bridgeDisplayResize ||
             (ls::effectiveScalingMethod(nextProfile) ==
                 ls::effectiveScalingMethod(this->profile) &&
             nextProfile.scaling_sharpness ==
-                this->profile.scaling_sharpness)) &&
+                this->profile.scaling_sharpness &&
+            ls::effectiveScalingAntiAliasing(nextProfile) ==
+                ls::effectiveScalingAntiAliasing(this->profile))) &&
             ls::hdrCompactBuffers(nextProfile.hdr_quality) == ls::hdrCompactBuffers(this->profile.hdr_quality)) {
         this->spatialTransition.cancel();
         this->preparedSpatialScaler.reset();

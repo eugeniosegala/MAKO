@@ -307,6 +307,53 @@ describe("authoritative live status", () => {
     expect(screen.queryByText(/1440 × 810 →/)).toBeNull();
   });
 
+  test.each([
+    [true, null, "SMAA anti-aliasing active."],
+    [
+      false,
+      "hdr-output",
+      "Anti-aliasing is off for HDR output; MAKO Scaler runs without it.",
+    ],
+    [false, "setup-failed", "Anti-aliasing could not start for this game."],
+  ])(
+    "reports MAKO Scaler anti-aliasing (active=%s, reason=%s)",
+    (antiAliasingActive, antiAliasingInactiveReason, notice) => {
+      window.SP_REACT = React;
+      render(
+        <RuntimeStatusCard
+          runtimeState={{
+            ...EMPTY_RUNTIME_SCALING_UI_STATE,
+            hasContext: true,
+            scalingActive: true,
+            scalingEnabled: true,
+            activeMethod: "mako",
+            antiAliasingActive,
+            antiAliasingInactiveReason,
+          }}
+        />,
+      );
+      expect(screen.getByText(notice)).toBeTruthy();
+    },
+  );
+
+  test("leaves a MAKO Scaler fallback to the scaling notices", () => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          scalingActive: true,
+          scalingEnabled: true,
+          requestedMethod: "mako",
+          activeMethod: "native",
+          antiAliasingInactiveReason: "scaler-unavailable",
+        }}
+      />,
+    );
+    expect(screen.queryByText(/Anti-aliasing/)).toBeNull();
+  });
+
   test("uses the abbreviated LS1 Performance label in the compact live card", () => {
     window.SP_REACT = React;
     render(

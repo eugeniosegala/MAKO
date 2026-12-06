@@ -19,6 +19,41 @@ namespace {
 }
 
 int main() {
+    // MAKO Scaler's SMAA stage thresholds gamma-encoded SDR luma: both SDR
+    // exchange encodings qualify in the scaler's input formats, every HDR
+    // encoding is reported as HDR output whatever its storage, and a format
+    // the blend pass cannot write is rejected.
+    for (const auto encoding : {backend::FrameEncoding::Sdr8,
+            backend::FrameEncoding::SdrHighPrecision}) {
+        for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT})
+            expect(layer::spatialAntiAliasingColor(encoding, format) ==
+                    layer::SpatialAntiAliasingColor::Supported,
+                "SDR frames must qualify for MAKO Scaler anti-aliasing");
+        expect(layer::spatialAntiAliasingColor(encoding, VK_FORMAT_A2B10G10R10_UNORM_PACK32) ==
+                layer::SpatialAntiAliasingColor::InputFormat,
+            "MAKO Scaler anti-aliasing must reject a format its blend pass cannot write");
+    }
+    for (const auto encoding : {backend::FrameEncoding::ScRgbLinear,
+            backend::FrameEncoding::Hdr10Pq, backend::FrameEncoding::Hdr10PqPacked}) {
+        for (const auto format : {VK_FORMAT_R16G16B16A16_SFLOAT,
+                VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R8G8B8A8_UNORM})
+            expect(layer::spatialAntiAliasingColor(encoding, format) ==
+                    layer::SpatialAntiAliasingColor::HdrOutput,
+                "HDR frames must not use SDR anti-aliasing thresholds");
+    }
+    // The source copy blits into the UNORM exchange format, which decodes an
+    // sRGB-format swapchain to linear light; the SMAA edge pass re-encodes it.
+    for (const auto format : {VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_B8G8R8A8_SRGB}) {
+        const auto pipeline = layer::classifySwapchainColor(format, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
+        expect(layer::sourceCopyDecodesSrgb(format) &&
+                pipeline.exchangeFormat == VK_FORMAT_R8G8B8A8_UNORM,
+            "an sRGB-format swapchain's source copy holds linear light");
+    }
+    for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM,
+            VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT})
+        expect(!layer::sourceCopyDecodesSrgb(format),
+            "UNORM and float swapchains keep their encoded values in the source copy");
+
     for (const auto encoding : {backend::FrameEncoding::Sdr8,
             backend::FrameEncoding::SdrHighPrecision, backend::FrameEncoding::ScRgbLinear,
             backend::FrameEncoding::Hdr10Pq, backend::FrameEncoding::Hdr10PqPacked}) {

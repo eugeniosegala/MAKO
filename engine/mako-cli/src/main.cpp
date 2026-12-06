@@ -155,6 +155,7 @@ SUBCOMMAND OPTIONS:
         -m, --method <NAME>             native, mako, ls1, or ls1-performance
         -f, --factor <FLOAT>            Scaling factor above 1.0 through 2.0
         -s, --sharpness <FLOAT>         Sharpness from 0.0 through 1.0
+            --anti-aliasing             Anti-alias the source with SMAA (mako only)
         -t, --scene-time <FLOAT>        Scene time from 0.0 through 1.0
         -w, --width <INT>               Exact presentation width
         -h, --height <INT>              Exact presentation height
@@ -169,6 +170,7 @@ SUBCOMMAND OPTIONS:
         -h, --height <INT>              Presentation height
         -f, --factor <FLOAT>            Scaling factor above 1.0 through 2.0
         -s, --sharpness <FLOAT>         Sharpness from 0.0 through 1.0
+            --anti-aliasing             Anti-alias the source with SMAA (mako only)
         -u, --warmup <INT>              Untimed warm-up graph iterations per batch
         -W, --warmup-ms <INT>           Repeat warm-up batches for at least this long, 0-60000
         -n, --samples <INT>             Timestamped graph iterations
@@ -190,6 +192,7 @@ SUBCOMMAND OPTIONS:
         -m, --method <NAME>             native, mako, ls1, or ls1-performance
         -f, --factor <FLOAT>            Scaling factor above 1.0 through 2.0
         -s, --sharpness <FLOAT>         Sharpness from 0.0 through 1.0
+            --anti-aliasing             Anti-alias the source with SMAA (mako only)
         -t, --interpolation <FLOAT>     Generated timestamp between 0 and 1
         -w, --flow <FLOAT>              Flow scale from 0.25 to 1.0
         -p, --performance-mode          Use the lighter LSFG model
@@ -607,9 +610,10 @@ SUBCOMMAND OPTIONS:
     [[noreturn]] void on_spatial_quality_regression(int argc, char** argv,
             const std::string& program) {
         quality::SpatialOptions opts{};
-        const std::array<option, 13> GETOPT {{
+        const std::array<option, 14> GETOPT {{
             { "allow-fp16", no_argument, nullptr, 'a' },
             { "no-fp16", no_argument, nullptr, 'A' },
+            { "anti-aliasing", no_argument, nullptr, 1100 },
             { "dll",        required_argument, nullptr, 'd' },
             { "gpu",        required_argument, nullptr, 'g' },
             { "output",     required_argument, nullptr, 'o' },
@@ -629,6 +633,7 @@ SUBCOMMAND OPTIONS:
             switch (c) {
                 case 'a': opts.allow_fp16 = true; break;
                 case 'A': opts.allow_fp16 = false; break;
+                case 1100: opts.anti_aliasing = true; break;
                 case 'd':
                     opts.dll.emplace(optarg);
                     break;
@@ -682,9 +687,10 @@ SUBCOMMAND OPTIONS:
     [[noreturn]] void on_spatial_profile(int argc, char** argv,
             const std::string& program) {
         quality::SpatialProfileOptions opts{};
-        const std::array<option, 17> GETOPT {{
+        const std::array<option, 18> GETOPT {{
             { "allow-fp16", no_argument, nullptr, 'a' },
             { "no-fp16", no_argument, nullptr, 'A' },
+            { "anti-aliasing",            no_argument,       nullptr, 1100 },
             { "dll",                      required_argument, nullptr, 'd' },
             { "gpu",                      required_argument, nullptr, 'g' },
             { "method",                   required_argument, nullptr, 'm' },
@@ -708,6 +714,7 @@ SUBCOMMAND OPTIONS:
             switch (c) {
                 case 'a': opts.allow_fp16 = true; break;
                 case 'A': opts.allow_fp16 = false; break;
+                case 1100: opts.anti_aliasing = true; break;
                 case 'd':
                     opts.dll.emplace(optarg);
                     break;
@@ -806,10 +813,11 @@ SUBCOMMAND OPTIONS:
     [[noreturn]] void on_combined_quality_regression(int argc, char** argv,
             const std::string& program) {
         quality::CombinedOptions opts{};
-        const std::array<option, 15> GETOPT {{
+        const std::array<option, 16> GETOPT {{
             { "dll",              required_argument, nullptr, 'd' },
             { "allow-fp16",       no_argument,       nullptr, 'a' },
             { "no-fp16",          no_argument,       nullptr, 'A' },
+            { "anti-aliasing",    no_argument,       nullptr, 1100 },
             { "gpu",              required_argument, nullptr, 'g' },
             { "output",           required_argument, nullptr, 'o' },
             { "scene",            required_argument, nullptr, 'c' },
@@ -836,6 +844,9 @@ SUBCOMMAND OPTIONS:
                     break;
                 case 'A':
                     opts.allow_fp16 = false;
+                    break;
+                case 1100:
+                    opts.anti_aliasing = true;
                     break;
                 case 'g':
                     opts.gpu.emplace(optarg);

@@ -595,8 +595,11 @@ void Swapchain::applyPendingSpatialScaler(const vk::Vulkan& vk) {
             this->preparedSpatialScaler.emplace(
                 vk, this->info.applicationExtent, this->info.extent,
                 this->colorPipeline.exchangeFormat, requested.method,
-                requested.sharpness, this->scalingShaderDll, this->fp16Requested,
-                this->colorPipeline.encoding, ls::hdrCompactBuffers(requested.hdrQuality)
+                requested.sharpness,
+                requested.appliesAntiAliasing(),
+                this->scalingShaderDll, this->fp16Requested,
+                this->colorPipeline.encoding, ls::hdrCompactBuffers(requested.hdrQuality),
+                sourceCopyDecodesSrgb(this->info.format)
             );
             this->configureDirectSpatialPresentationOutputs(
                 vk, *this->preparedSpatialScaler, "spatial-scaler-prepared");
@@ -678,6 +681,7 @@ void Swapchain::applyPendingSpatialScaler(const vk::Vulkan& vk) {
     if (!this->info.bridgeDisplayResize) {
         this->profile.scaling_method = requested.method;
         this->profile.scaling_sharpness = requested.sharpness;
+        this->profile.scaling_anti_aliasing = requested.antiAliasing;
     }
     this->profile.hdr_quality = requested.hdrQuality;
     const auto committedRevision = this->spatialTransition.committed();
@@ -694,11 +698,19 @@ void Swapchain::applyPendingSpatialScaler(const vk::Vulkan& vk) {
                   << "; active_method="
                   << ls::scalingMethodName(activeMethod)
                   << "; sharpness=" << requested.sharpness
+                  << "; anti_aliasing="
+                  << (this->spatialScaler->antiAliasingActive() ? "smaa"
+                      : this->spatialScaler->antiAliasingRequested() ? "unavailable"
+                      : "off")
                   << "; transition=private-scaler\n";
         if (!this->spatialScaler->fallbackReason().empty()) {
             std::cerr << "MAKO Renderer: requested scaling model unavailable; using "
                       << ls::scalingMethodName(activeMethod) << " fallback: "
                       << this->spatialScaler->fallbackReason() << '\n';
+        }
+        if (!this->spatialScaler->antiAliasingFallbackReason().empty()) {
+            std::cerr << "MAKO Renderer: requested scaling anti-aliasing unavailable: "
+                      << this->spatialScaler->antiAliasingFallbackReason() << '\n';
         }
         if (present_diagnostics::enabled()) {
             std::cerr << "MAKO Renderer: present diagnostics: "
@@ -712,7 +724,8 @@ void Swapchain::applyPendingSpatialScaler(const vk::Vulkan& vk) {
                       << ls::scalingMethodName(requested.method)
                       << " active_method="
                       << ls::scalingMethodName(activeMethod)
-                      << " sharpness=" << requested.sharpness << '\n';
+                      << " sharpness=" << requested.sharpness
+                      << " anti_aliasing=" << requested.antiAliasing << '\n';
         }
     } catch (const std::exception& error) {
         // Resource construction and the atomic model swap have completed.

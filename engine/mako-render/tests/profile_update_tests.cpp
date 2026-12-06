@@ -2374,6 +2374,65 @@ int main() {
             !liveProfileResourceRecreationAvailable(decision, true),
         "A provisioned scaler must apply sharpness through a private rebuild without WSI recreation");
 
+    // Anti-aliasing is a MAKO Scaler stage: toggling it rebuilds only the
+    // private scaler, and the applied profile keeps the old choice until
+    // that rebuild commits it.
+    next = scalingCurrent;
+    next.scaling_anti_aliasing = true;
+    const auto antiAliasingPlan = planProfileUpdate(
+        scalingCurrent, next, 3, true, true
+    );
+    expect(antiAliasingPlan.decision.action == ProfileUpdateAction::ApplyLive &&
+            antiAliasingPlan.decision.spatialScalingLiveRebuild &&
+            !antiAliasingPlan.decision.swapchainRecreationDeferred &&
+            !antiAliasingPlan.appliedProfile.scaling_anti_aliasing &&
+            !(recreatedProfileResourceKey(scalingCurrent) ==
+                recreatedProfileResourceKey(next)),
+        "MAKO Scaler anti-aliasing must apply through a private rebuild without WSI recreation");
+    const auto dormantAntiAliasingPlan = planProfileUpdate(
+        scalingCurrent, next, 3, true
+    );
+    expect(dormantAntiAliasingPlan.decision.spatialScalingDormantUpdate &&
+            !dormantAntiAliasingPlan.decision.swapchainRecreationDeferred &&
+            dormantAntiAliasingPlan.appliedProfile.scaling_anti_aliasing,
+        "Anti-aliasing for an inactive scaler must save without a WSI recreation");
+    // Under LS1 the saved choice is dormant: it applies at once and must not
+    // rebuild, and therefore retranslate, the active LS1 model.
+    auto ls1Current = scalingCurrent;
+    ls1Current.scaling_method = ls::ScalingMethod::Ls1;
+    next = ls1Current;
+    next.scaling_anti_aliasing = true;
+    const auto ls1AntiAliasingPlan = planProfileUpdate(
+        ls1Current, next, 3, true, true
+    );
+    expect(ls1AntiAliasingPlan.decision.action ==
+                ProfileUpdateAction::NoRuntimeChange &&
+            !ls1AntiAliasingPlan.decision.spatialScalingLiveRebuild &&
+            !ls1AntiAliasingPlan.decision.spatialScalingChanged &&
+            ls1AntiAliasingPlan.appliedProfile.scaling_anti_aliasing &&
+            recreatedProfileResourceKey(ls1Current) ==
+                recreatedProfileResourceKey(next),
+        "LS1 must keep a saved anti-aliasing choice dormant without rebuilding its model");
+    // Switching from LS1 to MAKO Scaler then applies that saved choice.
+    auto ls1WithAntiAliasing = next;
+    next.scaling_method = ls::ScalingMethod::Mako;
+    expect(planProfileUpdate(ls1WithAntiAliasing, next, 3, true, true)
+                .decision.spatialScalingLiveRebuild &&
+            !(recreatedProfileResourceKey(ls1WithAntiAliasing) ==
+                recreatedProfileResourceKey(next)),
+        "Selecting MAKO Scaler must rebuild it with the saved anti-aliasing choice");
+    // Ultra Performance would select MAKO Scaler, but it waits for a game
+    // restart, so the dormant choice under LS1 must not rebuild anything.
+    auto ls1UltraNext = ls1WithAntiAliasing;
+    ls1UltraNext.ultra_performance = true;
+    const auto ls1UltraPlan = planProfileUpdate(
+        ls1WithAntiAliasing, ls1UltraNext, 3, true, true
+    );
+    expect(ls1UltraPlan.decision.processRestartDeferred &&
+            !ls1UltraPlan.decision.spatialScalingLiveRebuild &&
+            !ls1UltraPlan.decision.spatialScalingChanged,
+        "A deferred Ultra Performance toggle must not rebuild LS1 for dormant anti-aliasing");
+
     next = scalingCurrent;
     next.scaling_factor = 2.0F;
     decision = planProfileUpdate(

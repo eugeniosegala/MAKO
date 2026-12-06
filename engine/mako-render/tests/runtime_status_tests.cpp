@@ -200,6 +200,34 @@ int main() {
             std::string::npos,
         "spatial scaling display ceiling missing");
 
+    // MAKO Scaler's anti-aliasing follows the published Scaling state like
+    // its other fields: suppressed while Scaling is inactive.
+    expect(json.find("\"anti_aliasing_active\":false,"
+            "\"anti_aliasing_inactive_reason\":null") != std::string::npos &&
+            json.find("\"scaling_anti_aliasing\":false") != std::string::npos,
+        "inactive Scaling must publish no anti-aliasing state");
+    {
+        auto antiAliased = record;
+        antiAliased.spatialScalingActive = true;
+        antiAliased.appliedProfile.scaling_enabled = true;
+        antiAliased.appliedProfile.scaling_anti_aliasing = true;
+        antiAliased.spatialAntiAliasingActive = true;
+        const auto activeJson = mako::layer::runtimeStatusJson(
+            antiAliased, 123, 321, 456, "frame-generation", 789);
+        expect(activeJson.find("\"anti_aliasing_active\":true,"
+                "\"anti_aliasing_inactive_reason\":null") != std::string::npos &&
+                activeJson.find("\"scaling_anti_aliasing\":true") != std::string::npos,
+            "active anti-aliasing missing from the spatial status");
+        antiAliased.spatialAntiAliasingActive = false;
+        antiAliased.spatialAntiAliasingInactiveReason = "hdr-output";
+        const auto hdrJson = mako::layer::runtimeStatusJson(
+            antiAliased, 123, 321, 456, "frame-generation", 789);
+        expect(hdrJson.find("\"anti_aliasing_active\":false,"
+                "\"anti_aliasing_inactive_reason\":\"hdr-output\"") !=
+                std::string::npos,
+            "unavailable anti-aliasing must publish its reason code");
+    }
+
     // HDR can resize a smaller window to the display with user Scaling off.
     // Follow the applied setting across window replacements and restart-pending
     // toggle edits, while retaining the actual transport dimensions.

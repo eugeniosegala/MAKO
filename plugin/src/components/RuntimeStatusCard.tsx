@@ -282,6 +282,32 @@ export function RuntimeStatusCard({
       content: t("LIVE_STATUS_SUPERSAMPLING", "Quality Supersampling active."),
     });
   }
+  if (runtimeState.antiAliasingActive) {
+    notices.push({
+      key: "anti-aliasing",
+      color: makoAccentColor,
+      content: t("LIVE_STATUS_ANTI_ALIASING", "SMAA anti-aliasing active."),
+    });
+  } else if (
+    runtimeState.antiAliasingInactiveReason &&
+    // MAKO Scaler itself is not running; the scaling fallback explains why.
+    runtimeState.antiAliasingInactiveReason !== "scaler-unavailable" &&
+    runtimeState.antiAliasingInactiveReason !== "method"
+  ) {
+    notices.push({
+      key: "anti-aliasing-unavailable",
+      content:
+        runtimeState.antiAliasingInactiveReason === "hdr-output"
+        ? t(
+            "LIVE_STATUS_ANTI_ALIASING_HDR",
+            "Anti-aliasing is off for HDR output; MAKO Scaler runs without it.",
+          )
+        : t(
+            "LIVE_STATUS_ANTI_ALIASING_UNAVAILABLE",
+            "Anti-aliasing could not start for this game.",
+          ),
+    });
+  }
   if (memoryConstraintNotice) {
     notices.push({
       key: "memory-constraint",

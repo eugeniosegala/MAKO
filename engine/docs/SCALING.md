@@ -7,7 +7,7 @@ MAKO Renderer can reconstruct a lower-resolution Vulkan swapchain to the present
 | Method | Implementation | Requirements |
 | --- | --- | --- |
 | `native` — Native Resolution | Model-free linear reconstruction through Vulkan blits | None beyond the normal Renderer requirements |
-| `mako` — MAKO Scaler | Repository-owned single-pass spatial reconstruction with sharpening and anti-ringing | None beyond the normal Renderer requirements |
+| `mako` — MAKO Scaler | Repository-owned single-pass spatial reconstruction with sharpening and anti-ringing, with optional [SMAA anti-aliasing](#anti-aliasing) of the source | None beyond the normal Renderer requirements |
 | `ls1` — LS1 Quality | Complete proprietary LS1 graph | A lawful, user-supplied `Lossless.dll` and an architecture-matched `libvkd3d-shader.so.1` |
 | `ls1-performance` — LS1 Performance | Lower-cost proprietary LS1 graph | A lawful, user-supplied `Lossless.dll` and an architecture-matched `libvkd3d-shader.so.1` |
 
@@ -26,6 +26,20 @@ Discovery is bounded to 4,096 resources and rejects partial or ambiguous relocat
 If LS1 discovery, translation, format support, or pipeline creation fails, the swapchain falls back to MAKO Scaler and records the requested method, active method, and reason. Native Resolution and MAKO Scaler do not require the licensed file or translator.
 
 For one saved selection, `mako-cli inspect-dll --dll <path> --ls1 ls1 --sharpness 0.8` (or `--ls1 ls1-performance`) calls the same selected-variant loader as the runtime and emits only `{"schema_version":1,"compatible":true|false}` on stdout. Exit 0 means the selected resources translated; exit 1 with a valid status means LS1 setup failed. Command errors, absent inspectors, and malformed output are unknown to consumers. On the established resource layout, unrelated LSFG families or other LS1 variants do not veto this probe; relocated-table discovery requires the complete LS1 table described above. MAKO Decky runs it off its event loop after a 500 ms control debounce, checks file identities every 30 seconds while the LS1 controls are present, and caches one result per model family for at most five minutes. DLL or inspector replacement invalidates that cache immediately at the next check, including same-size/restored-mtime replacements; expiry also retries translator changes. No probe writes a profile or persists licensed resources. Actual runtime fallback retains the requested LS1 method, constructs MAKO Scaler, and publishes the requested/active distinction. A working fallback remains active until another private-scaler construction boundary, avoiding periodic translation in the frame path.
+
+## Anti-aliasing
+
+`scaling_anti_aliasing` adds SMAA 1x before MAKO Scaler: edge detection, blending weights and neighbourhood blending run over the game's source-resolution frame, and MAKO Scaler then reconstructs the anti-aliased copy instead of the raw one. It smooths staircase edges in games without their own anti-aliasing, at the source resolution, where it costs least and before reconstruction can widen them. It is off by default.
+
+The stage is a compute port of [SMAA](https://github.com/iryoku/smaa) at commit `71c806a838bdd7d517df19192a20f0c61b3ca29d`, using the HIGH preset and luma edge detection without predication or temporal reprojection. `mako-render/src/shaders/smaa.comp` keeps upstream's MIT notice and literals. Its lookup tables are generated from the pinned upstream textures by `engine/scripts/generate-smaa-lookup-tables.py`, which keeps only the 160×80 subsample-offset-zero band of the area table that SMAA 1x reads. Every recorded scaler pass also uploads the 27 KB of tables from host staging, so they are valid whichever recorded pass is submitted first and no frame depends on an earlier submission; there is no blocking queue submission.
+
+- **Method:** only MAKO Scaler applies it, including MAKO Scaler under Ultra Performance. With Native Resolution or LS1 selected, the saved choice stays dormant, so changing it rebuilds nothing; LS1's MAKO Scaler fallback does not apply it either. The log reports `anti_aliasing=smaa`, `unavailable` with a detail, or `off`. Runtime status publishes `anti_aliasing_active` and an `anti_aliasing_inactive_reason` code: `hdr-output`, `setup-failed` or `scaler-unavailable` (MAKO Scaler fell back to Native Resolution). The scaler also defines `method` and `input-format` as defensive codes; the Renderer requests anti-aliasing only for MAKO Scaler and always gives it RGBA8 or RGBA16F SDR input, and `mako-cli` stops with the detail when `--anti-aliasing` cannot run.
+- **Colour:** luma edge detection needs gamma-encoded colour, so it runs for 8-bit and high-precision SDR frames. The source copy of an sRGB-format swapchain (`R8G8B8A8_SRGB` or `B8G8R8A8_SRGB`) decodes it to linear light, so edge detection re-encodes those texels before taking luma and the blend pass blends in linear light, as upstream recommends for sRGB input. HDR10 PQ and linear scRGB would need separately tuned thresholds; MAKO Scaler runs without anti-aliasing there and reports why.
+- **Precision and memory:** the passes always use FP32 arithmetic. Edges and blending weights are RGBA8 and the anti-aliased copy keeps the source format, at most 16 bytes per source pixel, which fits the per-pixel allowance memory admission already charges for spatial source resources. A failed setup keeps MAKO Scaler on the raw source and records the reason.
+- **Frame Generation:** in the pre-Frame Generation placement each real frame is anti-aliased once, so generated frames interpolate the anti-aliased frames. Above the placement threshold every delivered real or generated image is anti-aliased before reconstruction, so the cost grows with the multiplier.
+- **Transitions:** toggling it replaces only the private scaler, like sharpness.
+
+On an RX 7600 at 1280×800 → 1920×1200 the stage added 35–48 µs to MAKO Scaler's 125–180 µs, at either precision and with either transport. Measure the target GPU with `mako-cli spatial-profile --anti-aliasing`.
 
 ## Arithmetic precision
 
@@ -156,19 +170,20 @@ scaling_method = "ls1"
 scaling_factor = 1.5
 scaling_supersampling = false
 scaling_sharpness = 0.8
+scaling_anti_aliasing = false
 ```
 
-Set `frame_generation_provisioned = false` before launch for scaling-only operation without FG resources. `frame_generation_enabled = false` pauses already provisioned generation live and retains its resources. Fixed and Adaptive controls remain unchanged when Frame Generation is enabled. Environment-only profiles use `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, and `MAKO_SCALING_SHARPNESS` with `MAKO_ENV=1`.
+Set `frame_generation_provisioned = false` before launch for scaling-only operation without FG resources. `frame_generation_enabled = false` pauses already provisioned generation live and retains its resources. Fixed and Adaptive controls remain unchanged when Frame Generation is enabled. Environment-only profiles use `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, and `MAKO_SCALING_ANTI_ALIASING` with `MAKO_ENV=1`.
 
 `MAKO_VKD3D_SHADER_PATH=/absolute/path/to/libvkd3d-shader.so.1` overrides the shared LS1/LSFG DirectX translator discovery for a nonstandard installation. It affects setup only.
 
-See the [configuration reference](CONFIGURATION-REFERENCE.md) for exact defaults and ranges. See [Runtime configuration transitions](RUNTIME-TRANSITIONS.md) before changing factor, supersampling, method, or sharpness while a game is running.
+See the [configuration reference](CONFIGURATION-REFERENCE.md) for exact defaults and ranges. See [Runtime configuration transitions](RUNTIME-TRANSITIONS.md) before changing factor, supersampling, method, sharpness, or anti-aliasing while a game is running.
 
 ## Validation
 
-Portable CTest covers configuration, fixed and variable extent policy, Gamescope target handling, memory admission, swapchain shape and queue requirements, pipeline placement, direct presentation format and usage policy, private transitions, and embedded shader freshness. These tests do not prove Vulkan image quality, layer order, presentation, or hardware memory behavior.
+Portable CTest covers configuration, fixed and variable extent policy, Gamescope target handling, memory admission, swapchain shape and queue requirements, pipeline placement, direct presentation format and usage policy, private transitions, and embedded shader and SMAA lookup-table freshness. These tests do not prove Vulkan image quality, layer order, presentation, or hardware memory behavior.
 
-On a GPU, `mako-cli spatial-profile --presentation-format <rgba8|bgra8|a2b10g10r10|a2r10g10b10|rgba16f|scrgb>` selects the application image format and encoding. `--direct-output` times the direct presentation graph, and `--compare-direct-output` fails unless direct and copy-back output are byte-identical, for MAKO Scaler, both LS1 modes and the Native Resolution blit. `--warmup-ms <0-60000>` repeats the `--warmup` batch until that much time has passed, so automatic GPU clock management settles before timing however cheap one graph is; a fixed iteration count leaves small graphs timed at whatever clock the GPU happens to be at. The application image carries colour-attachment usage like a swapchain image, so the comparison also covers driver-compressed targets. Compare both transports at identical extents, precision, and format.
+On a GPU, `mako-cli spatial-profile --presentation-format <rgba8|bgra8|a2b10g10r10|a2r10g10b10|rgba16f|scrgb>` selects the application image format and encoding. `--direct-output` times the direct presentation graph, and `--compare-direct-output` fails unless direct and copy-back output are byte-identical, for MAKO Scaler, both LS1 modes and the Native Resolution blit. `--anti-aliasing` adds MAKO Scaler's SMAA stage to `spatial-profile`, `spatial-quality-regression` and `combined-quality-regression`, and fails if it cannot run. `--warmup-ms <0-60000>` repeats the `--warmup` batch until that much time has passed, so automatic GPU clock management settles before timing however cheap one graph is; a fixed iteration count leaves small graphs timed at whatever clock the GPU happens to be at. The application image carries colour-attachment usage like a swapchain image, so the comparison also covers driver-compressed targets. Compare both transports at identical extents, precision, and format.
 
 Real-Vulkan changes need proportionate MAKO Gym evidence for both FP32 and FP16 where Frame Generation is involved. Select the applicable suites from [Testing MAKO](../../TESTING.md), including quality, spatial performance, synchronization, Gamescope, recovery, native Vulkan, DXVK, VKD3D-Proton, direct desktop, and supported Flatpak/runtime paths. Record unavailable hardware and matrix rows as not tested.
 
@@ -181,8 +196,10 @@ Require an active source/presentation split and one upper reconstruction owner; 
 | Extent, placement, format, queue, and memory policy | `mako-render/src/spatial_scaling_policy.hpp` |
 | Surface interception and split-role relays | `mako-render/src/entrypoint.cpp` |
 | Swapchain activation and resources | `mako-render/src/instance.cpp`, `mako-render/src/spatial_scaler.cpp` |
+| MAKO Scaler anti-aliasing | `mako-render/src/spatial_anti_aliasing.cpp`, `mako-render/src/shaders/smaa.comp` |
 | Scaling-only and combined presentation | `mako-render/src/swapchain/present.cpp`, `mako-render/src/swapchain/present/real_frames.cpp` |
-| MAKO shader source and generated payload | `mako-render/src/shaders/`, `scripts/generate-spatial-scaling-spirv.py` |
+| MAKO and SMAA shader sources and generated payloads | `mako-render/src/shaders/`, `scripts/generate-spatial-scaling-spirv.py` |
+| SMAA lookup tables | `mako-render/src/shaders/smaa_lookup_tables.hpp`, `scripts/generate-smaa-lookup-tables.py` |
 | Shared LS1/LSFG resource resolution, validation, and DirectX translation | `mako-backend/src/extraction/`, `mako-cli inspect-dll` |
 | Portable policy and transition coverage | `mako-render/tests/spatial_scaling_policy_tests.cpp`, `mako-render/tests/profile_update_tests.cpp` |
 | GPU quality and runtime evidence | `mako-cli/src/tools/quality.cpp`, private MAKO Gym suites |

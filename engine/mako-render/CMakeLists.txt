@@ -21,7 +21,9 @@ set(LAYER_SOURCES
     "src/x11_presentation_target.cpp")
 
 set(ADAPTIVE_SOURCE "src/adaptive_scheduler.cpp")
-set(SPATIAL_SCALER_SOURCE "src/spatial_scaler.cpp")
+set(SPATIAL_SCALER_SOURCE
+    "src/spatial_scaler.cpp"
+    "src/spatial_anti_aliasing.cpp")
 set(COLOR_PIPELINE_SOURCE "src/color_pipeline.cpp")
 
 # Keep explicit target membership while detecting a newly added implementation

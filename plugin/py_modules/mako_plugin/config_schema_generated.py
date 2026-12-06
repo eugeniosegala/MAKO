@@ -21,6 +21,7 @@ SCALING_METHOD = "scaling_method"
 SCALING_FACTOR = "scaling_factor"
 SCALING_SUPERSAMPLING = "scaling_supersampling"
 SCALING_SHARPNESS = "scaling_sharpness"
+SCALING_ANTI_ALIASING = "scaling_anti_aliasing"
 FRAME_GENERATION_PROVISIONED = "frame_generation_provisioned"
 FRAME_GENERATION_ENABLED = "frame_generation_enabled"
 FRAME_GENERATION_REFRESH_THRESHOLD = "frame_generation_refresh_threshold"
@@ -85,6 +86,7 @@ class ConfigurationData(TypedDict):
     scaling_factor: float
     scaling_supersampling: bool
     scaling_sharpness: float
+    scaling_anti_aliasing: bool
     frame_generation_provisioned: bool
     frame_generation_enabled: bool
     frame_generation_refresh_threshold: int
@@ -149,6 +151,7 @@ class ConfigurationPatch(TypedDict, total=False):
     scaling_factor: float
     scaling_supersampling: bool
     scaling_sharpness: float
+    scaling_anti_aliasing: bool
     frame_generation_provisioned: bool
     frame_generation_enabled: bool
     frame_generation_refresh_threshold: int
@@ -265,4 +268,4 @@ def get_script_generation_logic():
     return generate_script_lines
 
 
-ALL_FIELDS = ['frame_generation_model', 'mako_fg_mode', 'fg_camera_input', 'fg_movement_input', 'fg_camera_view', 'dll', 'allow_fp16', 'scaling_enabled', 'scaling_method', 'scaling_factor', 'scaling_supersampling', 'scaling_sharpness', 'frame_generation_provisioned', 'frame_generation_enabled', 'frame_generation_refresh_threshold', 'gpu_headroom_percent', 'base_fps_cap', 'multiplier', 'adaptive', 'adaptive_auto_base_fps_cap', 'adaptive_fractional_real_frame_priority', 'target_fps', 'adaptive_target_refresh_rate', 'adaptive_max_multiplier', 'adaptive_stable_cadence', 'gamescope_vrr_mode', 'dynamic_cadence_recovery', 'dynamic_cadence_probe_interval_seconds', 'ultra_performance', 'flow_scale', 'performance_mode', 'pacing', 'overlay', 'overlay_style', 'overlay_bar_position', 'overlay_position', 'overlay_size', 'overlay_opacity', 'active_in', 'gpu', 'disable_mako', 'hdr_quality', 'disable_hdr_exposure', 'gamescope_wsi_compatibility', 'swapchain_image_count_compatibility', 'mailbox_presentation_compatibility', 'external_vulkan_layer', 'mangohud_count_real_frames', 'vkbasalt_sharpening', 'vkbasalt_sharpness', 'vkbasalt_dls_denoise', 'vkbasalt_antialiasing', 'vkbasalt_shader', 'vkbasalt_manage_custom_shaders', 'disable_steamdeck_mode', 'disable_steam_overlay', 'enable_zink', 'zink_gamescope_composition', 'force_alsa_audio', 'anti_lag']
+ALL_FIELDS = ['frame_generation_model', 'mako_fg_mode', 'fg_camera_input', 'fg_movement_input', 'fg_camera_view', 'dll', 'allow_fp16', 'scaling_enabled', 'scaling_method', 'scaling_factor', 'scaling_supersampling', 'scaling_sharpness', 'scaling_anti_aliasing', 'frame_generation_provisioned', 'frame_generation_enabled', 'frame_generation_refresh_threshold', 'gpu_headroom_percent', 'base_fps_cap', 'multiplier', 'adaptive', 'adaptive_auto_base_fps_cap', 'adaptive_fractional_real_frame_priority', 'target_fps', 'adaptive_target_refresh_rate', 'adaptive_max_multiplier', 'adaptive_stable_cadence', 'gamescope_vrr_mode', 'dynamic_cadence_recovery', 'dynamic_cadence_probe_interval_seconds', 'ultra_performance', 'flow_scale', 'performance_mode', 'pacing', 'overlay', 'overlay_style', 'overlay_bar_position', 'overlay_position', 'overlay_size', 'overlay_opacity', 'active_in', 'gpu', 'disable_mako', 'hdr_quality', 'disable_hdr_exposure', 'gamescope_wsi_compatibility', 'swapchain_image_count_compatibility', 'mailbox_presentation_compatibility', 'external_vulkan_layer', 'mangohud_count_real_frames', 'vkbasalt_sharpening', 'vkbasalt_sharpness', 'vkbasalt_dls_denoise', 'vkbasalt_antialiasing', 'vkbasalt_shader', 'vkbasalt_manage_custom_shaders', 'disable_steamdeck_mode', 'disable_steam_overlay', 'enable_zink', 'zink_gamescope_composition', 'force_alsa_audio', 'anti_lag']

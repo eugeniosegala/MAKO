@@ -218,8 +218,11 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             this->info.bridgeDisplayResize ? ls::ScalingMethod::Native
                 : ls::effectiveScalingMethod(this->profile),
             this->profile.scaling_sharpness,
+            !this->info.bridgeDisplayResize &&
+                ls::effectiveScalingAntiAliasing(this->profile),
             scalingShaderDll, this->fp16Requested, this->colorPipeline.encoding,
-            ls::hdrCompactBuffers(this->profile.hdr_quality)
+            ls::hdrCompactBuffers(this->profile.hdr_quality),
+            sourceCopyDecodesSrgb(this->info.format)
         );
         this->configureDirectSpatialPresentationOutputs(
             vk, *this->spatialScaler, "swapchain-created");
@@ -256,6 +259,10 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                   << "; active_method="
                   << ls::scalingMethodName(activeScalingMethod)
                   << "; sharpness=" << this->profile.scaling_sharpness
+                  << "; anti_aliasing="
+                  << (this->spatialScaler->antiAliasingActive() ? "smaa"
+                      : this->spatialScaler->antiAliasingRequested() ? "unavailable"
+                      : "off")
                   << "; ls1_model_variant=";
         if (!ls::licensedScalingModelRequested(activeScalingMethod))
             std::cerr << "none";
@@ -287,6 +294,10 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             std::cerr << "MAKO Renderer: requested scaling model unavailable; using "
                       << ls::scalingMethodName(activeScalingMethod) << " fallback: "
                       << this->spatialScaler->fallbackReason() << '\n';
+        }
+        if (!this->spatialScaler->antiAliasingFallbackReason().empty()) {
+            std::cerr << "MAKO Renderer: requested scaling anti-aliasing unavailable: "
+                      << this->spatialScaler->antiAliasingFallbackReason() << '\n';
         }
     }
 

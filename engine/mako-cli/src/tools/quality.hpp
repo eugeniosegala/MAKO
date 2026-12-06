@@ -45,6 +45,8 @@ namespace mako::cli::quality {
         std::string method{"mako"};
         float scaling_factor{1.5F};
         float sharpness{0.5F};
+        /// Run MAKO Scaler's SMAA stage before reconstruction.
+        bool anti_aliasing{false};
         float scene_time{0.5F};
         std::optional<uint32_t> width;
         std::optional<uint32_t> height;
@@ -63,6 +65,8 @@ namespace mako::cli::quality {
         uint32_t height{800};
         float scaling_factor{1.5F};
         float sharpness{0.5F};
+        /// Run MAKO Scaler's SMAA stage before reconstruction.
+        bool anti_aliasing{false};
         uint32_t warmup_iterations{12};
         /// Repeat warm-up batches until this much time has passed, so
         /// automatic GPU clocks settle however cheap one graph is.
@@ -99,6 +103,8 @@ namespace mako::cli::quality {
         std::string method{"mako"};
         float scaling_factor{1.5F};
         float sharpness{0.5F};
+        /// Run MAKO Scaler's SMAA stage before reconstruction.
+        bool anti_aliasing{false};
         float interpolation{0.5F};
         float flow_scale{1.0F};
         bool performance_mode{false};

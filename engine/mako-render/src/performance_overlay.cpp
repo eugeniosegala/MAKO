@@ -564,7 +564,8 @@ namespace {
             text("Scaling", {{std::move(inactive), Tone::Muted}});
         } else {
             text("Scaling", {{std::string(scalingMethodLabel(status.scalingMethod)) + " " +
-                fixed(status.scalingFactor, 2) + "×", Tone::Value}});
+                fixed(status.scalingFactor, 2) + "×" + (status.scalingAntiAliasing ? " · SMAA" : ""),
+                Tone::Value}});
             text("", {{extentLabel(status.sourceExtent) + " > " + extentLabel(status.outputExtent),
                 Tone::Muted}});
             if (status.scalingRequestedFactor)
@@ -577,6 +578,15 @@ namespace {
                 if (!status.scalingFallbackReason.empty())
                     fallback += " · " + words(status.scalingFallbackReason);
                 text("", {{std::move(fallback), Tone::Warning}});
+            }
+            // A MAKO Scaler fallback is already named above. HDR output is a
+            // documented limit; any other reason is a failure.
+            const auto& antiAliasingReason = status.scalingAntiAliasingInactiveReason;
+            if (!antiAliasingReason.empty() && antiAliasingReason != "scaler-unavailable" &&
+                    antiAliasingReason != "method") {
+                const bool expected = antiAliasingReason == "hdr-output";
+                text("", {{"SMAA off · " + words(antiAliasingReason),
+                    expected ? Tone::Muted : Tone::Warning}});
             }
         }
 
