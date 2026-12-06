@@ -13,7 +13,7 @@
 4. Check **Matched Processes** and the feature's **Restart** requirements. For Frame Generation, start with Fixed 2x.
 5. Try **Disable MAKO Renderer on Next Launch** and restart to compare. Turn it off after testing.
 
-MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling. Only the optional Lossless Scaling frame generation model and LS1 need its default Steam version and a valid DLL path; without it, switch to MAKO FG or MAKO Scaler. If Decky reports that the installed Lossless Scaling version failed its check or is untested, switch Lossless Scaling to its `lsfg-vk` Steam branch (Lossless Scaling → Properties → Betas).
+If LSFG or LS1 fails, check the warning beside its picker and confirm **Lossless.dll Path**. MAKO FG and MAKO Scaler work without Lossless Scaling. [Lossless Scaling compatibility](CONFIGURATION.md#lossless-scaling-availability)
 
 ## Stutter or visual problems
 

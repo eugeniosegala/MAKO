@@ -23,13 +23,11 @@ MAKO Renderer release packages include MAKO FG. A MAKO Renderer built from sourc
 
 **MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. The editor stays available without it, and you can always select LSFG Quality, LSFG Performance, LS1 Quality and LS1 Performance.
 
-Each model picker explains its own selection: a warning appears directly under **Frame Generation Model** or **Scaling Method**, beside the picker, for the profile and power mode you're editing.
+Warnings appear beside **Frame Generation Model** or **Scaling Method** for the profile and power mode you're editing. Qt keeps your choice. If the DLL is missing or the model fails to initialize, the Renderer falls back to MAKO FG or MAKO Scaler. A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
 
-The editor never changes your LSFG or LS1 choice because of a missing DLL or a check, and warns while that model is visible as the selected one. If Lossless Scaling is not found, the warning says that MAKO FG or MAKO Scaler runs instead and that your choice stays saved for when it is installed. If the check fails, the choice stays selected, the warning says that the Renderer uses MAKO FG or MAKO Scaler instead, and your choice returns by itself once a later check passes. If compatibility could not be verified, a note says so and the choice is unchanged. If the check passes but MAKO hasn't been tested with exactly that Lossless Scaling version's shaders, the model keeps working and a short warning says it may show glitches. For a failed or untested model, the warning also tells you to switch Lossless Scaling to its `lsfg-vk` Steam branch (Lossless Scaling → Properties → Betas), unless Lossless Scaling is already on that branch. MAKO Decky shows the same warnings in the same places. Restart a running game to apply a Frame Generation model change.
+Restart the game to switch between MAKO FG and LSFG. Qt still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
 
-The Renderer uses MAKO FG or MAKO Scaler if the selected model cannot initialize. The editor still checks the selected Frame Generation model at `0x` if Frame Generation is enabled. Ultra Performance uses MAKO Scaler, so a hidden LS1 choice does not trigger a warning.
-
-Lossless Scaling builds its pipelines in the game. Its saved Vulkan pipeline cache lives under `$XDG_CACHE_HOME` or `~/.cache` as `mako_pipeline_cache.bin` for 64-bit games and `mako_pipeline_cache-32.bin` for 32-bit games. Writes replace the checksummed file atomically, so readers see a complete file during another game’s save. Invalid or old-format files are ignored and the pipelines compile again. Flatpak apps use their own copies.
+The first LSFG launch may need to compile pipelines. [LSFG pipeline cache](SCALING.md#lossless-scaling-inspection)
 
 ## Profiles
 
@@ -63,7 +61,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 
 | Control | What it does |
 | --- | --- |
-| **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising it, or **Maximum Adaptive Multiplier**, above the highest value set at launch makes the game rebuild its swapchain once, with a brief pause. If that isn't possible, the change waits for a game restart and the MAKO Overlay names the multiplier that waits. |
+| **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising the Fixed or **Maximum Adaptive Multiplier** can require a swapchain rebuild during play, with a brief pause. If the change needs a restart, the MAKO Overlay names the waiting multiplier. |
 | **Adaptive Frame Generation** | Varies generation toward **Target FPS** (10–1000), up to **Maximum Adaptive Multiplier** (2x–5x). |
 | **Match Display Refresh Rate** | Uses Gamescope's refresh as the Adaptive target; **Fallback Target FPS** applies without feedback. Turn matching off to edit the target. |
 | **Steady Base Cap** | Initially caps real FPS at half the target for even cadence; may reduce responsiveness. |
@@ -233,6 +231,8 @@ In **Advanced Settings**, turn on **Enable HDR (Restart)**, restart the game, th
 Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Generation group. MAKO FG is the default unless the profile saves an LSFG model. The choice is saved per game and per power mode. Switching between MAKO FG and LSFG requires a game restart; switching between LSFG Quality and LSFG Performance applies live.
 
 **MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](MAKO-FG.md#mako-fg-mode)
+
+**Camera View** defaults to **Automatic**. Pick **First person** or **Third person** if detection chooses the wrong view. Optionally map **Camera Control** to the game's stick or mouse and **Movement Control** to its stick or keys to reduce smearing on starts, stops and turns. All three settings apply live. [Mapped controls](MAKO-FG.md#mapped-controls)
 
 Under **Frame Generation**, **MAKO FG shaders** shows **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the setting’s description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The Flatpak build of the configuration app hides this control. [Cache and command details](MAKO-FG.md#shader-preparation)
 

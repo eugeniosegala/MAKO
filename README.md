@@ -58,7 +58,7 @@ Join the official <a href="https://discord.gg/NAVkyCq7Rc" target="_blank" rel="n
 </p>
 
 - **Per-game frame generation models:** MAKO FG by default, or the optional Lossless Scaling models from your licensed installation, with quality and performance controls.
-- **Reduced ghosting:** MAKO FG is designed to preserve static HUD elements and reduce ghosts on thin moving objects at 4× and above. Full-quality v2 with LSFG Quality can also reduce ghosting; supported AMD GPUs gain extra safeguards. Results vary by game.
+- **Reduced ghosting:** MAKO FG helps preserve static HUD elements and reduces ghosting around moving edges. LSFG Quality can also reduce ghosting, with extra safeguards on supported AMD GPUs.
 - **Spatial scaling:** The open MAKO Scaler by default, with optional SMAA anti-aliasing before scaling, or optional LS1 Quality and LS1 Performance, used alone or alongside frame generation.
 - **Per-game shaders:** Live sharpening, anti-aliasing, colour, cinematic, and retro effects through bundled vkBasalt.
 - **Adaptive Frame Generation:** Choose a target FPS and a 2x–5x generation ceiling. MAKO Decky offers targets from 30 to 240 FPS.
@@ -79,7 +79,7 @@ The project consists of two closely integrated components:
 - **MAKO Decky** is the Decky Loader component, providing per-game controls, installation, updates, Flatpak preparation, and game launch integration.
 - **MAKO Renderer** is the Vulkan layer that provides the graphics pipeline for frame generation and spatial scaling; its packages also include optional bundled shader effects.
 
-To use the optional LSFG frame generation model or LS1 scaling with either installation, install the **default public version** of [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/) through Steam. If MAKO warns that the installed version failed its check or is untested, switch Lossless Scaling to its `lsfg-vk` Steam branch (Lossless Scaling → Properties → Betas). Other beta branches are unvalidated.
+For LSFG or LS1, install the **default public version** of Lossless Scaling through Steam. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**. [Lossless Scaling compatibility](plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
 
 ## In-game considerations
 

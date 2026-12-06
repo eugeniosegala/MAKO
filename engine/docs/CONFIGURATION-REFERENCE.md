@@ -79,7 +79,7 @@ Known launchers and helpers stay inactive while their child games can match. The
 | `adaptive_fractional_real_frame_priority` | `auto` | Fractional real-frame preference: `auto`, `low`, `medium`, `high`, or `very-high`. |
 | `adaptive_stable_cadence` | `true` | Favours a stable validated cadence when available. |
 | `gamescope_vrr_mode` | `follow-steam` | Per-profile live Gamescope VRR choice: `follow-steam`, `on`, or `off`. On and Off take effect only when Gamescope reports that the active display supports VRR; otherwise they are saved but leave the live setting untouched. |
-| `base_fps_cap` | `0` | Manual real-frame cap; `0` disables only this cap. Eligible Fixed and Fractional Adaptive Zink games still use [automatic refresh-based pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) unless `dynamic_cadence_recovery` is on. |
+| `base_fps_cap` | `0` | **Game FPS Limit**, the manual cap on real frames. Set `0` to turn it off. Eligible Fixed and Fractional Adaptive Zink games still use [automatic refresh-based pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) when Dynamic Cadence Recovery is off. |
 | `frame_generation_refresh_threshold` | `0` | Pauses generation at or below a confirmed Gamescope refresh; `0` disables it. |
 | `dynamic_cadence_recovery` | `false` | Rechecks native cadence for games that switch rates between gameplay and menus. Temporarily reduces generated work while sampling; checks can lower output FPS or cause hitches under sustained GPU load. |
 | `dynamic_cadence_probe_interval_seconds` | `2.0` | Recovery interval from 0.1–3 seconds. |
@@ -176,7 +176,7 @@ The bar keeps FPS and three seconds of real-frame history together. The graph oc
 | **Timing** | Average real and output frame times, and the longest real gap in three seconds, highlighted when it is a hitch. |
 | **Frame Gen** | The running model with its MAKO FG Mode or LSFG model and Ultra Performance; Fixed multiplier, or the Steady or Fractional target and maximum multiplier, with Flow Scale and, when MAKO FG lowers it above 1440p, the applied value; then Smooth Cadence, Real Frame Priority, the display-refresh target, Dynamic Cadence Recovery and Anti-Lag when they are on. Anti-Lag can appear with Frame Generation off. [Status meanings](#anti-lag) |
 | **Delivery** | The output-to-real ratio now; generated frames the active policy asked for but did not present (refresh budget, admission, timeouts or recovery) as skipped per second; and, for Adaptive, what it is doing: warming up, settling, testing a higher multiplier, checking native cadence, recovering, or running up to its current ceiling. |
-| **Note** | A saved model that could not start and the model running instead, a model change waiting for a game restart, other restart-bound changes, and changes waiting for a resolution change. |
+| **Note** | Model fallbacks, pending resolution changes, and settings waiting for restart, including an unapplied Fixed multiplier or Adaptive ceiling. |
 | **Real cap** | The real-frame cap applied to the latest frame and its owner: Game FPS Limit, Steady, Real Frame Priority, Smooth Cadence, Zink pacing or GPU Headroom. |
 | **Headroom** | A GPU Headroom reserve that is set but not currently limiting. |
 | **Scaling** | The running model and effective factor, with **SMAA** when [anti-aliasing](SCALING.md#anti-aliasing) runs before MAKO Scaler; source and output resolution; a factor lowered by display or memory limits; an LS1 fallback with its reason; and why saved anti-aliasing is off. |
