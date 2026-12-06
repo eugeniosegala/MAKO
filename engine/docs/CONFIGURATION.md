@@ -15,6 +15,10 @@ The top of the settings pane shows the MAKO Renderer version and release codenam
 
 Under **Support MAKO**, choose **Open Ko-fi** to visit the support page or **Show QR Code** to scan it with your device. The section starts expanded and remembers when you collapse it.
 
+## MAKO FG availability
+
+MAKO Renderer release packages include MAKO FG. A MAKO Renderer built from source without the MAKO FG release has no `mako-fg-host`, so the editor grays out **MAKO FG**. While Frame Generation would use it, because it is selected or would replace an unavailable LSFG, a warning says that games show only their own frames. Your choice stays saved and works again once MAKO FG is installed.
+
 ## Lossless Scaling availability
 
 **MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. The editor stays available without it; unavailable LSFG and LS1 choices are grayed out.

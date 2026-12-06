@@ -22,5 +22,6 @@ Pandora improves compatibility reporting and recovery after a slowdown.
 - **Adaptive recovery:** With Smooth Cadence enabled, Steady and Fractional Adaptive can retry a lower multiplier sooner after a near miss.
 - **Swapchain diagnostics:** Reports capture the first warning or error returned to a game before it replaced a swapchain, when available.
 - **Version display:** Qt shows the version and release codename above the settings. [#133](https://github.com/eugeniosegala/MAKO/issues/133)
+- **Builds without MAKO FG:** A source build without the MAKO FG release warns when it is configured, and Qt grays out MAKO FG and says why instead of offering it. Builds that install libraries in `lib64` now find MAKO FG from Qt and `mako-cli`. Thanks to [DistantThunder](https://github.com/DistantThunder) for [PR #136](https://github.com/eugeniosegala/MAKO/pull/136).
 - **Gamescope VRR with Flatpak games:** The profile's VRR choice now applies to games from Flatpak launchers, such as Heroic, when your home folder is on btrfs. [#137](https://github.com/eugeniosegala/MAKO/issues/137)
 - **Chromium and Electron apps:** Microsoft Edge and Electron apps that bundle their own Vulkan loader no longer crash their GPU process (exit code 133) when MAKO is enabled, in Flatpak or natively.

@@ -208,6 +208,26 @@ std::optional<std::filesystem::path> ls::makoFgPackageOverride() {
     return std::nullopt;
 }
 
+std::optional<std::filesystem::path> ls::makoFgHostProgram(const std::filesystem::path& directory) {
+    if (const char* value = std::getenv("MAKO_FG_HOST"); value && *value)
+        return std::filesystem::path(value);
+    // lib/ beside a tool's bin/ or a native lib32/, and lib64/ above a Flatpak extension's lib/i386-linux-gnu/, come
+    // first so that the 32-bit program an earlier build left in lib32/mako-fg/ cannot take over from the current one.
+    // Then the module's own directory, and this build's library directory beside bin/, such as a distribution's lib64/.
+    const std::filesystem::path candidates[]{
+        directory.parent_path() / "lib/mako-fg/mako-fg-host",
+        directory.parent_path().parent_path() / "lib64/mako-fg/mako-fg-host",
+        directory / "mako-fg/mako-fg-host",
+        (directory / MAKO_BINDIR_TO_LIBDIR / "mako-fg/mako-fg-host").lexically_normal(),
+    };
+    for (const auto& candidate : candidates) {
+        std::error_code problem;
+        if (std::filesystem::is_regular_file(candidate, problem))
+            return candidate;
+    }
+    return std::nullopt;
+}
+
 std::optional<std::filesystem::path> ls::makoFgShaderCachePath() {
     // The XDG base directory rules ignore a relative XDG_CACHE_HOME.
     std::filesystem::path base;

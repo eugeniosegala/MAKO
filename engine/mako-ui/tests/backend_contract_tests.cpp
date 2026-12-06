@@ -322,6 +322,79 @@ void test_scaling_properties() {
     require_property("maximum_scaling_sharpness", "float", false, true);
 }
 
+void test_mako_fg_installation() {
+    require_property("mako_fg_unavailable", "bool", false, false);
+    require_property("mako_fg_warning", "bool", false, false);
+    QTemporaryDir directory;
+    require(directory.isValid(), "MAKO FG installation fixture failed");
+    const auto previousConfig = qgetenv("MAKO_CONFIG"), previousLaunch = qgetenv("MAKO_LAUNCH_CONFIG");
+    const auto previousConfigHome = qgetenv("XDG_CONFIG_HOME"), previousCache = qgetenv("XDG_CACHE_HOME");
+    const auto previousShaders = qgetenv("MAKO_VKBASALT_SHADER_DIR"), previousHost = qgetenv("MAKO_FG_HOST");
+    qputenv("MAKO_CONFIG", directory.filePath("conf.toml").toUtf8());
+    qputenv("MAKO_LAUNCH_CONFIG", directory.filePath("launch.toml").toUtf8());
+    qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
+    qputenv("XDG_CACHE_HOME", directory.filePath("cache").toUtf8());
+    qputenv("MAKO_VKBASALT_SHADER_DIR", QByteArray(MAKO_UI_VKBASALT_SHADER_SOURCE_DIR));
+    // Nothing installs mako-fg-host beside this test program, as in a source build that staged no release.
+    qunsetenv("MAKO_FG_HOST");
+    const auto dll = directory.filePath("Lossless.dll");
+    ls::ConfigFile fixture;
+    fixture.global().dll = dll.toStdString();
+    ls::GameConf game;
+    game.name = "installation";
+    game.frame_generation_provisioned = true;
+    game.frame_generation_model = ls::FrameGenerationModel::MakoFg;
+    game.power_profiles = {game, game};
+    fixture.profiles() = {game};
+    fixture.write(directory.filePath("conf.toml").toStdString());
+    {
+        mako::ui::Backend backend;
+        require(backend.isMakoFgUnavailable() && backend.makoFgWarning() &&
+                backend.makoFgShaderState() == QStringLiteral("unavailable"),
+            "a Renderer without mako-fg-host must disable MAKO FG, warn and hide shader preparation");
+        backend.frameGenerationProvisionedUpdated(false);
+        require(!backend.makoFgWarning(), "hidden Frame Generation kept the MAKO FG warning");
+        backend.frameGenerationProvisionedUpdated(true);
+        // Without Lossless Scaling, the Renderer would run the missing MAKO FG instead of LSFG.
+        backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
+        require(backend.makoFgWarning() && backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
+            "an unavailable LSFG must warn about the missing MAKO FG and keep the choice");
+        QFile input(dll);
+        require(input.open(QIODevice::WriteOnly) && input.write("synthetic file") > 0,
+            "cannot create synthetic DLL availability fixture");
+        input.close();
+        backend.refreshLosslessScaling();
+        require(!backend.makoFgWarning(), "an available LSFG warned about MAKO FG");
+        backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+        require(backend.makoFgWarning() && backend.isMakoFgUnavailable(),
+            "selecting the missing MAKO FG must keep it disabled and warn");
+    }
+    require(ls::ConfigFile(directory.filePath("conf.toml").toStdString()).profiles().front().frame_generation_model ==
+            ls::FrameGenerationModel::MakoFg,
+        "only the player's own model choice may persist");
+    const auto host = directory.filePath("mako-fg-host");
+    QFile program(host);
+    require(program.open(QIODevice::WriteOnly) && program.write("synthetic program") > 0,
+        "cannot create MAKO FG program fixture");
+    program.close();
+    qputenv("MAKO_FG_HOST", host.toUtf8());
+    {
+        mako::ui::Backend installed;
+        require(!installed.isMakoFgUnavailable() && !installed.makoFgWarning() &&
+                installed.makoFgShaderState() == QStringLiteral("not-prepared"),
+            "an installed mako-fg-host must keep MAKO FG and its shader preparation available");
+    }
+    for (const auto& entry : {std::pair{"MAKO_CONFIG", previousConfig},
+            std::pair{"MAKO_LAUNCH_CONFIG", previousLaunch},
+            std::pair{"XDG_CONFIG_HOME", previousConfigHome},
+            std::pair{"XDG_CACHE_HOME", previousCache},
+            std::pair{"MAKO_VKBASALT_SHADER_DIR", previousShaders},
+            std::pair{"MAKO_FG_HOST", previousHost}}) {
+        if (entry.second.isNull()) qunsetenv(entry.first);
+        else qputenv(entry.first, entry.second);
+    }
+}
+
 void test_lossless_model_inspection() {
     require_property("lsfg_unavailable", "bool", false, false);
     require_property("ls1_unavailable", "bool", false, false);
@@ -960,6 +1033,12 @@ void test_feature_group_order_and_ownership() {
             profile_matching_group_start < lossless_warning_group_start &&
             lossless_warning_group_start < frame_generation_group_start,
         "Lossless Scaling warning must appear between Profile Matching and Frame Generation");
+    const qsizetype mako_fg_warning_group_start = qml.indexOf(QStringLiteral("objectName: \"mako_fg_warning\""));
+    require(profile_matching_group_start < mako_fg_warning_group_start &&
+            mako_fg_warning_group_start < frame_generation_group_start &&
+            qml.indexOf(QStringLiteral("visible: backend.mako_fg_warning"), mako_fg_warning_group_start) <
+                lossless_warning_group_start,
+        "The missing MAKO FG warning must appear between Profile Matching and Frame Generation");
     const qsizetype performance_group_start = qml.indexOf(
         QStringLiteral("name: t.performanceSettings")
     );
@@ -1032,8 +1111,10 @@ void test_feature_group_order_and_ownership() {
             model_picker.contains(QStringLiteral("t.fgModelLsfgQuality")) &&
             model_picker.contains(QStringLiteral("t.fgModelLsfgPerformance")) &&
             model_picker.contains(QStringLiteral(
-                "backend.performance_mode = choice === \"lsfg-performance\"")),
-        "The model picker must offer MAKO FG, LSFG Quality and LSFG Performance, hiding Quality under Ultra Performance");
+                "backend.performance_mode = choice === \"lsfg-performance\"")) &&
+            model_picker.contains(QStringLiteral(
+                "unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf(\"mako-fg\")] : []")),
+        "The model picker must offer MAKO FG, LSFG Quality and LSFG Performance, hiding Quality under Ultra Performance and graying out a missing MAKO FG");
     const qsizetype fixed_multiplier_entry = frame_generation_group.indexOf(
         QStringLiteral("title: t.multiplier")
     );
@@ -2279,6 +2360,7 @@ int main(int argc, char* argv[]) {
         test_mangohud_profile_and_availability();
         test_scaling_properties();
         test_lossless_scaling_is_optional();
+        test_mako_fg_installation();
         test_lossless_model_inspection();
         test_power_profile_editor();
         test_multiplier_limits();

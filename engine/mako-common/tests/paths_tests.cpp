@@ -102,6 +102,35 @@ int main() {
         expectBranch(linked / "Lossless.dll", "lsfg-vk",
             "a configured path through a symlink lost its library");
 
+        // The layer and the tools start the one 64-bit program in mako-fg/ beside the 64-bit Renderer library.
+        const auto expectHost = [](const std::filesystem::path& directory,
+                const std::optional<std::filesystem::path>& expected, const char* what) {
+            if (ls::makoFgHostProgram(directory) != expected)
+                throw std::runtime_error(std::string("MAKO FG program: ") + what);
+        };
+        ::unsetenv("MAKO_FG_HOST");
+        const auto prefix = temporary / "prefix";
+        expectHost(prefix / "bin", std::nullopt, "a missing program was found");
+        const auto configured = (prefix / "bin" / MAKO_BINDIR_TO_LIBDIR / "mako-fg/mako-fg-host").lexically_normal();
+        write(configured);
+        expectHost(prefix / "bin", configured, "a tool missed the program in its build's library directory");
+        const auto program = prefix / "lib/mako-fg/mako-fg-host";
+        write(program);
+        expectHost(prefix / "bin", program, "a tool missed the program in lib/");
+        expectHost(prefix / "lib", program, "the layer missed the program beside it");
+        write(prefix / "lib32/mako-fg/mako-fg-host");
+        expectHost(prefix / "lib32", program, "a 32-bit program left by an earlier build took over");
+        const auto extension = temporary / "extension";
+        write(extension / "lib64/mako-fg/mako-fg-host");
+        expectHost(extension / "lib/i386-linux-gnu", extension / "lib64/mako-fg/mako-fg-host",
+            "a Flatpak extension's 32-bit layer missed the 64-bit program");
+        std::filesystem::create_directories(temporary / "folder/lib/mako-fg/mako-fg-host");
+        expectHost(temporary / "folder/bin", std::nullopt, "a directory was taken for the program");
+        ::setenv("MAKO_FG_HOST", "/missing/mako-fg-host", 1);
+        expectHost(prefix / "bin", std::filesystem::path("/missing/mako-fg-host"),
+            "MAKO_FG_HOST must name the program a test process starts");
+        ::unsetenv("MAKO_FG_HOST");
+
         // Every MAKO FG program shares one shader cache under the XDG cache base.
         const auto cache = temporary / "custom cache";
         ::setenv("XDG_CACHE_HOME", cache.c_str(), 1);

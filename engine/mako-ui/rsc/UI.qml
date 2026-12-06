@@ -548,6 +548,19 @@ ApplicationWindow {
                 }
 
                 Group {
+                    objectName: "mako_fg_warning"
+                    name: "MAKO FG"
+                    visible: backend.mako_fg_warning
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: t.makoFgMissing
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                Group {
                     id: lossless_scaling_warning
                     objectName: "lossless_scaling_warning"
                     name: t.losslessWarningTitle
@@ -689,6 +702,7 @@ ApplicationWindow {
                                 ? "mako-fg"
                                 : backend.performance_mode ? "lsfg-performance" : "lsfg-quality") }
                             selectionIndex: savedIndex()
+                            unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf("mako-fg")] : []
                             unavailableFromIndex: backend.lsfg_unavailable ? 1 : -1
                             onChoiceActivated: index => {
                                 const choice = choices[index]

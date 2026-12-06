@@ -68,6 +68,8 @@ namespace mako::ui {
         Q_PROPERTY(bool lsfg_untested READ isLsfgUntested NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_untested READ isLs1Untested NOTIFY refreshUI)
         Q_PROPERTY(QString lossless_branch_advice READ losslessBranchAdvice NOTIFY refreshUI)
+        Q_PROPERTY(bool mako_fg_unavailable READ isMakoFgUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool mako_fg_warning READ makoFgWarning NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_completed_steps READ makoFgShaderCompletedSteps NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_total_steps READ makoFgShaderTotalSteps NOTIFY makoFgShaderStatusChanged)
@@ -215,6 +217,13 @@ namespace mako::ui {
         /// The Lossless Scaling Steam branch mako-cli suggests for a failed or
         /// untested selection; empty when switching branch would not help.
         [[nodiscard]] QString losslessBranchAdvice() const;
+        /// This app's MAKO Renderer has no mako-fg-host, as after a source build that
+        /// staged no MAKO FG release. A sandboxed app cannot see the host's install
+        /// and never reports it missing.
+        [[nodiscard]] bool isMakoFgUnavailable() const { return m_mako_fg_unavailable; }
+        /// Frame Generation would run the missing MAKO FG: it is the visible
+        /// selection, or the Renderer would use it instead of an unavailable LSFG.
+        [[nodiscard]] bool makoFgWarning() const;
         /// The shared MAKO FG shader cache: not-prepared, preparing, ready, failed or unavailable.
         [[nodiscard]] QString makoFgShaderState() const { return m_mako_fg_shader_state; }
         [[nodiscard]] int makoFgShaderCompletedSteps() const { return m_mako_fg_shader_completed_steps; }
@@ -1284,6 +1293,7 @@ namespace mako::ui {
         void inspectSelectedModels();
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
+        bool m_mako_fg_unavailable{false};
         QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};
         int m_mako_fg_shader_completed_steps{0};
         int m_mako_fg_shader_total_steps{0};

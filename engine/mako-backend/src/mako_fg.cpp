@@ -263,17 +263,12 @@ const char* encodingName(FrameEncoding encoding) {
     }
     return "unknown";
 }
-// One 64-bit program serves every game. It installs in mako-fg/ beside the 64-bit Renderer library: lib/ beside a tool's
-// bin/ or a native lib32/, and lib64/ above a Flatpak extension's lib/i386-linux-gnu/. Those two come first so that the
-// 32-bit program an earlier build left in lib32/mako-fg/ cannot take over from the current one.
+// One 64-bit program serves every game. ls::makoFgHostProgram finds it beside this module, the layer library or a tool.
 std::filesystem::path hostProgram() {
-    if(const char* value=std::getenv("MAKO_FG_HOST");value&&*value)return value;
     Dl_info info{};std::error_code problem;std::filesystem::path self;
     if(dladdr(reinterpret_cast<void*>(&hostProgram),&info)!=0&&info.dli_fname)self=std::filesystem::canonical(info.dli_fname,problem);
     if(self.empty())self=std::filesystem::read_symlink("/proc/self/exe",problem);
-    const auto directory=self.parent_path();
-    for(const auto& candidate:{directory.parent_path()/"lib/mako-fg/mako-fg-host",directory.parent_path().parent_path()/"lib64/mako-fg/mako-fg-host",directory/"mako-fg/mako-fg-host"})
-        if(std::filesystem::is_regular_file(candidate,problem))return candidate;
+    if(auto program=ls::makoFgHostProgram(self.parent_path()))return *program;
     throw error("MAKO FG is not installed: mako-fg-host is missing");
 }
 // Mesa variables that choose where and how a process caches compiled shaders. Steam sets them per game.

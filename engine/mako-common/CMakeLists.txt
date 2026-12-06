@@ -30,6 +30,10 @@ target_link_libraries(mako-common PUBLIC Threads::Threads)
 target_include_directories(mako-common
     PUBLIC include)
 
+# Tools in bin/ find mako-fg-host in this build's library directory, which some distributions name lib64.
+file(RELATIVE_PATH MAKO_BINDIR_TO_LIBDIR "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+target_compile_definitions(mako-common PRIVATE MAKO_BINDIR_TO_LIBDIR="${MAKO_BINDIR_TO_LIBDIR}")
+
 target_include_directories(mako-common SYSTEM
     PRIVATE thirdparty/include)
 
@@ -65,6 +69,7 @@ if(BUILD_TESTING)
 
     add_executable(mako-dll-paths-tests "tests/paths_tests.cpp")
     target_link_libraries(mako-dll-paths-tests PRIVATE mako-common)
+    target_compile_definitions(mako-dll-paths-tests PRIVATE MAKO_BINDIR_TO_LIBDIR="${MAKO_BINDIR_TO_LIBDIR}")
     add_test(NAME lossless-dll-discovery COMMAND mako-dll-paths-tests)
 
     add_executable(mako-config-tests

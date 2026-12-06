@@ -185,8 +185,9 @@ if(MAKO_REQUIRE_FG AND NOT mako_fg_available)
     message(FATAL_ERROR "MAKO_REQUIRE_FG needs MAKO FG enabled on x86 Linux with its release in engine/models/mako-fg")
 endif()
 # A source build stages no release and installs no mako-fg-host, and a package that loses one keeps presenting real
-# frames, so name the absence here instead of leaving it to the first profile that selects MAKO FG.
-if(mako_fg_platform AND NOT mako_fg_available)
+# frames, so name the absence here instead of leaving it to the first profile that selects MAKO FG. Only the 64-bit
+# build installs the program, which also serves 32-bit games.
+if(mako_fg_platform AND NOT mako_fg_available AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(WARNING "MAKO FG: no release in engine/models/mako-fg, so this build installs no mako-fg-host; profiles that "
         "select MAKO FG report an error and keep presenting real frames. Packages set MAKO_REQUIRE_FG=ON.")
 endif()
