@@ -364,7 +364,7 @@ export function FpsMultiplierControl({
                 label={t("CONFIG_FG_CAMERA_VIEW", "Camera View")}
                 description={t(
                   "CONFIG_FG_CAMERA_VIEW_DESC",
-                  "The game's camera view. Third person keeps characters steady during camera turns. First person suits shooters with reticles, weapons and layered scenery. Automatic picks between them from the picture as the camera moves.",
+                  "Tells MAKO FG how to rebuild the picture as the camera turns. Third person keeps scenery from bleeding into your character. First person keeps reticles, weapons and scenery sharp. Automatic detects the view from the picture; pick the game's view yourself if it chooses wrong.",
                 )}
                 childrenLayout="below"
                 childrenContainerWidth="max"
@@ -388,7 +388,7 @@ export function FpsMultiplierControl({
                 label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control")}
                 description={t(
                   "CONFIG_FG_MOVEMENT_INPUT_DESC",
-                  "Optional. The control that moves your character. MAKO FG treats starting, stopping and turning like a camera change. Off reads no input.",
+                  "Optional. Reduces smearing and jerky motion just after your character starts, stops or changes direction. Pick the stick or keys that move the character, and MAKO FG works out motion afresh at those moments instead of reusing old motion. The game still gets every input.",
                 )}
                 childrenLayout="below"
                 childrenContainerWidth="max"
@@ -414,7 +414,7 @@ export function FpsMultiplierControl({
                 label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
                 description={t(
                   "CONFIG_FG_CAMERA_INPUT_DESC",
-                  "Optional. The control that turns the camera in this game. MAKO FG reads it to work out motion again when the camera starts, stops or changes direction, and to save GPU time during steady stick turns. Off reads no input.",
+                  "Optional. Reduces smearing and jerky motion just after the camera starts, stops or changes direction. Pick the stick or mouse that turns the camera, and MAKO FG works out motion afresh at those moments instead of reusing old motion. The game still gets every input.",
                 )}
                 childrenLayout="below"
                 childrenContainerWidth="max"
