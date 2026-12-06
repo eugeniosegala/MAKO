@@ -1879,6 +1879,21 @@ describe("Configuration controls", () => {
     ).toBe("120");
   });
 
+  test("hides Game FPS Limit while Frame Generation is not loaded, as Qt does", () => {
+    render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), frame_generation_provisioned: false }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByText("Game FPS Limit (Off)")).toBeNull();
+    expect(screen.getByText("MAKO Overlay")).toBeTruthy();
+  });
+
   test("lists Game FPS Limit first in Advanced, above the MAKO Overlay", () => {
     render(
       <ConfigurationSection

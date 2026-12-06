@@ -1087,6 +1087,16 @@ void test_feature_group_order_and_ownership() {
                 qml.indexOf(QStringLiteral("title:"), first_advanced_entry) &&
             qml.indexOf(QStringLiteral("title: t.baseFpsCap")) < qml.indexOf(QStringLiteral("title: t.makoOverlay")),
         "Game FPS Limit must be the first Advanced Settings entry, above the MAKO Overlay");
+    // As in MAKO Decky, Game FPS Limit locks at a 0x factor and names the setting that owns it.
+    const qsizetype limit_entry = qml.indexOf(QStringLiteral("objectName: \"base_fps_cap\""));
+    const QString limit_text = qml.mid(limit_entry, qml.indexOf(QStringLiteral("SpinBox {"), limit_entry) - limit_entry);
+    require(limit_entry > advanced_group_start &&
+            limit_text.contains(QStringLiteral("backend.frame_generation_enabled")) &&
+            limit_text.contains(QStringLiteral("t.baseFpsCapSteadyRelation")) &&
+            limit_text.contains(QStringLiteral("t.baseFpsCapPriorityRelation")) &&
+            limit_text.contains(QStringLiteral("t.baseFpsCapRecoveryRelation")) &&
+            limit_text.contains(QStringLiteral("noticeIsWarning: false")),
+        "Game FPS Limit must lock at a 0x factor and say which setting owns it, as MAKO Decky does");
     // The shared shader cache status follows the MAKO FG selection and hides where MAKO FG is unavailable.
     const qsizetype shader_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"mako_fg_shaders\""));
     require(shader_entry > frame_generation_group.indexOf(QStringLiteral("title: t.makoFgMode")) &&

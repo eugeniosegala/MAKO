@@ -1499,13 +1499,24 @@ ApplicationWindow {
                     name: t.advancedSettings
 
                     GroupEntry {
+                        objectName: "base_fps_cap"
                         title: t.baseFpsCap
                         description: t.baseFpsCapDesc
                         visible: backend.frame_generation_provisioned
-                        enabled: backend.available
-                            && !(backend.adaptive && backend.adaptive_auto_base_fps_cap)
-                            && !(backend.fractional_adaptive
-                                && backend.adaptive_fractional_real_frame_priority !== "auto")
+                        readonly property bool steadyOwnsLimit: backend.adaptive && backend.adaptive_auto_base_fps_cap
+                        readonly property bool priorityOwnsLimit: backend.fractional_adaptive
+                            && backend.adaptive_fractional_real_frame_priority !== "auto"
+                        // The Renderer applies no limit at a 0x Frame Generation factor.
+                        enabled: backend.available && backend.frame_generation_enabled
+                            && !steadyOwnsLimit && !priorityOwnsLimit
+                        // As in MAKO Decky: which setting owns the limit, or what changing it turns off.
+                        notice: steadyOwnsLimit
+                            ? t.baseFpsCapSteadyRelation.replace("{fps}", backend.target_fps / 2)
+                            : priorityOwnsLimit
+                                ? t.baseFpsCapPriorityRelation.replace("{fps}",
+                                    Number(backend.adaptive_fractional_real_frame_priority_cap.toFixed(1)))
+                                : backend.dynamic_cadence_recovery ? t.baseFpsCapRecoveryRelation : ""
+                        noticeIsWarning: false
 
                         SpinBox {
                             Layout.alignment: Qt.AlignRight
