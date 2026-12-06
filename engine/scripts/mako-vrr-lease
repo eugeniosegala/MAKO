@@ -71,44 +71,87 @@ def read_status(path: Path) -> dict:
         os.close(descriptor)
 
 
-def lock_owners() -> dict[tuple[int, int, int], int]:
-    """The host kernel identifies the holder even across PID namespaces."""
+def lock_owners() -> dict[int, list[tuple[int, int, int]]]:
+    """Map each locked inode to its (major, minor, host PID) holders.
+
+    The host kernel identifies the holder even across PID namespaces. The device
+    is the filesystem's, which btrfs subvolumes share, so an inode number can
+    have holders on several files.
+    """
     try:
         with Path("/proc/locks").open() as stream:
             data = stream.read(1024 * 1024 + 1)
         if len(data) > 1024 * 1024:
             return {}
-        owners = {}
+        owners: dict[int, list[tuple[int, int, int]]] = {}
         for line in data.splitlines():
             fields = line.split()
             if len(fields) != 8 or fields[1:4] != ["FLOCK", "ADVISORY", "WRITE"]:
                 continue
             major, minor, inode = fields[5].split(":")
-            owners[(int(major, 16), int(minor, 16), int(inode))] = int(fields[4])
+            owners.setdefault(int(inode), []).append(
+                (int(major, 16), int(minor, 16), int(fields[4])))
         return owners
     except (OSError, ValueError):
         return {}
 
 
-def namespace_publisher(path: Path, pid: int, tick: int,
-                        owners: dict[tuple[int, int, int], int]) -> int | None:
-    """Require a held Renderer lock, UID, start tick, and namespace PID."""
+def mount_device(descriptor: int) -> tuple[int, int] | None:
+    """Name an open file's device as /proc/locks does.
+
+    stat() reports a btrfs subvolume's own device, and overlayfs the underlying
+    one. The mount's entry in mountinfo names the filesystem's device instead.
+    """
     try:
-        lock = path.with_name(path.name + ".lock").lstat()
-        if not stat.S_ISREG(lock.st_mode) or lock.st_uid != os.geteuid():
+        with Path(f"/proc/self/fdinfo/{descriptor}").open() as stream:
+            mount = next((line.split()[1] for line in stream if line.startswith("mnt_id:")), None)
+        if mount is None:
             return None
-        host_pid = owners.get((os.major(lock.st_dev), os.minor(lock.st_dev), lock.st_ino))
-        if host_pid is None or Path(f"/proc/{host_pid}").stat().st_uid != os.geteuid():
-            return None
-        identity = process_identity(host_pid)
-        if identity is None or identity[1] != tick:
-            return None
-        for line in Path(f"/proc/{host_pid}/status").read_text().splitlines():
-            if line.startswith("NSpid:"):
-                return host_pid if int(line.split()[-1]) == pid else None
-    except (OSError, ValueError):
+        with Path("/proc/self/mountinfo").open() as stream:
+            for line in stream:
+                fields = line.split(maxsplit=3)
+                if fields[0] == mount:
+                    major, minor = fields[2].split(":")
+                    return int(major), int(minor)
+    except (OSError, ValueError, IndexError):
         pass
     return None
+
+
+def namespace_holder(host_pid: int, pid: int, tick: int) -> bool:
+    """Whether a lock holder is the record's same-user process, seen from its namespace."""
+    try:
+        if Path(f"/proc/{host_pid}").stat().st_uid != os.geteuid():
+            return False
+        identity = process_identity(host_pid)
+        if identity is None or identity[1] != tick:
+            return False
+        for line in Path(f"/proc/{host_pid}/status").read_text().splitlines():
+            if line.startswith("NSpid:"):
+                return int(line.split()[-1]) == pid
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def namespace_publisher(path: Path, pid: int, tick: int,
+                        owners: dict[int, list[tuple[int, int, int]]]) -> int | None:
+    """Require a held Renderer lock, UID, start tick, and namespace PID."""
+    try:
+        descriptor = os.open(path.with_name(path.name + ".lock"),
+                             os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            lock = os.fstat(descriptor)
+            if (not stat.S_ISREG(lock.st_mode) or lock.st_uid != os.geteuid()
+                    or lock.st_ino not in owners):
+                return None
+            device = mount_device(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        return None
+    return next((host_pid for major, minor, host_pid in owners[lock.st_ino]
+                 if (major, minor) == device and namespace_holder(host_pid, pid, tick)), None)
 
 
 def publishers(path: Path) -> list[Publisher]:
