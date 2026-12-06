@@ -657,6 +657,10 @@ ApplicationWindow {
                         title: t.fgMovementInput
                         description: t.fgMovementInputDesc
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+                        // The Renderer reads input devices as the game's user, which may not read keyboards.
+                        notice: !backend.fg_movement_input_unreadable ? ""
+                            : backend.fg_movement_input === "wasd" || backend.fg_movement_input === "arrows"
+                                ? t.fgInputKeyboardUnreadable : t.fgInputGamepadUnreadable
 
                         ComboBox {
                             Layout.alignment: Qt.AlignRight
@@ -679,6 +683,9 @@ ApplicationWindow {
                         title: t.fgCameraInput
                         description: t.fgCameraInputDesc
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+                        // The Renderer reads input devices as the game's user, which may not read mice.
+                        notice: !backend.fg_camera_input_unreadable ? ""
+                            : backend.fg_camera_input === "mouse" ? t.fgInputMouseUnreadable : t.fgInputGamepadUnreadable
 
                         ComboBox {
                             Layout.alignment: Qt.AlignRight

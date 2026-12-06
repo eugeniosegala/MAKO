@@ -4,6 +4,7 @@
 
 #include "mako-backend/mako.hpp"
 #include "mako-common/configuration/config.hpp"
+#include "mako-common/helpers/input_devices.hpp"
 
 #include <algorithm>
 #include <array>
@@ -40,6 +41,10 @@ namespace mako::layer {
         using Seconds = double;
         enum class Stick : uint8_t { Left, Right };
         static constexpr size_t maximumDevices = 32;
+        /// Contexts sampled at once, such as a retiring and a new swapchain.
+        static constexpr size_t maximumConsumers = 8;
+        /// A longer interval starts afresh instead of averaging over a pause.
+        static constexpr Seconds maximumIntervalSeconds = 1.0;
 
         void configure(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
             if (camera == this->camera && movement == this->movement)
@@ -76,8 +81,8 @@ namespace mako::layer {
                 if (auto* axis = device < maximumDevices ? this->axis(device, value.code) : nullptr)
                     axis->value = axis->normalised(value.value);
             } else if (value.type == EV_REL) {
-                if (value.code == REL_X) this->pointer[0] += value.value;
-                if (value.code == REL_Y) this->pointer[1] += value.value;
+                if (value.code == REL_X) this->pointerTotal[0] += value.value;
+                if (value.code == REL_Y) this->pointerTotal[1] += value.value;
             } else if (value.type == EV_KEY && device < maximumDevices) {
                 auto& keys = this->devices[device].keys;
                 const bool pressed = value.value != 0;
@@ -95,14 +100,28 @@ namespace mako::layer {
             }
         }
 
-        /// Ends the current interval at `when` and returns its summary. The flags
-        /// say which mapped controls had a readable device.
+        /// Ends `consumer`'s current interval at `when` and returns its summary.
+        /// Each consumer (one per MAKO FG context) has its own interval, so two
+        /// swapchains presenting at once, such as one being replaced, each get
+        /// every event. The flags say which mapped controls had a readable device.
         [[nodiscard]] backend::FrameInput take(const Seconds when,
-                const bool cameraReadable, const bool movementReadable) {
+                const bool cameraReadable, const bool movementReadable,
+                const void* const consumer = nullptr) {
             this->advance(when);
+            auto& current = this->interval(consumer);
             backend::FrameInput result;
-            const double span = this->started ? when - *this->started : 0.0;
-            // A first sample has no elapsed time: it reports which controls are readable, at rest.
+            // A consumer's first sample has no elapsed time: it reports which controls are readable, at rest.
+            // So does one whose interval outlasted any real frame, such as a context whose address a new one
+            // took over, or a game that stopped presenting.
+            if (current.started && when - *current.started > maximumIntervalSeconds)
+                current.started.reset();
+            const double span = current.started ? when - *current.started : 0.0;
+            std::array<double, 8> integral{};
+            std::array<double, 2> pointer{};
+            for (size_t i = 0; i < integral.size(); ++i)
+                integral[i] = this->integralTotal[i] - current.integral[i];
+            for (size_t i = 0; i < pointer.size(); ++i)
+                pointer[i] = this->pointerTotal[i] - current.pointer[i];
             if (this->camera != ls::FgCameraInput::Off && cameraReadable) {
                 result.flags |= backend::FrameInput::cameraMapped;
                 if (span <= 0.0) {
@@ -111,12 +130,12 @@ namespace mako::layer {
                 } else if (this->camera == ls::FgCameraInput::Mouse) {
                     result.flags |= backend::FrameInput::cameraPointer;
                     const double milliseconds = 1000.0 * span;
-                    result.camera = {clampPointer(this->pointer[0] / milliseconds),
-                                     clampPointer(this->pointer[1] / milliseconds)};
+                    result.camera = {clampPointer(pointer[0] / milliseconds),
+                                     clampPointer(pointer[1] / milliseconds)};
                 } else {
                     const size_t base = this->camera == ls::FgCameraInput::LeftStick ? 0 : 2;
-                    result.camera = {static_cast<float>(this->integral[base] / span),
-                                     static_cast<float>(this->integral[base + 1] / span)};
+                    result.camera = {static_cast<float>(integral[base] / span),
+                                     static_cast<float>(integral[base + 1] / span)};
                 }
             }
             if (this->movement != ls::FgMovementInput::Off && movementReadable) {
@@ -126,19 +145,19 @@ namespace mako::layer {
                 const size_t base = this->movement == ls::FgMovementInput::LeftStick ? 0
                     : this->movement == ls::FgMovementInput::RightStick ? 2
                     : this->movement == ls::FgMovementInput::Wasd ? 4 : 6;
-                result.movement = {static_cast<float>(this->integral[base] / span),
-                                   static_cast<float>(this->integral[base + 1] / span)};
+                result.movement = {static_cast<float>(integral[base] / span),
+                                   static_cast<float>(integral[base + 1] / span)};
             }
-            this->integral.fill(0.0);
-            this->pointer = {};
-            this->started = when;
+            current.integral = this->integralTotal;
+            current.pointer = this->pointerTotal;
+            current.started = when;
             return result;
         }
 
         void reset() {
-            this->integral.fill(0.0);
-            this->pointer = {};
-            this->started.reset();
+            this->integralTotal.fill(0.0);
+            this->pointerTotal = {};
+            this->intervals = {};
             this->latest.reset();
         }
 
@@ -206,9 +225,33 @@ namespace mako::layer {
                     static_cast<double>(held[2]) - static_cast<double>(held[0])};
         }
 
+        // A consumer's interval: when it started, and the running totals then.
+        struct Interval {
+            const void* consumer{nullptr};
+            bool used{false};
+            uint64_t lastTake{0};
+            std::optional<Seconds> started;
+            std::array<double, 8> integral{};
+            std::array<double, 2> pointer{};
+        };
+
+        // The consumer's interval; a new consumer replaces the one sampled longest ago.
+        Interval& interval(const void* const consumer) {
+            ++this->takes;
+            Interval* oldest = &this->intervals.front();
+            for (auto& entry : this->intervals) {
+                if (entry.used && entry.consumer == consumer) {
+                    entry.lastTake = this->takes;
+                    return entry;
+                }
+                if (!entry.used || (oldest->used && entry.lastTake < oldest->lastTake))
+                    oldest = &entry;
+            }
+            *oldest = Interval{.consumer = consumer, .used = true, .lastTake = this->takes};
+            return *oldest;
+        }
+
         void advance(const Seconds when) {
-            if (!this->started)
-                this->started = when;
             if (this->latest && when > *this->latest) {
                 const double step = when - *this->latest;
                 const auto left = this->stick(0), right = this->stick(2);
@@ -216,7 +259,7 @@ namespace mako::layer {
                 const std::array<double, 8> state{left[0], left[1], right[0], right[1],
                                                   wasd[0], wasd[1], arrows[0], arrows[1]};
                 for (size_t i = 0; i < state.size(); ++i)
-                    this->integral[i] += state[i] * step;
+                    this->integralTotal[i] += state[i] * step;
             }
             if (!this->latest || when > *this->latest)
                 this->latest = when;
@@ -225,9 +268,13 @@ namespace mako::layer {
         ls::FgCameraInput camera{ls::FgCameraInput::Off};
         ls::FgMovementInput movement{ls::FgMovementInput::Off};
         std::array<Device, maximumDevices> devices{};
-        std::array<double, 8> integral{};
-        std::array<double, 2> pointer{};
-        std::optional<Seconds> started;
+        // Running totals since the mapping was configured: time-integrated
+        // stick and key state, and mouse counts. Each consumer subtracts the
+        // totals at the start of its interval.
+        std::array<double, 8> integralTotal{};
+        std::array<double, 2> pointerTotal{};
+        std::array<Interval, maximumConsumers> intervals{};
+        uint64_t takes{0};
         std::optional<Seconds> latest;
     };
 
@@ -259,12 +306,14 @@ namespace mako::layer {
             this->closeAll();
         }
 
-        /// One summary since the previous call. It only reads devices that are
-        /// already open, so the presentation path never waits on a driver: a
-        /// background thread finds and opens devices. Both mappings off returns
-        /// an empty summary and releases every device.
+        /// One summary since `consumer`'s previous call; each MAKO FG context is
+        /// its own consumer. It only reads devices that are already open, so the
+        /// presentation path never waits on a driver: a background thread finds
+        /// and opens devices. Both mappings off returns an empty summary and
+        /// releases every device.
         [[nodiscard]] backend::FrameInput sample(const ls::FgCameraInput camera,
-                const ls::FgMovementInput movement, const Clock::time_point now = Clock::now()) {
+                const ls::FgMovementInput movement, const void* const consumer = nullptr,
+                const Clock::time_point now = Clock::now()) {
             std::unique_lock lock(this->mutex);
             if (camera == ls::FgCameraInput::Off && movement == ls::FgMovementInput::Off) {
                 if (this->wanted != 0 || !this->open.empty())
@@ -277,7 +326,7 @@ namespace mako::layer {
                 this->closeAll();
                 this->accumulator.configure(camera, movement);
             }
-            const uint8_t kinds = needed(camera, movement);
+            const uint8_t kinds = ls::fgInputKindsNeeded(camera, movement);
             if (kinds != this->wanted) {
                 this->wanted = kinds;
                 this->wake.notify_all();
@@ -291,13 +340,14 @@ namespace mako::layer {
                 cameraReadable = cameraReadable || serves(device.kind, camera);
                 movementReadable = movementReadable || serves(device.kind, movement);
             }
-            return this->accumulator.take(seconds, cameraReadable, movementReadable);
+            return this->accumulator.take(seconds, cameraReadable, movementReadable, consumer);
         }
 
         /// One scan pass: open and classify only the device nodes not checked
         /// before (by name and inode), outside the lock, then hand matching
         /// devices to the present path. A node checked once is never reopened,
-        /// whether it matched or not, until it is removed or recreated.
+        /// whether it matched or not, until it is removed or recreated. A node
+        /// that could not be opened was not checked and is tried on each pass.
         void scanOnce() {
             std::unique_lock lock(this->mutex);
             const uint8_t kinds = this->wanted;
@@ -319,11 +369,13 @@ namespace mako::layer {
                     const auto previous = checked.find(node);
                     if (previous != checked.end() && previous->second == info.st_ino)
                         continue;
-                    seen.emplace_back(node, info.st_ino);
-                    ++this->probes;
+                    // A node that cannot be opened yet stays unchecked: udev grants a new device's access a moment
+                    // after the node appears, so the next pass tries again. A refused open never reaches the driver.
                     const int descriptor = ::open(node.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
                     if (descriptor < 0)
                         continue;
+                    seen.emplace_back(node, info.st_ino);
+                    ++this->probes;
                     const uint8_t kind = classify(descriptor) & kinds;
                     if (!kind) {
                         ::close(descriptor);
@@ -332,7 +384,7 @@ namespace mako::layer {
                     int clock = CLOCK_MONOTONIC;
                     (void)ioctl(descriptor, EVIOCSCLOCKID, &clock);
                     Found device{descriptor, kind, node, {}};
-                    if (kind & Pad) {
+                    if (kind & ls::fgInputPad) {
                         for (const uint16_t code : {ABS_X, ABS_Y, ABS_RX, ABS_RY}) {
                             input_absinfo axis{};
                             if (ioctl(descriptor, EVIOCGABS(code), &axis) == 0 && axis.maximum > axis.minimum)
@@ -379,7 +431,6 @@ namespace mako::layer {
         [[nodiscard]] size_t probeCount() const { return this->probes.load(); }
 
     private:
-        enum Kind : uint8_t { Pad = 1, Pointer = 2, Keys = 4 };
         struct Open {
             int descriptor{-1};
             size_t slot{0};
@@ -394,19 +445,11 @@ namespace mako::layer {
             std::vector<std::array<int, 4>> ranges;   // axis code, minimum, maximum, flat
         };
 
-        static uint8_t needed(const ls::FgCameraInput camera, const ls::FgMovementInput movement) {
-            uint8_t kinds = 0;
-            if (camera == ls::FgCameraInput::Mouse) kinds |= Pointer;
-            else if (camera != ls::FgCameraInput::Off) kinds |= Pad;
-            if (movement == ls::FgMovementInput::Wasd || movement == ls::FgMovementInput::Arrows) kinds |= Keys;
-            else if (movement != ls::FgMovementInput::Off) kinds |= Pad;
-            return kinds;
-        }
         static bool serves(const uint8_t kind, const ls::FgCameraInput camera) {
-            return camera != ls::FgCameraInput::Off && (kind & needed(camera, ls::FgMovementInput::Off));
+            return camera != ls::FgCameraInput::Off && (kind & ls::fgInputKindsNeeded(camera, ls::FgMovementInput::Off));
         }
         static bool serves(const uint8_t kind, const ls::FgMovementInput movement) {
-            return movement != ls::FgMovementInput::Off && (kind & needed(ls::FgCameraInput::Off, movement));
+            return movement != ls::FgMovementInput::Off && (kind & ls::fgInputKindsNeeded(ls::FgCameraInput::Off, movement));
         }
 
         template<size_t Bits>
@@ -426,14 +469,10 @@ namespace mako::layer {
             if (bit(events, EV_KEY)) (void)ioctl(descriptor, EVIOCGBIT(EV_KEY, sizeof keys), keys.data());
             if (bit(events, EV_ABS)) (void)ioctl(descriptor, EVIOCGBIT(EV_ABS, sizeof axes), axes.data());
             if (bit(events, EV_REL)) (void)ioctl(descriptor, EVIOCGBIT(EV_REL, sizeof relative), relative.data());
-            uint8_t kind = 0;
-            if (bit(axes, ABS_X) && bit(axes, ABS_Y) && (bit(keys, BTN_GAMEPAD) || bit(keys, BTN_JOYSTICK)))
-                kind |= Pad;
-            if (bit(relative, REL_X) && bit(relative, REL_Y))
-                kind |= Pointer;
-            if (bit(keys, KEY_W) && bit(keys, KEY_A) && bit(keys, KEY_S) && bit(keys, KEY_D))
-                kind |= Keys;
-            return kind;
+            // The capabilities shared with the Qt app's readability check.
+            return ls::fgInputDeviceKind([&](const unsigned type, const unsigned code) {
+                return type == EV_KEY ? bit(keys, code) : type == EV_ABS ? bit(axes, code) : bit(relative, code);
+            });
         }
 
         void run(const std::stop_token stop) {
@@ -519,12 +558,23 @@ namespace mako::layer {
 
     /// Attaches the profile's mapped controls to the context's next MAKO FG
     /// batch. Both mappings off reads nothing and releases any open device.
+    /// Mapped input is optional: if the monitor fails, for example when its
+    /// scanning thread cannot start, the batch goes without it and frame
+    /// generation continues.
     inline void attachMappedFrameInput(backend::Instance& instance, backend::Context& context,
-            const ls::GameConf& profile) {
+            const ls::GameConf& profile) noexcept {
         const bool mako = profile.frame_generation_model == ls::FrameGenerationModel::MakoFg;
         const auto camera = mako ? profile.fg_camera_input : ls::FgCameraInput::Off;
         const auto movement = mako ? profile.fg_movement_input : ls::FgMovementInput::Off;
-        auto input = FgInputMonitor::shared().sample(camera, movement);
+        backend::FrameInput input;
+        try {
+            input = FgInputMonitor::shared().sample(camera, movement, &context);
+        } catch (const std::exception& error) {
+            static std::atomic<bool> warned{false};
+            if (!warned.exchange(true))
+                std::cerr << "MAKO Renderer: fg-input unavailable; MAKO FG continues without mapped controls: "
+                          << error.what() << '\n';
+        }
         // The camera view travels with every MAKO FG batch, mapped controls or not.
         if (mako)
             input.flags |= cameraViewFlags(profile.fg_camera_view);

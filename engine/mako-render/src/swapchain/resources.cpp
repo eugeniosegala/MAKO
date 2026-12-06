@@ -742,17 +742,33 @@ void Swapchain::recordSpatialScalingPass(const vk::Vulkan& vk,
         const VkImage frameGenerationSource) {
     // prepareSpatialScalingPass established completion before this recording
     // is reused or replaced. Do not retain a key if recording fails midway.
-    pass.recording.update(applicationImage, frameGenerationSource, [&] {
+    // Recordings carry the SMAA lookup-table upload until one that did has
+    // completed, then re-record without it.
+    const bool lookupTableUpload = this->spatialScaler->lookupTableUploadPending();
+    pass.recording.update(applicationImage, frameGenerationSource, lookupTableUpload, [&] {
         pass.commandBuffer.begin(vk, 0);
         this->spatialScaler->record(
             vk, pass.commandBuffer, applicationImage, frameGenerationSource);
         pass.commandBuffer.end(vk);
     });
+    pass.uploadsLookupTables = lookupTableUpload;
+}
+
+void Swapchain::spatialScalingPassCompleted(SpatialScalingPass& pass) noexcept {
+    pass.completionInFlight = false;
+    // The completed submission uploaded the current scaler's tables, so
+    // later recordings can leave the upload out.
+    if (std::exchange(pass.uploadsLookupTables, false) && this->spatialScaler)
+        this->spatialScaler->lookupTablesUploaded();
 }
 
 void Swapchain::invalidateSpatialScalingRecordings() noexcept {
-    for (auto& pass : this->spatialScalingPasses)
+    // A recording made for a replaced scaler or binding must never mark the
+    // next one's tables resident.
+    for (auto& pass : this->spatialScalingPasses) {
         pass.recording.invalidate();
+        pass.uploadsLookupTables = false;
+    }
 }
 
 void Swapchain::prepareSpatialScalingPass(const vk::Vulkan& vk,
@@ -761,8 +777,12 @@ void Swapchain::prepareSpatialScalingPass(const vk::Vulkan& vk,
         // Reacquiring the same WSI image means the lower present has already
         // consumed the ready semaphore. Its private compute submission should
         // therefore be complete; the fence makes that ownership explicit.
-        static_cast<void>(pass.completionFence.wait(vk));
-        pass.completionInFlight = false;
+        if (pass.completionFence.wait(vk)) {
+            this->spatialScalingPassCompleted(pass);
+        } else {
+            pass.completionInFlight = false;
+            pass.uploadsLookupTables = false;
+        }
     }
     pass.completionFence.reset(vk);
 }
@@ -782,7 +802,7 @@ bool Swapchain::spatialScalingPassesReady(const vk::Vulkan& vk) {
                 vk, static_cast<uint64_t>(remaining.count()))) {
             return false;
         }
-        pass.completionInFlight = false;
+        this->spatialScalingPassCompleted(pass);
     }
     return true;
 }

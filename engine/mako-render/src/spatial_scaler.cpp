@@ -304,6 +304,10 @@ namespace {
         [[nodiscard]] virtual bool antiAliasingActive() const { return false; }
         [[nodiscard]] virtual std::string_view antiAliasingInactiveReason() const { return {}; }
         [[nodiscard]] virtual std::string_view antiAliasingFallback() const { return {}; }
+        /// Whether recordings still carry the anti-aliasing lookup-table
+        /// upload, and the signal that a submission carrying it completed.
+        [[nodiscard]] virtual bool lookupTableUploadPending() const { return false; }
+        virtual void lookupTablesUploaded() {}
         /// Bind application-owned presentation images that reconstruction
         /// writes directly. Pipelines without that path keep the copy-back.
         virtual bool configureDirectPresentationOutputs(const vk::Vulkan&,
@@ -743,6 +747,12 @@ namespace {
         [[nodiscard]] std::string_view antiAliasingFallback() const override {
             return this->antiAliasingReason;
         }
+        [[nodiscard]] bool lookupTableUploadPending() const override {
+            return this->antiAliasing && !this->lookupTablesResident;
+        }
+        void lookupTablesUploaded() override {
+            this->lookupTablesResident = this->antiAliasing != nullptr;
+        }
 
     private:
         /// Anti-aliasing is optional: an unsupported frame or a failed stage
@@ -792,7 +802,7 @@ namespace {
                 const VkImageLayout finalLayout,
                 const VkPipelineStageFlags finalStage) const {
             if (this->antiAliasing)
-                this->antiAliasing->record(vk, commandBuffer);
+                this->antiAliasing->record(vk, commandBuffer, !this->lookupTablesResident);
             const std::array barriers{
                 this->antiAliasing
                     ? imageBarrier(
@@ -850,6 +860,8 @@ namespace {
         std::string_view antiAliasingCode;
         std::string antiAliasingReason;
         std::unique_ptr<SpatialAntiAliasing> antiAliasing;
+        // A completed submission carried the lookup-table upload.
+        bool lookupTablesResident{false};
         vk::Shader shader;
         vk::DescriptorPool descriptorPool;
         vk::Sampler sampler;
@@ -1706,6 +1718,14 @@ std::string_view SpatialScaler::fallbackReason() const {
 
 bool SpatialScaler::antiAliasingRequested() const {
     return this->implementation->antiAliasingRequested;
+}
+
+bool SpatialScaler::lookupTableUploadPending() const {
+    return this->implementation->pipeline->lookupTableUploadPending();
+}
+
+void SpatialScaler::lookupTablesUploaded() {
+    this->implementation->pipeline->lookupTablesUploaded();
 }
 
 bool SpatialScaler::antiAliasingActive() const {

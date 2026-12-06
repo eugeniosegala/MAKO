@@ -43,5 +43,13 @@ int main() {
     mako::layer::SpatialCommandRecording anotherPass;
     anotherPass.update(app, source, record);
     require(calls == 8);
+    // A recording that uploads the SMAA lookup tables is replaced once they are resident.
+    mako::layer::SpatialCommandRecording upload;
+    upload.update(app, source, true, record);
+    upload.update(app, source, true, record);
+    require(calls == 9);
+    upload.update(app, source, false, record);
+    upload.update(app, source, false, record);
+    require(calls == 10);
     std::cout << "Spatial command reuse, invalidation, and failed-record retry passed\n";
 }

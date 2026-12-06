@@ -17,7 +17,7 @@
 
 Pandora sharpens camera turns and smooths pacing in capped games.
 
-- **MAKO FG V1.31:** Automatic Camera View keeps characters steadier in third person and weapons and reticles sharper in first person. Optional input mappings reduce smearing on starts, stops and turns. [Model card and benchmarks](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md)
+- **MAKO FG V1.31:** Automatic Camera View keeps characters steadier in third person and weapons and reticles sharper in first person. Optional input mappings reduce smearing on starts, stops and turns, and Qt warns when your user can't read the mapped device. [Model card and benchmarks](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md)
 - **Anti-Alias Before Scaling:** MAKO Scaler can smooth jagged edges with SMAA at game resolution in SDR. The toggle applies live. Thanks to LaurensBosscher for the SMAA prototype. [PR #131](https://github.com/eugeniosegala/MAKO/pull/131)
 - **Live multipliers:** Higher Fixed and Adaptive limits can apply during play, including in Game Mode. The MAKO Overlay names the multiplier if a restart is needed.
 - **Frame pacing:** Fixed a recurring desktop hitch in games capped by MAKO. With Smooth Cadence, Adaptive can retry lower multipliers sooner. Base FPS Cap is now **Game FPS Limit**, and Qt calls Steady 2x FPS Cap **Steady Base Cap**, as MAKO Decky does.

@@ -16,11 +16,13 @@
 #include "mako-common/configuration/config.hpp"
 #include "mako-common/configuration/launch.hpp"
 #include "mako-common/configuration/vkbasalt.hpp"
+#include "mako-common/helpers/input_devices.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <map>
 #include <utility>
 
@@ -71,6 +73,8 @@ namespace mako::ui {
         Q_PROPERTY(QString ls1_branch_advice READ ls1BranchAdvice NOTIFY refreshUI)
         Q_PROPERTY(bool mako_fg_unavailable READ isMakoFgUnavailable NOTIFY refreshUI)
         Q_PROPERTY(bool mako_fg_warning READ makoFgWarning NOTIFY refreshUI)
+        Q_PROPERTY(bool fg_camera_input_unreadable READ isFgCameraInputUnreadable NOTIFY refreshUI)
+        Q_PROPERTY(bool fg_movement_input_unreadable READ isFgMovementInputUnreadable NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_completed_steps READ makoFgShaderCompletedSteps NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_total_steps READ makoFgShaderTotalSteps NOTIFY makoFgShaderStatusChanged)
@@ -232,6 +236,14 @@ namespace mako::ui {
         /// Frame Generation would run the missing MAKO FG: it is the visible
         /// selection, or the Renderer would use it instead of an unavailable LSFG.
         [[nodiscard]] bool makoFgWarning() const;
+        /// The mapped Camera or Movement Control's device is connected, but this
+        /// user can read none of that kind, so the Renderer, which opens input
+        /// devices as the game's user, cannot read it. A sandboxed app cannot
+        /// see the host's devices and never reports it.
+        [[nodiscard]] bool isFgCameraInputUnreadable() const;
+        [[nodiscard]] bool isFgMovementInputUnreadable() const;
+        /// Check which kinds of input device are connected and readable again.
+        void refreshFgInputAccess();
         /// The shared MAKO FG shader cache: not-prepared, preparing, ready, failed or unavailable.
         [[nodiscard]] QString makoFgShaderState() const { return m_mako_fg_shader_state; }
         [[nodiscard]] int makoFgShaderCompletedSteps() const { return m_mako_fg_shader_completed_steps; }
@@ -997,6 +1009,7 @@ namespace mako::ui {
             const auto mapping = ls::fgCameraInputFromName(value.toStdString());
             if (!mapping) return;
             conf.fg_camera_input = *mapping;
+            this->refreshFgInputAccess();
             MARK_DIRTY()
         }
         void fgCameraViewUpdated(const QString& value) {
@@ -1011,6 +1024,7 @@ namespace mako::ui {
             const auto mapping = ls::fgMovementInputFromName(value.toStdString());
             if (!mapping) return;
             conf.fg_movement_input = *mapping;
+            this->refreshFgInputAccess();
             MARK_DIRTY()
         }
         void frameGenerationModelUpdated(const QString& value) {
@@ -1311,6 +1325,7 @@ namespace mako::ui {
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
         bool m_mako_fg_unavailable{false};
+        std::optional<ls::FgInputDeviceAccess> m_fg_input_access;
         QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};
         int m_mako_fg_shader_completed_steps{0};
         int m_mako_fg_shader_total_steps{0};

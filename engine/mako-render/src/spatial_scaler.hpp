@@ -112,6 +112,13 @@ namespace mako::layer {
         [[nodiscard]] bool antiAliasingActive() const;
         [[nodiscard]] std::string_view antiAliasingInactiveReason() const;
         [[nodiscard]] std::string_view antiAliasingFallbackReason() const;
+        /// The SMAA lookup tables are uploaded by the recordings themselves
+        /// until a submission that carried the upload has completed. The
+        /// owner passes the pending state into each recording's key and
+        /// calls lookupTablesUploaded() once such a submission's completion
+        /// fence has signalled; later recordings leave the upload out.
+        [[nodiscard]] bool lookupTableUploadPending() const;
+        void lookupTablesUploaded();
         [[nodiscard]] std::string_view precisionName() const;
         [[nodiscard]] uint32_t ls1ModelVariant() const;
         [[nodiscard]] std::string_view ls1Translator() const;

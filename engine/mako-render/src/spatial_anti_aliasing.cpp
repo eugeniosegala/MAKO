@@ -161,8 +161,9 @@ SpatialAntiAliasing::SpatialAntiAliasing(const vk::Vulkan& vk,
 
 void SpatialAntiAliasing::recordLookupTableUpload(const vk::Vulkan& vk,
         const VkCommandBuffer commandBuffer) const {
-    // Wait for any earlier weights pass still reading the tables: recorded
-    // passes are resubmitted, so a previous frame's may be in flight.
+    // Wait for any earlier weights pass still reading the tables: until the
+    // upload is proven resident, an earlier recording that carried it may be
+    // in flight.
     const std::array toTransfer{
         imageBarrier(this->areaTable.handle(), VK_ACCESS_NONE,
             VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -192,8 +193,9 @@ void SpatialAntiAliasing::recordLookupTableUpload(const vk::Vulkan& vk,
 }
 
 void SpatialAntiAliasing::record(const vk::Vulkan& vk,
-        const VkCommandBuffer commandBuffer) const {
-    this->recordLookupTableUpload(vk, commandBuffer);
+        const VkCommandBuffer commandBuffer, const bool uploadLookupTables) const {
+    if (uploadLookupTables)
+        this->recordLookupTableUpload(vk, commandBuffer);
 
     // Edge detection reads the copied source; every target pass overwrites
     // all of its pixels, so earlier contents are discarded.

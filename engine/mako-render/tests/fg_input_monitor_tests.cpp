@@ -80,6 +80,28 @@ int main() {
     expect(unreadable.flags == FrameInput::movementMapped && near(unreadable.camera[0], 0.0F),
         "A control without a readable device is not reported");
 
+    // Two contexts sampling at once, such as a retiring and a new swapchain, each get every event over their own
+    // interval instead of splitting the movement between them.
+    FgInputAccumulator shared;
+    shared.configure(ls::FgCameraInput::Mouse, ls::FgMovementInput::Off);
+    int retiring = 0, replacement = 0;
+    (void)shared.take(2.000, true, true, &retiring);
+    (void)shared.take(2.000, true, true, &replacement);
+    shared.event(0, make(EV_REL, REL_X, 100), 2.005);
+    const auto retiringFirst = shared.take(2.010, true, true, &retiring);
+    shared.event(0, make(EV_REL, REL_X, 100), 2.015);
+    const auto replacementWhole = shared.take(2.020, true, true, &replacement);
+    const auto retiringSecond = shared.take(2.020, true, true, &retiring);
+    expect(near(retiringFirst.camera[0], 10.0F) && near(retiringSecond.camera[0], 10.0F),
+        "Each context's interval holds the counts since its own previous sample");
+    expect(near(replacementWhole.camera[0], 10.0F),
+        "Another context still gets every count over its longer interval");
+    // An interval longer than any real frame restarts at rest instead of averaging over the pause.
+    shared.event(0, make(EV_REL, REL_X, 500), 2.500);
+    const auto paused = shared.take(4.000, true, true, &retiring);
+    expect((paused.flags & FrameInput::cameraMapped) != 0 && near(paused.camera[0], 0.0F),
+        "A stale interval reports at rest");
+
     // Mouse counts become counts per millisecond.
     FgInputAccumulator pointer;
     pointer.configure(ls::FgCameraInput::Mouse, ls::FgMovementInput::Wasd);
@@ -135,7 +157,20 @@ int main() {
         (void)monitor.sample(ls::FgCameraInput::Mouse, ls::FgMovementInput::Off);
         monitor.scanOnce();
         expect(monitor.probeCount() == 7, "A new mapping checks every node again");
-        for (const char* name : {"event0", "event1", "event2", "mouse0"})
+        // A node that cannot be opened yet, as before udev grants a new device's access, is tried on the next pass.
+        if (geteuid() != 0) {
+            const std::string locked = root + "/event3";
+            touch("event3");
+            expect(chmod(locked.c_str(), 0) == 0, "A temporary node is made unreadable");
+            monitor.scanOnce();
+            expect(monitor.probeCount() == 7, "A node that cannot be opened is not recorded as checked");
+            expect(chmod(locked.c_str(), 0644) == 0, "The temporary node becomes readable");
+            monitor.scanOnce();
+            expect(monitor.probeCount() == 8, "A node that becomes readable is checked on the next pass");
+            monitor.scanOnce();
+            expect(monitor.probeCount() == 8, "A node checked after a refused open is then left closed");
+        }
+        for (const char* name : {"event0", "event1", "event2", "event3", "mouse0"})
             std::remove((root + "/" + name).c_str());
         rmdir(folder);
     }

@@ -522,6 +522,8 @@ namespace mako::layer {
             vk::Semaphore readySemaphore;
             vk::Fence completionFence;
             bool completionInFlight{false};
+            // The current recording carries the SMAA lookup-table upload.
+            bool uploadsLookupTables{false};
             SpatialCommandRecording recording;
         };
         std::optional<SpatialScaler> spatialScaler;
@@ -651,6 +653,9 @@ namespace mako::layer {
             SpatialScalingPass& pass, VkImage applicationImage,
             VkImage frameGenerationSource = VK_NULL_HANDLE);
         void invalidateSpatialScalingRecordings() noexcept;
+        /// A pass's completion fence signalled: it may be reused, and if it
+        /// carried the SMAA lookup-table upload, the tables are resident.
+        void spatialScalingPassCompleted(SpatialScalingPass& pass) noexcept;
         [[nodiscard]] bool spatialScalingPassesReady(
             const vk::Vulkan& vk);
         void configureDirectSpatialFrameGenerationOutputs(

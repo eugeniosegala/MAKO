@@ -41,11 +41,14 @@ namespace mako::layer {
         /// compute-shader writes still to be made visible by the caller.
         [[nodiscard]] const vk::Image& output() const { return this->blended; }
 
-        /// Record the lookup-table upload, edge detection, blending weights
-        /// and neighbourhood blending. Every recording carries the 27 KB
-        /// upload, so the tables are valid whichever recorded pass is
-        /// submitted first, and none depends on an earlier one having run.
-        void record(const vk::Vulkan& vk, VkCommandBuffer commandBuffer) const;
+        /// Record edge detection, blending weights and neighbourhood
+        /// blending. `uploadLookupTables` also records the 27 KB lookup-table
+        /// upload first. The owner records it until a completed submission
+        /// that carried it proves the tables resident (see
+        /// SpatialScaler::lookupTablesUploaded()); later recordings on the
+        /// same queue read them in GENERAL after that upload's barrier.
+        void record(const vk::Vulkan& vk, VkCommandBuffer commandBuffer,
+            bool uploadLookupTables) const;
 
     private:
         void recordLookupTableUpload(const vk::Vulkan& vk,
