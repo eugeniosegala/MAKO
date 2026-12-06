@@ -2,7 +2,7 @@
 
 For MAKO users, the installer includes the model and runtime. The steps below integrate the runtime into another application. Run compiler commands from the downloaded release directory.
 
-MAKO FG also runs standalone. Download the model and the prebuilt runtime from [Hugging Face](https://huggingface.co/eugeniosegala/MAKO-FG); other software runs it through the runtime library in `runtime/`. The files in `model/` need it: the motion search, the HUD and thin-object stages and the order of all stages live in the library. The licence also allows your own non-commercial runtime, but the model's file formats are not documented or supported.
+MAKO FG also runs standalone. Download the model and the prebuilt runtime from [Hugging Face](https://huggingface.co/eugeniosegala/MAKO-FG); other software runs it through the runtime library in `runtime/`. The files in `model/` need it: the motion search, the HUD stage and the order of all stages live in the library. The licence also allows your own non-commercial runtime, but the model's file formats are not documented or supported.
 
 **Requirements**
 
@@ -34,9 +34,9 @@ context.setMotionPeriod(2);
 | Performance | `context.setMotionPeriod(3)` | One pair in three, or fewer on steady motion; the others corrected, every third moved forward; lighter frame building |
 | Extra Performance | `context.setMotionPeriod(4)` | One pair in four, or fewer on steady motion; the others moved forward while frames arrive evenly (corrected at 4x and above); lightest frame building |
 
-The standalone default is `1` (Quality). Change the period between completed batches without recreating the context; `flow_scale` independently controls analysis resolution. Between full solves, the runtime reuses motion and the HUD map but reconstructs every output from the current two real frames. Correction refines reused motion using the new frame; uncorrected reuse assumes steady motion. Balanced at 2x and 3x, and Performance and Extra Performance at every multiplier, can carry motion up to two additional pairs before the next full solve when recent motion estimates agree and real frames arrive evenly. Fast reversals can still show artifacts outside Quality.
+The standalone default is `1` (Quality). Change the period between completed batches without recreating the context. Between full solves the runtime reuses motion and the HUD map, but every output is rebuilt from the current two real frames; on steady motion it can carry motion up to two extra pairs. Fast reversals can show artifacts outside Quality.
 
-Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough current image detail and a small change between frames, so the cost of a preset depends on the scene as well as the multiplier.
+Pass real-frame intervals in seconds to `schedule(times, interval)`. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, Balanced corrects instead of solving only when there is enough image detail and little change between frames, so its cost depends on the scene; Performance and Extra Performance correct there whenever recent motion agrees.
 
 **Camera view and mapped controls**
 

@@ -1,6 +1,6 @@
 # MAKO FG on macOS
 
-**MAKO FG V1.31 is not available on macOS yet.** The Metal runtime runs MAKO FG V1.30: its model, its modes and its quality and GPU cost. Download it from the V1.30 release files. The steps below apply to that runtime.
+**MAKO FG V1.31 is not available on macOS yet.** The Metal runtime runs V1.30, downloadable from the V1.30 release files; the steps below apply to it.
 
 On Apple Silicon Macs, MAKO FG uses Metal to generate intermediate frames between two consecutive GPU frames at their original resolution. The macOS release includes the model weights, an XPC service for your application and a standalone sample client.
 
