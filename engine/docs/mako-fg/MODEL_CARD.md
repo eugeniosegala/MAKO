@@ -2,7 +2,7 @@
 
 # MAKO FG V1.31
 
-**Model card · Version V1.31 (1.31) · Released 2026-12-06**
+**Model card · Version V1.31 (1.31) · Released 2026-12-07**
 
 **Free, non-commercial research release.** You can use MAKO FG in other applications, including open-source projects, for non-commercial research and educational use under the [licence terms below](#licence-and-terms).
 
@@ -69,7 +69,7 @@ Both runtimes take two real frames and an ordered list of intermediate times. A 
 A compact model: one small learned stage surrounded by fixed, non-learned algorithms.
 
 - **Motion.** A coarse-to-fine search finds how each part of the picture moved, starting at very low resolution to catch fast turns. It continues from the previous pair's motion, uses the camera's own motion to keep repeating patterns such as stairs, railings and road markings from tearing, and takes scenery that only one frame shows from that frame. Mapped controls make it start afresh when a control changes.
-- **Blending.** A small learned stage blends motion-compensated pixels from the two real frames. A fixed stage then rebuilds moving edges for the camera view, keeping scenery out of a third-person character and first-person weapons and reticles sharp; edge and smoothing filters reduce ghosting.
+- **Blending.** A small learned stage blends motion-compensated pixels from the two real frames. A fixed stage then rebuilds moving edges for the camera view, keeping scenery out of a third-person character and first-person weapons and reticles sharp; edge filters and a smoothing filter that fades in at a ghost's edges reduce ghosting. At a cut or fade to or from black, generated frames crossfade the two real frames instead.
 - **Camera View.** A cheap check on one pair in four looks for shapes that stay fixed on screen while the scene moves: a standing figure means third person, a weapon or dashboard at the bottom edge first person. It starts in third person and switches only on clear evidence.
 - **HUD.** A fixed stage keeps static overlays such as text, crosshairs, health bars, subtitles and translucent reticles in place while the scenery moves behind them.
 - **Several generated frames.** At 3x and above, each generated frame picks its own motion among nearby candidates, keeping thin edges and repeating detail in place.
@@ -103,9 +103,9 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
-Timings use the released model and runtime on one AMD Steam Machine (RADV NAVI33, Mesa 26.2), with V1.30 measured the same way in alternating runs; V1.31 runs with Automatic Camera View. GPU rows are the mean time per real-frame pair, including all generated frames and excluding game rendering. Fixed-input rows profile one synthetic image pair (three runs of 500 pairs after 1,000 warmups, half storage); they are diagnostic, not a game benchmark. There V1.31 costs 3% to 12% more than V1.30 in Quality and Balanced at 2x and 3x, because each generated frame does more work where motion is hard to match, and 6% and 11% less at 4x. The recorded paths replay real 120 FPS first-person captures at 80% Flow Scale, three runs per path at 720p and one at native 1440p. CPU time covers the calling thread.
+Timings use the released model and runtime on one AMD Steam Machine (RADV NAVI33, Mesa 26.2), with V1.30 measured the same way in alternating runs; V1.31 runs with Automatic Camera View. GPU rows are the mean time per real-frame pair, including all generated frames and excluding game rendering. Fixed-input rows profile one synthetic image pair (three runs of 500 pairs after 1,000 warmups, half storage); they are diagnostic, not a game benchmark. There V1.31 costs 3% to 13% more than V1.30 in Quality and Balanced at 2x and 3x, because each generated frame does more work where motion is hard to match, and 6% and 12% less at 4x. The recorded paths replay real 120 FPS first-person captures at 80% Flow Scale, three runs per path at 720p and one at native 1440p; they and the live scene were measured before the crossfade at cuts, which costs at most 2% more GPU time on real gameplay. CPU time covers the calling thread.
 
-Image-quality scores use Quality mode unless the row names Balanced. PSNR compares generated frames with held-out real or rendered frames at matching times (higher is better); a large-error pixel differs by at least 32 levels in a colour channel (lower is better). V1.30's scores use the same inputs, adapters and settings.
+Image-quality scores use Quality mode unless the row names Balanced. PSNR compares generated frames with held-out real or rendered frames at matching times (higher is better); a large-error pixel differs by at least 32 levels in a colour channel (lower is better). V1.30's scores use the same inputs, adapters and settings. These rows were measured before the softer ghost edges and the crossfade at cuts; on long motion sequences in Quality and Balanced at 2x to 4x, the two lower the mean error by 0.1% (at most 0.6%).
 
 | Benchmark | Setting | Metric | Result | Notes |
 | --- | --- | --- | --- | --- |
@@ -119,21 +119,21 @@ Image-quality scores use Quality mode unless the row names Balanced. PSNR compar
 | Thin moving objects (procedural suite, 8 scenes) | 2x, Flow Scale 1.0 | PSNR | 38.66 dB | Swinging blade, counter-panning pole, wire, turning handle and fast fence, excluding the flat control; 38.76 dB at 4x. V1.30 38.66 dB at 2x and 38.93 dB at 4x. V1.30 used a separate thin-object stage at 4x, which V1.31 replaces. |
 | Blender train ride, visible sleepers | 4x, 30 to 120 FPS, 1280x720 | Large-error pixels | 7.23% | V1.30 7.22%. All 36 generated frames are included, weighted by visible sleeper area. |
 | Blender character moving across a camera turn | 2x and 4x, Balanced, Flow Scale 0.8 | Large-error head pixels | 24.42% / 38.17% | V1.30 24.42% / 40.30%. Source rates were 60 and 30 FPS, respectively, for 120 FPS output. |
-| Complete GPU time per real-frame pair | 1280x720, 2x, Quality, Flow Scale 1.0 | Mean | 0.558 ms | V1.30 0.537 ms (+4%). |
-| Complete GPU time per real-frame pair | 1280x720, 4x, Quality, Flow Scale 1.0 | Mean | 0.791 ms | V1.30 0.893 ms (-11%). |
-| Complete GPU time per real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Mean | 0.596 ms | V1.30 0.574 ms (+4%). |
-| Complete GPU time per real-frame pair | 1920x1080, 2x, Quality, Flow Scale 1.0 | Mean | 0.940 ms | V1.30 0.902 ms (+4%). |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 1.0 | Mean | 1.53 ms | V1.30 1.49 ms (+3%). |
-| Complete GPU time per real-frame pair | 2560x1440, 4x, Quality, Flow Scale 1.0 | Mean | 2.52 ms | V1.30 2.69 ms (-6%). |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 0.8 | Mean | 1.32 ms | V1.30 1.24 ms (+6%). |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Balanced, Flow Scale 0.8 | Mean | 0.966 ms | V1.30 0.907 ms (+7%). |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Performance, Flow Scale 0.8 | Mean | 0.850 ms | V1.30 0.882 ms (-4%). |
-| Complete GPU time per real-frame pair | 2560x1440, 2x, Extra Performance, Flow Scale 0.8 | Mean | 0.671 ms | V1.30 0.647 ms (+4%). |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Quality, Flow Scale 0.8 | Mean | 1.84 ms | V1.30 1.66 ms (+11%). |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Balanced, Flow Scale 0.8 | Mean | 1.46 ms | V1.30 1.30 ms (+12%). |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Performance, Flow Scale 0.8 | Mean | 1.30 ms | V1.30 1.27 ms (+3%). |
-| Complete GPU time per real-frame pair | 2560x1440, 3x, Extra Performance, Flow Scale 0.8 | Mean | 1.12 ms | V1.30 1.04 ms (+8%). |
-| CPU time to prepare and submit a real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Median | 0.047 ms | Calling thread, including signal and MAKO FG hand-off; excludes output wait and profile readback. V1.30 0.047 ms |
+| Complete GPU time per real-frame pair | 1280x720, 2x, Quality, Flow Scale 1.0 | Mean | 0.558 ms | V1.30 0.535 ms (+4%). |
+| Complete GPU time per real-frame pair | 1280x720, 4x, Quality, Flow Scale 1.0 | Mean | 0.793 ms | V1.30 0.897 ms (-12%). |
+| Complete GPU time per real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Mean | 0.599 ms | V1.30 0.572 ms (+5%). |
+| Complete GPU time per real-frame pair | 1920x1080, 2x, Quality, Flow Scale 1.0 | Mean | 0.940 ms | V1.30 0.898 ms (+5%). |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 1.0 | Mean | 1.53 ms | V1.30 1.48 ms (+3%). |
+| Complete GPU time per real-frame pair | 2560x1440, 4x, Quality, Flow Scale 1.0 | Mean | 2.49 ms | V1.30 2.67 ms (-6%). |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Quality, Flow Scale 0.8 | Mean | 1.32 ms | V1.30 1.24 ms (+7%). |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Balanced, Flow Scale 0.8 | Mean | 0.966 ms | V1.30 0.902 ms (+7%). |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Performance, Flow Scale 0.8 | Mean | 0.859 ms | V1.30 0.878 ms (-2%). |
+| Complete GPU time per real-frame pair | 2560x1440, 2x, Extra Performance, Flow Scale 0.8 | Mean | 0.674 ms | V1.30 0.647 ms (+4%). |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Quality, Flow Scale 0.8 | Mean | 1.84 ms | V1.30 1.65 ms (+11%). |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Balanced, Flow Scale 0.8 | Mean | 1.46 ms | V1.30 1.29 ms (+13%). |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Performance, Flow Scale 0.8 | Mean | 1.31 ms | V1.30 1.26 ms (+4%). |
+| Complete GPU time per real-frame pair | 2560x1440, 3x, Extra Performance, Flow Scale 0.8 | Mean | 1.12 ms | V1.30 1.03 ms (+9%). |
+| CPU time to prepare and submit a real-frame pair | 1280x800, 2x, Quality, Flow Scale 1.0 | Median | 0.047 ms | Calling thread, including signal and MAKO FG hand-off; excludes output wait and profile readback. V1.30 0.046 ms |
 | GPU time on four recorded first-person camera paths | 1280x720, 2x / 3x / 4x / 5x, Balanced, Flow Scale 0.8 | Mean per real-frame pair | 0.565 / 0.834 / 1.144 / 1.355 ms | V1.30 0.607 / 0.896 / 1.398 / 1.752 ms on the same paths and runs. |
 | GPU time on the same camera paths, captured at 2560x1440 | 2x / 3x, Balanced, Flow Scale 0.8 | Mean per real-frame pair | 1.578 / 2.551 ms | V1.30 1.752 / 2.769 ms. One run per path. |
 | GPU time on the same camera paths, captured at 2560x1440 | 2x / 3x, Performance, Flow Scale 0.8 | Mean per real-frame pair | 1.405 / 2.308 ms | V1.30 1.700 / 2.723 ms. One run per path. |
@@ -187,7 +187,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-Automatic Camera View: MAKO FG tells first-person and third-person games apart from the picture and reconstructs each accordingly. Optional camera and movement control mapping. Lighter Performance and Extra Performance modes, lower GPU cost when the display rate is not a whole multiple of the game's, steadier characters and HUD, and fewer dark blocks in fast turns.
+Automatic Camera View: MAKO FG tells first-person and third-person games apart from the picture and reconstructs each accordingly. Optional camera and movement control mapping. Lighter Performance and Extra Performance modes, lower GPU cost when the display rate is not a whole multiple of the game's, steadier characters and HUD, softer ghost edges, clean cuts and fades to and from black, and fewer dark blocks in fast turns.
 
 ## Files and integrity
 
