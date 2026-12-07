@@ -220,6 +220,29 @@ namespace mako::layer {
     inline constexpr auto swapchainRetirementGracePeriod =
         std::chrono::milliseconds(50);
 
+    /// Replacement creation, surface destruction, synchronous destruction and
+    /// device destruction block the application, so their retirement waits
+    /// are bounded. Some drivers hold the last present's fence until a later
+    /// present to the same window, which cannot arrive while the
+    /// application's presenting thread is blocked here.
+    inline constexpr auto swapchainRetirementTimeout =
+        std::chrono::milliseconds(250);
+    inline constexpr uint64_t swapchainRetirementTimeoutNs =
+        static_cast<uint64_t>(std::chrono::duration_cast<
+            std::chrono::nanoseconds>(swapchainRetirementTimeout).count());
+
+    /// Share one blocking budget across sequential retirement waits.
+    /// UINT64_MAX remains an unbounded wait.
+    [[nodiscard]] constexpr uint64_t remainingSwapchainRetirementTimeoutNs(
+            const uint64_t timeoutNs, const int64_t elapsedNs) noexcept {
+        if (timeoutNs == UINT64_MAX)
+            return timeoutNs;
+        if (elapsedNs <= 0)
+            return timeoutNs;
+        return static_cast<uint64_t>(elapsedNs) >= timeoutNs
+            ? 0 : timeoutNs - static_cast<uint64_t>(elapsedNs);
+    }
+
     /// Presentation polling must not wait behind a terminal retirement.
     /// Nonzero timeouts belong to destruction boundaries and retain the
     /// existing blocking mutex ownership before waiting for completion.

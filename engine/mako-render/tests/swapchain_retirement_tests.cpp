@@ -489,6 +489,21 @@ int main() {
 
     expect(swapchainRetirementGracePeriod == std::chrono::milliseconds(50),
         "the compositor retirement grace contract changed unexpectedly");
+    expect(swapchainRetirementTimeoutNs == 250'000'000 &&
+            swapchainRetirementTimeoutNs > static_cast<uint64_t>(
+                std::chrono::nanoseconds(swapchainRetirementGracePeriod).count()),
+        "blocking retirement must stay bounded and outlast the compositor grace");
+    expect(remainingSwapchainRetirementTimeoutNs(UINT64_MAX, 1'000'000'000) ==
+            UINT64_MAX,
+        "an unbounded retirement wait acquired a deadline");
+    expect(remainingSwapchainRetirementTimeoutNs(250, 0) == 250 &&
+            remainingSwapchainRetirementTimeoutNs(250, -5) == 250,
+        "a retirement budget was charged before any time elapsed");
+    expect(remainingSwapchainRetirementTimeoutNs(250, 100) == 150,
+        "sequential retirement waits did not share one budget");
+    expect(remainingSwapchainRetirementTimeoutNs(250, 250) == 0 &&
+            remainingSwapchainRetirementTimeoutNs(250, 400) == 0,
+        "an exhausted retirement budget did not reach zero");
 
     std::mutex retirementMutex;
     {

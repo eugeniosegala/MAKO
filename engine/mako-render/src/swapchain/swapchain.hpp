@@ -277,6 +277,10 @@ namespace mako::layer {
         /// application destruction.
         [[nodiscard]] bool waitForPresentRetirement(
             const vk::Vulkan& vk, uint64_t timeoutNs);
+        /// Hand over the present fences that have not signalled yet. A forced
+        /// retirement keeps them alive after this context is destroyed,
+        /// because the presentation engine may still signal them.
+        [[nodiscard]] std::vector<vk::Fence> takePendingPresentRetirementFences();
         [[nodiscard]] bool presentRetirementEnabled() const {
             return !this->presentRetirementFences.empty();
         }

@@ -124,7 +124,7 @@ This table centralizes lifecycle timers. Frame-count gates are included because 
 | Generated-image drain | Fixed and fixed-refresh Adaptive: 250, 500, 1000, 2000, 5000, 15000, then 30000 ms after an acquire timeout, budget exhaustion, or configured cumulative deadline overrun | Pace bounded retries after the explicit transport budget is missed; Adaptive VRR instead uses zero-wait admission until returned-image turnover permits another bounded wait |
 | Pipeline busy | 250 ms uninterrupted busy state | Treat a single busy frame as harmless but reset history after sustained pressure |
 | Swapchain retirement | At least 50 ms compositor grace plus fence completion | Avoid destroying a lower swapchain still being observed or used |
-| Device teardown retirement | Up to 250 ms total, then forced finalization | Bound application device destruction while still attempting orderly retirement |
+| Blocking retirement | Up to 250 ms per replacement creation, surface destruction, synchronous destruction, or device destruction, then forced finalization | Bound application calls while still attempting orderly retirement; some drivers signal the last present's fence only after a later present that a blocked application cannot make |
 
 ## Configuration lifecycle
 
@@ -191,7 +191,9 @@ Application destruction immediately removes a context from live updates, but low
 
 If a matching null-old replacement arrives while an exact retained swapchain remains, MAKO completes and destroys the retained object before creating the replacement, but does not pass that retained handle back through Gamescope. Surface destruction is terminal and waits for same-surface retirement. Custom allocation callbacks require synchronous destruction because their callback data cannot safely outlive the application call.
 
-Device destruction waits up to 250 ms across deferred retirements and then force-finalizes remaining lower swapchains because the parent device is itself going away. Instance destruction joins the display-feedback monitor before unload. LSFG keeps its private Vulkan device until the game exits to avoid destroying it while mixed Vulkan layers unload. MAKO FG’s device lives in `mako-fg-host`, which exits when its control connection closes. See [backend shutdown and memory ownership](MEMORY-MANAGEMENT.md#replacement-retirement-and-process-exit).
+These waits block the application, so each one is bounded by 250 ms. Some drivers keep the last present's fence unsignalled until a later present to the same window, and that present cannot arrive while the application's presenting thread waits inside the create or destroy call. When the budget expires, MAKO destroys the context and the lower swapchain anyway and logs the forced retirement. Present fences that have not signalled are kept alive until they signal or the device is destroyed, so the presentation engine never signals a destroyed fence.
+
+Device destruction waits up to 250 ms across deferred retirements and then force-finalizes remaining lower swapchains and releases their kept fences, because the parent device is itself going away. Instance destruction joins the display-feedback monitor before unload. LSFG keeps its private Vulkan device until the game exits to avoid destroying it while mixed Vulkan layers unload. MAKO FG’s device lives in `mako-fg-host`, which exits when its control connection closes. See [backend shutdown and memory ownership](MEMORY-MANAGEMENT.md#replacement-retirement-and-process-exit).
 
 ## Frame pacing and generation policies
 

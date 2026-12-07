@@ -142,6 +142,15 @@ namespace {
         std::mutex retiredSwapchainsMutex;
         std::unordered_map<VkSwapchainKHR, RetiredSwapchain>
             retiredSwapchains;
+        // Present fences of a forced retirement that had not signalled.
+        // Guarded by retiredSwapchainsMutex; device destruction releases
+        // what remains.
+        struct AbandonedPresentFence {
+            VkDevice device{VK_NULL_HANDLE};
+            ls::R<vk::Vulkan> vk;
+            vk::Fence fence;
+        };
+        std::vector<AbandonedPresentFence> abandonedPresentFences;
         // Surface creation uses the exact instance, including when a process
         // creates both Zink and ordinary Vulkan instances.
         struct SurfaceDispatch {
@@ -206,11 +215,48 @@ namespace {
 
     bool initializeLayerInfo();
 
+    /// Keep the present fences that a forced retirement could not prove idle,
+    /// so they are not destroyed while the presentation engine may still
+    /// signal them. The caller holds retiredSwapchainsMutex.
+    size_t abandonPendingPresentFences(
+            const VkDevice device, const ls::R<vk::Vulkan> vk,
+            Swapchain& context) {
+        auto& abandoned = instance_info->abandonedPresentFences;
+        std::erase_if(abandoned, [](const auto& entry) {
+            try {
+                return entry.fence.wait(entry.vk.get(), 0);
+            } catch (const std::exception&) {
+                return false;
+            }
+        });
+        auto pending = context.takePendingPresentRetirementFences();
+        for (auto& fence : pending) {
+            abandoned.push_back(InstanceInfo::AbandonedPresentFence{
+                .device = device,
+                .vk = vk,
+                .fence = std::move(fence),
+            });
+        }
+        return pending.size();
+    }
+
+    /// What a retirement wait does when its budget expires.
+    enum class RetirementTimeout : uint8_t {
+        /// Keep the swapchain retained for a later boundary.
+        Defer,
+        /// The boundary cannot complete while the lower swapchain exists.
+        Force,
+    };
+
     bool finalizeRetiredSwapchain(
             const VkSwapchainKHR swapchain, const uint64_t timeoutNs,
-            const std::string_view trigger) {
+            const std::string_view trigger,
+            const RetirementTimeout onTimeout = RetirementTimeout::Defer) {
+        const bool force = onTimeout == RetirementTimeout::Force;
+        // A forced boundary must own the registry even with no budget left.
         const auto retirementLock = lockSwapchainRetirement(
-            instance_info->retiredSwapchainsMutex, timeoutNs
+            instance_info->retiredSwapchainsMutex,
+            force ? UINT64_MAX : timeoutNs
         );
         if (!retirementLock.owns_lock())
             return false;
@@ -218,31 +264,42 @@ namespace {
         if (retired == instance_info->retiredSwapchains.end())
             return true;
         uint64_t remainingTimeoutNs = timeoutNs;
+        bool proven = true;
         const auto now = std::chrono::steady_clock::now();
         if (now < retired->second.notBefore) {
-            if (timeoutNs == 0)
-                return false;
             const auto delay = std::chrono::duration_cast<
                 std::chrono::nanoseconds>(
                     retired->second.notBefore - now
                 );
-            if (timeoutNs != UINT64_MAX &&
-                    static_cast<uint64_t>(delay.count()) > timeoutNs) {
-                return false;
+            if (timeoutNs == 0 || (timeoutNs != UINT64_MAX &&
+                    static_cast<uint64_t>(delay.count()) > timeoutNs)) {
+                if (!force)
+                    return false;
+                proven = false;
+            } else {
+                std::this_thread::sleep_for(delay);
+                remainingTimeoutNs = remainingSwapchainRetirementTimeoutNs(
+                    timeoutNs, delay.count()
+                );
             }
-            std::this_thread::sleep_for(delay);
-            if (timeoutNs != UINT64_MAX)
-                remainingTimeoutNs -= static_cast<uint64_t>(delay.count());
         }
-        if (retired->second.context &&
+        if (proven && retired->second.context &&
                 !retired->second.context->waitForPresentRetirement(
                     retired->second.vk.get(), remainingTimeoutNs
                 )) {
-            return false;
+            if (!force)
+                return false;
+            proven = false;
         }
 
         auto node = instance_info->retiredSwapchains.extract(retired);
         auto& state = node.mapped();
+        size_t abandonedFences = 0;
+        if (!proven && state.context) {
+            abandonedFences = abandonPendingPresentFences(
+                state.device, state.vk, *state.context
+            );
+        }
         state.context.reset();
         state.vk.get().df().DestroySwapchainKHR(
             state.device, swapchain, VK_NULL_HANDLE
@@ -250,21 +307,34 @@ namespace {
         instance_info->retiredSwapchainCount.fetch_sub(
             1, std::memory_order_acq_rel
         );
+        if (!proven) {
+            std::cerr << "MAKO Renderer: swapchain retirement did not "
+                         "complete within "
+                      << timeoutNs / 1'000'000 << " ms; destroying the "
+                         "retained swapchain for " << trigger
+                      << "; pending present fences kept: "
+                      << abandonedFences << '\n';
+        }
         if (present_diagnostics::enabled()) {
             std::cerr << "MAKO Renderer: present diagnostics: "
                          "operation=swapchain-retirement-complete"
                       << " role=" << layerRoleName
                       << " swapchain=" << swapchain
                       << " trigger=" << trigger
+                      << " forced=" << !proven
                       << " pending="
                       << instance_info->retiredSwapchains.size() << '\n';
         }
         return true;
     }
 
-    void collectRetiredSwapchains(
-            const VkDevice device, const uint64_t timeoutNs,
-            const std::string_view trigger) {
+    /// Retire every matching retained swapchain at a terminal boundary. The
+    /// candidates share one bounded budget; whatever is still unproven when
+    /// it expires is destroyed, because the boundary cannot complete while
+    /// the lower swapchain exists.
+    template <typename Matches>
+    void forceRetireSwapchains(
+            const Matches& matches, const std::string_view trigger) {
         if (instance_info->retiredSwapchainCount.load(
                 std::memory_order_acquire) == 0) {
             return;
@@ -278,24 +348,21 @@ namespace {
             candidates.reserve(instance_info->retiredSwapchains.size());
             for (const auto& [swapchain, retired] :
                     instance_info->retiredSwapchains) {
-                if (retired.device == device)
+                if (matches(retired))
                     candidates.push_back(swapchain);
             }
         }
         for (const auto swapchain : candidates) {
-            uint64_t remainingTimeoutNs = timeoutNs;
-            if (timeoutNs != UINT64_MAX) {
-                const auto elapsed = std::chrono::duration_cast<
-                    std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - started
-                    ).count();
-                remainingTimeoutNs = elapsed >=
-                        static_cast<int64_t>(timeoutNs)
-                    ? 0
-                    : timeoutNs - static_cast<uint64_t>(elapsed);
-            }
             static_cast<void>(finalizeRetiredSwapchain(
-                swapchain, remainingTimeoutNs, trigger
+                swapchain,
+                remainingSwapchainRetirementTimeoutNs(
+                    swapchainRetirementTimeoutNs,
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - started
+                    ).count()
+                ),
+                trigger,
+                RetirementTimeout::Force
             ));
         }
     }
@@ -365,61 +432,32 @@ namespace {
         return std::nullopt;
     }
 
-    void forceFinalizeRetiredSwapchains(const VkDevice device) {
-        std::vector<VkSwapchainKHR> candidates;
-        {
-            const std::lock_guard retirementLock(
-                instance_info->retiredSwapchainsMutex
-            );
-            for (const auto& [swapchain, retired] :
-                    instance_info->retiredSwapchains) {
-                if (retired.device == device)
-                    candidates.push_back(swapchain);
-            }
-        }
-        for (const auto swapchain : candidates) {
-            const std::lock_guard retirementLock(
-                instance_info->retiredSwapchainsMutex
-            );
-            auto node = instance_info->retiredSwapchains.extract(swapchain);
-            if (node.empty())
-                continue;
-            auto& state = node.mapped();
-            std::cerr << "MAKO Renderer: forcing pending swapchain retirement "
-                         "during device destruction\n";
-            state.context.reset();
-            state.vk.get().df().DestroySwapchainKHR(
-                state.device, swapchain, VK_NULL_HANDLE
-            );
-            instance_info->retiredSwapchainCount.fetch_sub(
-                1, std::memory_order_acq_rel
-            );
-        }
+    void retireSwapchainsForDevice(const VkDevice device) {
+        forceRetireSwapchains(
+            [device](const InstanceInfo::RetiredSwapchain& retired) {
+                return retired.device == device;
+            },
+            "device-destroy"
+        );
+        // The parent device is going away, so its fences cannot outlive it.
+        const std::lock_guard retirementLock(
+            instance_info->retiredSwapchainsMutex
+        );
+        std::erase_if(instance_info->abandonedPresentFences,
+            [device](const InstanceInfo::AbandonedPresentFence& entry) {
+                return entry.device == device;
+            });
     }
 
-    void collectRetiredSwapchainsForSurface(const VkSurfaceKHR surface) {
-        if (instance_info->retiredSwapchainCount.load(
-                std::memory_order_acquire) == 0) {
-            return;
-        }
-        std::vector<VkSwapchainKHR> candidates;
-        {
-            const std::lock_guard retirementLock(
-                instance_info->retiredSwapchainsMutex
-            );
-            candidates.reserve(instance_info->retiredSwapchains.size());
-            for (const auto& [swapchain, retired] :
-                    instance_info->retiredSwapchains) {
-                if (retiredSwapchainBelongsToSurface(
-                        retired.surface, surface)) {
-                    candidates.push_back(swapchain);
-                }
-            }
-        }
-        for (const auto swapchain : candidates)
-            static_cast<void>(finalizeRetiredSwapchain(
-                swapchain, UINT64_MAX, "surface-destroy"
-            ));
+    void retireSwapchainsForSurface(const VkSurfaceKHR surface) {
+        forceRetireSwapchains(
+            [surface](const InstanceInfo::RetiredSwapchain& retired) {
+                return retiredSwapchainBelongsToSurface(
+                    retired.surface, surface
+                );
+            },
+            "surface-destroy"
+        );
     }
 
     struct LayerQueueFamily {
@@ -1222,10 +1260,7 @@ namespace {
         if (!instance_info)
             return;
 
-        collectRetiredSwapchains(
-            device, 250'000'000, "device-destroy"
-        );
-        forceFinalizeRetiredSwapchains(device);
+        retireSwapchainsForDevice(device);
 
         // destroy layer instance
         auto it = instance_info->devices.find(device);
@@ -2287,9 +2322,10 @@ namespace {
         if (instance_info) {
             // Destroying the application surface is an explicit terminal
             // boundary: no replacement swapchain on this surface can follow.
-            // Drain the maintenance1 lifetime proof and release every deferred
-            // lower swapchain before forwarding the surface destruction.
-            collectRetiredSwapchainsForSurface(surface);
+            // Drain the maintenance1 lifetime proof within the bounded budget
+            // and release every deferred lower swapchain before forwarding
+            // the surface destruction.
+            retireSwapchainsForSurface(surface);
             {
                 const std::lock_guard lock(
                     instance_info->surfaceScalingMutex
@@ -2570,6 +2606,10 @@ namespace {
             // querying live memory for the replacement. Otherwise admission
             // charges the old WSI/private buffers against their replacement
             // and can permanently discard a valid scaling envelope.
+            // The wait is bounded: the application's presenting thread is
+            // blocked here, so a driver that signals the last present's fence
+            // only after a later present to the window would otherwise hang
+            // the game. On timeout the retained swapchain is destroyed anyway.
             // Keep the copied surface proof above; non-null oldSwapchain
             // contexts remain application-owned and are not retired here.
             bool retiredNullOldReplacement{false};
@@ -2580,16 +2620,12 @@ namespace {
                     info->oldSwapchain
                 );
             if (retainedOldSwapchain) {
-                if (!finalizeRetiredSwapchain(
-                        *retainedOldSwapchain,
-                        UINT64_MAX,
-                        "replacement-create")) {
-                    throw ls::vulkan_error(
-                        VK_ERROR_INITIALIZATION_FAILED,
-                        "retained swapchain retirement failed "
-                        "before null-old replacement"
-                    );
-                }
+                static_cast<void>(finalizeRetiredSwapchain(
+                    *retainedOldSwapchain,
+                    swapchainRetirementTimeoutNs,
+                    "replacement-create",
+                    RetirementTimeout::Force
+                ));
                 retiredNullOldReplacement = true;
                 if (present_diagnostics::enabled()) {
                     std::cerr << "MAKO Renderer: present diagnostics: "
@@ -3794,12 +3830,23 @@ namespace {
         // ends with this call. The same synchronous wait also covers
         // layer-owned fences recorded before an upstream present-fence owner
         // was observed. A valid owner has already made this wait immediately
-        // satisfiable before requesting destruction.
+        // satisfiable before requesting destruction. The wait is bounded like
+        // every other blocking retirement boundary.
         if (context && !context->waitForPresentRetirement(
-                it->second, UINT64_MAX)) {
+                it->second, swapchainRetirementTimeoutNs)) {
+            size_t abandonedFences = 0;
+            {
+                const std::lock_guard retirementLock(
+                    instance_info->retiredSwapchainsMutex
+                );
+                abandonedFences = abandonPendingPresentFences(
+                    device, ls::R<vk::Vulkan>(it->second), *context
+                );
+            }
             std::cerr << "MAKO Renderer: synchronous swapchain retirement "
-                         "failed; forwarding lower destruction without a "
-                         "completed layer-owned fence\n";
+                         "did not complete; forwarding lower destruction "
+                         "without a completed layer-owned fence; pending "
+                         "present fences kept: " << abandonedFences << '\n';
         }
         context.reset();
         it->second.df().DestroySwapchainKHR(device, swapchain, alloc);
