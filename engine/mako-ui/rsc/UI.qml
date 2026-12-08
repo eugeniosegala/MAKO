@@ -880,7 +880,8 @@ ApplicationWindow {
                                 to: partitionedEntry.refreshHz
                                 stepSize: 1
                                 snapMode: Slider.SnapAlways
-                                value: partitionedEntry.paused ? to : partitionedEntry.realFps
+                                // The handle sits at the real FPS that applies, so a lower limit moves it.
+                                value: partitionedEntry.paused ? to : partitionedEntry.appliedRealFps
                                 // The right end pauses; anywhere else stops between what 5x fills and the limit.
                                 onMoved: backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz
                                     ? partitionedEntry.refreshHz

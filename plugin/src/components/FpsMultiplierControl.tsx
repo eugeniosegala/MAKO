@@ -744,7 +744,7 @@ export function FpsMultiplierControl({
               <SliderField
                 label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
                   frameGenerationEnabled
-                    ? partitionedRealFps
+                    ? partitionedRealFpsApplied
                     : t("PARTITIONED_PAUSED", "Paused")
                 })`}
                 description={
@@ -775,7 +775,7 @@ export function FpsMultiplierControl({
                 }
                 value={
                   frameGenerationEnabled
-                    ? partitionedRealFps
+                    ? partitionedRealFpsApplied
                     : partitionedRefresh
                 }
                 min={partitionedMinimum}

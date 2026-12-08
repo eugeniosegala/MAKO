@@ -992,9 +992,11 @@ describe("Frame Generation controls", () => {
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
+    // The slider shows the real FPS that applies, with the reason beside it.
     const realFps = screen
-      .getByText("Real FPS (60)")
+      .getByText("Real FPS (45)")
       .closest<HTMLElement>('[data-slider-field="true"]');
+    expect(realFps?.getAttribute("data-value")).toBe("45");
     expect(
       within(realFps as HTMLElement).getByText(
         "Game FPS Limit (45 FPS) is lower and applies instead.",
