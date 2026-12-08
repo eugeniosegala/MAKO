@@ -42,10 +42,13 @@ import {
   OVERLAY_SIZE_SMALL,
 } from "../../config/configSchema";
 import {
-  baseFpsCapChanges,
   fractionalRealFramePriorityCap,
   isFractionalAdaptivePresetEnabled,
 } from "../../config/fractionalAdaptivePreset";
+import {
+  gameFpsLimitChanges,
+  partitionedRefreshHz,
+} from "../../config/frameGenerationType";
 import t from "../../i18n/i18n";
 import { MakoSettingRelationship } from "../MakoUi";
 import type { ConfigurationUpdateGroupProps } from "./types";
@@ -57,7 +60,11 @@ export function AdvancedRenderingConfigurationGroup({
   onConfigUpdate,
   collapsed,
   onToggle,
-}: ConfigurationUpdateGroupProps) {
+  displayRefreshHz = null,
+}: ConfigurationUpdateGroupProps & {
+  /** The display refresh the running game's Renderer reports, for Partitioned's multiplier. */
+  displayRefreshHz?: number | null;
+}) {
   const steadyBaseFpsCap = Math.max(
     ADAPTIVE_MINIMUM_BASE_FPS,
     config.target_fps / 2,
@@ -186,7 +193,15 @@ export function AdvancedRenderingConfigurationGroup({
                   (config.adaptive && config.adaptive_auto_base_fps_cap) ||
                   fractionalPriorityOwnsCap
                 }
-                onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
+                onChange={(value) =>
+                  onConfigUpdate(
+                    gameFpsLimitChanges(
+                      value,
+                      config,
+                      partitionedRefreshHz(displayRefreshHz),
+                    ),
+                  )
+                }
               />
             </PanelSectionRow>
           )}

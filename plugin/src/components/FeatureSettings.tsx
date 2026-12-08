@@ -156,6 +156,7 @@ export function FeatureSettings({
             groups={[activeModality]}
             collapsible={false}
             config={config}
+            displayRefreshHz={runtimeState.displayRefreshHz}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}
           />

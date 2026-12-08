@@ -300,6 +300,21 @@ namespace mako::ui {
             return static_cast<size_t>(std::clamp(needed, 2.0, 5.0));
         }
 
+        /// The Game FPS Limit. In Partitioned a change also re-picks the smallest multiplier that fills the display at
+        /// the real FPS that then applies, so a lower limit still fills it and a higher one steps back down.
+        static void applyGameFpsLimit(ls::GameConf& conf, const uint limit, const uint refreshHz) noexcept {
+            conf.base_fps_cap = std::min(limit, static_cast<uint>(ls::GameConfLimits::maximumBaseFpsCap));
+            if (conf.base_fps_cap > 0)
+                conf.dynamic_cadence_recovery = false;
+            if (conf.adaptive || conf.partitioned_real_fps == 0)
+                return;
+            const uint refresh = refreshHz > 1 ? refreshHz : 120;
+            const uint applied = conf.base_fps_cap > 0
+                ? std::min(conf.partitioned_real_fps, conf.base_fps_cap) : conf.partitioned_real_fps;
+            conf.multiplier = partitionedMultiplier(
+                std::clamp(applied, (refresh + 4) / 5, refresh - 1), refresh);
+        }
+
         /// One slider sets Partitioned's split: its real FPS with the smallest multiplier that fills the display, or
         /// at the refresh rate it pauses generation live, as 0x does elsewhere.
         static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
@@ -1172,12 +1187,13 @@ namespace mako::ui {
         }
         void baseFPSCapUpdated(uint base_fps_cap) {
             VALIDATE_AND_GET_PROFILE()
-            conf.base_fps_cap = std::min(
-                base_fps_cap,
-                static_cast<uint>(ls::GameConfLimits::maximumBaseFpsCap)
-            );
-            if (conf.base_fps_cap > 0)
-                conf.dynamic_cadence_recovery = false;
+            applyGameFpsLimit(conf, base_fps_cap, 120);
+            MARK_DIRTY()
+        }
+        /// Set the Game FPS Limit from its entry, which knows its screen's refresh for Partitioned's multiplier.
+        Q_INVOKABLE void setGameFpsLimit(uint base_fps_cap, uint refresh_hz) {
+            VALIDATE_AND_GET_PROFILE()
+            applyGameFpsLimit(conf, base_fps_cap, refresh_hz);
             MARK_DIRTY()
         }
         void partitionedRealFpsUpdated(uint partitioned_real_fps) {

@@ -11,11 +11,14 @@ export type ConfigurationGroupId =
 interface ConfigurationSectionProps extends ConfigurationEditorProps {
   groups?: readonly ConfigurationGroupId[];
   collapsible?: boolean;
+  /** The display refresh the running game's Renderer reports. */
+  displayRefreshHz?: number | null;
 }
 
 interface FrameGenerationConfigurationSectionProps extends ConfigurationEditorProps {
   initiallyCollapsed?: boolean;
   collapsible?: boolean;
+  displayRefreshHz?: number | null;
 }
 
 const WORKAROUNDS_COLLAPSED_KEY = "mako-workarounds-collapsed";
@@ -44,6 +47,7 @@ export function FrameGenerationConfigurationSection({
   onConfigUpdate,
   initiallyCollapsed = true,
   collapsible = true,
+  displayRefreshHz = null,
 }: FrameGenerationConfigurationSectionProps) {
   const [configCollapsed, setConfigCollapsed] = usePersistentCollapseState(
     CONFIG_COLLAPSED_KEY,
@@ -56,6 +60,7 @@ export function FrameGenerationConfigurationSection({
       <style>{collapseControlStyles}</style>
       <AdvancedRenderingConfigurationGroup
         config={config}
+        displayRefreshHz={displayRefreshHz}
         onConfigChange={onConfigChange}
         onConfigUpdate={onConfigUpdate}
         collapsed={collapsible && configCollapsed}
@@ -73,6 +78,7 @@ export function ConfigurationSection({
   onConfigUpdate,
   groups = ["advanced", "compatibility", "external-tools", "manual-overrides"],
   collapsible = true,
+  displayRefreshHz = null,
 }: ConfigurationSectionProps) {
   const [workaroundsCollapsed, setWorkaroundsCollapsed] =
     usePersistentCollapseState(WORKAROUNDS_COLLAPSED_KEY, true, "workarounds");
@@ -115,6 +121,7 @@ export function ConfigurationSection({
       {groups.includes("advanced") && (
         <FrameGenerationConfigurationSection
           config={config}
+          displayRefreshHz={displayRefreshHz}
           onConfigChange={onConfigChange}
           onConfigUpdate={onConfigUpdate}
           initiallyCollapsed={false}

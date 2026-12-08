@@ -5,8 +5,10 @@ import {
   frameGenerationType,
   frameGenerationTypeChanges,
   partitionedDefaultRealFps,
+  gameFpsLimitChanges,
   partitionedEffectiveRealFps,
   partitionedMultiplier,
+  partitionedRatio,
   partitionedRealFpsMinimum,
   partitionedRefreshHz,
   partitionedSliderChanges,
@@ -72,6 +74,31 @@ describe("Frame Generation Type", () => {
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 0 })).toBe(60);
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 45 })).toBe(45);
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 90 })).toBe(60);
+  });
+
+  test("shows the ratio a split delivers", () => {
+    expect(partitionedRatio(partitionedSplit(50, 3, 120))).toBe("2.4");
+    expect(partitionedRatio(partitionedSplit(60, 2, 120))).toBe("2");
+    expect(partitionedRatio(partitionedSplit(45, 2, 120))).toBe("2");
+    expect(partitionedRatio(partitionedSplit(45, 3, 120))).toBe("2.7");
+  });
+
+  test("re-picks Partitioned's multiplier when the Game FPS Limit changes", () => {
+    const partitioned = { adaptive: false, partitioned_real_fps: 60 };
+    expect(gameFpsLimitChanges(45, partitioned)).toEqual({
+      base_fps_cap: 45,
+      adaptive_fractional_real_frame_priority: "auto",
+      dynamic_cadence_recovery: false,
+      multiplier: 3,
+    });
+    expect(gameFpsLimitChanges(0, partitioned).multiplier).toBe(2);
+    expect(gameFpsLimitChanges(40, partitioned, 90).multiplier).toBe(3);
+    expect(gameFpsLimitChanges(45, { adaptive: false, partitioned_real_fps: 0 })).not.toHaveProperty(
+      "multiplier",
+    );
+    expect(gameFpsLimitChanges(45, { adaptive: true, partitioned_real_fps: 60 })).not.toHaveProperty(
+      "multiplier",
+    );
   });
 
   test("starts Partitioned at half the refresh rate", () => {

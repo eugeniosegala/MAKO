@@ -66,7 +66,7 @@ export function PartitionedSplitBar({
               {t("PARTITIONED_SPLIT_REAL", "{real} real", { real })}
             </span>
             <span style={{ color: "#c8dce8" }}>
-              {t("PARTITIONED_SPLIT_MULTIPLIER", "{multiplier}x at {refresh} Hz", {
+              {t("PARTITIONED_SPLIT_MULTIPLIER", "up to {multiplier}x at {refresh} Hz", {
                 multiplier,
                 refresh,
               })}

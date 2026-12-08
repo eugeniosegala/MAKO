@@ -344,7 +344,7 @@
   "PARTITIONED_PAUSED": "일시 중지",
   "PARTITIONED_SPLIT_REAL": "실제 {real}",
   "PARTITIONED_SPLIT_GENERATED": "생성 {generated}",
-  "PARTITIONED_SPLIT_MULTIPLIER": "{refresh}Hz에서 {multiplier}x",
+  "PARTITIONED_SPLIT_MULTIPLIER": "{refresh}Hz에서 최대 {multiplier}x",
   "PARTITIONED_SPLIT_PAUSED": "생성 일시 중지됨",
   "PARTITIONED_LIMIT_RELATION": "게임 FPS 제한({fps} FPS)이 더 낮아 대신 적용됩니다.",
   "CONFIG_ALLOW_FP16": "FP16 허용 (재시작)",

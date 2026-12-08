@@ -344,7 +344,7 @@
   "PARTITIONED_PAUSED": "Pausado",
   "PARTITIONED_SPLIT_REAL": "{real} reais",
   "PARTITIONED_SPLIT_GENERATED": "{generated} gerados",
-  "PARTITIONED_SPLIT_MULTIPLIER": "{multiplier}x em {refresh} Hz",
+  "PARTITIONED_SPLIT_MULTIPLIER": "até {multiplier}x em {refresh} Hz",
   "PARTITIONED_SPLIT_PAUSED": "Geração pausada",
   "PARTITIONED_LIMIT_RELATION": "O Limite de FPS do jogo ({fps} FPS) é menor e vale no lugar.",
   "CONFIG_ALLOW_FP16": "Permitir FP16 (Reiniciar)",

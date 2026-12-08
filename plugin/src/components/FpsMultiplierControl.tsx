@@ -49,6 +49,7 @@ import {
   frameGenerationType,
   frameGenerationTypeChanges,
   partitionedEffectiveRealFps,
+  partitionedRatio,
   partitionedRefreshHz,
   partitionedRealFpsMinimum,
   partitionedSliderChanges,
@@ -744,7 +745,7 @@ export function FpsMultiplierControl({
               <SliderField
                 label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
                   frameGenerationEnabled
-                    ? partitionedRealFpsApplied
+                    ? `${partitionedRealFpsApplied} · ${partitionedRatio(partitionedActiveSplit)}x`
                     : t("PARTITIONED_PAUSED", "Paused")
                 })`}
                 description={

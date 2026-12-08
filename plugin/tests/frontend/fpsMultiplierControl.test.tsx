@@ -899,7 +899,7 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
     expect(screen.queryByText(/Target FPS/)).toBeNull();
     const realFps = screen
-      .getByText("Real FPS (50)")
+      .getByText("Real FPS (50 · 2.4x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(realFps?.getAttribute("data-min")).toBe("24");
     expect(realFps?.getAttribute("data-max")).toBe("120");
@@ -908,7 +908,7 @@ describe("Frame Generation controls", () => {
     );
     expect(split).toBeTruthy();
     expect(within(split as HTMLElement).getByText("50 real")).toBeTruthy();
-    expect(within(split as HTMLElement).getByText("3x at 120 Hz")).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("up to 3x at 120 Hz")).toBeTruthy();
     expect(within(split as HTMLElement).getByText("70 generated")).toBeTruthy();
     expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
 
@@ -926,7 +926,7 @@ describe("Frame Generation controls", () => {
         onConfigUpdate={onConfigUpdate}
       />,
     );
-    expect(screen.getByText("2x at 120 Hz")).toBeTruthy();
+    expect(screen.getByText("up to 2x at 120 Hz")).toBeTruthy();
     expect(screen.getByText("60 generated")).toBeTruthy();
 
     // The right end pauses generation and keeps the split.
@@ -962,11 +962,11 @@ describe("Frame Generation controls", () => {
       />,
     );
     const realFps = screen
-      .getByText("Real FPS (45)")
+      .getByText("Real FPS (45 · 2x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(realFps?.getAttribute("data-min")).toBe("18");
     expect(realFps?.getAttribute("data-max")).toBe("90");
-    expect(within(realFps as HTMLElement).getByText("2x at 90 Hz")).toBeTruthy();
+    expect(within(realFps as HTMLElement).getByText("up to 2x at 90 Hz")).toBeTruthy();
     expect(within(realFps as HTMLElement).getByText("45 generated")).toBeTruthy();
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
@@ -994,7 +994,7 @@ describe("Frame Generation controls", () => {
     );
     // The slider shows the real FPS that applies, with the reason beside it.
     const realFps = screen
-      .getByText("Real FPS (45)")
+      .getByText("Real FPS (45 · 2x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(realFps?.getAttribute("data-value")).toBe("45");
     expect(
@@ -1102,7 +1102,7 @@ describe("Frame Generation controls", () => {
       />,
     );
     const realFps = screen
-      .getByText("Real FPS (90)")
+      .getByText("Real FPS (90 · 1.3x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
     // D-pad right from the limit asks for 91; the slider keeps the limit.
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));

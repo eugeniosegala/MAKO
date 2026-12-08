@@ -1061,6 +1061,21 @@ void test_fractional_adaptive_preset() {
     mako::ui::Backend::applyPartitionedSplit(split, 110, 120);
     require(split.frame_generation_enabled && split.partitioned_real_fps == 90 && split.multiplier == 2,
         "The slider must stop at a set Game FPS Limit");
+    // A Game FPS Limit change re-picks Partitioned's multiplier for the real FPS that then applies.
+    ls::GameConf limited;
+    limited.partitioned_real_fps = 60;
+    limited.multiplier = 2;
+    mako::ui::Backend::applyGameFpsLimit(limited, 45, 120);
+    require(limited.base_fps_cap == 45 && limited.partitioned_real_fps == 60 && limited.multiplier == 3,
+        "A lower Game FPS Limit must still fill the display");
+    mako::ui::Backend::applyGameFpsLimit(limited, 0, 120);
+    require(limited.base_fps_cap == 0 && limited.multiplier == 2,
+        "Removing the Game FPS Limit must step the multiplier back down");
+    ls::GameConf fixedLimit;
+    fixedLimit.multiplier = 4;
+    mako::ui::Backend::applyGameFpsLimit(fixedLimit, 30, 120);
+    require(fixedLimit.base_fps_cap == 30 && fixedLimit.multiplier == 4,
+        "Fixed must keep its own multiplier when the Game FPS Limit changes");
     require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
         "An unknown Frame Generation Type must change nothing");

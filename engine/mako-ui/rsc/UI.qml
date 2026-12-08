@@ -840,7 +840,9 @@ ApplicationWindow {
 
                     GroupEntry {
                         id: partitionedEntry
-                        title: t.partitionedRealFps
+                        // The real FPS that applies and the output ratio it delivers, such as 50 · 2.4x.
+                        title: t.partitionedRealFps + " (" + (paused ? t.partitionedPaused
+                            : appliedRealFps + " · " + ratioText + "x") + ")"
                         description: t.partitionedRealFpsDesc
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "partitioned"
@@ -859,6 +861,10 @@ ApplicationWindow {
                         // The Renderer outputs the refresh rate or real FPS times the multiplier, whichever is lower.
                         readonly property int generatedFps: Math.max(0,
                             Math.min(appliedRealFps * backend.multiplier, refreshHz) - appliedRealFps)
+                        readonly property string ratioText: {
+                            const ratio = (appliedRealFps + generatedFps) / appliedRealFps
+                            return Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1)
+                        }
                         // Real frames in MAKO's accent and generated frames in purple, as in MAKO Decky.
                         readonly property color realColor: "#83bff0"
                         readonly property color generatedColor: "#a98bd8"
@@ -1596,7 +1602,8 @@ ApplicationWindow {
                                         Math.min(backend.maximum_base_fps_cap, parsed)
                                     );
                             }
-                            onValueModified: backend.base_fps_cap = value
+                            onValueModified: backend.setGameFpsLimit(value,
+                                Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120)
                         }
                     }
 

@@ -1,4 +1,5 @@
 import type { ConfigurationData } from "./configSchema";
+import { baseFpsCapChanges } from "./fractionalAdaptivePreset";
 
 // Frame Generation Type: Fixed multiplies every real frame. Partitioned keeps its own Real FPS and generates the rest
 // up to the display refresh rate, at most the multiplier. Adaptive targets an output FPS, Steady by default, with
@@ -128,4 +129,32 @@ export function partitionedSplit(
     generated: Math.max(0, Math.min(real * multiplier, refresh) - real),
     multiplier,
   };
+}
+
+// The output ratio a split delivers, real plus generated over real, such as 2.4 for 50 real at 120 Hz.
+export function partitionedRatio(split: PartitionedSplit): string {
+  const ratio = split.real > 0 ? (split.real + split.generated) / split.real : 0;
+  return Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1);
+}
+
+// A Game FPS Limit change in Partitioned re-picks the smallest multiplier that fills the display at the real FPS
+// that then applies, so a lower limit still fills it and a higher one steps back down.
+export function gameFpsLimitChanges(
+  value: number,
+  config: Pick<ConfigurationData, "adaptive" | "partitioned_real_fps">,
+  refresh: number = PARTITIONED_REFRESH_HZ,
+): Partial<ConfigurationData> {
+  const changes = baseFpsCapChanges(value);
+  if (frameGenerationType(config) !== "partitioned") return changes;
+  const applied = Math.min(
+    Math.max(
+      partitionedEffectiveRealFps({
+        partitioned_real_fps: config.partitioned_real_fps,
+        base_fps_cap: value,
+      }),
+      partitionedRealFpsMinimum(refresh),
+    ),
+    refresh - 1,
+  );
+  return { ...changes, multiplier: partitionedMultiplier(applied, refresh) };
 }

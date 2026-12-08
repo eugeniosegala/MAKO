@@ -315,7 +315,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
                 QStringLiteral("Fractional Adaptive"),
         "English Frame Generation Type labels do not match Decky");
     require(english.value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
-            QStringLiteral("{multiplier}x at {refresh} Hz") &&
+            QStringLiteral("up to {multiplier}x at {refresh} Hz") &&
             english.value(QStringLiteral("partitionedSplitReal")).toString() == QStringLiteral("{real} real") &&
             english.value(QStringLiteral("partitionedSplitGenerated")).toString() ==
                 QStringLiteral("{generated} generated"),

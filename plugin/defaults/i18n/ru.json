@@ -344,7 +344,7 @@
   "PARTITIONED_PAUSED": "Пауза",
   "PARTITIONED_SPLIT_REAL": "{real} реальных",
   "PARTITIONED_SPLIT_GENERATED": "{generated} сгенерированных",
-  "PARTITIONED_SPLIT_MULTIPLIER": "{multiplier}x при {refresh} Гц",
+  "PARTITIONED_SPLIT_MULTIPLIER": "до {multiplier}x при {refresh} Гц",
   "PARTITIONED_SPLIT_PAUSED": "Генерация приостановлена",
   "PARTITIONED_LIMIT_RELATION": "Лимит FPS игры ({fps} FPS) ниже и действует вместо этого значения.",
   "CONFIG_ALLOW_FP16": "Разрешить FP16 (требуется перезапуск)",
