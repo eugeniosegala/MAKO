@@ -210,7 +210,9 @@ test("uses localized restart markers only for process-start controls", async () 
     "CONFIG_FRAME_GENERATION_REFRESH_GUARD",
     "CONFIG_DISABLE_MAKO_NEXT_LAUNCH",
     "FIXED_MULTIPLIER",
-    "ADAPTIVE_TITLE",
+    "FRAME_GENERATION_TYPE",
+    "PARTITIONED_MULTIPLIER",
+    "PARTITIONED_REAL_FPS",
     "ADAPTIVE_TARGET_FPS",
     "ADAPTIVE_MAX_MULTIPLIER",
   ];

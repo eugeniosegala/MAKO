@@ -703,75 +703,17 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        objectName: "mako_fg_shaders"
-                        title: t.makoFgShaders
-                        // Why the last preparation failed, as the app's other warnings: after the description.
-                        description: !backend.mako_fg_shader_requested && backend.mako_fg_shader_state === "failed"
-                            && backend.mako_fg_shader_error !== ""
-                            ? t.makoFgShadersDesc + "\n\n" + t.makoFgShadersFailedReason.replace("{reason}", backend.mako_fg_shader_error)
-                            : t.makoFgShadersDesc
-                        // Hidden without MAKO FG, including in the sandboxed app.
-                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
-                            && backend.mako_fg_shader_state !== "unavailable"
-
-                        // The status wraps beside the button within the settings column.
-                        RowLayout {
-                            Layout.fillWidth: true
-
-                            Label {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignRight
-                                rightPadding: prepareButton.visible ? 0 : 8
-                                wrapMode: Text.Wrap
-                                textFormat: Text.PlainText
-                                text: {
-                                    if (backend.mako_fg_shader_requested)
-                                        return t.makoFgShadersStarting
-                                    switch (backend.mako_fg_shader_state) {
-                                    case "ready": return t.makoFgShadersReady
-                                    case "preparing": return t.makoFgShadersPreparing
-                                        .replace("{completed}", backend.mako_fg_shader_completed_steps)
-                                        .replace("{total}", backend.mako_fg_shader_total_steps)
-                                    case "failed": return t.makoFgShadersFailed
-                                    default: return t.makoFgShadersNotPrepared
-                                    }
-                                }
-                            }
-
-                            Button {
-                                id: prepareButton
-                                objectName: "mako_fg_shaders_prepare"
-                                text: t.makoFgShadersPrepare
-                                visible: !backend.mako_fg_shader_requested && (backend.mako_fg_shader_state === "failed"
-                                    || backend.mako_fg_shader_state === "not-prepared")
-                                onClicked: backend.prepareMakoFgShaders()
-                            }
-                        }
-                    }
-
-                    GroupEntry {
-                        title: t.adaptiveFrameGen
-                        description: t.adaptiveFrameGenDesc
+                        title: t.frameGenerationType
+                        description: t.frameGenerationTypeDesc
                         visible: backend.frame_generation_provisioned
 
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            checked: backend.adaptive
-                            onToggled: backend.adaptive = checked
-                        }
-                    }
-
-                    GroupEntry {
-                        title: t.fractionalAdaptive
-                        description: t.fractionalAdaptiveDesc
-                        visible: backend.frame_generation_provisioned && backend.adaptive
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            checked: backend.fractional_adaptive
-                            onToggled: backend.fractional_adaptive = checked
+                        ComboBox {
+                            Layout.fillWidth: true
+                            readonly property var values: ["fixed", "partitioned", "fractional"]
+                            model: [t.frameGenerationTypeFixed, t.frameGenerationTypePartitioned,
+                                t.frameGenerationTypeFractional]
+                            currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)
+                            onActivated: index => backend.frame_generation_type = values[index]
                         }
                     }
 
@@ -869,8 +811,10 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: t.multiplier
-                        description: t.multiplierDesc
+                        title: backend.frame_generation_type === "partitioned"
+                            ? t.partitionedMultiplier : t.multiplier
+                        description: backend.frame_generation_type === "partitioned"
+                            ? t.partitionedMultiplierDesc : t.multiplierDesc
                         visible: backend.frame_generation_provisioned && !backend.adaptive
 
                         ComboBox {
@@ -878,6 +822,49 @@ ApplicationWindow {
                             model: ["0" + t.multiplierX, "2" + t.multiplierX, "3" + t.multiplierX, "4" + t.multiplierX, "5" + t.multiplierX]
                             currentIndex: backend.frame_generation_factor_index
                             onActivated: index => backend.frame_generation_factor_index = index
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.partitionedRealFps
+                        description: t.partitionedRealFpsDesc
+                        visible: backend.frame_generation_provisioned
+                            && backend.frame_generation_type === "partitioned"
+                        // Worked splits at common desktop and handheld refresh rates, as in MAKO Decky: the Renderer
+                        // outputs the refresh rate or real FPS times the multiplier, whichever is lower.
+                        notice: [120, 90].map(refresh => {
+                            const real = Math.min(backend.base_fps_cap, refresh)
+                            const output = Math.min(real * backend.multiplier, refresh)
+                            const ratio = real > 0 ? output / real : 0
+                            return t.partitionedSplit
+                                .replace("{refresh}", refresh)
+                                .replace("{real}", real)
+                                .replace("{generated}", Math.max(0, output - real))
+                                .replace("{ratio}", Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1))
+                        }).join(" · ")
+                        noticeIsWarning: false
+
+                        SpinBox {
+                            Layout.alignment: Qt.AlignRight
+
+                            from: backend.partitioned_minimum_real_fps
+                            to: backend.maximum_base_fps_cap
+                            editable: true
+
+                            value: backend.base_fps_cap
+                            textFromValue: function (value) {
+                                return value + t.fps;
+                            }
+                            valueFromText: function (text) {
+                                var parsed = parseInt(text);
+                                return isNaN(parsed)
+                                    ? backend.base_fps_cap
+                                    : Math.max(
+                                        backend.partitioned_minimum_real_fps,
+                                        Math.min(backend.maximum_base_fps_cap, parsed)
+                                    );
+                            }
+                            onValueModified: backend.base_fps_cap = value
                         }
                     }
 
@@ -1509,7 +1496,8 @@ ApplicationWindow {
                         objectName: "base_fps_cap"
                         title: t.baseFpsCap
                         description: t.baseFpsCapDesc
-                        visible: backend.frame_generation_provisioned
+                        // Fixed has no limit and Partitioned sets it as Real FPS beside its multiplier.
+                        visible: backend.frame_generation_provisioned && backend.adaptive
                         readonly property bool steadyOwnsLimit: backend.adaptive && backend.adaptive_auto_base_fps_cap
                         readonly property bool priorityOwnsLimit: backend.fractional_adaptive
                             && backend.adaptive_fractional_real_frame_priority !== "auto"
@@ -1652,13 +1640,6 @@ ApplicationWindow {
                             value: backend.overlay_opacity / 100
                             onUpdate: value => backend.overlay_opacity = Math.round(value * 100)
                         }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: t.standaloneLaunchDesc
-                        color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.7)
                     }
 
                     GroupEntry {
@@ -1841,6 +1822,58 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 color: "#f4a259"
                                 visible: remoteStatus.attention
+                            }
+                        }
+                    }
+                }
+
+                // One cache serves every MAKO FG profile, so this section does not follow the selected profile. It is
+                // hidden without MAKO FG, including in the sandboxed app.
+                Group {
+                    name: t.makoFgShaders
+                    objectName: "makoFgShadersGroup"
+                    visible: backend.mako_fg_shader_state !== "unavailable"
+
+                    GroupEntry {
+                        objectName: "mako_fg_shaders"
+                        title: t.makoFgShadersStatus
+                        // Why the last preparation failed, as the app's other warnings: after the description.
+                        description: !backend.mako_fg_shader_requested && backend.mako_fg_shader_state === "failed"
+                            && backend.mako_fg_shader_error !== ""
+                            ? t.makoFgShadersDesc + "\n\n" + t.makoFgShadersFailedReason.replace("{reason}", backend.mako_fg_shader_error)
+                            : t.makoFgShadersDesc
+
+                        // The status wraps beside the button within the settings column.
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                rightPadding: prepareButton.visible ? 0 : 8
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                text: {
+                                    if (backend.mako_fg_shader_requested)
+                                        return t.makoFgShadersStarting
+                                    switch (backend.mako_fg_shader_state) {
+                                    case "ready": return t.makoFgShadersReady
+                                    case "preparing": return t.makoFgShadersPreparing
+                                        .replace("{completed}", backend.mako_fg_shader_completed_steps)
+                                        .replace("{total}", backend.mako_fg_shader_total_steps)
+                                    case "failed": return t.makoFgShadersFailed
+                                    default: return t.makoFgShadersNotPrepared
+                                    }
+                                }
+                            }
+
+                            Button {
+                                id: prepareButton
+                                objectName: "mako_fg_shaders_prepare"
+                                text: t.makoFgShadersPrepare
+                                visible: !backend.mako_fg_shader_requested && (backend.mako_fg_shader_state === "failed"
+                                    || backend.mako_fg_shader_state === "not-prepared")
+                                onClicked: backend.prepareMakoFgShaders()
                             }
                         }
                     }

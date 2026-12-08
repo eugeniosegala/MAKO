@@ -57,27 +57,28 @@ On the receiving device, close streams and select **Override Remote Play**. Choo
 
 ### Frame Generation
 
-Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts game frames; output FPS includes generated frames. In Fixed or Adaptive mode, `0x` pauses generation and its FPS caps live; selecting 2x–5x resumes it.
+Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts game frames; output FPS includes generated frames. In every Frame Generation Type, `0x` pauses generation and its FPS caps live; selecting 2x–5x resumes it.
 
 | Control | What it does |
 | --- | --- |
+| **Frame Generation Type** | **Fixed** multiplies every real frame by **Fixed Multiplier**. **Partitioned** keeps the **Real FPS** you choose and generates the rest up to the display refresh rate, at most **Maximum Multiplier**: 50 real FPS at 3x on a 120 Hz display gives 50 real + 70 generated FPS. **Fractional** varies generation toward **Target FPS**; profiles saved with Adaptive Frame Generation open here. Each type shows only its own controls. |
 | **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising the Fixed or **Maximum Adaptive Multiplier** can require a swapchain rebuild during play, with a brief pause. If the change needs a restart, the MAKO Overlay names the waiting multiplier. |
-| **Adaptive Frame Generation** | Varies generation toward **Target FPS** (10–1000), up to **Maximum Adaptive Multiplier** (2x–5x). |
+| **Real FPS** | Partitioned only: the game's real FPS, from 10. Output is the display refresh rate or Real FPS times **Maximum Multiplier**, whichever is lower; the entry shows the split at 120 and 90 Hz. It is saved as the Game FPS Limit. |
+| **Target FPS** | Fractional varies generation toward it (10–1000), up to **Maximum Adaptive Multiplier** (2x–5x). |
 | **Match Display Refresh Rate** | Uses Gamescope's refresh as the Adaptive target; **Fallback Target FPS** applies without feedback. Turn matching off to edit the target. |
-| **Steady Base Cap** | Initially caps real FPS at half the target for even cadence; may reduce responsiveness. |
-| **Fractional Adaptive** | Keeps more real frames, but delivery may feel less even. |
+| **Steady Base Cap** | Fractional only. Initially caps real FPS at half the target for even, whole-number cadence; may reduce responsiveness. Off keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Game FPS Limit** | Under **Advanced Settings** while **Enable Frame-gen** is on. Limits the game's real FPS. Fixed multiplies it; Fractional Adaptive fills the rest of **Target FPS** with generated frames, so a 100 FPS target with a 70 FPS limit gives 70 real + 30 generated FPS when the game holds 70. **Off** adds no manual limit. Steady Base Cap and an explicit Real Frame Priority take precedence, and the entry then names the one in control. Eligible Zink games have the refresh-based pacing described below. |
+| **Game FPS Limit** | Under **Advanced Settings** in Fractional while **Enable Frame-gen** is on; Fixed has no limit and Partitioned sets it as **Real FPS**. Limits the game's real FPS. Fractional fills the rest of **Target FPS** with generated frames, so a 100 FPS target with a 70 FPS limit gives 70 real + 30 generated FPS when the game holds 70. **Off** adds no manual limit. Steady Base Cap and an explicit Real Frame Priority take precedence, and the entry then names the one in control. Eligible Zink games have the refresh-based pacing described below. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 
-Select **Adaptive Frame Generation** to show the target, refresh matching, Fractional mode and Steady Base Cap controls.
+Select **Fractional** to show the target, refresh matching, Real Frame Priority and Steady Base Cap controls. **Smooth Cadence** and **Gamescope VRR** apply to every type.
 
-With Fixed Frame Generation through Zink and **Game FPS Limit** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
+With **Fixed** through Zink, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
-Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Game FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
+Eligible Zink games use the same pacing with **Fractional** (Steady Base Cap off), **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Game FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
 
-With **Fractional Adaptive** and **Automatic** Real Frame Priority, a game that can sustain the target on its own can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS when **Game FPS Limit** is off or set to 90. This works with Smooth Cadence on or off. A manual cap below the target, an explicit priority, or Steady keeps its selected pacing.
+With **Fractional** (Steady Base Cap off) and **Automatic** Real Frame Priority, a game that can sustain the target on its own can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS when **Game FPS Limit** is off or set to 90. This works with Smooth Cadence on or off. A manual cap below the target, an explicit priority, or Steady keeps its selected pacing.
 
 After a heavy scene, Fractional Adaptive can automatically recover real FPS if MAKO’s queued frames are holding the game back. It briefly tries real frames alone or increases their share in small steps. The selected Real Frame Priority or Game FPS Limit still applies. You can leave **Dynamic Cadence Recovery** off for this. [Adaptive recovery after a slow scene](ADAPTIVE-VALIDATION.md#sources-held-by-mako)
 
@@ -234,6 +235,6 @@ Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Gener
 
 **Camera View** defaults to **Automatic**. Pick **First person** or **Third person** if detection chooses the wrong view. Optionally map **Camera Control** to the game's stick or mouse and **Movement Control** to its stick or keys to reduce smearing on starts, stops and turns. All three settings apply live. If your user cannot read the connected mouse, keyboard or gamepad, which most desktop distributions allow only for gamepads, the control warns that it has no effect. [Mapped controls](MAKO-FG.md#mapped-controls)
 
-Under **Frame Generation**, **MAKO FG shaders** shows **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the setting’s description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The Flatpak build of the configuration app hides this control. [Cache and command details](MAKO-FG.md#shader-preparation)
+The **MAKO FG Shaders** section after **Remote Play** shows the status of the cache that every profile shares: **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the status description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The section is hidden in the Flatpak build of the configuration app and when MAKO FG is missing. [Cache and command details](MAKO-FG.md#shader-preparation)
 
 LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path.

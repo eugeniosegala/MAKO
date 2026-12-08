@@ -61,32 +61,33 @@ On the receiving device, close streams and select **Override Remote Play**. Choo
 
 ## Frame Generation
 
-Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts game frames; output FPS includes generated frames. In Fixed or Adaptive mode, `0x` pauses generation and its FPS caps live; selecting 2x–5x resumes it.
+Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts game frames; output FPS includes generated frames. In every Frame Generation Type, `0x` pauses generation and its FPS caps live; selecting 2x–5x resumes it.
 
 | Control | What it does |
 | --- | --- |
-| **Fixed** | Requests 2x–5x output. Start at 2x. Raising the Fixed or **Maximum Adaptive Multiplier** can cause a brief pause while the game rebuilds its swapchain. If the change needs a restart, **Live Status** names the waiting multiplier. Set the highest multiplier you plan to use before launch to avoid the rebuild. |
-| **Adaptive** | Varies generation toward **Target FPS** (30–240), up to **Maximum Adaptive Multiplier** (2x–5x). |
+| **Frame Generation Type** | **Fixed** multiplies every real frame by **Fixed Multiplier**. **Partitioned** keeps the **Real FPS** you choose and generates the rest up to the display refresh rate, at most **Maximum Multiplier**: 50 real FPS at 3x on a 120 Hz display gives 50 real + 70 generated FPS. **Fractional** varies generation toward **Target FPS**; profiles saved with Adaptive Frame Generation open here. Each type shows only its own controls. |
+| **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising the Fixed or **Maximum Adaptive Multiplier** can cause a brief pause while the game rebuilds its swapchain. If the change needs a restart, **Live Status** names the waiting multiplier. Set the highest multiplier you plan to use before launch to avoid the rebuild. |
+| **Real FPS** | Partitioned only: the game's real FPS, from 10 to 120. Output is the display refresh rate or Real FPS times **Maximum Multiplier**, whichever is lower; the entry shows the split at 120 and 90 Hz. It is saved as the Game FPS Limit. |
+| **Target FPS** | Fractional varies generation toward it (30–240), up to **Maximum Adaptive Multiplier** (2x–5x). |
 | **Match Display Refresh Rate** | Uses Gamescope's refresh as the Adaptive target; **Fallback Target FPS** applies without feedback. Turn matching off to edit the target. |
-| **Steady Base Cap** | Favours even cadence by initially capping real FPS at half the target; may reduce responsiveness. |
-| **Fractional Adaptive** | Keeps more real frames through a changing mix of real and generated frames; may feel less even. |
+| **Steady Base Cap** | Fractional only. Favours even, whole-number cadence by initially capping real FPS at half the target; may reduce responsiveness. Off keeps more real frames through a changing mix of real and generated frames; may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Game FPS Limit** | Under **Advanced** while **Enable Frame-gen** is on. Limits the game's real FPS. Fixed multiplies it; Fractional Adaptive fills the rest of **Target FPS** with generated frames, so a 100 FPS target with a 70 FPS limit gives 70 real + 30 generated FPS when the game holds 70. **Off** adds no manual limit. Steady Base Cap and an explicit Real Frame Priority take precedence, and the entry then names the one in control. Eligible Zink games have the refresh-based pacing described below. |
+| **Game FPS Limit** | Under **Advanced** in Fractional while **Enable Frame-gen** is on; Fixed has no limit and Partitioned sets it as **Real FPS**. Limits the game's real FPS. Fractional fills the rest of **Target FPS** with generated frames, so a 100 FPS target with a 70 FPS limit gives 70 real + 30 generated FPS when the game holds 70. **Off** adds no manual limit. Steady Base Cap and an explicit Real Frame Priority take precedence, and the entry then names the one in control. Eligible Zink games have the refresh-based pacing described below. |
 | **Smooth Cadence** | Favours consistent delivery; compare on and off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off for a supported display during play. |
 | **Auto-disable by Refresh Rate / Refresh Rate Threshold** | Pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Game FPS Limit remains. |
 
-With Fixed Frame Generation through Zink and **Game FPS Limit** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
+With **Fixed** through Zink, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
-Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Game FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](../../engine/docs/ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
+Eligible Zink games use the same pacing with **Fractional** (Steady Base Cap off), **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Game FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](../../engine/docs/ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
 
 The refresh-rate threshold reads display Hz, not the game's real FPS. A 50 Hz threshold allows generation on a 60 Hz display throughout both 30 FPS cutscenes and 60 FPS gameplay. Fractional Adaptive separately prefers native presentation near its output target.
 
-With **Fractional Adaptive** and **Automatic** Real Frame Priority, a game that sustains the target can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS with **Game FPS Limit** off or set to 90. This works with Smooth Cadence on or off. A manual cap below target, an explicit priority, or Steady keeps its selected pacing.
+With **Fractional** (Steady Base Cap off) and **Automatic** Real Frame Priority, a game that sustains the target can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS with **Game FPS Limit** off or set to 90. This works with Smooth Cadence on or off. A manual cap below target, an explicit priority, or Steady keeps its selected pacing.
 
 If real FPS stays low after a heavy scene because MAKO’s frames are still queued, Fractional Adaptive can recover automatically. It can briefly try real frames alone or raise their share in small steps, within the selected Real Frame Priority or Game FPS Limit. This works with **Dynamic Cadence Recovery** off. [How Fractional Adaptive recovers](../../engine/docs/ADAPTIVE-VALIDATION.md#sources-held-by-mako)
 
-For games switching between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz display, try **Fractional Adaptive**, a **2x** ceiling, and a **60 FPS** target (or **Match Display Refresh Rate**). Enable **Dynamic Cadence Recovery** under **Tweaks**. Recovery clears base caps and selects **Automatic** Real Frame Priority; keep those settings to let gameplay reach its native rate. Start with the default two-second probe interval; checks can briefly lower output FPS or hitch.
+For games switching between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz display, try **Fractional** with Steady Base Cap off, a **2x** ceiling, and a **60 FPS** target (or **Match Display Refresh Rate**). Enable **Dynamic Cadence Recovery** under **Tweaks**. Recovery clears base caps and selects **Automatic** Real Frame Priority; keep those settings to let gameplay reach its native rate. Start with the default two-second probe interval; checks can briefly lower output FPS or hitch.
 
 ### Games that interpolate their own frames
 

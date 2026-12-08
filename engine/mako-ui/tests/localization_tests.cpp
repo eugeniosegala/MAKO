@@ -179,8 +179,16 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("scalingSupersamplingWarning"),
         QStringLiteral("scalingSharpness"),
         QStringLiteral("scalingSharpnessDesc"),
-        QStringLiteral("fractionalAdaptive"),
-        QStringLiteral("fractionalAdaptiveDesc"),
+        QStringLiteral("frameGenerationType"),
+        QStringLiteral("frameGenerationTypeDesc"),
+        QStringLiteral("frameGenerationTypeFixed"),
+        QStringLiteral("frameGenerationTypePartitioned"),
+        QStringLiteral("frameGenerationTypeFractional"),
+        QStringLiteral("partitionedMultiplier"),
+        QStringLiteral("partitionedMultiplierDesc"),
+        QStringLiteral("partitionedRealFps"),
+        QStringLiteral("partitionedRealFpsDesc"),
+        QStringLiteral("partitionedSplit"),
     };
 
     const QStringList process_restart_labels{
@@ -196,8 +204,9 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("enableShaders"),
     };
     const QStringList live_or_recreation_labels{
-        QStringLiteral("adaptiveFrameGen"),
-        QStringLiteral("fractionalAdaptive"),
+        QStringLiteral("frameGenerationType"),
+        QStringLiteral("partitionedMultiplier"),
+        QStringLiteral("partitionedRealFps"),
         QStringLiteral("multiplier"),
         QStringLiteral("baseFpsCap"),
         QStringLiteral("flowScale"),
@@ -290,12 +299,17 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
     require(english.value(QStringLiteral("flowScaleDesc")).toString() ==
             QStringLiteral("Frame Generation motion-estimation resolution. Lower saves GPU work; higher improves quality and reduces ghosting."),
         "English Flow Scale help does not match the Frame Generation-only guidance");
-    require(english.value(QStringLiteral("fractionalAdaptive")).toString() ==
-            QStringLiteral("Fractional Adaptive"),
-        "English Fractional Adaptive label does not match Decky");
-    require(english.value(QStringLiteral("fractionalAdaptiveDesc")).toString()
-            .contains(QStringLiteral("60 real FPS → 90 displayed FPS")),
-        "English Fractional Adaptive help does not explain fractional output");
+    require(english.value(QStringLiteral("frameGenerationType")).toString() ==
+            QStringLiteral("Frame Generation Type") &&
+            english.value(QStringLiteral("frameGenerationTypeFixed")).toString() == QStringLiteral("Fixed") &&
+            english.value(QStringLiteral("frameGenerationTypePartitioned")).toString() ==
+                QStringLiteral("Partitioned") &&
+            english.value(QStringLiteral("frameGenerationTypeFractional")).toString() ==
+                QStringLiteral("Fractional"),
+        "English Frame Generation Type labels do not match Decky");
+    require(english.value(QStringLiteral("partitionedSplit")).toString() ==
+            QStringLiteral("At {refresh} Hz: {real} real + {generated} generated ({ratio}x)"),
+        "English Partitioned split does not match Decky");
     require(english.value(QStringLiteral("fgModelLsfgQuality")).toString() ==
                 QStringLiteral("LSFG Quality") &&
             english.value(QStringLiteral("fgModelLsfgPerformance")).toString() ==

@@ -955,6 +955,8 @@ void test_multiplier_limits() {
 
 void test_fractional_adaptive_preset() {
     require_property("fractional_adaptive", "bool", true, false);
+    require_property("frame_generation_type", "QString", true, false);
+    require_property("partitioned_minimum_real_fps", "uint", false, true);
     require_property(
         "adaptive_fractional_real_frame_priority", "QString", true, false
     );
@@ -1002,16 +1004,57 @@ void test_fractional_adaptive_preset() {
     require(!mako::ui::Backend::isFractionalAdaptivePresetEnabled(configuration),
         "Fractional Adaptive state remained enabled after disabling it");
 
+    // Frame Generation Type writes only existing settings: Fixed has no limit, Partitioned keeps a real-FPS limit
+    // beside the Fixed multiplier, Fractional is the Fractional Adaptive preset.
+    ls::GameConf typed;
+    typed.adaptive = true;
+    typed.adaptive_auto_base_fps_cap = true;
+    typed.base_fps_cap = 0;
+    typed.multiplier = 3;
+    typed.dynamic_cadence_recovery = true;
+    typed.adaptive_fractional_real_frame_priority = ls::AdaptiveFractionalRealFramePriority::High;
+    require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fractional"),
+        "Whole-number Adaptive must open as Fractional");
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
+            !typed.adaptive && typed.base_fps_cap == 40 &&
+            typed.adaptive_fractional_real_frame_priority == ls::AdaptiveFractionalRealFramePriority::Auto &&
+            !typed.dynamic_cadence_recovery &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("partitioned"),
+        "Partitioned must start from the even 120 Hz split and own the limit");
+    typed.base_fps_cap = 50;
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
+            typed.base_fps_cap == 50,
+        "Partitioned must keep a real FPS the player already chose");
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
+            typed.adaptive && !typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 50 &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fractional"),
+        "Fractional must apply the Fractional Adaptive preset and keep the Game FPS Limit");
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fixed")) &&
+            !typed.adaptive && typed.base_fps_cap == 0 &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
+        "Fixed must clear the Game FPS Limit");
+    require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("adaptive")) &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
+        "An unknown Frame Generation Type must change nothing");
+
     QFile file(QString::fromUtf8(MAKO_UI_QML_FILE));
     require(file.open(QIODevice::ReadOnly), "MAKO UI QML could not be opened");
     const QString qml = QString::fromUtf8(file.readAll());
-    require(qml.contains(QStringLiteral("title: t.fractionalAdaptive")),
-        "Fractional Adaptive control is missing from the Renderer UI");
-    require(qml.contains(QStringLiteral("checked: backend.fractional_adaptive")),
-        "Fractional Adaptive control does not read the atomic preset property");
-    require(qml.contains(QStringLiteral(
-            "onToggled: backend.fractional_adaptive = checked")),
-        "Fractional Adaptive control does not update the atomic preset property");
+    require(qml.contains(QStringLiteral("title: t.frameGenerationType")) &&
+            qml.contains(QStringLiteral(
+                "currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)")) &&
+            qml.contains(QStringLiteral(
+                "onActivated: index => backend.frame_generation_type = values[index]")) &&
+            !qml.contains(QStringLiteral("title: t.fractionalAdaptive")) &&
+            !qml.contains(QStringLiteral("title: t.adaptiveFrameGen")),
+        "Frame Generation Type must replace the Adaptive and Fractional Adaptive switches");
+    require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
+            qml.contains(QStringLiteral("from: backend.partitioned_minimum_real_fps")) &&
+            qml.contains(QStringLiteral(
+                "description: t.baseFpsCapDesc\n"
+                "                        // Fixed has no limit and Partitioned sets it as Real FPS beside its multiplier.\n"
+                "                        visible: backend.frame_generation_provisioned && backend.adaptive\n")),
+        "Partitioned must set its real FPS beside the multiplier, and Game FPS Limit belongs to Fractional");
     require(qml.contains(QStringLiteral(
             "visible: backend.frame_generation_provisioned\n"
             "                            && backend.fractional_adaptive")) &&
@@ -1067,9 +1110,9 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 18 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 17 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 17,
+                "visible: backend.frame_generation_provisioned")) == 16,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
     // Camera View comes first, then Movement Control above Camera Control.
     const qsizetype camera_view_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_view\""));
@@ -1104,13 +1147,21 @@ void test_feature_group_order_and_ownership() {
             limit_text.contains(QStringLiteral("t.baseFpsCapRecoveryRelation")) &&
             limit_text.contains(QStringLiteral("noticeIsWarning: false")),
         "Game FPS Limit must lock at a 0x factor and say which setting owns it, as MAKO Decky does");
-    // The shared shader cache status follows the MAKO FG selection and hides where MAKO FG is unavailable.
-    const qsizetype shader_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"mako_fg_shaders\""));
-    require(shader_entry > frame_generation_group.indexOf(QStringLiteral("title: t.makoFgMode")) &&
-            frame_generation_group.indexOf(QStringLiteral(
-                "backend.frame_generation_model === \"mako-fg\"\n"
-                "                            && backend.mako_fg_shader_state !== \"unavailable\""), shader_entry) > shader_entry,
-        "MAKO FG shader status must follow MAKO FG Mode and hide when MAKO FG is unavailable");
+    // The shared shader cache has its own section after Remote Play. It does not follow the selected profile and
+    // hides where MAKO FG is unavailable.
+    const qsizetype remote_play_group = qml.indexOf(QStringLiteral("objectName: \"remotePlayGroup\""));
+    const qsizetype shader_group = qml.indexOf(QStringLiteral("objectName: \"makoFgShadersGroup\""));
+    const qsizetype interface_group = qml.indexOf(QStringLiteral("name: t.interfaceSettings"));
+    const QString shader_section = qml.mid(shader_group, interface_group - shader_group);
+    require(!frame_generation_group.contains(QStringLiteral("objectName: \"mako_fg_shaders\"")) &&
+            remote_play_group >= 0 && remote_play_group < shader_group && shader_group < interface_group &&
+            qml.lastIndexOf(QStringLiteral("name: t.makoFgShaders"), shader_group) >
+                qml.lastIndexOf(QStringLiteral("Group {"), shader_group) &&
+            shader_section.contains(QStringLiteral("objectName: \"mako_fg_shaders\"")) &&
+            shader_section.contains(QStringLiteral("visible: backend.mako_fg_shader_state !== \"unavailable\"")) &&
+            !shader_section.contains(QStringLiteral("frame_generation")),
+        "MAKO FG shader status must have its own section after Remote Play, independent of the profile, and hide when "
+        "MAKO FG is unavailable");
     require(frame_generation_group.contains(QStringLiteral(
                 "title: t.gamescopeVrrMode")),
         "Frame Generation must expose its Gamescope VRR choice");
@@ -1146,7 +1197,7 @@ void test_feature_group_order_and_ownership() {
         QStringLiteral("title: t.fgModel")
     );
     const qsizetype adaptive_entry = frame_generation_group.indexOf(
-        QStringLiteral("title: t.adaptiveFrameGen")
+        QStringLiteral("title: t.frameGenerationType")
     );
     const QString model_picker = frame_generation_group.mid(
         model_picker_entry, adaptive_entry - model_picker_entry
@@ -1172,7 +1223,10 @@ void test_feature_group_order_and_ownership() {
             model_notice.contains(QStringLiteral("backend.mako_fg_warning ? t.makoFgMissing")),
         "The Frame Generation Model entry must explain a missing, failed, untested or unverified LSFG and a missing MAKO FG above its picker");
     const qsizetype fixed_multiplier_entry = frame_generation_group.indexOf(
-        QStringLiteral("title: t.multiplier")
+        QStringLiteral("? t.partitionedMultiplier : t.multiplier")
+    );
+    const qsizetype partitioned_real_fps_entry = frame_generation_group.indexOf(
+        QStringLiteral("title: t.partitionedRealFps")
     );
     const qsizetype adaptive_multiplier_entry = frame_generation_group.indexOf(
         QStringLiteral("title: t.maxAdaptiveMultiplier")
@@ -1182,8 +1236,9 @@ void test_feature_group_order_and_ownership() {
     );
     require(adaptive_multiplier_entry >= 0 &&
             adaptive_multiplier_entry < fixed_multiplier_entry &&
-            fixed_multiplier_entry < smooth_cadence_entry,
-        "Frame Generation must order its conditional multipliers before Smooth Cadence");
+            fixed_multiplier_entry < partitioned_real_fps_entry &&
+            partitioned_real_fps_entry < smooth_cadence_entry,
+        "Frame Generation must order its conditional multipliers and Partitioned's Real FPS before Smooth Cadence");
 
     qsizetype group_end = qml.indexOf(
         QStringLiteral("\n                Group {"), group_start + 1
@@ -1258,7 +1313,7 @@ void test_feature_group_order_and_ownership() {
                 "onToggled: backend.mailbox_presentation_compatibility = checked")),
         "Compatibility Settings does not expose the restart-bound Mailbox presentation policy");
     // The per-profile MAKO Overlay sits in Advanced Settings with HDR Quality,
-    // above the note that introduces the global launcher-only controls.
+    // above the global launcher-only controls, which start with Zink.
     // External Tools follows Advanced Settings.
     const auto launch_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
     require(launch_group_start > compatibility_group_start, "Advanced Settings must follow Compatibility Settings");
@@ -1266,10 +1321,10 @@ void test_feature_group_order_and_ownership() {
     const auto remote_play_start = qml.indexOf(QStringLiteral("name: t.remotePlay"));
     require(external_tools_start > launch_group_start && external_tools_start < remote_play_start,
         "External Tools must follow Advanced Settings");
-    const auto global_note = qml.indexOf(QStringLiteral("text: t.standaloneLaunchDesc"), launch_group_start);
-    require(global_note > launch_group_start && global_note < external_tools_start,
-        "Advanced Settings global note is missing");
-    const QString profile_launch_controls = qml.mid(launch_group_start, global_note - launch_group_start);
+    const auto global_controls = qml.indexOf(QStringLiteral("title: t.enableZink"), launch_group_start);
+    require(global_controls > launch_group_start && global_controls < external_tools_start,
+        "Advanced Settings must keep the global Zink control");
+    const QString profile_launch_controls = qml.mid(launch_group_start, global_controls - launch_group_start);
     require(profile_launch_controls.contains(QStringLiteral("checked: backend.overlay")) &&
             profile_launch_controls.contains(QStringLiteral("onToggled: backend.overlay = checked")),
         "Advanced Settings does not expose the MAKO Overlay above its global controls");

@@ -345,7 +345,7 @@ describe("Configuration controls", () => {
   });
 
   test.each([
-    ["advanced", "Advanced Rendering Settings", "Game FPS Limit (Off)"],
+    ["advanced", "Advanced Rendering Settings", "MAKO Overlay"],
     ["compatibility", "Compatibility Settings", "Gamescope WSI (Restart)"],
   ] as const)(
     "opens the %s tab's controls even with a saved collapsed state",
@@ -1792,7 +1792,7 @@ describe("Configuration controls", () => {
       <ConfigurationSection
         config={{
           ...getDefaults(),
-          adaptive: false,
+          adaptive: true,
           adaptive_auto_base_fps_cap: false,
           base_fps_cap: 0,
           dynamic_cadence_recovery: true,
@@ -1868,7 +1868,7 @@ describe("Configuration controls", () => {
   test("offers manual Game FPS Limits through 120 FPS", () => {
     render(
       <ConfigurationSection
-        config={getDefaults()}
+        config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
@@ -1894,12 +1894,36 @@ describe("Configuration controls", () => {
     expect(screen.getByText("MAKO Overlay")).toBeTruthy();
   });
 
+  test("shows Game FPS Limit only in Fractional: Fixed has none and Partitioned sets Real FPS", () => {
+    const { rerender } = render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={getDefaults()}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.queryByText("Game FPS Limit (Off)")).toBeNull();
+    rerender(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), adaptive: false, base_fps_cap: 50 }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.queryByText("Game FPS Limit (50 FPS)")).toBeNull();
+    expect(screen.getByText("MAKO Overlay")).toBeTruthy();
+  });
+
   test("lists Game FPS Limit first in Advanced, above the MAKO Overlay", () => {
     render(
       <ConfigurationSection
         groups={["advanced"]}
         collapsible={false}
-        config={getDefaults()}
+        config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,

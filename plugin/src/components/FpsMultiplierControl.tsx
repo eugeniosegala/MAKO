@@ -36,15 +36,24 @@ import {
   TARGET_FPS,
   TARGET_FPS_MAX,
   TARGET_FPS_MIN,
+  BASE_FPS_CAP_UI_MAX,
 } from "../config/configSchema";
 import {
-  adaptiveModeChanges,
-  fractionalAdaptivePresetChanges,
+  baseFpsCapChanges,
   fractionalRealFramePriorityCap,
   fractionalRealFramePriorityChanges,
   isFractionalAdaptivePresetEnabled,
   steadyBaseCapChanges,
 } from "../config/fractionalAdaptivePreset";
+import {
+  FRAME_GENERATION_TYPES,
+  frameGenerationType,
+  frameGenerationTypeChanges,
+  PARTITIONED_EXAMPLE_REFRESH_RATES,
+  PARTITIONED_REAL_FPS_MIN,
+  partitionedSplit,
+  type FrameGenerationType,
+} from "../config/frameGenerationType";
 import {
   frameGenerationModelChoice,
   frameGenerationModelChoiceChanges,
@@ -109,6 +118,17 @@ function multiplierAtSliderPosition(position: number): number | undefined {
   return GENERATION_MULTIPLIER_CHOICES[position];
 }
 
+function frameGenerationTypeLabel(type: FrameGenerationType): string {
+  switch (type) {
+    case "fixed":
+      return t("FRAME_GENERATION_TYPE_FIXED", "Fixed");
+    case "partitioned":
+      return t("FRAME_GENERATION_TYPE_PARTITIONED", "Partitioned");
+    case "fractional":
+      return t("FRAME_GENERATION_TYPE_FRACTIONAL", "Fractional");
+  }
+}
+
 export function FpsMultiplierControl({
   modelWarning = null,
   config,
@@ -141,6 +161,14 @@ export function FpsMultiplierControl({
     ? automaticBaseFpsCap.toFixed(0)
     : automaticBaseFpsCap.toFixed(1);
   const fractionalAdaptive = isFractionalAdaptivePresetEnabled(config);
+  const generationType = frameGenerationType(config);
+  const partitionedRealFps = Math.max(
+    PARTITIONED_REAL_FPS_MIN,
+    config.base_fps_cap ?? 0,
+  );
+  const partitionedSplits = PARTITIONED_EXAMPLE_REFRESH_RATES.map((refresh) =>
+    partitionedSplit(partitionedRealFps, fixedMultiplier, refresh),
+  );
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
   const fractionalPriorityCap = fractionalRealFramePriorityCap(
@@ -433,44 +461,36 @@ export function FpsMultiplierControl({
             </PanelSectionRow>
           )}
           <PanelSectionRow>
-            <ToggleField
-              label={t("ADAPTIVE_TITLE", "Adaptive Frame Generation")}
+            <Field
+              label={t("FRAME_GENERATION_TYPE", "Frame Generation Type")}
               description={t(
-                "ADAPTIVE_DESC",
-                "Targets output FPS. Steady Base Cap favors smoother pacing by default; Fractional Adaptive keeps more real frames. Test per game.",
+                "FRAME_GENERATION_TYPE_DESC",
+                "Fixed multiplies every real frame. Partitioned keeps the real FPS you choose and generates the rest up to the display refresh rate. Fractional targets an output FPS and mixes ratios to reach it. Test per game.",
               )}
-              checked={config.adaptive}
-              onChange={(value) => onConfigUpdate(adaptiveModeChanges(value))}
-            />
+              childrenLayout="below"
+              childrenContainerWidth="max"
+            >
+              <Dropdown
+                menuLabel={t("FRAME_GENERATION_TYPE", "Frame Generation Type")}
+                rgOptions={FRAME_GENERATION_TYPES.map((type) => ({
+                  data: type,
+                  label: frameGenerationTypeLabel(type),
+                }))}
+                selectedOption={generationType}
+                onChange={(option) =>
+                  void onConfigUpdate(
+                    frameGenerationTypeChanges(
+                      option.data as FrameGenerationType,
+                      config,
+                    ),
+                  )
+                }
+              />
+            </Field>
           </PanelSectionRow>
 
           {config.adaptive && (
             <>
-              <PanelSectionRow>
-                <ToggleField
-                  label={t("FRACTIONAL_ADAPTIVE_PRESET", "Fractional Adaptive")}
-                  description={
-                    <>
-                      <div>
-                        {t(
-                          "FRACTIONAL_ADAPTIVE_PRESET_DESC",
-                          "Mixes generation ratios to reach targets such as 60 real FPS → 90 displayed FPS. It keeps more real frames and may reduce input lag and ghosting, but can feel less smooth in some games.",
-                        )}
-                      </div>
-                      <MakoSettingRelationship>
-                        {t(
-                          "FRACTIONAL_ADAPTIVE_PRESET_RELATION",
-                          "Cannot be combined with Steady Base Cap. Changing it also turns Dynamic Cadence Recovery off.",
-                        )}
-                      </MakoSettingRelationship>
-                    </>
-                  }
-                  checked={fractionalAdaptive}
-                  onChange={(value) =>
-                    onConfigUpdate(fractionalAdaptivePresetChanges(value))
-                  }
-                />
-              </PanelSectionRow>
               {fractionalAdaptive && (
                 <PanelSectionRow>
                   <Field
@@ -581,7 +601,7 @@ export function FpsMultiplierControl({
                       <MakoSettingRelationship>
                         {t(
                           "ADAPTIVE_AUTO_BASE_FPS_CAP_RELATION",
-                          "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
+                          "Overrides Game FPS Limit and Real Frame Priority. Cannot be combined with Dynamic Cadence Recovery.",
                         )}
                       </MakoSettingRelationship>
                     </>
@@ -645,11 +665,22 @@ export function FpsMultiplierControl({
                 key={`fixed-${frameGenerationEnabled ? "active" : "paused"}`}
                 navRef={fixedMultiplierNavigation}
                 className="Mako_GenerationMultiplierSlider Mako_GenerationMultiplierSlider--fixed"
-                label={`${t("FIXED_MULTIPLIER", "Fixed Multiplier")} (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
-                description={t(
-                  "FIXED_MULTIPLIER_DESC",
-                  "2x–5x sets a constant output ratio; 5x costs more and suits high-refresh displays. 0x pauses generation live without unloading resources.",
-                )}
+                label={`${
+                  generationType === "partitioned"
+                    ? t("PARTITIONED_MULTIPLIER", "Maximum Multiplier")
+                    : t("FIXED_MULTIPLIER", "Fixed Multiplier")
+                } (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
+                description={
+                  generationType === "partitioned"
+                    ? t(
+                        "PARTITIONED_MULTIPLIER_DESC",
+                        "The highest output ratio. Partitioned fills up to the display refresh rate without going past it. 0x pauses generation live without unloading resources.",
+                      )
+                    : t(
+                        "FIXED_MULTIPLIER_DESC",
+                        "2x–5x sets a constant output ratio; 5x costs more and suits high-refresh displays. 0x pauses generation live without unloading resources.",
+                      )
+                }
                 value={
                   frameGenerationEnabled
                     ? multiplierSliderPosition(fixedMultiplier)
@@ -675,6 +706,45 @@ export function FpsMultiplierControl({
                     });
                   }
                 }}
+              />
+            </PanelSectionRow>
+          )}
+
+          {generationType === "partitioned" && (
+            <PanelSectionRow>
+              <SliderField
+                label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${partitionedRealFps})`}
+                description={
+                  <>
+                    <div>
+                      {t(
+                        "PARTITIONED_REAL_FPS_DESC",
+                        "The game's real FPS. Generated frames fill the rest of the display refresh rate. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                      )}
+                    </div>
+                    <MakoSettingRelationship>
+                      {partitionedSplits
+                        .map((split) =>
+                          t(
+                            "PARTITIONED_SPLIT",
+                            "At {refresh} Hz: {real} real + {generated} generated ({ratio}x)",
+                            {
+                              refresh: split.refresh,
+                              real: split.real,
+                              generated: split.generated,
+                              ratio: split.ratio,
+                            },
+                          ),
+                        )
+                        .join(" · ")}
+                    </MakoSettingRelationship>
+                  </>
+                }
+                value={partitionedRealFps}
+                min={PARTITIONED_REAL_FPS_MIN}
+                max={BASE_FPS_CAP_UI_MAX}
+                step={1}
+                onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
               />
             </PanelSectionRow>
           )}

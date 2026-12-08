@@ -249,8 +249,13 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             RENDERER_TRANSLATIONS.read_text(encoding="utf-8")
         )["catalogs"]
         shared_controls = {
-            "ADAPTIVE_TITLE": "adaptiveFrameGen",
-            "FRACTIONAL_ADAPTIVE_PRESET": "fractionalAdaptive",
+            "FRAME_GENERATION_TYPE": "frameGenerationType",
+            "FRAME_GENERATION_TYPE_FIXED": "frameGenerationTypeFixed",
+            "FRAME_GENERATION_TYPE_PARTITIONED": "frameGenerationTypePartitioned",
+            "FRAME_GENERATION_TYPE_FRACTIONAL": "frameGenerationTypeFractional",
+            "PARTITIONED_MULTIPLIER": "partitionedMultiplier",
+            "PARTITIONED_REAL_FPS": "partitionedRealFps",
+            "PARTITIONED_SPLIT": "partitionedSplit",
             "ADAPTIVE_MAX_MULTIPLIER": "maxAdaptiveMultiplier",
             "FIXED_MULTIPLIER": "multiplier",
             "CONFIG_BASE_FPS_CAP": "baseFpsCap",

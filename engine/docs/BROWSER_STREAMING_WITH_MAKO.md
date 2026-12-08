@@ -5,7 +5,7 @@ Use MAKO Renderer to generate frames locally for game streams and web video on L
 ## Setup
 
 1. Use a native Chromium or Google Chrome installation and [install MAKO Renderer](../README.md#direct-linux-installation) on the receiving device. Flatpak browsers require [Flatpak preparation](FLATPAK-GUIDE.md).
-2. In **MAKO Renderer Configuration**, create a `Browser` profile. Turn on **Enable Frame-gen (Restart)**, select **MAKO FG**, and set **Fixed Multiplier** to **2x** with **Adaptive Frame Generation** off. Leave scaling off and enable **Advanced Settings > MAKO Overlay** in **Rectangle** style.
+2. In **MAKO Renderer Configuration**, create a `Browser` profile. Turn on **Enable Frame-gen (Restart)**, select **MAKO FG**, and set **Frame Generation Type** to **Fixed** and **Fixed Multiplier** to **2x**. Leave scaling off and enable **Advanced Settings > MAKO Overlay** in **Rectangle** style.
 
 ## Launch Chromium
 

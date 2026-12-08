@@ -140,6 +140,8 @@ namespace mako::ui {
         Q_PROPERTY(uint base_fps_cap READ getBaseFPSCap WRITE baseFPSCapUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool adaptive READ getAdaptive WRITE adaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool fractional_adaptive READ getFractionalAdaptive WRITE fractionalAdaptiveUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString frame_generation_type READ getFrameGenerationType WRITE frameGenerationTypeUpdated NOTIFY refreshUI)
+        Q_PROPERTY(uint partitioned_minimum_real_fps READ getPartitionedMinimumRealFps CONSTANT)
         Q_PROPERTY(bool adaptive_auto_base_fps_cap READ getAdaptiveAutoBaseFPSCap WRITE adaptiveAutoBaseFPSCapUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString adaptive_fractional_real_frame_priority READ getAdaptiveFractionalRealFramePriority WRITE adaptiveFractionalRealFramePriorityUpdated NOTIFY refreshUI)
         Q_PROPERTY(double adaptive_fractional_real_frame_priority_cap READ getAdaptiveFractionalRealFramePriorityCap NOTIFY refreshUI)
@@ -269,6 +271,47 @@ namespace mako::ui {
             conf.adaptive_auto_base_fps_cap = !enabled;
             if (enabled)
                 conf.adaptive = true;
+        }
+
+        /// Frame Generation Type reads and writes only existing settings, as MAKO Decky does. Fixed multiplies every
+        /// real frame (no Game FPS Limit); Partitioned keeps the Game FPS Limit as the real frames and the Renderer
+        /// generates the rest up to the display refresh rate, at most the multiplier; Fractional is Adaptive, and
+        /// whole-number Adaptive (Steady Base Cap) opens there too.
+        static constexpr uint partitionedMinimumRealFps = 10;
+
+        [[nodiscard]] static QString frameGenerationType(
+                const ls::GameConf& conf) {
+            if (conf.adaptive)
+                return QStringLiteral("fractional");
+            return conf.base_fps_cap > 0
+                ? QStringLiteral("partitioned") : QStringLiteral("fixed");
+        }
+
+        /// Partitioned starts from the even split at 120 Hz, the real FPS Fixed would pace to.
+        [[nodiscard]] static uint partitionedDefaultRealFps(
+                const size_t multiplier) noexcept {
+            return static_cast<uint>(std::lround(
+                120.0 / static_cast<double>(std::clamp<size_t>(multiplier, 2, 5))));
+        }
+
+        static bool applyFrameGenerationType(
+                ls::GameConf& conf, const QString& type) noexcept {
+            if (type == QStringLiteral("fractional")) {
+                applyFractionalAdaptivePreset(conf, true);
+            } else if (type == QStringLiteral("fixed")) {
+                conf.adaptive = false;
+                conf.base_fps_cap = 0;
+            } else if (type == QStringLiteral("partitioned")) {
+                conf.adaptive = false;
+                if (conf.base_fps_cap == 0)
+                    conf.base_fps_cap = partitionedDefaultRealFps(conf.multiplier);
+                conf.adaptive_fractional_real_frame_priority =
+                    ls::AdaptiveFractionalRealFramePriority::Auto;
+                conf.dynamic_cadence_recovery = false;
+            } else {
+                return false;
+            }
+            return true;
         }
 
         [[nodiscard]] static uint frameGenerationFactorIndex(
@@ -583,6 +626,13 @@ namespace mako::ui {
         [[nodiscard]] bool getFractionalAdaptive() const {
             VALIDATE_AND_GET_PROFILE(false)
             return isFractionalAdaptivePresetEnabled(conf);
+        }
+        [[nodiscard]] QString getFrameGenerationType() const {
+            VALIDATE_AND_GET_PROFILE(QStringLiteral("fixed"))
+            return frameGenerationType(conf);
+        }
+        [[nodiscard]] uint getPartitionedMinimumRealFps() const {
+            return partitionedMinimumRealFps;
         }
         [[nodiscard]] bool getAdaptiveAutoBaseFPSCap() const {
             VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::adaptiveAutoBaseFpsCap)
@@ -1111,6 +1161,11 @@ namespace mako::ui {
         void fractionalAdaptiveUpdated(bool fractional_adaptive) {
             VALIDATE_AND_GET_PROFILE()
             applyFractionalAdaptivePreset(conf, fractional_adaptive);
+            MARK_DIRTY()
+        }
+        void frameGenerationTypeUpdated(const QString& type) {
+            VALIDATE_AND_GET_PROFILE()
+            if (!applyFrameGenerationType(conf, type)) return;
             MARK_DIRTY()
         }
         void adaptiveAutoBaseFPSCapUpdated(bool adaptive_auto_base_fps_cap) {

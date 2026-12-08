@@ -106,13 +106,20 @@ int main(int argc, char** argv) {
     };
     backend.frameGenerationProvisionedUpdated(true);
     backend.adaptiveTargetRefreshRateUpdated(false);
-    for (bool adaptive : {false, true, false}) {
-        backend.adaptiveUpdated(adaptive);
+    for (const char* type : {"fixed", "partitioned", "fractional", "fixed"}) {
+        backend.frameGenerationTypeUpdated(QString::fromLatin1(type));
         QCoreApplication::processEvents();
-        for (const char* key : {"fractionalAdaptiveDesc", "targetFpsDesc",
-                "adaptiveTargetRefreshRateDesc", "adaptiveFpsCapDesc", "maxAdaptiveMultiplierDesc"})
-            checkRow(key, adaptive);
-        checkRow("multiplierDesc", !adaptive);
+        const bool fractional = backend.getFrameGenerationType() == QStringLiteral("fractional");
+        const bool partitioned = backend.getFrameGenerationType() == QStringLiteral("partitioned");
+        if (backend.getFrameGenerationType() != QString::fromLatin1(type))
+            problems << QStringLiteral("Frame Generation Type did not become %1").arg(QString::fromLatin1(type));
+        for (const char* key : {"targetFpsDesc", "adaptiveTargetRefreshRateDesc", "adaptiveFpsCapDesc",
+                "maxAdaptiveMultiplierDesc", "baseFpsCapDesc"})
+            checkRow(key, fractional);
+        // Partitioned retitles the multiplier row as its ceiling.
+        checkRow(partitioned ? "partitionedMultiplierDesc" : "multiplierDesc", !fractional);
+        checkRow("partitionedRealFpsDesc", partitioned);
+        checkRow("frameGenerationTypeDesc", true);
         checkRow("smoothCadenceDesc", true);
     }
     // A style switch must show the saved selection even when it is not the first entry.
