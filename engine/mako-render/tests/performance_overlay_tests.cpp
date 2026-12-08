@@ -557,9 +557,13 @@ void testLines() {
     partitioned.liveCapSource = OverlayCapSource::Partitioned;
     const auto partitionedLines = overlayLines(partitioned, metrics);
     expect(contains(partitionedLines, "|Partitioned 60 · 3× · Flow 80%") &&
-            contains(partitionedLines, "Real cap|60 FPS · Partitioned") &&
+            contains(partitionedLines, "Real cap|60 FPS") && !contains(partitionedLines, "60 FPS · Partitioned") &&
             !contains(partitionedLines, "|Fixed 3×"),
-        "Partitioned names its Real FPS, multiplier and cap instead of a Fixed multiplier");
+        "Partitioned names its Real FPS and multiplier once, and its cap without repeating it");
+    partitioned.liveCapFps = 45;
+    partitioned.liveCapSource = OverlayCapSource::BaseFpsCap;
+    expect(contains(overlayLines(partitioned, metrics), "Real cap|45 FPS · Game FPS Limit"),
+        "a lower Game FPS Limit is still named on Partitioned's cap");
     auto viewed = status;
     viewed.model = ls::FrameGenerationModel::MakoFg;
     viewed.cameraViewSetting = ls::FgCameraView::Automatic;
@@ -702,9 +706,9 @@ void testLines() {
     status.liveCapSource = OverlayCapSource::Steady;
     lines = overlayLines(status, metrics);
     expect(contains(lines, "|Steady > 120 · ≤3× · Flow 80%") && contains(lines, "|Smooth Cadence · Refresh target") &&
-            contains(lines, "Delivery|2.0× now · up to 2×") && contains(lines, "Real cap|52.5 FPS · Steady") &&
-            contains(lines, "Headroom|10% · not limiting"),
-        "Steady hides Fractional-only priority, names its own cap and keeps Headroom visible");
+            contains(lines, "Delivery|2.0× now · up to 2×") && contains(lines, "Real cap|52.5 FPS") &&
+            !contains(lines, "52.5 FPS · Steady") && contains(lines, "Headroom|10% · not limiting"),
+        "Steady hides Fractional-only priority, shows its own cap without repeating Steady and keeps Headroom visible");
 
     // Model fallback, pending restart and pending recreation notes.
     status = activeStatus();

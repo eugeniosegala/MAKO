@@ -557,15 +557,19 @@ namespace {
             note("Changes wait for a resolution change", Tone::Muted);
 
         // The cap handed to the real-frame pacer for the latest game frame,
-        // named by its owner; GPU Headroom gets its own row when it is set
-        // but another owner holds the lower cap.
+        // named by its owner unless the Frame Gen line already names it, as
+        // Partitioned and Steady do; GPU Headroom gets its own row when it is
+        // set but another owner holds the lower cap.
         if (status.liveCapFps > 0.0) {
             const bool integral = std::abs(status.liveCapFps - std::round(status.liveCapFps)) < 0.05;
-            text("Real cap", {
-                {fixed(status.liveCapFps, integral ? 0 : 1) + " FPS", Tone::Value},
-                {" · " + capSourceLabel(status.liveCapSource, status.gpuHeadroomPercent),
-                    status.liveCapSource == OverlayCapSource::GpuHeadroom ? Tone::Warning : Tone::Muted},
-            });
+            const bool namedAbove = !status.adaptive
+                ? status.partitionedRealFps && status.liveCapSource == OverlayCapSource::Partitioned
+                : status.adaptiveSteady && status.liveCapSource == OverlayCapSource::Steady;
+            std::vector<TextRun> cap{{fixed(status.liveCapFps, integral ? 0 : 1) + " FPS", Tone::Value}};
+            if (!namedAbove)
+                cap.push_back({" · " + capSourceLabel(status.liveCapSource, status.gpuHeadroomPercent),
+                    status.liveCapSource == OverlayCapSource::GpuHeadroom ? Tone::Warning : Tone::Muted});
+            text("Real cap", std::move(cap));
         }
         if (status.gpuHeadroomPercent > 0 && status.liveCapSource != OverlayCapSource::GpuHeadroom)
             text("Headroom", {{std::to_string(status.gpuHeadroomPercent) + "%", Tone::Value},
