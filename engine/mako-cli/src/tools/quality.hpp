@@ -71,6 +71,10 @@ namespace mako::cli::quality {
         bool frame_generation_handoff{false};
         /// rgba8, bgra8, a2b10g10r10, a2r10g10b10, rgba16f or scrgb
         std::string presentation_format{"rgba8"};
+        /// flat (default), noise, or a raw file in the presentation format
+        /// at the source extent. Non-flat sources are restored before every
+        /// timed sample.
+        std::string source{"flat"};
         /// Reconstruct straight into the application image (not Native).
         bool direct_output{false};
         /// Require byte-identical direct and copy-back output (not Native).

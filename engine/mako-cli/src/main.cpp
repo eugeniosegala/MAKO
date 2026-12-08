@@ -174,6 +174,7 @@ SUBCOMMAND OPTIONS:
         -n, --samples <INT>             Timestamped graph iterations
         -x, --frame-generation-handoff Include the full-resolution FG source handoff
         -p, --presentation-format <NAME> rgba8 (default), bgra8, a2b10g10r10, a2r10g10b10, rgba16f, or scrgb
+        -i, --source <NAME|PATH>        flat (default), noise, or a raw source-extent image in the presentation format
         -D, --direct-output             Write directly into the application image
         -C, --compare-direct-output     Require identical direct and copy-back pixels
 
@@ -682,7 +683,7 @@ SUBCOMMAND OPTIONS:
     [[noreturn]] void on_spatial_profile(int argc, char** argv,
             const std::string& program) {
         quality::SpatialProfileOptions opts{};
-        const std::array<option, 17> GETOPT {{
+        const std::array<option, 18> GETOPT {{
             { "allow-fp16", no_argument, nullptr, 'a' },
             { "no-fp16", no_argument, nullptr, 'A' },
             { "dll",                      required_argument, nullptr, 'd' },
@@ -697,6 +698,7 @@ SUBCOMMAND OPTIONS:
             { "samples",                  required_argument, nullptr, 'n' },
             { "frame-generation-handoff", no_argument,       nullptr, 'x' },
             { "presentation-format",      required_argument, nullptr, 'p' },
+            { "source",                   required_argument, nullptr, 'i' },
             { "direct-output",            no_argument,       nullptr, 'D' },
             { "compare-direct-output",    no_argument,       nullptr, 'C' },
             { nullptr,                       no_argument,       nullptr,  0  }
@@ -704,7 +706,7 @@ SUBCOMMAND OPTIONS:
 
         int c{0};
         while ((c = getopt_long(
-                argc, argv, "ad:g:m:w:h:f:s:u:W:n:xp:DC", GETOPT.data(), nullptr)) != -1) {
+                argc, argv, "ad:g:m:w:h:f:s:u:W:n:xp:i:DC", GETOPT.data(), nullptr)) != -1) {
             switch (c) {
                 case 'a': opts.allow_fp16 = true; break;
                 case 'A': opts.allow_fp16 = false; break;
@@ -753,6 +755,9 @@ SUBCOMMAND OPTIONS:
                     break;
                 case 'p':
                     opts.presentation_format = optarg;
+                    break;
+                case 'i':
+                    opts.source = optarg;
                     break;
                 case 'D':
                     opts.direct_output = true;

@@ -1044,20 +1044,93 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
                 vk, directOutputs
             );
         }
+        // The spatial graph reads the application image and, on the copy
+        // path, writes the reconstruction back into it, so every sample after
+        // the first would upscale the previous output. A flat source hides
+        // that and also every content-dependent cost (SMAA early-outs, driver
+        // compression). Other sources are restored before each sample,
+        // outside the timed region.
         const size_t sourceBytes = static_cast<size_t>(sourceExtent.width) *
             sourceExtent.height * presentationFormat.bytesPerPixel;
         std::vector<uint8_t> sourcePixels(sourceBytes, 0x80);
-        if (presentationFormat.bytesPerPixel == 8) {
-            for (size_t i = 0; i + 1 < sourcePixels.size(); i += 2) {
-                sourcePixels.at(i) = 0x00;
-                sourcePixels.at(i + 1) = 0x38;  // 0.5 in half precision
+        if (opts.source == "flat") {
+            if (presentationFormat.bytesPerPixel == 8) {
+                for (size_t i = 0; i + 1 < sourcePixels.size(); i += 2) {
+                    sourcePixels.at(i) = 0x00;
+                    sourcePixels.at(i + 1) = 0x38;  // 0.5 in half precision
+                }
             }
+        } else if (opts.source == "noise") {
+            sourcePixels = spatialComparisonSource(
+                sourceExtent, presentationFormat);
+        } else {
+            std::ifstream file{opts.source, std::ios::binary};
+            if (!file)
+                throw ls::error(
+                    "spatial profile source is not readable: " + opts.source);
+            sourcePixels.assign(std::istreambuf_iterator<char>{file},
+                std::istreambuf_iterator<char>{});
+            if (sourcePixels.size() != sourceBytes)
+                throw ls::error("spatial profile source must hold raw " +
+                    std::to_string(sourceExtent.width) + "x" +
+                    std::to_string(sourceExtent.height) + " pixels in the "
+                    "presentation format: " + opts.source);
         }
         uploadSpatialSource(
             vk, applicationImage, sourceExtent, sourcePixels,
             presentationFormat.bytesPerPixel
         );
+        std::optional<vk::Buffer> sourceStaging;
+        if (opts.source != "flat")
+            sourceStaging.emplace(vk, sourcePixels.data(),
+                sourcePixels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 
+        const auto recordRestore = [&](const vk::CommandBuffer& command) {
+            if (sourceStaging) {
+                const auto toTransfer = imageBarrier(
+                    applicationImage.handle(),
+                    VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+                );
+                vk.df().CmdPipelineBarrier(
+                    command.handle(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &toTransfer
+                );
+                const VkBufferImageCopy region{
+                    .imageSubresource = {
+                        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .mipLevel = 0,
+                        .baseArrayLayer = 0,
+                        .layerCount = 1,
+                    },
+                    .imageExtent = {
+                        .width = sourceExtent.width,
+                        .height = sourceExtent.height,
+                        .depth = 1,
+                    },
+                };
+                vk.df().CmdCopyBufferToImage(
+                    command.handle(), sourceStaging->handle(),
+                    applicationImage.handle(),
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region
+                );
+                // ALL_COMMANDS as the destination stage completes the copy
+                // before the TOP_OF_PIPE timestamp that follows.
+                const auto toGeneral = imageBarrier(
+                    applicationImage.handle(), VK_ACCESS_TRANSFER_WRITE_BIT,
+                    VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_IMAGE_LAYOUT_GENERAL
+                );
+                vk.df().CmdPipelineBarrier(
+                    command.handle(), VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &toGeneral
+                );
+            }
+        };
         const auto recordScaler = [&](const vk::CommandBuffer& command) {
             scaler.record(
                 vk,
@@ -1078,6 +1151,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             warmup.begin(vk);
             for (uint32_t iteration = 0;
                     iteration < opts.warmup_iterations; ++iteration) {
+                recordRestore(warmup);
                 recordScaler(warmup);
             }
             warmup.end(vk);
@@ -1092,6 +1166,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
         measured.begin(vk);
         timestamps.reset(measured.handle());
         for (uint32_t sample = 0; sample < opts.samples; ++sample) {
+            recordRestore(measured);
             timestamps.write(
                 measured.handle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                 sample * 2
@@ -1116,6 +1191,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             << "  frame-generation handoff: "
             << (opts.frame_generation_handoff ? "yes" : "no") << '\n'
             << "  presentation format: " << opts.presentation_format << '\n'
+            << "  source: " << opts.source << '\n'
             << "  presentation transport: "
             << (scaler.directPresentationOutputCount() == 0
                     ? "copy-private-output"

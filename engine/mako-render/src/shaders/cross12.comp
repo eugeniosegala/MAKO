@@ -73,63 +73,21 @@ layout(set = 0, binding = 32) uniform texture2D sourceTexture;
 #if defined(CROSS12_SMAA_WEIGHTS)
 layout(set = 0, binding = 33) uniform texture2D areaTexture;
 layout(set = 0, binding = 34) uniform texture2D searchTexture;
-#elif defined(CROSS12_SMAA_BLEND) || defined(CROSS12_SCALE_SMAA)
+#elif defined(CROSS12_SMAA_BLEND)
 layout(set = 0, binding = 33) uniform texture2D blendTexture;
 #endif
 layout(set = 0, binding = 48, rgba8) uniform writeonly image2D outputImage;
 
 // ---------------------------------------------------------------------------
 // Cross12 scaler: exact 1.5x folded phase-pair reconstruction.
-// Optional CROSS12_SCALE_SMAA folds SMAA neighborhood blend into each source
-// fetch so the dedicated blend store and barrier disappear. CROSS12_FP16 keeps
-// phase coordinates and Catmull-Rom weights in FP32; colour arithmetic and the
-// learned residual use half precision; storage remains RGBA8.
+// CROSS12_FP16 keeps phase coordinates and Catmull-Rom weights in FP32; colour
+// arithmetic and the learned residual use half precision; storage remains
+// RGBA8. SMAA input arrives through the standalone blend pass: folding the
+// neighborhood blend into each scale tap measured 30-50% slower on RDNA2.
 // ---------------------------------------------------------------------------
-#if defined(CROSS12_SCALE) || defined(CROSS12_SCALE_SMAA)
+#if defined(CROSS12_SCALE)
 
 layout(local_size_x = 64) in;
-
-#if defined(CROSS12_SCALE_SMAA)
-#define colorTex sampler2D(sourceTexture, sharedSampler)
-#define blendTex sampler2D(blendTexture, sharedSampler)
-
-// (1/w, 1/h, w, h) of the source extent the SMAA weights were produced at.
-vec4 smaaMetrics;
-
-void cross12SmaaMovc(bvec2 cond, inout vec2 variable, vec2 value) {
-    if (cond.x) variable.x = value.x;
-    if (cond.y) variable.y = value.y;
-}
-
-void cross12SmaaMovc(bvec4 cond, inout vec4 variable, vec4 value) {
-    cross12SmaaMovc(cond.xy, variable.xy, value.xy);
-    cross12SmaaMovc(cond.zw, variable.zw, value.zw);
-}
-
-// Upstream SMAA neighborhood blend evaluated at an integer source texel so the
-// scale kernel reads anti-aliased colour without a full-screen blend target.
-vec4 cross12SmaaNeighborhood(ivec2 p) {
-    vec2 texcoord = (vec2(p) + 0.5) * smaaMetrics.xy;
-    vec4 offset = smaaMetrics.xyxy * vec4(1.0, 0.0, 0.0, 1.0) + texcoord.xyxy;
-    vec4 a;
-    a.x = textureLod(blendTex, offset.xy, 0.0).a;
-    a.y = textureLod(blendTex, offset.zw, 0.0).g;
-    a.wz = textureLod(blendTex, texcoord, 0.0).xz;
-    if (dot(a, vec4(1.0)) < 1e-5)
-        return textureLod(colorTex, texcoord, 0.0);
-    bool h = max(a.x, a.z) > max(a.y, a.w);
-    vec4 blendingOffset = vec4(0.0, a.y, 0.0, a.w);
-    vec2 blendingWeight = a.yw;
-    cross12SmaaMovc(bvec4(h, h, h, h), blendingOffset, vec4(a.x, 0.0, a.z, 0.0));
-    cross12SmaaMovc(bvec2(h, h), blendingWeight, a.xz);
-    blendingWeight /= dot(blendingWeight, vec2(1.0));
-    vec4 blendingCoord = blendingOffset *
-        vec4(smaaMetrics.xy, -smaaMetrics.xy) + texcoord.xyxy;
-    vec4 color = blendingWeight.x * textureLod(colorTex, blendingCoord.xy, 0.0);
-    color += blendingWeight.y * textureLod(colorTex, blendingCoord.zw, 0.0);
-    return color;
-}
-#endif
 
 // 9 groups x 4 vec4. Index group = phaseY * 3 + phaseX; corner lanes are zero
 // because their weights were folded into the four edge neighbours.
@@ -173,12 +131,8 @@ const vec4 cross12PhaseWeights[36] = vec4[36](
 );
 
 Color3 cross12Fetch(int x, int y, ivec2 last) {
-    ivec2 p = clamp(ivec2(x, y), ivec2(0), last);
-#if defined(CROSS12_SCALE_SMAA)
-    return Color3(cross12SmaaNeighborhood(p).rgb);
-#else
-    return Color3(texelFetch(sampler2D(sourceTexture, sharedSampler), p, 0).rgb);
-#endif
+    return Color3(texelFetch(sampler2D(sourceTexture, sharedSampler),
+        clamp(ivec2(x, y), ivec2(0), last), 0).rgb);
 }
 
 // Exact Catmull-Rom weights for the 3:2 phase period; phase 2 and phase 0 are
@@ -323,9 +277,6 @@ void cross12Triplet(int k, int y, ivec2 size, ivec2 inputSize) {
 void main() {
     ivec2 size = imageSize(outputImage);
     ivec2 inputSize = textureSize(sourceTexture, 0);
-#if defined(CROSS12_SCALE_SMAA)
-    smaaMetrics = vec4(1.0 / vec2(inputSize), vec2(inputSize));
-#endif
     uint lane = gl_LocalInvocationIndex;
     // One 24x8 output tile of 64 lanes: eight triplets by eight rows. The
     // host dispatches ceil((width + 1) / 24) by ceil(height / 8); the first
@@ -834,5 +785,5 @@ void main() {
 #endif
 
 #else
-#error define exactly one of CROSS12_SCALE, CROSS12_SCALE_SMAA, CROSS12_SMAA_EDGE, CROSS12_SMAA_WEIGHTS, CROSS12_SMAA_BLEND
+#error define exactly one of CROSS12_SCALE, CROSS12_SMAA_EDGE, CROSS12_SMAA_WEIGHTS, CROSS12_SMAA_BLEND
 #endif
