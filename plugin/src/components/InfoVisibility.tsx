@@ -349,6 +349,11 @@ export function InfoVisibility({ children }: { children: ReactNode }) {
         .Mako_InfoHidden .Mako_OptionDescription {
           display: none !important;
         }
+        /* A description that carries a control's live state, such as
+           Partitioned's split bar, stays with only that state. */
+        .Mako_InfoHidden .${gamepadDialogClasses.FieldDescription}:has([data-mako-info-keep="true"]) {
+          display: block !important;
+        }
         .Mako_InfoHidden [data-mako-update-notice="true"] {
           background: none !important;
           border: none !important;

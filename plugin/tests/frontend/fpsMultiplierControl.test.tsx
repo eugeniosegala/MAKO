@@ -208,6 +208,7 @@ vi.mock("../../src/i18n/i18n", () => ({
 }));
 
 import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl";
+import { InfoHiddenContext } from "../../src/components/MakoInfo";
 import { getDefaults } from "../../src/config/configSchema";
 
 afterEach(() => {
@@ -942,6 +943,51 @@ describe("Frame Generation controls", () => {
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(paused?.getAttribute("data-value")).toBe("120");
     expect(within(paused as HTMLElement).getByText("Generation paused")).toBeTruthy();
+  });
+
+  test("Partitioned keeps its split bar when info is hidden", () => {
+    window.SP_REACT = React;
+    const config = {
+      ...getDefaults(),
+      adaptive: false,
+      multiplier: 3,
+      partitioned_real_fps: 60,
+      base_fps_cap: 45,
+    };
+    const shown = render(
+      <FpsMultiplierControl
+        config={config}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    const visibleSplit = shown.container.querySelector<HTMLElement>(
+      '[data-mako-partitioned-split="true"]',
+    );
+    // Below the description text the bar gets more room than under the slider alone.
+    expect(visibleSplit?.style.paddingTop).toBe("10px");
+    expect(screen.getByText(/Slide left for more generated frames/)).toBeTruthy();
+    expect(screen.getByText(/is lower and applies instead/)).toBeTruthy();
+    shown.unmount();
+
+    const { container } = render(
+      <InfoHiddenContext.Provider value={true}>
+        <FpsMultiplierControl
+          config={config}
+          onConfigChange={vi.fn(async () => undefined)}
+          onConfigUpdate={vi.fn(async () => undefined)}
+        />
+      </InfoHiddenContext.Provider>,
+    );
+    const split = container.querySelector<HTMLElement>(
+      '[data-mako-partitioned-split="true"]',
+    );
+    expect(split?.getAttribute("data-mako-info-keep")).toBe("true");
+    expect(split?.style.paddingTop).toBe("6px");
+    expect(within(split as HTMLElement).getByText("45 real")).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("75 generated")).toBeTruthy();
+    expect(screen.queryByText(/Slide left for more generated frames/)).toBeNull();
+    expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
   });
 
   test("Partitioned sizes its split by the refresh rate the Renderer reports", () => {

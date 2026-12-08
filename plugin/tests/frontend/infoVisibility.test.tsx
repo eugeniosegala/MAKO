@@ -298,6 +298,10 @@ test("renders option descriptions two pixels smaller in both Steam UI modes", ()
   expect(styles).toContain(
     ".DesktopUI .Mako_InfoVisibility .Steam_FieldDescription,\n        .DesktopUI .Mako_InfoVisibility .Mako_OptionDescription,\n        .DesktopUI .Mako_InfoVisibility .Mako_OptionMessage {\n          font-size: 11px !important;\n          line-height: 16px !important;",
   );
+  // Live state kept in a description, such as Partitioned's split bar, survives Hide info.
+  expect(styles).toContain(
+    '.Mako_InfoHidden .Steam_FieldDescription:has([data-mako-info-keep="true"]) {\n          display: block !important;',
+  );
   expect(
     screen.getByText("Option message").closest(".Mako_OptionMessage"),
   ).toBeTruthy();

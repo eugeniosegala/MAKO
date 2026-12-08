@@ -9,6 +9,7 @@ import {
   ToggleField,
 } from "@decky/ui";
 import {
+  useContext,
   useLayoutEffect,
   useRef,
   type ComponentProps,
@@ -81,6 +82,7 @@ import {
 } from "../config/fgInput";
 import t from "../i18n/i18n";
 import { MakoRestartLabel, MakoSettingRelationship } from "./MakoUi";
+import { InfoHiddenContext } from "./MakoInfo";
 import { PartitionedSplitBar } from "./PartitionedSplitBar";
 
 const DEFAULT_CONFIGURATION = getDefaults();
@@ -170,6 +172,8 @@ export function FpsMultiplierControl({
     : automaticBaseFpsCap.toFixed(1);
   const fractionalAdaptive = isFractionalAdaptivePresetEnabled(config);
   const generationType = frameGenerationType(config);
+  // Hide info removes descriptions, but Partitioned's split bar is live state and stays.
+  const infoHidden = useContext(InfoHiddenContext);
   const partitionedRefresh = partitionedRefreshHz(displayRefreshHz);
   const partitionedMinimum = partitionedRealFpsMinimum(partitionedRefresh);
   const partitionedClamp = (fps: number) =>
@@ -750,13 +754,15 @@ export function FpsMultiplierControl({
                 })`}
                 description={
                   <>
-                    <div>
-                      {t(
-                        "PARTITIONED_REAL_FPS_DESC",
-                        "Slide left for more generated frames, right for more real ones. MAKO picks the smallest multiplier that fills the display; the right end pauses generation. Game FPS Limit still applies when it is lower.",
-                      )}
-                    </div>
-                    {partitionedLimitLower && frameGenerationEnabled && (
+                    {!infoHidden && (
+                      <div>
+                        {t(
+                          "PARTITIONED_REAL_FPS_DESC",
+                          "Slide left for more generated frames, right for more real ones. MAKO picks the smallest multiplier that fills the display; the right end pauses generation. Game FPS Limit still applies when it is lower.",
+                        )}
+                      </div>
+                    )}
+                    {!infoHidden && partitionedLimitLower && frameGenerationEnabled && (
                       <MakoSettingRelationship>
                         {t(
                           "PARTITIONED_LIMIT_RELATION",
@@ -771,6 +777,7 @@ export function FpsMultiplierControl({
                       multiplier={partitionedActiveSplit.multiplier}
                       refresh={partitionedRefresh}
                       paused={!frameGenerationEnabled}
+                      belowText={!infoHidden}
                     />
                   </>
                 }

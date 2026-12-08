@@ -10,19 +10,26 @@ interface PartitionedSplitBarProps {
   multiplier: number;
   refresh: number;
   paused: boolean;
+  // Below description text the bar needs more room than directly under the slider.
+  belowText: boolean;
 }
 
 // Partitioned's split at one refresh rate: a bar sized by real and generated FPS against the refresh rate, with each
-// count at its end and the active multiplier between them.
+// count at its end and the active multiplier between them. It is live state, so it stays when info is hidden.
 export function PartitionedSplitBar({
   real,
   generated,
   multiplier,
   refresh,
   paused,
+  belowText,
 }: PartitionedSplitBarProps) {
   return (
-    <div data-mako-partitioned-split="true" style={{ paddingTop: "6px" }}>
+    <div
+      data-mako-partitioned-split="true"
+      data-mako-info-keep="true"
+      style={{ paddingTop: belowText ? "10px" : "6px" }}
+    >
       <div
         style={{
           display: "flex",
