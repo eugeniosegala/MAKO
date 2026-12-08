@@ -481,6 +481,17 @@ namespace mako::layer {
             *gamescopeRefreshHz > profile.frame_generation_refresh_threshold;
     }
 
+    /// Outside Gamescope, the refresh the Gamescope-fed rules see: RandR's
+    /// rate only while the refresh guard pauses generation at or below its
+    /// threshold, so while generation runs every other desktop policy keeps
+    /// its no-feedback behaviour.
+    [[nodiscard]] inline std::optional<uint32_t> desktopRefreshGuard(
+            const ls::GameConf& profile, const std::optional<uint32_t> desktopRefreshHz) noexcept {
+        return desktopRefreshHz && profile.frame_generation_refresh_threshold > 0 &&
+                *desktopRefreshHz <= profile.frame_generation_refresh_threshold
+            ? desktopRefreshHz : std::nullopt;
+    }
+
     /// Use the existing cap interval for Fractional, below-refresh automatic
     /// caps, and exact Fixed batches that fit the known refresh. A compositor
     /// output clock can also prepare inside a target-matched automatic cap;

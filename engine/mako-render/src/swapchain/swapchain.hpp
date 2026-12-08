@@ -291,7 +291,21 @@ namespace mako::layer {
             bool active, uint64_t runtimeStateRevision);
 
         /// Update the compositor scanout budget without rebuilding resources.
+        /// Desktop sessions get no Gamescope feedback and keep their RandR rate.
         void updateGamescopeRefreshRate(std::optional<uint32_t> refreshHz);
+        /// The display refresh Match Display Refresh Rate follows: Gamescope's,
+        /// or RandR's outside Gamescope.
+        [[nodiscard]] std::optional<uint32_t> displayTargetRefreshHz() const {
+            return this->desktopRefreshHz ? this->desktopRefreshHz : this->gamescopeRefreshHz;
+        }
+        /// Outside Gamescope the refresh guard pauses generation at or below
+        /// its threshold on RandR's rate. Only that paused state publishes the
+        /// rate to the Gamescope-fed rules, so while generation runs every
+        /// other desktop policy keeps its no-feedback behaviour.
+        [[nodiscard]] std::optional<uint32_t> desktopGuardRefreshHz(
+                const ls::GameConf& profile) const {
+            return desktopRefreshGuard(profile, this->desktopRefreshHz);
+        }
         void updateGamescopePresentationFeedback(
             const GamescopePresentationFeedback& feedback);
         void updateGamescopeFocus(const GamescopeFocusFeedback& focus) {

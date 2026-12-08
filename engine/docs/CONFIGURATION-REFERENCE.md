@@ -73,7 +73,7 @@ Known launchers and helpers stay inactive while their child games can match. The
 | `multiplier` | `2` | Fixed total output multiplier, from 2–5. |
 | `adaptive` | `false` | Enables Adaptive instead of Fixed generation. |
 | `target_fps` | `90` | Adaptive generation target, or saved fallback when refresh matching is on. Fractional Automatic permits sustained native FPS above this target when the manual base cap is off or at least the target; the cap remains enforced. |
-| `adaptive_target_refresh_rate` | `false` | Matches Adaptive's output target to confirmed Gamescope display refresh, clamped to the Renderer’s 10–1000 FPS range. Applies live; unavailable or zero refresh uses the saved `target_fps`. Fixed ignores this choice. |
+| `adaptive_target_refresh_rate` | `false` | Matches Adaptive's output target to confirmed Gamescope display refresh, or outside Gamescope the X11 window's RandR refresh read at swapchain creation, clamped to the Renderer’s 10–1000 FPS range. Applies live; unavailable or zero refresh uses the saved `target_fps`. Fixed ignores this choice. |
 | `adaptive_max_multiplier` | `3` | Adaptive multiplier ceiling, from 2–5. |
 | `adaptive_auto_base_fps_cap` | `true` | Enables Steady Base Cap behavior. Set `false` for Fractional Adaptive. |
 | `adaptive_fractional_real_frame_priority` | `auto` | Fractional real-frame preference: `auto`, `low`, `medium`, `high`, or `very-high`. |
@@ -81,7 +81,7 @@ Known launchers and helpers stay inactive while their child games can match. The
 | `gamescope_vrr_mode` | `follow-steam` | Per-profile live Gamescope VRR choice: `follow-steam`, `on`, or `off`. On and Off take effect only when Gamescope reports that the active display supports VRR; otherwise they are saved but leave the live setting untouched. |
 | `base_fps_cap` | `0` | **Game FPS Limit**, the manual cap on real frames. Set `0` to turn it off. Eligible Fixed and Fractional Adaptive Zink games still use [automatic refresh-based pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) when Dynamic Cadence Recovery is off. |
 | `partitioned_real_fps` | `0` | **Partitioned**'s Real FPS outside Adaptive; `0` is Fixed. Another cap on real frames: with a Game FPS Limit, the lower one applies. Generation fills the display refresh, at most `multiplier`. Outside Gamescope the refresh comes from the X11 window's RandR mode. Dynamic Cadence Recovery clears it. |
-| `frame_generation_refresh_threshold` | `0` | Pauses generation at or below a confirmed Gamescope refresh; `0` disables it. |
+| `frame_generation_refresh_threshold` | `0` | Pauses generation at or below a confirmed Gamescope refresh, or outside Gamescope the X11 window's RandR refresh; `0` disables it. |
 | `dynamic_cadence_recovery` | `false` | Rechecks native cadence for games that switch rates between gameplay and menus. Temporarily reduces generated work while sampling; checks can lower output FPS or cause hitches under sustained GPU load. |
 | `dynamic_cadence_probe_interval_seconds` | `2.0` | Recovery interval from 0.1–3 seconds. |
 

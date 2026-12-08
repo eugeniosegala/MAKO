@@ -245,7 +245,7 @@ void Swapchain::commitFrameGenerationResources(
 
     applyFrameGenerationResourceProfile(
         this->profile, resourceProfile,
-        this->runtimeStatusState.requestedProfile, this->gamescopeRefreshHz
+        this->runtimeStatusState.requestedProfile, this->displayTargetRefreshHz()
     );
 
     this->frameState.backendTimelineIndex = 1;

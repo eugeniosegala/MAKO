@@ -209,7 +209,9 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->info.spatialScalingActivationSupported,
         spatialScalingEffectiveExtentUnchanged,
         spatialSupersamplingEffectiveExtentUnchanged,
-        this->gamescopeRefreshHz,
+        // The target and the refresh guard read the display's rate, which
+        // outside Gamescope is RandR's.
+        this->displayTargetRefreshHz(),
         this->colorPipeline.encoding == backend::FrameEncoding::Hdr10Pq ||
             this->colorPipeline.encoding == backend::FrameEncoding::Hdr10PqPacked,
         hdrFrameGenerationPrecisionChanged, this->info.bridgeDisplayResize
@@ -414,6 +416,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
     if (!this->colorPipeline.generationSupported || !this->instance ||
             !resourcesAvailable) {
         this->profile = std::move(plan.appliedProfile);
+        if (this->desktopRefreshHz)
+            this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
         this->publishRuntimeStatus("configuration-update");
         return decision;
     }
@@ -426,6 +430,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
         // Keep harmless metadata and dormant-policy values current even when
         // the active policy itself must wait for a documented boundary.
         this->profile = std::move(plan.appliedProfile);
+        if (this->desktopRefreshHz)
+            this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
         this->publishRuntimeStatus("configuration-update");
         return decision;
     }
@@ -471,6 +477,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->gamescopeFocus.fresh(profileUpdateNow) &&
         this->gamescopeFocus.gameFocused == false;
     this->profile = std::move(plan.appliedProfile);
+    if (this->desktopRefreshHz)
+        this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
     this->configuredFixedGeneratedFrames = fixedGeneratedFrameCount(
         this->profile.multiplier, this->destinationImages.size()
     );
@@ -749,7 +757,7 @@ bool Swapchain::requestOrderedAcquireRecreationAfterPresent(
 
 void Swapchain::updateGamescopeRefreshRate(
         const std::optional<uint32_t> refreshHz) {
-    if (refreshHz == this->gamescopeRefreshHz)
+    if (this->desktopRefreshHz || refreshHz == this->gamescopeRefreshHz)
         return;
     const bool generationWasEnabled = effectiveFrameGenerationEnabled(
         this->profile, this->gamescopeRefreshHz

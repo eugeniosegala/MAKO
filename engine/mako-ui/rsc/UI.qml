@@ -829,15 +829,18 @@ ApplicationWindow {
                         description: t.partitionedRealFpsDesc
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "partitioned"
+                        // The split for the screen this window is on, or common desktop and
+                        // handheld rates when Qt reports none.
+                        readonly property var splitRefreshRates: Screen.refreshRate > 1
+                            ? [Math.round(Screen.refreshRate)] : [120, 90]
                         // The lower of Real FPS and a set Game FPS Limit applies.
                         readonly property int appliedRealFps: backend.base_fps_cap > 0
                             && backend.base_fps_cap < backend.partitioned_real_fps
                             ? backend.base_fps_cap : backend.partitioned_real_fps
-                        // Worked splits at common desktop and handheld refresh rates, as in MAKO Decky: the Renderer
-                        // outputs the refresh rate or real FPS times the multiplier, whichever is lower.
+                        // The Renderer outputs the refresh rate or real FPS times the multiplier, whichever is lower.
                         notice: (appliedRealFps < backend.partitioned_real_fps
                             ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) + " " : "")
-                            + [120, 90].map(refresh => {
+                            + splitRefreshRates.map(refresh => {
                             const real = Math.min(appliedRealFps, refresh)
                             const output = Math.min(real * backend.multiplier, refresh)
                             const ratio = real > 0 ? output / real : 0

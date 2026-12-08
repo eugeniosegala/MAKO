@@ -1050,6 +1050,8 @@ void test_fractional_adaptive_preset() {
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
             qml.contains(QStringLiteral("from: backend.partitioned_minimum_real_fps")) &&
             qml.contains(QStringLiteral("onValueModified: backend.partitioned_real_fps = value")) &&
+            qml.contains(QStringLiteral("? [Math.round(Screen.refreshRate)] : [120, 90]")) &&
+            qml.contains(QStringLiteral("+ splitRefreshRates.map(refresh => {")) &&
             qml.contains(QStringLiteral(
                 "description: t.baseFpsCapDesc\n"
                 "                        visible: backend.frame_generation_provisioned\n")),

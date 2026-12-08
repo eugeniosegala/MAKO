@@ -79,6 +79,23 @@ int main() {
         fixed.base_fps_cap = 0;
         expect(realFrameLimit(fixed) == 0 && fixedSmoothCadenceFifoEligible(fixed, true, false, 120),
             "Fixed without a limit must keep Smooth Cadence's full multiplier");
+        // Outside Gamescope the refresh guard pauses on RandR's rate, and only
+        // that paused state reaches the Gamescope-fed rules.
+        auto guarded = fixed;
+        guarded.frame_generation_refresh_threshold = 60;
+        expect(desktopRefreshGuard(guarded, 60) == std::optional<uint32_t>{60} &&
+                !effectiveFrameGenerationEnabled(guarded, desktopRefreshGuard(guarded, 60)) &&
+                !desktopRefreshGuard(guarded, 120) &&
+                effectiveFrameGenerationEnabled(guarded, desktopRefreshGuard(guarded, 120)) &&
+                !desktopRefreshGuard(fixed, 60) && !desktopRefreshGuard(guarded, std::nullopt),
+            "The desktop refresh guard must pause at or below its threshold and pass nothing on otherwise");
+        auto matched = fixed;
+        matched.adaptive = true;
+        matched.adaptive_target_refresh_rate = true;
+        matched.target_fps = 90;
+        expect(adaptiveTargetFpsForDisplay(matched.target_fps, true, true, 120) == 120 &&
+                adaptiveTargetFpsForDisplay(matched.target_fps, true, true, std::nullopt) == 90,
+            "Match Display Refresh Rate must follow a desktop refresh and fall back without one");
         // A desktop display's refresh comes from its RandR mode: 3840x2160 at 120 Hz (CTA timing),
         // 1920x1080 at 59.94 Hz, and a doubled scan.
         expect(std::abs(mako::layer::x11ModeRefreshHz(1188000000, 4400, 2250, 0) - 120.0) < 0.01 &&

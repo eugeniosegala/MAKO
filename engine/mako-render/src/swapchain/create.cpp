@@ -150,6 +150,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             this->desktopRefreshHz = static_cast<uint32_t>(std::lround(*refresh));
         std::clog << "MAKO Renderer: desktop refresh: source=randr; hz="
                   << this->desktopRefreshHz.value_or(0) << '\n';
+        this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
     }
     // Ordered Gamescope FIFO gives no output clock; the window's X Present
     // completions let self-paced spacing step outputs by whole refreshes.
@@ -170,7 +171,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
     this->runtimeStatusState.backendInitializationError = std::move(backendInitializationError);
     this->profile.target_fps = adaptiveTargetFpsForDisplay(
         this->profile.target_fps, this->profile.adaptive,
-        this->profile.adaptive_target_refresh_rate, this->gamescopeRefreshHz
+        this->profile.adaptive_target_refresh_rate, this->displayTargetRefreshHz()
     );
     this->runtimeStatusState.stateRevision = runtimeStateRevision;
     const DiagnosticsContextScope diagnosticsContext(
