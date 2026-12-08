@@ -713,7 +713,8 @@ ApplicationWindow {
                             model: [t.frameGenerationTypeFixed, t.frameGenerationTypePartitioned,
                                 t.frameGenerationTypeAdaptive]
                             currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)
-                            onActivated: index => backend.frame_generation_type = values[index]
+                            onActivated: index => backend.selectFrameGenerationType(values[index],
+                                Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120)
                         }
                     }
 

@@ -306,6 +306,7 @@ class RuntimeContextState(TypedDict):
     frame_generation_active: bool
     frame_generation_unavailable: Optional[RuntimeFrameGenerationUnavailable]
     gpu_headroom_state: str
+    display_refresh_hz: Optional[int]
     spatial_scaling: RuntimeSpatialScalingState
     requested: RuntimeProfileSnapshot
     applied: RuntimeProfileSnapshot

@@ -56,6 +56,9 @@ namespace mako::layer {
         // state of Wine's compatibility switch for that cause.
         std::optional<std::string_view> frameGenerationUnavailableReason;
         std::string_view gpuHeadroomState{"off"};
+        // The display refresh Partitioned fills: Gamescope's, or RandR's on the
+        // desktop. MAKO Decky sizes Partitioned's split by it.
+        std::optional<uint32_t> displayRefreshHz;
         bool frameGenerationPrivatePending{false};
         bool spatialPrivatePending{false};
         bool swapchainRecreationPending{false};

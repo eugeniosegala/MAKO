@@ -48,8 +48,8 @@ import {
   FRAME_GENERATION_TYPES,
   frameGenerationType,
   frameGenerationTypeChanges,
-  PARTITIONED_REFRESH_HZ,
   partitionedEffectiveRealFps,
+  partitionedRefreshHz,
   partitionedRealFpsMinimum,
   partitionedSliderChanges,
   partitionedSplit,
@@ -133,10 +133,15 @@ function frameGenerationTypeLabel(type: FrameGenerationType): string {
 
 export function FpsMultiplierControl({
   modelWarning = null,
+  displayRefreshHz = null,
   config,
   onConfigChange,
   onConfigUpdate,
-}: ConfigurationEditorProps & { modelWarning?: ModelFamilyWarning | null }) {
+}: ConfigurationEditorProps & {
+  modelWarning?: ModelFamilyWarning | null;
+  /** The display refresh the running game's Renderer reports, sizing Partitioned's split. */
+  displayRefreshHz?: number | null;
+}) {
   const pendingMultiplierFocus = useRef<{
     mode: "adaptive" | "fixed";
     ownerDocument: Document;
@@ -164,9 +169,10 @@ export function FpsMultiplierControl({
     : automaticBaseFpsCap.toFixed(1);
   const fractionalAdaptive = isFractionalAdaptivePresetEnabled(config);
   const generationType = frameGenerationType(config);
-  const partitionedMinimum = partitionedRealFpsMinimum(PARTITIONED_REFRESH_HZ);
+  const partitionedRefresh = partitionedRefreshHz(displayRefreshHz);
+  const partitionedMinimum = partitionedRealFpsMinimum(partitionedRefresh);
   const partitionedClamp = (fps: number) =>
-    Math.min(Math.max(fps, partitionedMinimum), PARTITIONED_REFRESH_HZ - 1);
+    Math.min(Math.max(fps, partitionedMinimum), partitionedRefresh - 1);
   const partitionedRealFps = partitionedClamp(config.partitioned_real_fps ?? 0);
   const partitionedRealFpsApplied = partitionedClamp(
     partitionedEffectiveRealFps(config),
@@ -175,7 +181,7 @@ export function FpsMultiplierControl({
   const partitionedActiveSplit = partitionedSplit(
     partitionedRealFpsApplied,
     fixedMultiplier,
-    PARTITIONED_REFRESH_HZ,
+    partitionedRefresh,
   );
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
@@ -490,6 +496,7 @@ export function FpsMultiplierControl({
                     frameGenerationTypeChanges(
                       option.data as FrameGenerationType,
                       config,
+                      partitionedRefresh,
                     ),
                   )
                 }
@@ -761,7 +768,7 @@ export function FpsMultiplierControl({
                       real={partitionedActiveSplit.real}
                       generated={partitionedActiveSplit.generated}
                       multiplier={partitionedActiveSplit.multiplier}
-                      refresh={PARTITIONED_REFRESH_HZ}
+                      refresh={partitionedRefresh}
                       paused={!frameGenerationEnabled}
                     />
                   </>
@@ -769,16 +776,16 @@ export function FpsMultiplierControl({
                 value={
                   frameGenerationEnabled
                     ? partitionedRealFps
-                    : PARTITIONED_REFRESH_HZ
+                    : partitionedRefresh
                 }
                 min={partitionedMinimum}
-                max={PARTITIONED_REFRESH_HZ}
+                max={partitionedRefresh}
                 step={1}
                 onChange={(value) =>
                   onConfigUpdate(
                     partitionedSliderChanges(
                       value,
-                      PARTITIONED_REFRESH_HZ,
+                      partitionedRefresh,
                       config.base_fps_cap ?? 0,
                     ),
                   )

@@ -108,6 +108,7 @@ export function FeatureSettings({
         {activeModality === "frame-generation" && (
           <FpsMultiplierControl
             config={config}
+            displayRefreshHz={runtimeState.displayRefreshHz}
             modelWarning={modelWarnings?.frameGeneration}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}

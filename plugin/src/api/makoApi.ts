@@ -321,6 +321,8 @@ export interface RuntimeContextState {
   frame_generation_active: boolean;
   frame_generation_unavailable: Nullable<RuntimeFrameGenerationUnavailable>;
   gpu_headroom_state: string;
+  /** The display refresh Partitioned fills, or null when the Renderer reports none. */
+  display_refresh_hz: Nullable<number>;
   spatial_scaling: RuntimeSpatialScalingState;
   requested: RuntimeProfileSnapshot;
   applied: RuntimeProfileSnapshot;

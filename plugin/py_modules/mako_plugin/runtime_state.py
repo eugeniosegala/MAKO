@@ -73,6 +73,15 @@ def _boolean(value: object, field: str) -> bool:
     return value
 
 
+def _optional_refresh(value: object, field: str) -> Optional[int]:
+    # Renderers before Partitioned's live split report no refresh: unknown.
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 1000:
+        raise ValueError(f"{field} must be null or an integer refresh rate from 1 to 1000")
+    return value
+
+
 def _string(value: object, field: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{field} must be a string")
@@ -385,6 +394,7 @@ def _context(value: object) -> RuntimeContextState:
         ),
         "spatial_scaling": _spatial_scaling(value.get("spatial_scaling")),
         "gpu_headroom_state": _string(value.get("gpu_headroom_state", "unavailable"), "gpu_headroom_state"),
+        "display_refresh_hz": _optional_refresh(value.get("display_refresh_hz"), "display_refresh_hz"),
         "requested": _profile(value.get("requested"), "requested"),
         "applied": _profile(value.get("applied"), "applied"),
         "error": error_value,

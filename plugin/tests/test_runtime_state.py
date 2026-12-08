@@ -148,6 +148,18 @@ class RuntimeStateTests(unittest.TestCase):
         self._write("headroom.json", record)
         self.assertIsNone(self.service._read_context(path))
 
+    def test_display_refresh_is_optional_and_validated(self):
+        record = self._record()
+        path = self._write("refresh.json", record)
+        self.assertIsNone(self.service._read_context(path)["display_refresh_hz"])
+        record["display_refresh_hz"] = 90
+        self._write("refresh.json", record)
+        self.assertEqual(self.service._read_context(path)["display_refresh_hz"], 90)
+        for invalid in (0, True, "120", 5000):
+            record["display_refresh_hz"] = invalid
+            self._write("refresh.json", record)
+            self.assertIsNone(self.service._read_context(path), invalid)
+
     def test_frame_generation_unavailable_is_nullable_and_validated(self):
         record = self._record()
         path = self._write("offscreen.json", record)

@@ -364,6 +364,12 @@ std::string mako::layer::runtimeStatusJson(
     }
     stream
            << ",\"gpu_headroom_state\":" << jsonString(status.gpuHeadroomState)
+           << ",\"display_refresh_hz\":";
+    if (status.displayRefreshHz)
+        stream << *status.displayRefreshHz;
+    else
+        stream << "null";
+    stream
            << ",\"spatial_scaling\":{"
            << "\"active\":" << scalingActive
            << ",\"activation_supported\":"

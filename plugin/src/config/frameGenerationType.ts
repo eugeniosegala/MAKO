@@ -11,9 +11,15 @@ export const FRAME_GENERATION_TYPES: readonly FrameGenerationType[] = [
   "adaptive",
 ];
 
-// Decky knows no display refresh rate. A multiplier chosen for 120 Hz still fills the Steam Deck's 90 Hz screen and
-// most TVs; the split it shows says it is for 120 Hz.
+// The running game's Renderer reports the display refresh it fills. Until one does, Partitioned works its split out
+// for 120 Hz and says so.
 export const PARTITIONED_REFRESH_HZ = 120;
+
+export function partitionedRefreshHz(displayRefreshHz?: number | null): number {
+  return displayRefreshHz && displayRefreshHz > 1 && displayRefreshHz <= 1000
+    ? Math.round(displayRefreshHz)
+    : PARTITIONED_REFRESH_HZ;
+}
 
 export function frameGenerationType(
   config: Pick<ConfigurationData, "adaptive" | "partitioned_real_fps">,
@@ -22,11 +28,9 @@ export function frameGenerationType(
   return (config.partitioned_real_fps ?? 0) > 0 ? "partitioned" : "fixed";
 }
 
-// Partitioned starts from the even split at 120 Hz, the real FPS Fixed would pace to.
-export function partitionedDefaultRealFps(multiplier: number): number {
-  return Math.round(
-    PARTITIONED_REFRESH_HZ / Math.min(Math.max(multiplier, 2), 5),
-  );
+// Partitioned starts at half the refresh rate, the even 2x split, and the player moves it from there.
+export function partitionedDefaultRealFps(refresh: number): number {
+  return Math.round(refresh / 2);
 }
 
 // The smallest multiplier that fills the display at this real FPS. The Renderer generates only what fits, so it is
@@ -46,6 +50,7 @@ export function partitionedRealFpsMinimum(refresh: number): number {
 export function frameGenerationTypeChanges(
   type: FrameGenerationType,
   config: Pick<ConfigurationData, "partitioned_real_fps" | "multiplier">,
+  refresh: number = PARTITIONED_REFRESH_HZ,
 ): Partial<ConfigurationData> {
   switch (type) {
     case "fixed":
@@ -54,11 +59,11 @@ export function frameGenerationTypeChanges(
       const realFps =
         (config.partitioned_real_fps ?? 0) > 0
           ? config.partitioned_real_fps
-          : partitionedDefaultRealFps(config.multiplier ?? 2);
+          : partitionedDefaultRealFps(refresh);
       return {
         adaptive: false,
         partitioned_real_fps: realFps,
-        multiplier: partitionedMultiplier(realFps, PARTITIONED_REFRESH_HZ),
+        multiplier: partitionedMultiplier(realFps, refresh),
         dynamic_cadence_recovery: false,
       };
     }

@@ -8,6 +8,7 @@ import {
   partitionedEffectiveRealFps,
   partitionedMultiplier,
   partitionedRealFpsMinimum,
+  partitionedRefreshHz,
   partitionedSliderChanges,
   partitionedSplit,
 } from "../../src/config/frameGenerationType";
@@ -36,9 +37,13 @@ describe("Frame Generation Type", () => {
     const fixed = { ...defaults, multiplier: 3, partitioned_real_fps: 0 };
     expect(frameGenerationTypeChanges("partitioned", fixed)).toEqual({
       adaptive: false,
-      partitioned_real_fps: 40,
-      multiplier: 3,
+      partitioned_real_fps: 60,
+      multiplier: 2,
       dynamic_cadence_recovery: false,
+    });
+    expect(frameGenerationTypeChanges("partitioned", fixed, 90)).toMatchObject({
+      partitioned_real_fps: 45,
+      multiplier: 2,
     });
     expect(
       frameGenerationTypeChanges("partitioned", { ...fixed, partitioned_real_fps: 50 })
@@ -69,8 +74,15 @@ describe("Frame Generation Type", () => {
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 90 })).toBe(60);
   });
 
-  test("starts Partitioned from the even 120 Hz split", () => {
-    expect([2, 3, 4, 5].map(partitionedDefaultRealFps)).toEqual([60, 40, 30, 24]);
+  test("starts Partitioned at half the refresh rate", () => {
+    expect([120, 90, 60].map(partitionedDefaultRealFps)).toEqual([60, 45, 30]);
+  });
+
+  test("uses the refresh rate the Renderer reports, or 120 Hz until one does", () => {
+    expect(partitionedRefreshHz(90)).toBe(90);
+    expect(partitionedRefreshHz(119.88)).toBe(120);
+    expect(partitionedRefreshHz(null)).toBe(120);
+    expect(partitionedRefreshHz(0)).toBe(120);
   });
 
   test("picks the smallest multiplier that fills the display", () => {

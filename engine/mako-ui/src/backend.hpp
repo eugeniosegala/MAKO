@@ -286,11 +286,9 @@ namespace mako::ui {
                 ? QStringLiteral("partitioned") : QStringLiteral("fixed");
         }
 
-        /// Partitioned starts from the even split at 120 Hz, the real FPS Fixed would pace to.
-        [[nodiscard]] static uint partitionedDefaultRealFps(
-                const size_t multiplier) noexcept {
-            return static_cast<uint>(std::lround(
-                120.0 / static_cast<double>(std::clamp<size_t>(multiplier, 2, 5))));
+        /// Partitioned starts at half the refresh rate, the even 2x split, and the player moves it from there.
+        [[nodiscard]] static uint partitionedDefaultRealFps(const uint refreshHz) noexcept {
+            return (refreshHz + 1) / 2;
         }
 
         /// The smallest multiplier that fills the display at this real FPS, as in MAKO Decky. The Renderer generates
@@ -322,7 +320,8 @@ namespace mako::ui {
         }
 
         static bool applyFrameGenerationType(
-                ls::GameConf& conf, const QString& type) noexcept {
+                ls::GameConf& conf, const QString& type, const uint refreshHz = 120) noexcept {
+            const uint refresh = refreshHz > 1 ? refreshHz : 120;
             if (type == QStringLiteral("adaptive")) {
                 // As the Adaptive switch did: its saved Steady or Fractional choice stays.
                 conf.adaptive = true;
@@ -332,8 +331,8 @@ namespace mako::ui {
             } else if (type == QStringLiteral("partitioned")) {
                 conf.adaptive = false;
                 if (conf.partitioned_real_fps == 0)
-                    conf.partitioned_real_fps = partitionedDefaultRealFps(conf.multiplier);
-                conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, 120);
+                    conf.partitioned_real_fps = partitionedDefaultRealFps(refresh);
+                conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, refresh);
                 conf.dynamic_cadence_recovery = false;
             } else {
                 return false;
@@ -1202,6 +1201,12 @@ namespace mako::ui {
             MARK_DIRTY()
         }
         /// Set Partitioned's split from its slider: the real FPS and the multiplier that fills `refresh_hz` together.
+        /// Choose a Frame Generation Type from the picker, which knows its screen's refresh for Partitioned's start.
+        Q_INVOKABLE void selectFrameGenerationType(const QString& type, uint refresh_hz) {
+            VALIDATE_AND_GET_PROFILE()
+            if (!applyFrameGenerationType(conf, type, refresh_hz)) return;
+            MARK_DIRTY()
+        }
         Q_INVOKABLE void setPartitionedSplit(uint real_fps, uint refresh_hz) {
             VALIDATE_AND_GET_PROFILE()
             applyPartitionedSplit(conf, real_fps, refresh_hz);

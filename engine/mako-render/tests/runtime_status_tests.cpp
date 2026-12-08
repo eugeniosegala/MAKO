@@ -72,6 +72,12 @@ int main() {
     expect(headroomJson.find("\"gpu_headroom_percent\":15") != std::string::npos &&
         headroomJson.find("\"gpu_headroom_state\":\"frame-rate-floor\"") != std::string::npos,
         "Headroom configuration and operational limitation must be distinct in runtime status");
+    expect(headroomJson.find("\"display_refresh_hz\":null") != std::string::npos,
+        "An unknown display refresh must be reported as unknown");
+    headroomStatus.displayRefreshHz = 120;
+    expect(mako::layer::runtimeStatusJson(headroomStatus, 1, 2, 3, "frame-generation", 4)
+            .find("\"display_refresh_hz\":120") != std::string::npos,
+        "The display refresh Partitioned fills must reach MAKO Decky");
     ls::GameConf applied;
     applied.name = "game \"profile\"";
     applied.multiplier = 2;

@@ -129,6 +129,7 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
                 ? std::optional<std::string_view>{"offscreen-x11-window"}
                 : std::nullopt,
         .gpuHeadroomState = this->gpuHeadroomResult.state,
+        .displayRefreshHz = this->displayTargetRefreshHz(),
         .frameGenerationPrivatePending =
             this->frameGenerationTransition.pendingRequest(),
         .spatialPrivatePending = this->spatialTransition.pendingRequest(),

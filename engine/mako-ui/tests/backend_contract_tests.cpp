@@ -1016,10 +1016,15 @@ void test_fractional_adaptive_preset() {
     require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
         "Adaptive must open as Adaptive");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
-            !typed.adaptive && typed.partitioned_real_fps == 40 && typed.base_fps_cap == 45 &&
+            !typed.adaptive && typed.partitioned_real_fps == 60 && typed.multiplier == 2 &&
+            typed.base_fps_cap == 45 &&
             !typed.dynamic_cadence_recovery &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("partitioned"),
-        "Partitioned must start from the even 120 Hz split and leave the Game FPS Limit alone");
+        "Partitioned must start at half the refresh rate and leave the Game FPS Limit alone");
+    ls::GameConf handheld;
+    require(mako::ui::Backend::applyFrameGenerationType(handheld, QStringLiteral("partitioned"), 90) &&
+            handheld.partitioned_real_fps == 45 && handheld.multiplier == 2,
+        "Partitioned must start at half the screen's own refresh rate");
     typed.partitioned_real_fps = 50;
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
             typed.partitioned_real_fps == 50,
@@ -1067,7 +1072,7 @@ void test_fractional_adaptive_preset() {
             qml.contains(QStringLiteral(
                 "currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)")) &&
             qml.contains(QStringLiteral(
-                "onActivated: index => backend.frame_generation_type = values[index]")) &&
+                "onActivated: index => backend.selectFrameGenerationType(values[index],")) &&
             qml.contains(QStringLiteral("title: t.fractionalAdaptive")) &&
             qml.contains(QStringLiteral("checked: backend.fractional_adaptive")) &&
             qml.contains(QStringLiteral("onToggled: backend.fractional_adaptive = checked")) &&

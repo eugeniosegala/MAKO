@@ -47,6 +47,8 @@ export interface RuntimeScalingUiState {
   frameGenerationUnavailableReason: string | null;
   gpuHeadroomState: string;
   gpuHeadroomPercent: number;
+  /** The display refresh the running game's Renderer fills, or null when none reports one. */
+  displayRefreshHz: number | null;
   scalingActive: boolean;
   scalingEnabled: boolean;
   scalingActivationSupported: boolean | null;
@@ -88,6 +90,7 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   frameGenerationPolicyPending: null,
   gpuHeadroomState: "off",
   gpuHeadroomPercent: 0,
+  displayRefreshHz: null,
   scalingActive: false,
   scalingEnabled: false,
   scalingActivationSupported: null,
@@ -181,6 +184,9 @@ export function runtimeScalingUiState(
       frameContext?.frame_generation_unavailable?.reason ?? null,
     gpuHeadroomState: frameContext?.gpu_headroom_state ?? "unavailable",
     gpuHeadroomPercent: appliedFrameProfile?.gpu_headroom_percent ?? 0,
+    // Every running game shares the display, so any context's refresh describes it.
+    displayRefreshHz:
+      (frameContext ?? contexts[0])?.display_refresh_hz ?? null,
     frameGenerationModel: appliedFrameProfile
       ? appliedFrameProfile.frame_generation_model === "mako-fg"
         ? "mako-fg"

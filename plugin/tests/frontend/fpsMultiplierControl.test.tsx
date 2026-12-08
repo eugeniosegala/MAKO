@@ -944,6 +944,39 @@ describe("Frame Generation controls", () => {
     expect(within(paused as HTMLElement).getByText("Generation paused")).toBeTruthy();
   });
 
+  test("Partitioned sizes its split by the refresh rate the Renderer reports", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn(async () => undefined);
+    render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 2,
+          partitioned_real_fps: 45,
+          base_fps_cap: 0,
+        }}
+        displayRefreshHz={90}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const realFps = screen
+      .getByText("Real FPS (45)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    expect(realFps?.getAttribute("data-min")).toBe("18");
+    expect(realFps?.getAttribute("data-max")).toBe("90");
+    expect(within(realFps as HTMLElement).getByText("2x at 90 Hz")).toBeTruthy();
+    expect(within(realFps as HTMLElement).getByText("45 generated")).toBeTruthy();
+    fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: true,
+      partitioned_real_fps: 46,
+      multiplier: 2,
+      dynamic_cadence_recovery: false,
+    });
+  });
+
   test("Partitioned shows a lower Game FPS Limit taking over its split", () => {
     window.SP_REACT = React;
     render(
