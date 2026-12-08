@@ -36,7 +36,6 @@ import {
   TARGET_FPS,
   TARGET_FPS_MAX,
   TARGET_FPS_MIN,
-  BASE_FPS_CAP_UI_MAX,
 } from "../config/configSchema";
 import {
   fractionalRealFramePriorityCap,
@@ -48,10 +47,10 @@ import {
   FRAME_GENERATION_TYPES,
   frameGenerationType,
   frameGenerationTypeChanges,
-  PARTITIONED_EXAMPLE_REFRESH_RATES,
-  PARTITIONED_REAL_FPS_MIN,
+  PARTITIONED_REFRESH_HZ,
   partitionedEffectiveRealFps,
-  partitionedRealFpsChanges,
+  partitionedRealFpsMinimum,
+  partitionedSliderChanges,
   partitionedSplit,
   type FrameGenerationType,
 } from "../config/frameGenerationType";
@@ -80,6 +79,7 @@ import {
 } from "../config/fgInput";
 import t from "../i18n/i18n";
 import { MakoRestartLabel, MakoSettingRelationship } from "./MakoUi";
+import { PartitionedSplitBar } from "./PartitionedSplitBar";
 
 const DEFAULT_CONFIGURATION = getDefaults();
 const GENERATION_MULTIPLIER_CHOICES = [0, 2, 3, 4, 5] as const;
@@ -163,17 +163,18 @@ export function FpsMultiplierControl({
     : automaticBaseFpsCap.toFixed(1);
   const fractionalAdaptive = isFractionalAdaptivePresetEnabled(config);
   const generationType = frameGenerationType(config);
-  const partitionedRealFps = Math.max(
-    PARTITIONED_REAL_FPS_MIN,
-    config.partitioned_real_fps ?? 0,
-  );
-  const partitionedRealFpsApplied = Math.max(
-    PARTITIONED_REAL_FPS_MIN,
+  const partitionedMinimum = partitionedRealFpsMinimum(PARTITIONED_REFRESH_HZ);
+  const partitionedClamp = (fps: number) =>
+    Math.min(Math.max(fps, partitionedMinimum), PARTITIONED_REFRESH_HZ - 1);
+  const partitionedRealFps = partitionedClamp(config.partitioned_real_fps ?? 0);
+  const partitionedRealFpsApplied = partitionedClamp(
     partitionedEffectiveRealFps(config),
   );
   const partitionedLimitLower = partitionedRealFpsApplied < partitionedRealFps;
-  const partitionedSplits = PARTITIONED_EXAMPLE_REFRESH_RATES.map((refresh) =>
-    partitionedSplit(partitionedRealFpsApplied, fixedMultiplier, refresh),
+  const partitionedActiveSplit = partitionedSplit(
+    partitionedRealFpsApplied,
+    fixedMultiplier,
+    PARTITIONED_REFRESH_HZ,
   );
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
@@ -665,24 +666,17 @@ export function FpsMultiplierControl({
             </>
           )}
 
-          {!config.adaptive && (
+          {generationType === "fixed" && (
             <PanelSectionRow>
               <SteamSliderField
                 key={`fixed-${frameGenerationEnabled ? "active" : "paused"}`}
                 navRef={fixedMultiplierNavigation}
                 className="Mako_GenerationMultiplierSlider Mako_GenerationMultiplierSlider--fixed"
                 label={`${t("FIXED_MULTIPLIER", "Fixed Multiplier")} (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
-                description={
-                  generationType === "partitioned"
-                    ? t(
-                        "PARTITIONED_MULTIPLIER_DESC",
-                        "Generated frames per real frame, as many as fit the display refresh rate: at 60 real FPS on a 120 Hz display there is room for one. 0x pauses generation live without unloading resources.",
-                      )
-                    : t(
-                        "FIXED_MULTIPLIER_DESC",
-                        "2x–5x sets a constant output ratio; 5x costs more and suits high-refresh displays. 0x pauses generation live without unloading resources.",
-                      )
-                }
+                description={t(
+                  "FIXED_MULTIPLIER_DESC",
+                  "2x–5x sets a constant output ratio; 5x costs more and suits high-refresh displays. 0x pauses generation live without unloading resources.",
+                )}
                 value={
                   frameGenerationEnabled
                     ? multiplierSliderPosition(fixedMultiplier)
@@ -715,16 +709,20 @@ export function FpsMultiplierControl({
           {generationType === "partitioned" && (
             <PanelSectionRow>
               <SliderField
-                label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${partitionedRealFps})`}
+                label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
+                  frameGenerationEnabled
+                    ? partitionedRealFps
+                    : t("PARTITIONED_PAUSED", "Paused")
+                })`}
                 description={
                   <>
                     <div>
                       {t(
                         "PARTITIONED_REAL_FPS_DESC",
-                        "The game's real FPS. Generated frames fill the rest of the display refresh rate. Game FPS Limit still applies when it is lower.",
+                        "Slide left for more generated frames, right for more real ones. MAKO picks the smallest multiplier that fills the display; the right end pauses generation. Game FPS Limit still applies when it is lower.",
                       )}
                     </div>
-                    {partitionedLimitLower && (
+                    {partitionedLimitLower && frameGenerationEnabled && (
                       <MakoSettingRelationship>
                         {t(
                           "PARTITIONED_LIMIT_RELATION",
@@ -733,30 +731,27 @@ export function FpsMultiplierControl({
                         )}
                       </MakoSettingRelationship>
                     )}
-                    <MakoSettingRelationship>
-                      {partitionedSplits
-                        .map((split) =>
-                          t(
-                            "PARTITIONED_SPLIT",
-                            "At {refresh} Hz: {real} real + {generated} generated ({ratio}x)",
-                            {
-                              refresh: split.refresh,
-                              real: split.real,
-                              generated: split.generated,
-                              ratio: split.ratio,
-                            },
-                          ),
-                        )
-                        .join(" · ")}
-                    </MakoSettingRelationship>
+                    <PartitionedSplitBar
+                      real={partitionedActiveSplit.real}
+                      generated={partitionedActiveSplit.generated}
+                      multiplier={partitionedActiveSplit.multiplier}
+                      refresh={PARTITIONED_REFRESH_HZ}
+                      paused={!frameGenerationEnabled}
+                    />
                   </>
                 }
-                value={partitionedRealFps}
-                min={PARTITIONED_REAL_FPS_MIN}
-                max={BASE_FPS_CAP_UI_MAX}
+                value={
+                  frameGenerationEnabled
+                    ? partitionedRealFps
+                    : PARTITIONED_REFRESH_HZ
+                }
+                min={partitionedMinimum}
+                max={PARTITIONED_REFRESH_HZ}
                 step={1}
                 onChange={(value) =>
-                  onConfigUpdate(partitionedRealFpsChanges(value))
+                  onConfigUpdate(
+                    partitionedSliderChanges(value, PARTITIONED_REFRESH_HZ),
+                  )
                 }
               />
             </PanelSectionRow>

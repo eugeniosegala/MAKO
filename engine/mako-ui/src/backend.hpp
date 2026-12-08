@@ -142,7 +142,6 @@ namespace mako::ui {
         Q_PROPERTY(bool adaptive READ getAdaptive WRITE adaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool fractional_adaptive READ getFractionalAdaptive WRITE fractionalAdaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_type READ getFrameGenerationType WRITE frameGenerationTypeUpdated NOTIFY refreshUI)
-        Q_PROPERTY(uint partitioned_minimum_real_fps READ getPartitionedMinimumRealFps CONSTANT)
         Q_PROPERTY(bool adaptive_auto_base_fps_cap READ getAdaptiveAutoBaseFPSCap WRITE adaptiveAutoBaseFPSCapUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString adaptive_fractional_real_frame_priority READ getAdaptiveFractionalRealFramePriority WRITE adaptiveFractionalRealFramePriorityUpdated NOTIFY refreshUI)
         Q_PROPERTY(double adaptive_fractional_real_frame_priority_cap READ getAdaptiveFractionalRealFramePriorityCap NOTIFY refreshUI)
@@ -257,6 +256,7 @@ namespace mako::ui {
         [[nodiscard]] bool makoFgShaderRequested() const { return m_mako_fg_shader_requested; }
         /// Prepare now, after a failed or interrupted preparation.
         Q_INVOKABLE void prepareMakoFgShaders();
+
         /// Compile MAKO FG's shaders in the background after a MAKO or driver update. The app starts it;
         /// tests construct the backend without it.
         void startMakoFgShaderPreparation();
@@ -278,8 +278,6 @@ namespace mako::ui {
         /// FPS and the Renderer generates the rest up to the display refresh rate, at most the multiplier; Fractional
         /// is Adaptive, and whole-number Adaptive (Steady Base Cap) opens there too. The Game FPS Limit is separate
         /// and applies in every type; with Partitioned the lower of the two applies.
-        static constexpr uint partitionedMinimumRealFps = 10;
-
         [[nodiscard]] static QString frameGenerationType(
                 const ls::GameConf& conf) {
             if (conf.adaptive)
@@ -295,6 +293,31 @@ namespace mako::ui {
                 120.0 / static_cast<double>(std::clamp<size_t>(multiplier, 2, 5))));
         }
 
+        /// The smallest multiplier that fills the display at this real FPS, as in MAKO Decky. The Renderer generates
+        /// only what fits, so it is a ceiling: it matters only when the game falls short of its real FPS.
+        [[nodiscard]] static size_t partitionedMultiplier(
+                const uint realFps, const uint refreshHz) noexcept {
+            const double needed = std::ceil(static_cast<double>(refreshHz) /
+                static_cast<double>(std::max(realFps, 1U)) - 1e-9);
+            return static_cast<size_t>(std::clamp(needed, 2.0, 5.0));
+        }
+
+        /// One slider sets Partitioned's split: its real FPS with the smallest multiplier that fills the display, or
+        /// at the refresh rate it pauses generation live, as 0x does elsewhere.
+        static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
+                const uint refreshHz) noexcept {
+            const uint refresh = refreshHz > 1 ? refreshHz : 120;
+            if (realFps >= refresh) {
+                conf.frame_generation_enabled = false;
+                return;
+            }
+            const uint minimum = (refresh + 4) / 5;
+            conf.frame_generation_enabled = true;
+            conf.partitioned_real_fps = std::max(realFps, minimum);
+            conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, refresh);
+            conf.dynamic_cadence_recovery = false;
+        }
+
         static bool applyFrameGenerationType(
                 ls::GameConf& conf, const QString& type) noexcept {
             if (type == QStringLiteral("fractional")) {
@@ -306,6 +329,7 @@ namespace mako::ui {
                 conf.adaptive = false;
                 if (conf.partitioned_real_fps == 0)
                     conf.partitioned_real_fps = partitionedDefaultRealFps(conf.multiplier);
+                conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, 120);
                 conf.dynamic_cadence_recovery = false;
             } else {
                 return false;
@@ -633,9 +657,6 @@ namespace mako::ui {
         [[nodiscard]] QString getFrameGenerationType() const {
             VALIDATE_AND_GET_PROFILE(QStringLiteral("fixed"))
             return frameGenerationType(conf);
-        }
-        [[nodiscard]] uint getPartitionedMinimumRealFps() const {
-            return partitionedMinimumRealFps;
         }
         [[nodiscard]] bool getAdaptiveAutoBaseFPSCap() const {
             VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::adaptiveAutoBaseFpsCap)
@@ -1174,6 +1195,12 @@ namespace mako::ui {
         void fractionalAdaptiveUpdated(bool fractional_adaptive) {
             VALIDATE_AND_GET_PROFILE()
             applyFractionalAdaptivePreset(conf, fractional_adaptive);
+            MARK_DIRTY()
+        }
+        /// Set Partitioned's split from its slider: the real FPS and the multiplier that fills `refresh_hz` together.
+        Q_INVOKABLE void setPartitionedSplit(uint real_fps, uint refresh_hz) {
+            VALIDATE_AND_GET_PROFILE()
+            applyPartitionedSplit(conf, real_fps, refresh_hz);
             MARK_DIRTY()
         }
         void frameGenerationTypeUpdated(const QString& type) {

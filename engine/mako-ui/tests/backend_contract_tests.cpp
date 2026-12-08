@@ -949,14 +949,14 @@ void test_multiplier_limits() {
     require(qml.contains(QStringLiteral(
             "visible: backend.frame_generation_provisioned && backend.adaptive")) &&
             qml.contains(QStringLiteral(
-                "visible: backend.frame_generation_provisioned && !backend.adaptive")),
+                "visible: backend.frame_generation_provisioned\n"
+                "                            && backend.frame_generation_type === \"fixed\"")),
         "Qt does not switch between the Adaptive and Fixed multiplier controls");
 }
 
 void test_fractional_adaptive_preset() {
     require_property("fractional_adaptive", "bool", true, false);
     require_property("frame_generation_type", "QString", true, false);
-    require_property("partitioned_minimum_real_fps", "uint", false, true);
     require_property("partitioned_real_fps", "uint", true, false);
     require_property(
         "adaptive_fractional_real_frame_priority", "QString", true, false
@@ -1032,6 +1032,25 @@ void test_fractional_adaptive_preset() {
             !typed.adaptive && typed.partitioned_real_fps == 0 && typed.base_fps_cap == 45 &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
         "Fixed must clear Partitioned's Real FPS and keep the Game FPS Limit");
+    // One slider sets the split: the real FPS with the smallest multiplier that fills the display, or pauses at the
+    // refresh rate.
+    ls::GameConf split;
+    split.frame_generation_enabled = false;
+    mako::ui::Backend::applyPartitionedSplit(split, 50, 120);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 50 && split.multiplier == 3,
+        "Partitioned at 50 real on 120 Hz must save 3x");
+    mako::ui::Backend::applyPartitionedSplit(split, 70, 120);
+    require(split.partitioned_real_fps == 70 && split.multiplier == 2,
+        "Partitioned at 70 real on 120 Hz must save 2x");
+    mako::ui::Backend::applyPartitionedSplit(split, 10, 120);
+    require(split.partitioned_real_fps == 24 && split.multiplier == 5,
+        "Partitioned must not go below what 5x fills");
+    mako::ui::Backend::applyPartitionedSplit(split, 45, 90);
+    require(split.partitioned_real_fps == 45 && split.multiplier == 2,
+        "Partitioned must fit the screen's own refresh rate");
+    mako::ui::Backend::applyPartitionedSplit(split, 120, 120);
+    require(!split.frame_generation_enabled && split.partitioned_real_fps == 45,
+        "The slider's right end must pause generation and keep the split");
     require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("adaptive")) &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
         "An unknown Frame Generation Type must change nothing");
@@ -1048,10 +1067,12 @@ void test_fractional_adaptive_preset() {
             !qml.contains(QStringLiteral("title: t.adaptiveFrameGen")),
         "Frame Generation Type must replace the Adaptive and Fractional Adaptive switches");
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
-            qml.contains(QStringLiteral("from: backend.partitioned_minimum_real_fps")) &&
-            qml.contains(QStringLiteral("onValueModified: backend.partitioned_real_fps = value")) &&
-            qml.contains(QStringLiteral("? [Math.round(Screen.refreshRate)] : [120, 90]")) &&
-            qml.contains(QStringLiteral("+ splitRefreshRates.map(refresh => {")) &&
+            qml.contains(QStringLiteral(
+                "readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
+            qml.contains(QStringLiteral("onMoved: backend.setPartitionedSplit(")) &&
+            qml.contains(QStringLiteral("color: partitionedEntry.realColor")) &&
+            qml.contains(QStringLiteral("visible: backend.frame_generation_provisioned\n"
+                "                            && backend.frame_generation_type === \"fixed\"")) &&
             qml.contains(QStringLiteral(
                 "description: t.baseFpsCapDesc\n"
                 "                        visible: backend.frame_generation_provisioned\n")),

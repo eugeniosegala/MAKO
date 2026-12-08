@@ -812,9 +812,9 @@ ApplicationWindow {
 
                     GroupEntry {
                         title: t.multiplier
-                        description: backend.frame_generation_type === "partitioned"
-                            ? t.partitionedMultiplierDesc : t.multiplierDesc
-                        visible: backend.frame_generation_provisioned && !backend.adaptive
+                        description: t.multiplierDesc
+                        visible: backend.frame_generation_provisioned
+                            && backend.frame_generation_type === "fixed"
 
                         ComboBox {
                             Layout.fillWidth: true
@@ -825,54 +825,89 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        id: partitionedEntry
                         title: t.partitionedRealFps
                         description: t.partitionedRealFpsDesc
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "partitioned"
-                        // The split for the screen this window is on, or common desktop and
-                        // handheld rates when Qt reports none.
-                        readonly property var splitRefreshRates: Screen.refreshRate > 1
-                            ? [Math.round(Screen.refreshRate)] : [120, 90]
+                        // The screen this window is on, or 120 Hz when Qt reports no rate, as MAKO Decky assumes.
+                        readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
+                        readonly property int minimumRealFps: Math.ceil(refreshHz / 5)
+                        readonly property bool paused: !backend.frame_generation_enabled
+                        readonly property int realFps: Math.max(minimumRealFps,
+                            Math.min(backend.partitioned_real_fps, refreshHz - 1))
                         // The lower of Real FPS and a set Game FPS Limit applies.
-                        readonly property int appliedRealFps: backend.base_fps_cap > 0
-                            && backend.base_fps_cap < backend.partitioned_real_fps
-                            ? backend.base_fps_cap : backend.partitioned_real_fps
+                        readonly property int appliedRealFps: Math.max(minimumRealFps, backend.base_fps_cap > 0
+                            ? Math.min(realFps, backend.base_fps_cap) : realFps)
                         // The Renderer outputs the refresh rate or real FPS times the multiplier, whichever is lower.
-                        notice: (appliedRealFps < backend.partitioned_real_fps
-                            ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) + " " : "")
-                            + splitRefreshRates.map(refresh => {
-                            const real = Math.min(appliedRealFps, refresh)
-                            const output = Math.min(real * backend.multiplier, refresh)
-                            const ratio = real > 0 ? output / real : 0
-                            return t.partitionedSplit
-                                .replace("{refresh}", refresh)
-                                .replace("{real}", real)
-                                .replace("{generated}", Math.max(0, output - real))
-                                .replace("{ratio}", Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1))
-                        }).join(" · ")
+                        readonly property int generatedFps: Math.max(0,
+                            Math.min(appliedRealFps * backend.multiplier, refreshHz) - appliedRealFps)
+                        // Real frames in MAKO's accent and generated frames in purple, as in MAKO Decky.
+                        readonly property color realColor: "#83bff0"
+                        readonly property color generatedColor: "#a98bd8"
+                        notice: !paused && appliedRealFps < realFps
+                            ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) : ""
                         noticeIsWarning: false
 
-                        SpinBox {
-                            Layout.alignment: Qt.AlignRight
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
 
-                            from: backend.partitioned_minimum_real_fps
-                            to: backend.maximum_base_fps_cap
-                            editable: true
+                            Basic.Slider {
+                                id: partitionedSlider
+                                objectName: "partitionedSplit"
+                                Layout.fillWidth: true
+                                // The track runs from no real frames to the refresh rate, so its two colours are the
+                                // split; the right end pauses generation.
+                                from: 0
+                                to: partitionedEntry.refreshHz
+                                stepSize: 1
+                                snapMode: Slider.SnapAlways
+                                value: partitionedEntry.paused ? to : partitionedEntry.realFps
+                                onMoved: backend.setPartitionedSplit(
+                                    Math.max(partitionedEntry.minimumRealFps, Math.round(value)),
+                                    partitionedEntry.refreshHz)
 
-                            value: backend.partitioned_real_fps
-                            textFromValue: function (value) {
-                                return value + t.fps;
+                                background: Rectangle {
+                                    x: partitionedSlider.leftPadding
+                                    y: partitionedSlider.topPadding + partitionedSlider.availableHeight / 2 - height / 2
+                                    width: partitionedSlider.availableWidth
+                                    height: 6
+                                    radius: 3
+                                    color: partitionedEntry.paused
+                                        ? partitionedEntry.realColor : partitionedEntry.generatedColor
+
+                                    Rectangle {
+                                        width: partitionedSlider.visualPosition * parent.width
+                                        height: parent.height
+                                        radius: 3
+                                        color: partitionedEntry.realColor
+                                    }
+                                }
                             }
-                            valueFromText: function (text) {
-                                var parsed = parseInt(text);
-                                return isNaN(parsed)
-                                    ? backend.partitioned_real_fps
-                                    : Math.max(
-                                        backend.partitioned_minimum_real_fps,
-                                        Math.min(backend.maximum_base_fps_cap, parsed)
-                                    );
+
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                Label {
+                                    text: partitionedEntry.paused ? t.partitionedSplitPaused
+                                        : t.partitionedSplitReal.replace("{real}", partitionedEntry.appliedRealFps)
+                                    color: partitionedEntry.realColor
+                                }
+                                Item { Layout.fillWidth: true }
+                                Label {
+                                    visible: !partitionedEntry.paused
+                                    text: t.partitionedSplitMultiplier
+                                        .replace("{multiplier}", backend.multiplier)
+                                        .replace("{refresh}", partitionedEntry.refreshHz)
+                                }
+                                Item { Layout.fillWidth: true }
+                                Label {
+                                    visible: !partitionedEntry.paused
+                                    text: t.partitionedSplitGenerated.replace("{generated}", partitionedEntry.generatedFps)
+                                    color: partitionedEntry.generatedColor
+                                }
                             }
-                            onValueModified: backend.partitioned_real_fps = value
                         }
                     }
 

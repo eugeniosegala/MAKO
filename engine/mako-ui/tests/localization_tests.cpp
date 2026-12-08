@@ -184,11 +184,14 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("frameGenerationTypeFixed"),
         QStringLiteral("frameGenerationTypePartitioned"),
         QStringLiteral("frameGenerationTypeFractional"),
-        QStringLiteral("partitionedMultiplierDesc"),
         QStringLiteral("partitionedLimitRelation"),
         QStringLiteral("partitionedRealFps"),
         QStringLiteral("partitionedRealFpsDesc"),
-        QStringLiteral("partitionedSplit"),
+        QStringLiteral("partitionedPaused"),
+        QStringLiteral("partitionedSplitReal"),
+        QStringLiteral("partitionedSplitGenerated"),
+        QStringLiteral("partitionedSplitMultiplier"),
+        QStringLiteral("partitionedSplitPaused"),
     };
 
     const QStringList process_restart_labels{
@@ -306,8 +309,11 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
             english.value(QStringLiteral("frameGenerationTypeFractional")).toString() ==
                 QStringLiteral("Fractional"),
         "English Frame Generation Type labels do not match Decky");
-    require(english.value(QStringLiteral("partitionedSplit")).toString() ==
-            QStringLiteral("At {refresh} Hz: {real} real + {generated} generated ({ratio}x)"),
+    require(english.value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
+            QStringLiteral("{multiplier}x at {refresh} Hz") &&
+            english.value(QStringLiteral("partitionedSplitReal")).toString() == QStringLiteral("{real} real") &&
+            english.value(QStringLiteral("partitionedSplitGenerated")).toString() ==
+                QStringLiteral("{generated} generated"),
         "English Partitioned split does not match Decky");
     require(english.value(QStringLiteral("fgModelLsfgQuality")).toString() ==
                 QStringLiteral("LSFG Quality") &&

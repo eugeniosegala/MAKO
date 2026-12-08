@@ -6,7 +6,9 @@ import {
   frameGenerationTypeChanges,
   partitionedDefaultRealFps,
   partitionedEffectiveRealFps,
-  partitionedRealFpsChanges,
+  partitionedMultiplier,
+  partitionedRealFpsMinimum,
+  partitionedSliderChanges,
   partitionedSplit,
 } from "../../src/config/frameGenerationType";
 
@@ -35,6 +37,7 @@ describe("Frame Generation Type", () => {
     expect(frameGenerationTypeChanges("partitioned", fixed)).toEqual({
       adaptive: false,
       partitioned_real_fps: 40,
+      multiplier: 3,
       dynamic_cadence_recovery: false,
     });
     expect(
@@ -46,9 +49,15 @@ describe("Frame Generation Type", () => {
       adaptive_auto_base_fps_cap: false,
       dynamic_cadence_recovery: false,
     });
-    expect(partitionedRealFpsChanges(55)).toEqual({
+    expect(partitionedSliderChanges(55, 120)).toEqual({
+      frame_generation_enabled: true,
       partitioned_real_fps: 55,
+      multiplier: 3,
       dynamic_cadence_recovery: false,
+    });
+    expect(partitionedSliderChanges(10, 120).partitioned_real_fps).toBe(24);
+    expect(partitionedSliderChanges(120, 120)).toEqual({
+      frame_generation_enabled: false,
     });
   });
 
@@ -62,10 +71,19 @@ describe("Frame Generation Type", () => {
     expect([2, 3, 4, 5].map(partitionedDefaultRealFps)).toEqual([60, 40, 30, 24]);
   });
 
+  test("picks the smallest multiplier that fills the display", () => {
+    expect([24, 30, 40, 50, 60, 70, 119].map((fps) => partitionedMultiplier(fps, 120))).toEqual([
+      5, 4, 3, 3, 2, 2, 2,
+    ]);
+    expect(partitionedMultiplier(45, 90)).toBe(2);
+    expect(partitionedRealFpsMinimum(120)).toBe(24);
+    expect(partitionedRealFpsMinimum(90)).toBe(18);
+  });
+
   test("shows the split the Renderer delivers: the refresh rate or real FPS times the multiplier", () => {
-    expect(partitionedSplit(50, 3, 120)).toEqual({ refresh: 120, real: 50, generated: 70, ratio: "2.4" });
-    expect(partitionedSplit(60, 3, 120)).toEqual({ refresh: 120, real: 60, generated: 60, ratio: "2" });
-    expect(partitionedSplit(30, 3, 120)).toEqual({ refresh: 120, real: 30, generated: 60, ratio: "3" });
-    expect(partitionedSplit(100, 2, 90)).toEqual({ refresh: 90, real: 90, generated: 0, ratio: "1" });
+    expect(partitionedSplit(50, 3, 120)).toEqual({ real: 50, generated: 70, multiplier: 3 });
+    expect(partitionedSplit(60, 3, 120)).toEqual({ real: 60, generated: 60, multiplier: 3 });
+    expect(partitionedSplit(30, 3, 120)).toEqual({ real: 30, generated: 60, multiplier: 3 });
+    expect(partitionedSplit(100, 2, 90)).toEqual({ real: 90, generated: 0, multiplier: 2 });
   });
 });

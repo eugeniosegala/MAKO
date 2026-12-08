@@ -117,8 +117,8 @@ int main(int argc, char** argv) {
                 "maxAdaptiveMultiplierDesc"})
             checkRow(key, fractional);
         checkRow("baseFpsCapDesc", true);
-        // Partitioned retitles the multiplier row as its ceiling.
-        checkRow(partitioned ? "partitionedMultiplierDesc" : "multiplierDesc", !fractional);
+        // Partitioned picks its multiplier from its split slider.
+        checkRow("multiplierDesc", !fractional && !partitioned);
         checkRow("partitionedRealFpsDesc", partitioned);
         checkRow("frameGenerationTypeDesc", true);
         checkRow("smoothCadenceDesc", true);

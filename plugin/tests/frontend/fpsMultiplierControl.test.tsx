@@ -877,18 +877,19 @@ describe("Frame Generation controls", () => {
     });
   });
 
-  test("Partitioned sets the real FPS beside its multiplier and shows the split", () => {
+  test("Partitioned sets its split with one Real FPS slider and picks the multiplier", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
-    render(
+    const config = {
+      ...getDefaults(),
+      adaptive: false,
+      multiplier: 3,
+      partitioned_real_fps: 50,
+      base_fps_cap: 0,
+    };
+    const { rerender } = render(
       <FpsMultiplierControl
-        config={{
-          ...getDefaults(),
-          adaptive: false,
-          multiplier: 3,
-          partitioned_real_fps: 50,
-          base_fps_cap: 0,
-        }}
+        config={config}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={onConfigUpdate}
       />,
@@ -897,25 +898,52 @@ describe("Frame Generation controls", () => {
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
     ).toBe("Partitioned");
-    expect(screen.getByText("Fixed Multiplier (3x)")).toBeTruthy();
-    expect(screen.getByText(/as many as fit the display refresh rate/)).toBeTruthy();
+    expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
     expect(screen.queryByText(/Target FPS/)).toBeNull();
     const realFps = screen
       .getByText("Real FPS (50)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(realFps?.getAttribute("data-min")).toBe("10");
+    expect(realFps?.getAttribute("data-min")).toBe("24");
     expect(realFps?.getAttribute("data-max")).toBe("120");
-    expect(
-      within(realFps as HTMLElement).getByText(
-        "At 120 Hz: 50 real + 70 generated (2.4x) · At 90 Hz: 50 real + 40 generated (1.8x)",
-      ),
-    ).toBeTruthy();
+    const split = realFps?.querySelector<HTMLElement>(
+      '[data-mako-partitioned-split="true"]',
+    );
+    expect(split).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("50 real")).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("3x at 120 Hz")).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("70 generated")).toBeTruthy();
     expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
+
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
-    expect(onConfigUpdate).toHaveBeenCalledWith({
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: true,
       partitioned_real_fps: 51,
+      multiplier: 3,
       dynamic_cadence_recovery: false,
     });
+    rerender(
+      <FpsMultiplierControl
+        config={{ ...config, partitioned_real_fps: 60, multiplier: 2 }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    expect(screen.getByText("2x at 120 Hz")).toBeTruthy();
+    expect(screen.getByText("60 generated")).toBeTruthy();
+
+    // The right end pauses generation and keeps the split.
+    rerender(
+      <FpsMultiplierControl
+        config={{ ...config, frame_generation_enabled: false }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const paused = screen
+      .getByText("Real FPS (Paused)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    expect(paused?.getAttribute("data-value")).toBe("120");
+    expect(within(paused as HTMLElement).getByText("Generation paused")).toBeTruthy();
   });
 
   test("Partitioned shows a lower Game FPS Limit taking over its split", () => {
@@ -925,7 +953,7 @@ describe("Frame Generation controls", () => {
         config={{
           ...getDefaults(),
           adaptive: false,
-          multiplier: 3,
+          multiplier: 2,
           partitioned_real_fps: 60,
           base_fps_cap: 45,
         }}
@@ -941,11 +969,8 @@ describe("Frame Generation controls", () => {
         "Game FPS Limit (45 FPS) is lower and applies instead.",
       ),
     ).toBeTruthy();
-    expect(
-      within(realFps as HTMLElement).getByText(
-        "At 120 Hz: 45 real + 75 generated (2.7x) · At 90 Hz: 45 real + 45 generated (2x)",
-      ),
-    ).toBeTruthy();
+    expect(within(realFps as HTMLElement).getByText("45 real")).toBeTruthy();
+    expect(within(realFps as HTMLElement).getByText("45 generated")).toBeTruthy();
   });
 
   test("uses the canonical steady-cap default for a partial legacy config", () => {
