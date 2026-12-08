@@ -114,8 +114,9 @@ int main(int argc, char** argv) {
         if (backend.getFrameGenerationType() != QString::fromLatin1(type))
             problems << QStringLiteral("Frame Generation Type did not become %1").arg(QString::fromLatin1(type));
         for (const char* key : {"targetFpsDesc", "adaptiveTargetRefreshRateDesc", "adaptiveFpsCapDesc",
-                "maxAdaptiveMultiplierDesc", "baseFpsCapDesc"})
+                "maxAdaptiveMultiplierDesc"})
             checkRow(key, fractional);
+        checkRow("baseFpsCapDesc", true);
         // Partitioned retitles the multiplier row as its ceiling.
         checkRow(partitioned ? "partitionedMultiplierDesc" : "multiplierDesc", !fractional);
         checkRow("partitionedRealFpsDesc", partitioned);

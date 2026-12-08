@@ -369,6 +369,13 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "location": "toml"
     },
 
+    "partitioned_real_fps": {
+        "fieldType": ConfigFieldType.INTEGER,
+        "default": 0,
+        "description": "Partitioned real FPS outside Adaptive: another real framerate cap, the lower of it and base_fps_cap applies, and generation fills the display refresh up to the multiplier; zero is Fixed",
+        "location": "toml"
+    },
+
     "multiplier": {
         "fieldType": ConfigFieldType.INTEGER,
         "default": 2,

@@ -184,8 +184,8 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("frameGenerationTypeFixed"),
         QStringLiteral("frameGenerationTypePartitioned"),
         QStringLiteral("frameGenerationTypeFractional"),
-        QStringLiteral("partitionedMultiplier"),
         QStringLiteral("partitionedMultiplierDesc"),
+        QStringLiteral("partitionedLimitRelation"),
         QStringLiteral("partitionedRealFps"),
         QStringLiteral("partitionedRealFpsDesc"),
         QStringLiteral("partitionedSplit"),
@@ -205,7 +205,6 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
     };
     const QStringList live_or_recreation_labels{
         QStringLiteral("frameGenerationType"),
-        QStringLiteral("partitionedMultiplier"),
         QStringLiteral("partitionedRealFps"),
         QStringLiteral("multiplier"),
         QStringLiteral("baseFpsCap"),

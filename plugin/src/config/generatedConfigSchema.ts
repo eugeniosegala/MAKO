@@ -200,6 +200,7 @@ export const FRAME_GENERATION_ENABLED = "frame_generation_enabled" as const;
 export const FRAME_GENERATION_REFRESH_THRESHOLD = "frame_generation_refresh_threshold" as const;
 export const GPU_HEADROOM_PERCENT = "gpu_headroom_percent" as const;
 export const BASE_FPS_CAP = "base_fps_cap" as const;
+export const PARTITIONED_REAL_FPS = "partitioned_real_fps" as const;
 export const MULTIPLIER = "multiplier" as const;
 export const ADAPTIVE = "adaptive" as const;
 export const ADAPTIVE_AUTO_BASE_FPS_CAP = "adaptive_auto_base_fps_cap" as const;
@@ -361,6 +362,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.INTEGER,
     default: 0,
     description: "backend-independent real framerate cap applied before frame generation"
+  },
+  partitioned_real_fps: {
+    name: "partitioned_real_fps",
+    fieldType: ConfigFieldType.INTEGER,
+    default: 0,
+    description: "Partitioned real FPS outside Adaptive: another real framerate cap, the lower of it and base_fps_cap applies, and generation fills the display refresh up to the multiplier; zero is Fixed"
   },
   multiplier: {
     name: "multiplier",
@@ -642,6 +649,7 @@ export interface ConfigurationData {
   frame_generation_refresh_threshold: number;
   gpu_headroom_percent: number;
   base_fps_cap: number;
+  partitioned_real_fps: number;
   multiplier: number;
   adaptive: boolean;
   adaptive_auto_base_fps_cap: boolean;
@@ -715,6 +723,7 @@ export function getDefaults(): ConfigurationData {
     frame_generation_refresh_threshold: 0,
     gpu_headroom_percent: 0,
     base_fps_cap: 0,
+    partitioned_real_fps: 0,
     multiplier: 2,
     adaptive: false,
     adaptive_auto_base_fps_cap: true,
@@ -781,6 +790,7 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     frame_generation_refresh_threshold: ConfigFieldType.INTEGER,
     gpu_headroom_percent: ConfigFieldType.INTEGER,
     base_fps_cap: ConfigFieldType.INTEGER,
+    partitioned_real_fps: ConfigFieldType.INTEGER,
     multiplier: ConfigFieldType.INTEGER,
     adaptive: ConfigFieldType.BOOLEAN,
     adaptive_auto_base_fps_cap: ConfigFieldType.BOOLEAN,

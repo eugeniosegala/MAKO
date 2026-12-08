@@ -811,8 +811,7 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: backend.frame_generation_type === "partitioned"
-                            ? t.partitionedMultiplier : t.multiplier
+                        title: t.multiplier
                         description: backend.frame_generation_type === "partitioned"
                             ? t.partitionedMultiplierDesc : t.multiplierDesc
                         visible: backend.frame_generation_provisioned && !backend.adaptive
@@ -830,10 +829,16 @@ ApplicationWindow {
                         description: t.partitionedRealFpsDesc
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "partitioned"
+                        // The lower of Real FPS and a set Game FPS Limit applies.
+                        readonly property int appliedRealFps: backend.base_fps_cap > 0
+                            && backend.base_fps_cap < backend.partitioned_real_fps
+                            ? backend.base_fps_cap : backend.partitioned_real_fps
                         // Worked splits at common desktop and handheld refresh rates, as in MAKO Decky: the Renderer
                         // outputs the refresh rate or real FPS times the multiplier, whichever is lower.
-                        notice: [120, 90].map(refresh => {
-                            const real = Math.min(backend.base_fps_cap, refresh)
+                        notice: (appliedRealFps < backend.partitioned_real_fps
+                            ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) + " " : "")
+                            + [120, 90].map(refresh => {
+                            const real = Math.min(appliedRealFps, refresh)
                             const output = Math.min(real * backend.multiplier, refresh)
                             const ratio = real > 0 ? output / real : 0
                             return t.partitionedSplit
@@ -851,20 +856,20 @@ ApplicationWindow {
                             to: backend.maximum_base_fps_cap
                             editable: true
 
-                            value: backend.base_fps_cap
+                            value: backend.partitioned_real_fps
                             textFromValue: function (value) {
                                 return value + t.fps;
                             }
                             valueFromText: function (text) {
                                 var parsed = parseInt(text);
                                 return isNaN(parsed)
-                                    ? backend.base_fps_cap
+                                    ? backend.partitioned_real_fps
                                     : Math.max(
                                         backend.partitioned_minimum_real_fps,
                                         Math.min(backend.maximum_base_fps_cap, parsed)
                                     );
                             }
-                            onValueModified: backend.base_fps_cap = value
+                            onValueModified: backend.partitioned_real_fps = value
                         }
                     }
 
@@ -1496,8 +1501,7 @@ ApplicationWindow {
                         objectName: "base_fps_cap"
                         title: t.baseFpsCap
                         description: t.baseFpsCapDesc
-                        // Fixed has no limit and Partitioned sets it as Real FPS beside its multiplier.
-                        visible: backend.frame_generation_provisioned && backend.adaptive
+                        visible: backend.frame_generation_provisioned
                         readonly property bool steadyOwnsLimit: backend.adaptive && backend.adaptive_auto_base_fps_cap
                         readonly property bool priorityOwnsLimit: backend.fractional_adaptive
                             && backend.adaptive_fractional_real_frame_priority !== "auto"

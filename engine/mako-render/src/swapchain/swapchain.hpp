@@ -593,6 +593,9 @@ namespace mako::layer {
         // inferred again from the current SDR/HDR colour pipeline.
         bool privateOrderedTransport{false};
         std::optional<uint32_t> gamescopeRefreshHz;
+        /// The display's refresh from RandR outside Gamescope, read once at
+        /// creation; only a real-FPS limit's refresh budget uses it.
+        std::optional<uint32_t> desktopRefreshHz;
         GamescopePresentationFeedback gamescopePresentationFeedback;
         FixedRefreshBudget fixedRefreshBudget;
         RealFramePacer realFramePacer;

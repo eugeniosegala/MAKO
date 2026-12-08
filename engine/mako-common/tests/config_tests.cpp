@@ -72,6 +72,7 @@ namespace {
                 right.frame_generation_refresh_threshold &&
             left.base_fps_cap == right.base_fps_cap &&
             left.gpu_headroom_percent == right.gpu_headroom_percent &&
+            left.partitioned_real_fps == right.partitioned_real_fps &&
             left.adaptive == right.adaptive &&
             left.adaptive_auto_base_fps_cap ==
                 right.adaptive_auto_base_fps_cap &&
@@ -599,6 +600,7 @@ scaling_sharpness = 0.6
 scaling_anti_aliasing = true
 frame_generation_refresh_threshold = 60
 base_fps_cap = 60
+partitioned_real_fps = 50
 adaptive_auto_base_fps_cap = true
 adaptive_fractional_real_frame_priority = "high"
 target_fps = 144
@@ -642,6 +644,7 @@ int main() {
             defaults.frame_generation_refresh_threshold ==
                 ls::GameConfDefaults::frameGenerationRefreshThreshold &&
             defaults.base_fps_cap == ls::GameConfDefaults::baseFpsCap &&
+            defaults.partitioned_real_fps == ls::GameConfDefaults::partitionedRealFps &&
             defaults.adaptive == ls::GameConfDefaults::adaptive &&
             defaults.adaptive_auto_base_fps_cap ==
                 ls::GameConfDefaults::adaptiveAutoBaseFpsCap &&
@@ -877,6 +880,7 @@ int main() {
             ls::effectivePerformanceMode(config.get().profiles().front()),
         "Ultra Performance must preserve saved settings while overriding backend construction");
     expect(config.get().profiles().front().base_fps_cap == 0 &&
+            config.get().profiles().front().partitioned_real_fps == 0 &&
             !config.get().profiles().front().adaptive_auto_base_fps_cap &&
             config.get().profiles().front()
                     .adaptive_fractional_real_frame_priority ==
@@ -977,6 +981,35 @@ multiplier = 6
     }
     expect(invalidFixedMultiplierRejected,
         "Fixed multipliers above the supported 5x maximum must be rejected");
+
+    const auto partitionedPath = directory / "partitioned.toml";
+    writeText(partitionedPath, R"(version = 2
+[[profile]]
+multiplier = 3
+base_fps_cap = 40
+partitioned_real_fps = 50
+)");
+    const ls::ConfigFile partitionedConfiguration(partitionedPath);
+    const auto savedPartitionedPath = directory / "partitioned-saved.toml";
+    partitionedConfiguration.write(savedPartitionedPath);
+    const ls::ConfigFile savedPartitioned(savedPartitionedPath);
+    expect(partitionedConfiguration.profiles().front().partitioned_real_fps == 50 &&
+            partitionedConfiguration.profiles().front().base_fps_cap == 40 &&
+            savedPartitioned.profiles().front().partitioned_real_fps == 50 &&
+            savedPartitioned.profiles().front().base_fps_cap == 40,
+        "Partitioned's real FPS must load and save beside the Game FPS Limit");
+    const auto invalidPartitionedPath = directory / "invalid-partitioned.toml";
+    writeText(invalidPartitionedPath, R"(version = 2
+[[profile]]
+partitioned_real_fps = 1001
+)");
+    bool invalidPartitionedRejected = false;
+    try {
+        static_cast<void>(ls::ConfigFile(invalidPartitionedPath));
+    } catch (const std::exception&) {
+        invalidPartitionedRejected = true;
+    }
+    expect(invalidPartitionedRejected, "Partitioned real FPS above 1000 must be rejected");
 
     const auto priorityPath = directory / "fractional-priority.toml";
     writeText(priorityPath, R"(version = 2

@@ -188,17 +188,26 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
             this->gamescopeRefreshHz
         ) && this->configuredFixedGeneratedFrames + 1 ==
             this->profile.multiplier;
+    // Without Gamescope, a real-FPS limit budgets against the display's
+    // RandR refresh; Fixed without one keeps every generated frame.
+    const std::optional<uint32_t> fixedBudgetRefreshHz = this->gamescopeRefreshHz
+        ? this->gamescopeRefreshHz
+        : realFrameLimit(this->profile) > 0 ? this->desktopRefreshHz : std::nullopt;
+    // Partitioned fills the display on purpose: generated frames past its
+    // refresh are its split, not skipped work.
+    const bool partitionedSplit = !this->profile.adaptive &&
+        this->profile.partitioned_real_fps > 0 && fixedBudgetRefreshHz.has_value();
     const size_t fixedGeneratedFrameCount = schedulerEnabled
         ? 0
         : this->fixedRefreshBudget.plan(
-            presentNow, this->gamescopeRefreshHz,
+            presentNow, fixedBudgetRefreshHz,
             this->configuredFixedGeneratedFrames,
             fixedSmoothCadenceFullMultiplier
         );
     // Fixed is a user-selected workload. Only explicit menu/lifecycle
     // transitions and direct transport failures may interrupt it; ordinary
     // gameplay cadence is never used to infer a recovery episode.
-    if (!schedulerEnabled &&
+    if (!schedulerEnabled && !partitionedSplit &&
             fixedGeneratedFrameCount <
                 this->configuredFixedGeneratedFrames) {
         this->recordSkippedGeneratedFrames(this->configuredFixedGeneratedFrames -

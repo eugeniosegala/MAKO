@@ -46,7 +46,7 @@ namespace mako::layer {
 
     /// The owner of the real-frame cap applied to the latest game frame.
     enum class OverlayCapSource : uint8_t {
-        None, BaseFpsCap, Steady, RealFramePriority, SmoothCadence, ZinkPacing, GpuHeadroom,
+        None, BaseFpsCap, Steady, RealFramePriority, SmoothCadence, ZinkPacing, GpuHeadroom, Partitioned,
     };
 
     /// Present-thread facts copied a few times per second. The overlay worker
@@ -79,6 +79,8 @@ namespace mako::layer {
         // VKD3D-Proton games.
         std::optional<std::string_view> antiLag;
         size_t multiplier{2};
+        /// Partitioned's real FPS outside Adaptive; zero for Fixed.
+        uint32_t partitionedRealFps{0};
         uint32_t targetFps{0};
         size_t adaptiveMaxMultiplier{0};
         std::optional<OverlayAdaptiveActivity> adaptiveActivity;

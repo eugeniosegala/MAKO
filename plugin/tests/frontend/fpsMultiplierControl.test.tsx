@@ -886,7 +886,8 @@ describe("Frame Generation controls", () => {
           ...getDefaults(),
           adaptive: false,
           multiplier: 3,
-          base_fps_cap: 50,
+          partitioned_real_fps: 50,
+          base_fps_cap: 0,
         }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={onConfigUpdate}
@@ -896,8 +897,8 @@ describe("Frame Generation controls", () => {
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
     ).toBe("Partitioned");
-    expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
-    expect(screen.getByText("Maximum Multiplier (3x)")).toBeTruthy();
+    expect(screen.getByText("Fixed Multiplier (3x)")).toBeTruthy();
+    expect(screen.getByText(/as many as fit the display refresh rate/)).toBeTruthy();
     expect(screen.queryByText(/Target FPS/)).toBeNull();
     const realFps = screen
       .getByText("Real FPS (50)")
@@ -909,12 +910,42 @@ describe("Frame Generation controls", () => {
         "At 120 Hz: 50 real + 70 generated (2.4x) · At 90 Hz: 50 real + 40 generated (1.8x)",
       ),
     ).toBeTruthy();
+    expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenCalledWith({
-      base_fps_cap: 51,
-      adaptive_fractional_real_frame_priority: "auto",
+      partitioned_real_fps: 51,
       dynamic_cadence_recovery: false,
     });
+  });
+
+  test("Partitioned shows a lower Game FPS Limit taking over its split", () => {
+    window.SP_REACT = React;
+    render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 3,
+          partitioned_real_fps: 60,
+          base_fps_cap: 45,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    const realFps = screen
+      .getByText("Real FPS (60)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    expect(
+      within(realFps as HTMLElement).getByText(
+        "Game FPS Limit (45 FPS) is lower and applies instead.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(realFps as HTMLElement).getByText(
+        "At 120 Hz: 45 real + 75 generated (2.7x) · At 90 Hz: 45 real + 45 generated (2x)",
+      ),
+    ).toBeTruthy();
   });
 
   test("uses the canonical steady-cap default for a partial legacy config", () => {

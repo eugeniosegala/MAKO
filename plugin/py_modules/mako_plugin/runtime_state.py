@@ -137,6 +137,10 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
         "base_fps_cap": _integer(
             value.get("base_fps_cap"), f"{field}.base_fps_cap"
         ),
+        # Renderers before Partitioned report no field: they apply none.
+        "partitioned_real_fps": _integer(
+            value.get("partitioned_real_fps", 0), f"{field}.partitioned_real_fps"
+        ),
         "adaptive": _boolean(value.get("adaptive"), f"{field}.adaptive"),
         "adaptive_auto_base_fps_cap": _boolean(
             value.get("adaptive_auto_base_fps_cap"),

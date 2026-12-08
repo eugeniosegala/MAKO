@@ -1,12 +1,9 @@
-import {
-  ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
-  type ConfigurationData,
-} from "./configSchema";
+import type { ConfigurationData } from "./configSchema";
 
-// Frame Generation Type: one choice over the settings the Renderer already reads, so it adds no pacing rule.
-// Fixed multiplies every real frame by the multiplier (no Game FPS Limit). Partitioned keeps the Game FPS Limit as the
-// real frames and generates the rest up to the display refresh rate, at most the multiplier. Fractional is Adaptive
-// Frame Generation; profiles that used whole-number Adaptive open here too.
+// Frame Generation Type: Fixed multiplies every real frame. Partitioned keeps its own Real FPS and generates the rest
+// up to the display refresh rate, at most the multiplier. Fractional is Adaptive Frame Generation; profiles that used
+// whole-number Adaptive open here too. The Game FPS Limit is separate and applies in every type; with Partitioned,
+// the lower of the two applies.
 export type FrameGenerationType = "fixed" | "partitioned" | "fractional";
 export const FRAME_GENERATION_TYPES: readonly FrameGenerationType[] = [
   "fixed",
@@ -14,17 +11,17 @@ export const FRAME_GENERATION_TYPES: readonly FrameGenerationType[] = [
   "fractional",
 ];
 
-// Partitioned's Real FPS slider stops at the Renderer's lowest pacing floor; Off is Fixed.
+// Partitioned's Real FPS slider stops at the Renderer's lowest pacing floor; zero is Fixed.
 export const PARTITIONED_REAL_FPS_MIN = 10;
 
 // The worked splits the Partitioned description shows: common desktop and handheld refresh rates.
 export const PARTITIONED_EXAMPLE_REFRESH_RATES = [120, 90] as const;
 
 export function frameGenerationType(
-  config: Pick<ConfigurationData, "adaptive" | "base_fps_cap">,
+  config: Pick<ConfigurationData, "adaptive" | "partitioned_real_fps">,
 ): FrameGenerationType {
   if (config.adaptive) return "fractional";
-  return (config.base_fps_cap ?? 0) > 0 ? "partitioned" : "fixed";
+  return (config.partitioned_real_fps ?? 0) > 0 ? "partitioned" : "fixed";
 }
 
 // Partitioned starts from the even split at 120 Hz, the real FPS Fixed would pace to.
@@ -34,20 +31,18 @@ export function partitionedDefaultRealFps(multiplier: number): number {
 
 export function frameGenerationTypeChanges(
   type: FrameGenerationType,
-  config: Pick<ConfigurationData, "base_fps_cap" | "multiplier">,
+  config: Pick<ConfigurationData, "partitioned_real_fps" | "multiplier">,
 ): Partial<ConfigurationData> {
   switch (type) {
     case "fixed":
-      return { adaptive: false, base_fps_cap: 0 };
+      return { adaptive: false, partitioned_real_fps: 0 };
     case "partitioned":
       return {
         adaptive: false,
-        base_fps_cap:
-          (config.base_fps_cap ?? 0) > 0
-            ? config.base_fps_cap
+        partitioned_real_fps:
+          (config.partitioned_real_fps ?? 0) > 0
+            ? config.partitioned_real_fps
             : partitionedDefaultRealFps(config.multiplier ?? 2),
-        adaptive_fractional_real_frame_priority:
-          ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
         dynamic_cadence_recovery: false,
       };
     case "fractional":
@@ -58,6 +53,21 @@ export function frameGenerationTypeChanges(
         dynamic_cadence_recovery: false,
       };
   }
+}
+
+export function partitionedRealFpsChanges(
+  value: number,
+): Partial<ConfigurationData> {
+  return { partitioned_real_fps: value, dynamic_cadence_recovery: false };
+}
+
+// The real FPS a Partitioned profile runs at most: the lower of its Real FPS and a set Game FPS Limit.
+export function partitionedEffectiveRealFps(
+  config: Pick<ConfigurationData, "partitioned_real_fps" | "base_fps_cap">,
+): number {
+  const partitioned = config.partitioned_real_fps ?? 0;
+  const limit = config.base_fps_cap ?? 0;
+  return limit > 0 && limit < partitioned ? limit : partitioned;
 }
 
 export interface PartitionedSplit {

@@ -55,6 +55,7 @@ scaling_anti_aliasing = false
 frame_generation_refresh_threshold = 0
 base_fps_cap = 0
 gpu_headroom_percent = 0
+partitioned_real_fps = 0
 adaptive = false
 adaptive_auto_base_fps_cap = true
 adaptive_fractional_real_frame_priority = 'auto'
@@ -120,6 +121,7 @@ ConfigFile::ConfigFile() {
             GameConfDefaults::frameGenerationRefreshThreshold,
         .base_fps_cap = GameConfDefaults::baseFpsCap,
         .gpu_headroom_percent = GameConfDefaults::gpuHeadroomPercent,
+        .partitioned_real_fps = GameConfDefaults::partitionedRealFps,
         .adaptive = GameConfDefaults::adaptive,
         .adaptive_auto_base_fps_cap =
             GameConfDefaults::adaptiveAutoBaseFpsCap,
@@ -302,6 +304,10 @@ namespace {
         }
         if (conf.gpu_headroom_percent > 20 || conf.gpu_headroom_percent % 5 != 0)
             throw ls::error("gpu_headroom_percent must be 0, 5, 10, 15 or 20");
+        if (conf.partitioned_real_fps > GameConfLimits::maximumBaseFpsCap)
+            throw ls::error(
+                "partitioned_real_fps must be 0 or between 1 and " +
+                std::to_string(GameConfLimits::maximumBaseFpsCap));
         if (conf.base_fps_cap > GameConfLimits::maximumBaseFpsCap)
             throw ls::error(
                 "base_fps_cap must be " + std::to_string(
@@ -477,6 +483,7 @@ namespace {
                 ),
             .base_fps_cap = tbl["base_fps_cap"].value_or(GameConfDefaults::baseFpsCap),
             .gpu_headroom_percent = headroom,
+            .partitioned_real_fps = tbl["partitioned_real_fps"].value_or(GameConfDefaults::partitionedRealFps),
             .adaptive = tbl["adaptive"].value_or(GameConfDefaults::adaptive),
             .adaptive_auto_base_fps_cap =
                 tbl["adaptive_auto_base_fps_cap"].value_or(
@@ -553,6 +560,7 @@ namespace {
             conf.adaptive_fractional_real_frame_priority =
                 AdaptiveFractionalRealFramePriority::Auto;
             conf.base_fps_cap = 0;
+            conf.partitioned_real_fps = 0;
             conf.gpu_headroom_percent = 0;
         }
         return conf;
@@ -603,6 +611,7 @@ namespace {
         );
         profile.insert("base_fps_cap", static_cast<int64_t>(conf.base_fps_cap));
         profile.insert("gpu_headroom_percent", static_cast<int64_t>(conf.gpu_headroom_percent));
+        profile.insert("partitioned_real_fps", static_cast<int64_t>(conf.partitioned_real_fps));
         profile.insert("adaptive", conf.adaptive);
         profile.insert(
             "adaptive_auto_base_fps_cap", conf.adaptive_auto_base_fps_cap
@@ -685,6 +694,7 @@ namespace {
                 GameConfDefaults::frameGenerationRefreshThreshold,
             .base_fps_cap = GameConfDefaults::baseFpsCap,
             .gpu_headroom_percent = GameConfDefaults::gpuHeadroomPercent,
+            .partitioned_real_fps = GameConfDefaults::partitionedRealFps,
             .adaptive = GameConfDefaults::adaptive,
             .adaptive_auto_base_fps_cap =
                 GameConfDefaults::adaptiveAutoBaseFpsCap,
@@ -772,6 +782,8 @@ namespace {
         const char* base_fps_cap = std::getenv("MAKO_BASE_FPS_CAP");
         if (base_fps_cap)
             conf.base_fps_cap = static_cast<uint32_t>(std::stoul(base_fps_cap));
+        if (const char* partitioned = std::getenv("MAKO_PARTITIONED_REAL_FPS"))
+            conf.partitioned_real_fps = static_cast<uint32_t>(std::stoul(partitioned));
         const char* adaptive = std::getenv("MAKO_ADAPTIVE");
         if (adaptive) conf.adaptive = std::string(adaptive) == "1";
         const char* adaptive_auto_base_fps_cap =
@@ -854,6 +866,7 @@ namespace {
             conf.adaptive_fractional_real_frame_priority =
                 AdaptiveFractionalRealFramePriority::Auto;
             conf.base_fps_cap = 0;
+            conf.partitioned_real_fps = 0;
             conf.gpu_headroom_percent = 0;
         }
         return conf;

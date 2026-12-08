@@ -43,6 +43,30 @@ namespace mako::layer {
     [[nodiscard]] std::optional<X11WindowNesting> queryX11WindowNesting(
         const X11PresentationTarget& target) noexcept;
 
+    /// A RandR mode's refresh rate in Hz: its pixel clock over its total
+    /// size, counting a doubled scan twice and an interlaced mode per field.
+    /// Zero for a mode without timing.
+    [[nodiscard]] inline double x11ModeRefreshHz(const uint32_t dotClock, const uint16_t htotal,
+            const uint16_t vtotal, const uint32_t modeFlags) noexcept {
+        constexpr uint32_t interlace = 16;
+        constexpr uint32_t doubleScan = 32;
+        double lines = static_cast<double>(vtotal);
+        if (modeFlags & doubleScan)
+            lines *= 2.0;
+        if (modeFlags & interlace)
+            lines /= 2.0;
+        if (dotClock == 0 || htotal == 0 || lines <= 0.0)
+            return 0.0;
+        return static_cast<double>(dotClock) / (static_cast<double>(htotal) * lines);
+    }
+
+    /// The refresh rate of the display under the window's center, read from
+    /// RandR with a few round trips on the application's connection. Empty
+    /// without libxcb-randr, RandR 1.3 or an active display under the window.
+    /// Call at swapchain creation, never during presentation.
+    [[nodiscard]] std::optional<double> queryX11RefreshHz(
+        const X11PresentationTarget& target) noexcept;
+
     /// Display times of the presents on one X11 window, read from X Present
     /// CompleteNotify events through a private event context on the
     /// application's connection. The WSI keeps its own context, so this one

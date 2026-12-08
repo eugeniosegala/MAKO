@@ -275,6 +275,7 @@ namespace {
                << profile.frame_generation_refresh_threshold
                << ",\"gpu_headroom_percent\":" << profile.gpu_headroom_percent
                << ",\"base_fps_cap\":" << profile.base_fps_cap
+               << ",\"partitioned_real_fps\":" << profile.partitioned_real_fps
                << ",\"adaptive\":" << profile.adaptive
                << ",\"adaptive_auto_base_fps_cap\":"
                << profile.adaptive_auto_base_fps_cap

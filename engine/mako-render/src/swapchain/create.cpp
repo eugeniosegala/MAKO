@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -138,6 +139,17 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
         this->wsiPresentTimingQuery = reinterpret_cast<
             PFN_vkGetPastPresentationTimingGOOGLE>(vk.fi().GetDeviceProcAddr(
                 vk.dev(), "vkGetPastPresentationTimingGOOGLE"));
+    }
+    // Outside Gamescope nothing reports the display's refresh. RandR's mode
+    // under the window lets a real-FPS limit fill the display instead of
+    // queueing every generated frame behind vsync.
+    if (frameGenerationLayer && !this->info.gamescopeSession &&
+            this->info.x11PresentationTarget.connection) {
+        if (const auto refresh = queryX11RefreshHz(this->info.x11PresentationTarget);
+                refresh && OrderedPresentTimeline::validRate(*refresh))
+            this->desktopRefreshHz = static_cast<uint32_t>(std::lround(*refresh));
+        std::clog << "MAKO Renderer: desktop refresh: source=randr; hz="
+                  << this->desktopRefreshHz.value_or(0) << '\n';
     }
     // Ordered Gamescope FIFO gives no output clock; the window's X Present
     // completions let self-paced spacing step outputs by whole refreshes.
@@ -344,6 +356,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                   << " multiplier=" << this->profile.multiplier
                   << " gpu_headroom_percent=" << this->profile.gpu_headroom_percent
                   << " base_fps_cap=" << this->profile.base_fps_cap
+                  << " partitioned_real_fps=" << this->profile.partitioned_real_fps
                   << " adaptive_auto_base_fps_cap="
                   << this->profile.adaptive_auto_base_fps_cap
                   << " adaptive_fractional_real_frame_priority="

@@ -607,6 +607,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
                   << " multiplier=" << this->profile.multiplier
                   << " gpu_headroom_percent=" << this->profile.gpu_headroom_percent
                   << " base_fps_cap=" << this->profile.base_fps_cap
+                  << " partitioned_real_fps=" << this->profile.partitioned_real_fps
                   << " adaptive_auto_base_fps_cap="
                   << this->profile.adaptive_auto_base_fps_cap
                   << " adaptive_fractional_real_frame_priority="

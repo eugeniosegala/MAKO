@@ -550,6 +550,16 @@ void testLines() {
     lowered.appliedFlowScale = 0.8F * 2.0F / 3.0F;
     expect(contains(overlayLines(lowered, metrics), "|Fixed 2× · Flow 80% > 53%"),
         "a Flow Scale lowered by MAKO FG's resolution rule shows both values");
+    auto partitioned = status;
+    partitioned.multiplier = 3;
+    partitioned.partitionedRealFps = 60;
+    partitioned.liveCapFps = 60;
+    partitioned.liveCapSource = OverlayCapSource::Partitioned;
+    const auto partitionedLines = overlayLines(partitioned, metrics);
+    expect(contains(partitionedLines, "|Partitioned 60 · 3× · Flow 80%") &&
+            contains(partitionedLines, "Real cap|60 FPS · Partitioned") &&
+            !contains(partitionedLines, "|Fixed 3×"),
+        "Partitioned names its Real FPS, multiplier and cap instead of a Fixed multiplier");
     expect(contains(lines, "Delivery|2.0× now") && !contains(lines, "skipped"),
         "Fixed delivery reports the live ratio without a shortfall");
     expect(contains(lines, "Shaders|CAS · HDR Look (SDR)"), "active shaders use Decky's names in order");

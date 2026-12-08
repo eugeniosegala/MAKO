@@ -1695,6 +1695,7 @@ describe("Configuration controls", () => {
       adaptive_auto_base_fps_cap: false,
       adaptive_fractional_real_frame_priority: "auto",
       base_fps_cap: 0,
+      partitioned_real_fps: 0,
     });
   });
 
@@ -1894,7 +1895,7 @@ describe("Configuration controls", () => {
     expect(screen.getByText("MAKO Overlay")).toBeTruthy();
   });
 
-  test("shows Game FPS Limit only in Fractional: Fixed has none and Partitioned sets Real FPS", () => {
+  test("shows Game FPS Limit in every Frame Generation Type", () => {
     const { rerender } = render(
       <ConfigurationSection
         groups={["advanced"]}
@@ -1904,18 +1905,17 @@ describe("Configuration controls", () => {
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    expect(screen.queryByText("Game FPS Limit (Off)")).toBeNull();
+    expect(screen.getByText("Game FPS Limit (Off)")).toBeTruthy();
     rerender(
       <ConfigurationSection
         groups={["advanced"]}
         collapsible={false}
-        config={{ ...getDefaults(), adaptive: false, base_fps_cap: 50 }}
+        config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 50, base_fps_cap: 40 }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    expect(screen.queryByText("Game FPS Limit (50 FPS)")).toBeNull();
-    expect(screen.getByText("MAKO Overlay")).toBeTruthy();
+    expect(screen.getByText("Game FPS Limit (40 FPS)")).toBeTruthy();
   });
 
   test("lists Game FPS Limit first in Advanced, above the MAKO Overlay", () => {

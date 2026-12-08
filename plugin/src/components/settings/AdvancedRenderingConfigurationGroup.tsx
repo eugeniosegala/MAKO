@@ -138,9 +138,8 @@ export function AdvancedRenderingConfigurationGroup({
 
       {!collapsed && (
         <>
-          {/* The Renderer applies the limit only with Frame Generation loaded. Fixed has no limit and Partitioned
-              sets it as Real FPS beside its multiplier, so only Fractional shows it here. */}
-          {config.frame_generation_provisioned !== false && config.adaptive && (
+          {/* The Renderer applies the limit only with Frame Generation loaded. */}
+          {config.frame_generation_provisioned !== false && (
             <PanelSectionRow>
               <SliderField
                 label={`${t("CONFIG_BASE_FPS_CAP", "Game FPS Limit")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
@@ -149,7 +148,7 @@ export function AdvancedRenderingConfigurationGroup({
                     <div>
                       {t(
                         "CONFIG_BASE_FPS_CAP_DESC",
-                        "Limits the game's real FPS. Fractional fills the rest of Target FPS with generated frames, e.g. 70 real + 30 generated at a 100 target. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                        "Limits the game's real FPS in every Frame Generation Type. Fixed multiplies it, Partitioned keeps the lower of it and Real FPS, and Fractional fills the rest of Target FPS with generated frames, e.g. 70 real + 30 generated at a 100 target. Works with DirectX, OpenGL through Zink, and Vulkan.",
                       )}
                     </div>
                     {config.adaptive && config.adaptive_auto_base_fps_cap ? (

@@ -217,6 +217,7 @@ class RuntimeProfileSnapshot(TypedDict):
     hdr_quality: str
     frame_generation_refresh_threshold: int
     base_fps_cap: int
+    partitioned_real_fps: int
     gpu_headroom_percent: int
     adaptive: bool
     adaptive_auto_base_fps_cap: bool

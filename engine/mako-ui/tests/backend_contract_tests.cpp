@@ -957,6 +957,7 @@ void test_fractional_adaptive_preset() {
     require_property("fractional_adaptive", "bool", true, false);
     require_property("frame_generation_type", "QString", true, false);
     require_property("partitioned_minimum_real_fps", "uint", false, true);
+    require_property("partitioned_real_fps", "uint", true, false);
     require_property(
         "adaptive_fractional_real_frame_priority", "QString", true, false
     );
@@ -1004,35 +1005,33 @@ void test_fractional_adaptive_preset() {
     require(!mako::ui::Backend::isFractionalAdaptivePresetEnabled(configuration),
         "Fractional Adaptive state remained enabled after disabling it");
 
-    // Frame Generation Type writes only existing settings: Fixed has no limit, Partitioned keeps a real-FPS limit
-    // beside the Fixed multiplier, Fractional is the Fractional Adaptive preset.
+    // Frame Generation Type: Partitioned keeps its own Real FPS beside the Fixed multiplier, Fractional is the
+    // Fractional Adaptive preset, and no type changes the Game FPS Limit.
     ls::GameConf typed;
     typed.adaptive = true;
     typed.adaptive_auto_base_fps_cap = true;
-    typed.base_fps_cap = 0;
+    typed.base_fps_cap = 45;
     typed.multiplier = 3;
     typed.dynamic_cadence_recovery = true;
-    typed.adaptive_fractional_real_frame_priority = ls::AdaptiveFractionalRealFramePriority::High;
     require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fractional"),
         "Whole-number Adaptive must open as Fractional");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
-            !typed.adaptive && typed.base_fps_cap == 40 &&
-            typed.adaptive_fractional_real_frame_priority == ls::AdaptiveFractionalRealFramePriority::Auto &&
+            !typed.adaptive && typed.partitioned_real_fps == 40 && typed.base_fps_cap == 45 &&
             !typed.dynamic_cadence_recovery &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("partitioned"),
-        "Partitioned must start from the even 120 Hz split and own the limit");
-    typed.base_fps_cap = 50;
+        "Partitioned must start from the even 120 Hz split and leave the Game FPS Limit alone");
+    typed.partitioned_real_fps = 50;
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
-            typed.base_fps_cap == 50,
+            typed.partitioned_real_fps == 50,
         "Partitioned must keep a real FPS the player already chose");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
-            typed.adaptive && !typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 50 &&
+            typed.adaptive && !typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 45 &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fractional"),
         "Fractional must apply the Fractional Adaptive preset and keep the Game FPS Limit");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fixed")) &&
-            !typed.adaptive && typed.base_fps_cap == 0 &&
+            !typed.adaptive && typed.partitioned_real_fps == 0 && typed.base_fps_cap == 45 &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
-        "Fixed must clear the Game FPS Limit");
+        "Fixed must clear Partitioned's Real FPS and keep the Game FPS Limit");
     require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("adaptive")) &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
         "An unknown Frame Generation Type must change nothing");
@@ -1050,11 +1049,11 @@ void test_fractional_adaptive_preset() {
         "Frame Generation Type must replace the Adaptive and Fractional Adaptive switches");
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
             qml.contains(QStringLiteral("from: backend.partitioned_minimum_real_fps")) &&
+            qml.contains(QStringLiteral("onValueModified: backend.partitioned_real_fps = value")) &&
             qml.contains(QStringLiteral(
                 "description: t.baseFpsCapDesc\n"
-                "                        // Fixed has no limit and Partitioned sets it as Real FPS beside its multiplier.\n"
-                "                        visible: backend.frame_generation_provisioned && backend.adaptive\n")),
-        "Partitioned must set its real FPS beside the multiplier, and Game FPS Limit belongs to Fractional");
+                "                        visible: backend.frame_generation_provisioned\n")),
+        "Partitioned must set its own Real FPS beside the multiplier, and Game FPS Limit stays in every type");
     require(qml.contains(QStringLiteral(
             "visible: backend.frame_generation_provisioned\n"
             "                            && backend.fractional_adaptive")) &&
@@ -1223,7 +1222,7 @@ void test_feature_group_order_and_ownership() {
             model_notice.contains(QStringLiteral("backend.mako_fg_warning ? t.makoFgMissing")),
         "The Frame Generation Model entry must explain a missing, failed, untested or unverified LSFG and a missing MAKO FG above its picker");
     const qsizetype fixed_multiplier_entry = frame_generation_group.indexOf(
-        QStringLiteral("? t.partitionedMultiplier : t.multiplier")
+        QStringLiteral("title: t.multiplier")
     );
     const qsizetype partitioned_real_fps_entry = frame_generation_group.indexOf(
         QStringLiteral("title: t.partitionedRealFps")

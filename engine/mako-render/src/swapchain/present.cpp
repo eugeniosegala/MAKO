@@ -102,6 +102,9 @@ namespace {
             return OverlayCapSource::Steady;
         if (fractionalRealFramePriorityActive(profile))
             return OverlayCapSource::RealFramePriority;
+        if (!profile.adaptive && profile.partitioned_real_fps > 0 &&
+                (profile.base_fps_cap == 0 || profile.partitioned_real_fps <= profile.base_fps_cap))
+            return OverlayCapSource::Partitioned;
         return OverlayCapSource::BaseFpsCap;
     }
 }

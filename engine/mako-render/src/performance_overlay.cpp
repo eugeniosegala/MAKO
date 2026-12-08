@@ -138,6 +138,7 @@ namespace {
     std::string capSourceLabel(const OverlayCapSource source, const uint32_t headroomPercent) {
         switch (source) {
             case OverlayCapSource::BaseFpsCap: return "Game FPS Limit";
+            case OverlayCapSource::Partitioned: return "Partitioned";
             case OverlayCapSource::Steady: return "Steady";
             case OverlayCapSource::RealFramePriority: return "Real Frame Priority";
             case OverlayCapSource::SmoothCadence: return "Smooth Cadence";
@@ -345,7 +346,8 @@ namespace {
                 field(Core, "FG", {{"off", Tone::Muted}});
             } else {
                 std::string policy = status.adaptive ? (status.adaptiveSteady ? "Steady" : "Fractional")
-                                                     : std::to_string(status.multiplier) + "×";
+                    : status.partitionedRealFps ? "Partitioned " + std::to_string(status.partitionedRealFps)
+                                                : std::to_string(status.multiplier) + "×";
                 if (status.frameGenerationPaused)
                     policy = "paused";
                 else if (!status.frameGenerationActive)
@@ -491,6 +493,9 @@ namespace {
                 policy.push_back({std::string(status.adaptiveSteady ? "Steady" : "Fractional") + " > " +
                     std::to_string(status.targetFps) + " · ≤" +
                     std::to_string(status.adaptiveMaxMultiplier) + "×", Tone::Value});
+            else if (status.partitionedRealFps)
+                policy.push_back({"Partitioned " + std::to_string(status.partitionedRealFps) + " · " +
+                    std::to_string(status.multiplier) + "×", Tone::Value});
             else
                 policy.push_back({"Fixed " + std::to_string(status.multiplier) + "×", Tone::Value});
             policy.push_back({" · Flow " + flowLabel(status), Tone::Muted});

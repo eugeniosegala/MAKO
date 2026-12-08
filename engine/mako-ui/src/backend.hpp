@@ -138,6 +138,7 @@ namespace mako::ui {
         Q_PROPERTY(uint gpu_headroom_percent READ getGpuHeadroomPercent WRITE gpuHeadroomPercentUpdated NOTIFY refreshUI)
         Q_PROPERTY(QVariantList gpu_headroom_presets READ getGpuHeadroomPresets CONSTANT)
         Q_PROPERTY(uint base_fps_cap READ getBaseFPSCap WRITE baseFPSCapUpdated NOTIFY refreshUI)
+        Q_PROPERTY(uint partitioned_real_fps READ getPartitionedRealFps WRITE partitionedRealFpsUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool adaptive READ getAdaptive WRITE adaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool fractional_adaptive READ getFractionalAdaptive WRITE fractionalAdaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_type READ getFrameGenerationType WRITE frameGenerationTypeUpdated NOTIFY refreshUI)
@@ -273,17 +274,17 @@ namespace mako::ui {
                 conf.adaptive = true;
         }
 
-        /// Frame Generation Type reads and writes only existing settings, as MAKO Decky does. Fixed multiplies every
-        /// real frame (no Game FPS Limit); Partitioned keeps the Game FPS Limit as the real frames and the Renderer
-        /// generates the rest up to the display refresh rate, at most the multiplier; Fractional is Adaptive, and
-        /// whole-number Adaptive (Steady Base Cap) opens there too.
+        /// Frame Generation Type, as in MAKO Decky. Fixed multiplies every real frame; Partitioned keeps its own Real
+        /// FPS and the Renderer generates the rest up to the display refresh rate, at most the multiplier; Fractional
+        /// is Adaptive, and whole-number Adaptive (Steady Base Cap) opens there too. The Game FPS Limit is separate
+        /// and applies in every type; with Partitioned the lower of the two applies.
         static constexpr uint partitionedMinimumRealFps = 10;
 
         [[nodiscard]] static QString frameGenerationType(
                 const ls::GameConf& conf) {
             if (conf.adaptive)
                 return QStringLiteral("fractional");
-            return conf.base_fps_cap > 0
+            return conf.partitioned_real_fps > 0
                 ? QStringLiteral("partitioned") : QStringLiteral("fixed");
         }
 
@@ -300,13 +301,11 @@ namespace mako::ui {
                 applyFractionalAdaptivePreset(conf, true);
             } else if (type == QStringLiteral("fixed")) {
                 conf.adaptive = false;
-                conf.base_fps_cap = 0;
+                conf.partitioned_real_fps = 0;
             } else if (type == QStringLiteral("partitioned")) {
                 conf.adaptive = false;
-                if (conf.base_fps_cap == 0)
-                    conf.base_fps_cap = partitionedDefaultRealFps(conf.multiplier);
-                conf.adaptive_fractional_real_frame_priority =
-                    ls::AdaptiveFractionalRealFramePriority::Auto;
+                if (conf.partitioned_real_fps == 0)
+                    conf.partitioned_real_fps = partitionedDefaultRealFps(conf.multiplier);
                 conf.dynamic_cadence_recovery = false;
             } else {
                 return false;
@@ -626,6 +625,10 @@ namespace mako::ui {
         [[nodiscard]] bool getFractionalAdaptive() const {
             VALIDATE_AND_GET_PROFILE(false)
             return isFractionalAdaptivePresetEnabled(conf);
+        }
+        [[nodiscard]] uint getPartitionedRealFps() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::partitionedRealFps)
+            return conf.partitioned_real_fps;
         }
         [[nodiscard]] QString getFrameGenerationType() const {
             VALIDATE_AND_GET_PROFILE(QStringLiteral("fixed"))
@@ -1153,6 +1156,16 @@ namespace mako::ui {
                 conf.dynamic_cadence_recovery = false;
             MARK_DIRTY()
         }
+        void partitionedRealFpsUpdated(uint partitioned_real_fps) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.partitioned_real_fps = std::min(
+                partitioned_real_fps,
+                static_cast<uint>(ls::GameConfLimits::maximumBaseFpsCap)
+            );
+            if (conf.partitioned_real_fps > 0)
+                conf.dynamic_cadence_recovery = false;
+            MARK_DIRTY()
+        }
         void adaptiveUpdated(bool adaptive) {
             VALIDATE_AND_GET_PROFILE()
             conf.adaptive = adaptive;
@@ -1223,6 +1236,7 @@ namespace mako::ui {
                 conf.adaptive_fractional_real_frame_priority =
                     ls::AdaptiveFractionalRealFramePriority::Auto;
                 conf.base_fps_cap = 0;
+                conf.partitioned_real_fps = 0;
                 conf.gpu_headroom_percent = 0;
             }
             MARK_DIRTY()

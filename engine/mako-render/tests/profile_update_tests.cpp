@@ -3,6 +3,7 @@
 #include "profile_update.hpp"
 #include "frame_generation_backend.hpp"
 #include "swapchain/create_policy.hpp"
+#include "x11_presentation_target.hpp"
 
 #include <array>
 #include <cmath>
@@ -49,6 +50,43 @@ namespace {
 }
 
 int main() {
+    {
+        // Partitioned's Real FPS and the Game FPS Limit both cap real frames: the lower one applies, outside Adaptive.
+        ls::GameConf partitioned;
+        partitioned.frame_generation_provisioned = true;
+        partitioned.frame_generation_enabled = true;
+        partitioned.multiplier = 3;
+        partitioned.partitioned_real_fps = 60;
+        expect(realFrameLimit(partitioned) == 60 && effectiveBaseFpsCap(partitioned, 120) == 60.0,
+            "Partitioned's Real FPS must cap real frames on its own");
+        partitioned.base_fps_cap = 45;
+        expect(realFrameLimit(partitioned) == 45 && effectiveBaseFpsCap(partitioned, 120) == 45.0,
+            "A lower Game FPS Limit must apply instead of Partitioned's Real FPS");
+        partitioned.base_fps_cap = 90;
+        expect(realFrameLimit(partitioned) == 60,
+            "A higher Game FPS Limit must leave Partitioned's Real FPS in place");
+        partitioned.adaptive_stable_cadence = true;
+        expect(!fixedSmoothCadenceFifoEligible(partitioned, true, false, 120),
+            "Partitioned must keep its refresh budget instead of Smooth Cadence's full multiplier");
+        auto adaptive = partitioned;
+        adaptive.adaptive = true;
+        adaptive.adaptive_auto_base_fps_cap = false;
+        adaptive.base_fps_cap = 0;
+        expect(realFrameLimit(adaptive) == 0,
+            "Partitioned's Real FPS must not apply to Adaptive");
+        auto fixed = partitioned;
+        fixed.partitioned_real_fps = 0;
+        fixed.base_fps_cap = 0;
+        expect(realFrameLimit(fixed) == 0 && fixedSmoothCadenceFifoEligible(fixed, true, false, 120),
+            "Fixed without a limit must keep Smooth Cadence's full multiplier");
+        // A desktop display's refresh comes from its RandR mode: 3840x2160 at 120 Hz (CTA timing),
+        // 1920x1080 at 59.94 Hz, and a doubled scan.
+        expect(std::abs(mako::layer::x11ModeRefreshHz(1188000000, 4400, 2250, 0) - 120.0) < 0.01 &&
+                std::abs(mako::layer::x11ModeRefreshHz(148350000, 2200, 1125, 0) - 59.94) < 0.01 &&
+                std::abs(mako::layer::x11ModeRefreshHz(25175000, 800, 525, 32) - 29.97) < 0.01 &&
+                mako::layer::x11ModeRefreshHz(0, 800, 525, 0) == 0.0,
+            "RandR mode timing must give the display's refresh rate");
+    }
     {
         // GTA V reached Fixed 4x live, then asked for 5x on a game swapchain with room for 3 generated frames.
         ls::GameConf fixed;

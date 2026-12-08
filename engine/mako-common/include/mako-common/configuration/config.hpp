@@ -398,6 +398,7 @@ namespace ls {
         static constexpr uint32_t frameGenerationRefreshThreshold = 0;
         static constexpr uint32_t baseFpsCap = 0;
         static constexpr uint32_t gpuHeadroomPercent = 0;
+        static constexpr uint32_t partitionedRealFps = 0;
         static constexpr bool adaptive = false;
         static constexpr bool adaptiveAutoBaseFpsCap = true;
         static constexpr AdaptiveFractionalRealFramePriority
@@ -516,6 +517,9 @@ namespace ls {
         uint32_t base_fps_cap{GameConfDefaults::baseFpsCap};
         /// soft GPU utilization reserve: 0 (off), 5, 10, 15 or 20 percent
         uint32_t gpu_headroom_percent{GameConfDefaults::gpuHeadroomPercent};
+        /// Partitioned's real FPS outside Adaptive: another real-frame limit, the lower of it and base_fps_cap
+        /// applies, and generation fills the display refresh up to the multiplier; zero is Fixed
+        uint32_t partitioned_real_fps{GameConfDefaults::partitionedRealFps};
         /// dynamically vary the generated-frame count toward a target framerate
         bool adaptive{GameConfDefaults::adaptive};
         /// cap Adaptive's real-frame input to half its target for even 2x cadence

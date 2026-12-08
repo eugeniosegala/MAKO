@@ -39,7 +39,6 @@ import {
   BASE_FPS_CAP_UI_MAX,
 } from "../config/configSchema";
 import {
-  baseFpsCapChanges,
   fractionalRealFramePriorityCap,
   fractionalRealFramePriorityChanges,
   isFractionalAdaptivePresetEnabled,
@@ -51,6 +50,8 @@ import {
   frameGenerationTypeChanges,
   PARTITIONED_EXAMPLE_REFRESH_RATES,
   PARTITIONED_REAL_FPS_MIN,
+  partitionedEffectiveRealFps,
+  partitionedRealFpsChanges,
   partitionedSplit,
   type FrameGenerationType,
 } from "../config/frameGenerationType";
@@ -164,10 +165,15 @@ export function FpsMultiplierControl({
   const generationType = frameGenerationType(config);
   const partitionedRealFps = Math.max(
     PARTITIONED_REAL_FPS_MIN,
-    config.base_fps_cap ?? 0,
+    config.partitioned_real_fps ?? 0,
   );
+  const partitionedRealFpsApplied = Math.max(
+    PARTITIONED_REAL_FPS_MIN,
+    partitionedEffectiveRealFps(config),
+  );
+  const partitionedLimitLower = partitionedRealFpsApplied < partitionedRealFps;
   const partitionedSplits = PARTITIONED_EXAMPLE_REFRESH_RATES.map((refresh) =>
-    partitionedSplit(partitionedRealFps, fixedMultiplier, refresh),
+    partitionedSplit(partitionedRealFpsApplied, fixedMultiplier, refresh),
   );
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
@@ -665,16 +671,12 @@ export function FpsMultiplierControl({
                 key={`fixed-${frameGenerationEnabled ? "active" : "paused"}`}
                 navRef={fixedMultiplierNavigation}
                 className="Mako_GenerationMultiplierSlider Mako_GenerationMultiplierSlider--fixed"
-                label={`${
-                  generationType === "partitioned"
-                    ? t("PARTITIONED_MULTIPLIER", "Maximum Multiplier")
-                    : t("FIXED_MULTIPLIER", "Fixed Multiplier")
-                } (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
+                label={`${t("FIXED_MULTIPLIER", "Fixed Multiplier")} (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
                 description={
                   generationType === "partitioned"
                     ? t(
                         "PARTITIONED_MULTIPLIER_DESC",
-                        "The highest output ratio. Partitioned fills up to the display refresh rate without going past it. 0x pauses generation live without unloading resources.",
+                        "Generated frames per real frame, as many as fit the display refresh rate: at 60 real FPS on a 120 Hz display there is room for one. 0x pauses generation live without unloading resources.",
                       )
                     : t(
                         "FIXED_MULTIPLIER_DESC",
@@ -719,9 +721,18 @@ export function FpsMultiplierControl({
                     <div>
                       {t(
                         "PARTITIONED_REAL_FPS_DESC",
-                        "The game's real FPS. Generated frames fill the rest of the display refresh rate. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                        "The game's real FPS. Generated frames fill the rest of the display refresh rate. Game FPS Limit still applies when it is lower.",
                       )}
                     </div>
+                    {partitionedLimitLower && (
+                      <MakoSettingRelationship>
+                        {t(
+                          "PARTITIONED_LIMIT_RELATION",
+                          "Game FPS Limit ({fps} FPS) is lower and applies instead.",
+                          { fps: partitionedRealFpsApplied },
+                        )}
+                      </MakoSettingRelationship>
+                    )}
                     <MakoSettingRelationship>
                       {partitionedSplits
                         .map((split) =>
@@ -744,7 +755,9 @@ export function FpsMultiplierControl({
                 min={PARTITIONED_REAL_FPS_MIN}
                 max={BASE_FPS_CAP_UI_MAX}
                 step={1}
-                onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
+                onChange={(value) =>
+                  onConfigUpdate(partitionedRealFpsChanges(value))
+                }
               />
             </PanelSectionRow>
           )}

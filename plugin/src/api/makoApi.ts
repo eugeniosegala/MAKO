@@ -241,6 +241,7 @@ export interface RuntimeProfileSnapshot {
   hdr_quality: "quality" | "balanced" | "performance";
   frame_generation_refresh_threshold: number;
   base_fps_cap: number;
+  partitioned_real_fps: number;
   gpu_headroom_percent: number;
   adaptive: boolean;
   adaptive_auto_base_fps_cap: boolean;

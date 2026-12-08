@@ -278,6 +278,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .cadenceRecovery = this->profile.dynamic_cadence_recovery,
         .antiLag = antiLagOverlayLabel(this->profile.anti_lag),
         .multiplier = this->profile.multiplier,
+        .partitionedRealFps = this->profile.adaptive ? 0 : this->profile.partitioned_real_fps,
         .targetFps = this->profile.target_fps,
         .adaptiveMaxMultiplier = this->profile.adaptive_max_multiplier,
         .liveCapFps = this->overlayLiveCapFps,

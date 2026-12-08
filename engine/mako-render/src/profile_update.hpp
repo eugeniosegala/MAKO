@@ -457,6 +457,16 @@ namespace mako::layer {
                 ls::AdaptiveFractionalRealFramePriority::Auto;
     }
 
+    /// The saved real-frame limit: the Game FPS Limit and, outside Adaptive,
+    /// Partitioned's Real FPS both cap real frames, and the lower one applies.
+    /// Zero means neither is set.
+    [[nodiscard]] inline uint32_t realFrameLimit(const ls::GameConf& profile) noexcept {
+        const uint32_t partitioned = profile.adaptive ? 0 : profile.partitioned_real_fps;
+        if (profile.base_fps_cap == 0 || partitioned == 0)
+            return std::max(profile.base_fps_cap, partitioned);
+        return std::min(profile.base_fps_cap, partitioned);
+    }
+
     /// Preserve the user's live Frame Generation switch while applying the
     /// optional display guard. Missing Gamescope feedback fails open so an
     /// unsupported compositor cannot silently disable synthesis.
@@ -492,7 +502,7 @@ namespace mako::layer {
                          (compositorOutputTiming &&
                           profile.target_fps == *gamescopeRefreshHz))));
         return !profile.dynamic_cadence_recovery &&
-            (profile.base_fps_cap > 0 || profile.gpu_headroom_percent > 0) &&
+            (realFrameLimit(profile) > 0 || profile.gpu_headroom_percent > 0) &&
             profile.multiplier >= ls::GameConfLimits::minimumMultiplier &&
             profile.multiplier <= ls::GameConfLimits::maximumMultiplier &&
             gamescopeRefreshHz &&
@@ -512,7 +522,7 @@ namespace mako::layer {
                 !profile.frame_generation_enabled)
             return 0.0;
         if (!effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz))
-            return static_cast<double>(profile.base_fps_cap);
+            return static_cast<double>(realFrameLimit(profile));
         if (profile.adaptive && profile.adaptive_auto_base_fps_cap) {
             return std::max(
                 adaptiveMinimumBaseFps,
@@ -521,7 +531,7 @@ namespace mako::layer {
         }
         if (fractionalRealFramePriorityActive(profile))
             return fractionalRealFramePriorityCap(profile);
-        return static_cast<double>(profile.base_fps_cap);
+        return static_cast<double>(realFrameLimit(profile));
     }
 
     /// A proven Ordered-SDR collapse may ask the presentation pacer to release
@@ -568,7 +578,7 @@ namespace mako::layer {
             const AdaptiveSchedulerSnapshot& scheduler = {},
             const bool orderedFifoTransport = false,
             const bool orderedAcquireRecoveryActive = false) {
-        if (profile.base_fps_cap > 0 || profile.dynamic_cadence_recovery ||
+        if (realFrameLimit(profile) > 0 || profile.dynamic_cadence_recovery ||
                 !gamescopeRefreshHz || *gamescopeRefreshHz == 0 ||
                 !effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz))
             return 0.0;
@@ -807,7 +817,7 @@ namespace mako::layer {
             const std::optional<uint32_t> gamescopeRefreshHz) {
         return !profile.adaptive &&
             profile.adaptive_stable_cadence &&
-            profile.base_fps_cap == 0 &&
+            realFrameLimit(profile) == 0 &&
             !profile.dynamic_cadence_recovery &&
             profile.multiplier >= 2 &&
             effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz) &&

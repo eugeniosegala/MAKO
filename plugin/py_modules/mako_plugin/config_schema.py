@@ -209,6 +209,11 @@ class ConfigurationManager:
                 "base_fps_cap must be between "
                 f"{BASE_FPS_CAP_MIN} and {BASE_FPS_CAP_MAX}"
             )
+        if not BASE_FPS_CAP_MIN <= validated["partitioned_real_fps"] <= BASE_FPS_CAP_MAX:
+            raise ValueError(
+                "partitioned_real_fps must be between "
+                f"{BASE_FPS_CAP_MIN} and {BASE_FPS_CAP_MAX}"
+            )
         refresh_threshold = validated["frame_generation_refresh_threshold"]
         if refresh_threshold != FRAME_GENERATION_REFRESH_THRESHOLD_MIN and not (
             FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN
@@ -400,6 +405,7 @@ class ConfigurationManager:
                 ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO
             )
             validated["base_fps_cap"] = 0
+            validated["partitioned_real_fps"] = 0
             validated["gpu_headroom_percent"] = 0
         return cast(ConfigurationData, validated)
 
