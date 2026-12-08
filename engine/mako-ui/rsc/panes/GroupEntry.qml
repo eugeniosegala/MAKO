@@ -10,6 +10,8 @@ RowLayout {
     // A notice about this setting's current choice, shown beside its control.
     property string notice: ""
     property bool noticeIsWarning: true
+    // The width the control column asks for; a wide control such as Partitioned's split can ask for more.
+    property real controlPreferredWidth: Math.max(160, Math.min(280, root.width * 0.4))
     default property alias content: inner.children
 
     function escapeRichText(value) {
@@ -99,7 +101,7 @@ RowLayout {
         id: inner
         Layout.fillWidth: true
         Layout.minimumWidth: 160
-        Layout.preferredWidth: Math.max(160, Math.min(280, root.width * 0.4))
+        Layout.preferredWidth: root.controlPreferredWidth
         Layout.maximumWidth: Math.max(160, root.width * 0.5)
         Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
         spacing: 0

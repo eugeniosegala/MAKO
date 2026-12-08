@@ -708,6 +708,7 @@ ApplicationWindow {
                         visible: backend.frame_generation_provisioned
 
                         ComboBox {
+                            objectName: "frameGenerationTypePicker"
                             Layout.fillWidth: true
                             readonly property var values: ["fixed", "partitioned", "adaptive"]
                             model: [t.frameGenerationTypeFixed, t.frameGenerationTypePartitioned,
@@ -871,6 +872,8 @@ ApplicationWindow {
                         notice: !paused && appliedRealFps < realFps
                             ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) : ""
                         noticeIsWarning: false
+                        // The split and its three labels get up to half the row.
+                        controlPreferredWidth: Math.max(160, Math.min(400, width * 0.5))
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -911,26 +914,65 @@ ApplicationWindow {
                                         color: partitionedEntry.realColor
                                     }
                                 }
+
+                                // A light handle that stands out on both colours, as MAKO Decky's slider.
+                                handle: Rectangle {
+                                    x: partitionedSlider.leftPadding
+                                        + partitionedSlider.visualPosition * (partitionedSlider.availableWidth - width)
+                                    y: partitionedSlider.topPadding + partitionedSlider.availableHeight / 2 - height / 2
+                                    implicitWidth: 18
+                                    implicitHeight: 18
+                                    radius: width / 2
+                                    color: partitionedSlider.pressed ? "#d4dce4" : "#eef2f6"
+                                    border.width: partitionedSlider.visualFocus ? 2 : 1
+                                    border.color: partitionedSlider.visualFocus
+                                        ? partitionedEntry.realColor : Qt.rgba(0, 0, 0, 0.35)
+                                }
                             }
 
-                            RowLayout {
+                            // Each count at its end of the bar and the multiplier between them, on a line of its own when
+                            // the column is too narrow. The row has no width of its own, so it never widens the column.
+                            Item {
+                                id: partitionedLabels
+                                objectName: "partitionedSplitLabels"
                                 Layout.fillWidth: true
+                                readonly property int gap: 8
+                                readonly property bool oneLine: partitionedEntry.paused
+                                    || partitionedReal.implicitWidth + partitionedMultiplier.implicitWidth
+                                        + partitionedGenerated.implicitWidth + 2 * gap <= width
+                                implicitHeight: partitionedReal.implicitHeight
+                                    + (oneLine ? 0 : partitionedMultiplier.implicitHeight)
 
                                 Label {
+                                    id: partitionedReal
+                                    width: Math.min(implicitWidth, parent.width)
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 12
                                     text: partitionedEntry.paused ? t.partitionedSplitPaused
                                         : t.partitionedSplitReal.replace("{real}", partitionedEntry.appliedRealFps)
                                     color: partitionedEntry.realColor
                                 }
-                                Item { Layout.fillWidth: true }
                                 Label {
+                                    id: partitionedMultiplier
+                                    objectName: "partitionedSplitMultiplier"
                                     visible: !partitionedEntry.paused
+                                    width: Math.min(implicitWidth, parent.width)
+                                    elide: Text.ElideRight
+                                    x: partitionedLabels.oneLine
+                                        ? partitionedReal.implicitWidth + (parent.width - partitionedReal.implicitWidth
+                                            - partitionedGenerated.implicitWidth - width) / 2
+                                        : (parent.width - width) / 2
+                                    y: partitionedLabels.oneLine ? 0 : partitionedReal.implicitHeight
+                                    font.pixelSize: 12
                                     text: t.partitionedSplitMultiplier
                                         .replace("{multiplier}", backend.multiplier)
                                         .replace("{refresh}", partitionedEntry.refreshHz)
                                 }
-                                Item { Layout.fillWidth: true }
                                 Label {
+                                    id: partitionedGenerated
                                     visible: !partitionedEntry.paused
+                                    anchors.right: parent.right
+                                    font.pixelSize: 12
                                     text: t.partitionedSplitGenerated.replace("{generated}", partitionedEntry.generatedFps)
                                     color: partitionedEntry.generatedColor
                                 }

@@ -10,6 +10,7 @@
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QResizeEvent>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QWheelEvent>
@@ -123,6 +124,40 @@ int main(int argc, char** argv) {
         checkRow("frameGenerationTypeDesc", true);
         checkRow("smoothCadenceDesc", true);
     }
+    // Partitioned's split stays inside the settings column at any width: its labels wrap rather than widen it.
+    backend.frameGenerationTypeUpdated(QStringLiteral("partitioned"));
+    auto* quickWindow = qobject_cast<QQuickWindow*>(window);
+    const int windowWidth = quickWindow->width();
+    for (const int width : {windowWidth, 700}) {
+        // The test window is never shown, so it gets no resize event of its own: send one, then render frames to
+        // apply the layout the new row and width need.
+        const QSize previous = quickWindow->size();
+        quickWindow->resize(width, previous.height());
+        QResizeEvent resized(quickWindow->size(), previous);
+        QCoreApplication::sendEvent(quickWindow, &resized);
+        QTimer::singleShot(100, &application, &QCoreApplication::quit);
+        QCoreApplication::exec();
+        for (int frame = 0; frame < 2; ++frame)
+            quickWindow->grabWindow();
+        auto* picker = window->findChild<QQuickItem*>(QStringLiteral("frameGenerationTypePicker"));
+        auto* slider = window->findChild<QQuickItem*>(QStringLiteral("partitionedSplit"));
+        auto* labels = window->findChild<QQuickItem*>(QStringLiteral("partitionedSplitLabels"));
+        auto* multiplier = window->findChild<QQuickItem*>(QStringLiteral("partitionedSplitMultiplier"));
+        const auto right = [](QQuickItem* item) { return item->mapToScene(QPointF(item->width(), 0)).x(); };
+        if (!picker || !slider || !labels || !multiplier)
+            problems << QStringLiteral("Missing a Partitioned split item");
+        else if (right(slider) > right(picker) + 1 || right(labels) > right(picker) + 1 || multiplier->x() < 0 ||
+                multiplier->x() + multiplier->width() > labels->width() + 1)
+            problems << QStringLiteral("Partitioned's split overflows the settings column at width %1: picker ends at "
+                "%2, slider at %3, labels at %4, multiplier spans %5-%6 of %7")
+                .arg(width).arg(right(picker)).arg(right(slider)).arg(right(labels)).arg(multiplier->x())
+                .arg(multiplier->x() + multiplier->width()).arg(labels->width());
+    }
+    const QSize narrow = quickWindow->size();
+    quickWindow->resize(windowWidth, narrow.height());
+    QResizeEvent restored(quickWindow->size(), narrow);
+    QCoreApplication::sendEvent(quickWindow, &restored);
+    backend.frameGenerationTypeUpdated(QStringLiteral("fixed"));
     // A style switch must show the saved selection even when it is not the first entry.
     auto* style = window->findChild<QObject*>("overlayStyle");
     auto* position = window->findChild<QObject*>("overlayPosition");
@@ -236,7 +271,6 @@ int main(int argc, char** argv) {
     } settingsWheel;
     mako::ui::WheelScrollGuard wheelScrollGuard;
     QCoreApplication::instance()->installEventFilter(&wheelScrollGuard);
-    auto* quickWindow = qobject_cast<QQuickWindow*>(window);
     auto* flickable = settings ? settings->property("contentItem").value<QQuickItem*>() : nullptr;
     QQuickItem* picker = nullptr;
     for (auto* item : window->findChildren<QQuickItem*>()) {
