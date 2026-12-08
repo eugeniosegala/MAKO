@@ -5,6 +5,7 @@
     "guidocella": ["Guido Cella"],
     "hugouchoasborges": ["Hugo Uchôas Borges", "Hugo Borges", "hugouchoasborges"],
     "Hu2ki3": ["Hu2ki3"],
+    "LaurensBosscher": ["Laurens Bosscher"],
     "lordkaus": ["lordkaus"],
     "PJ-568": ["PJ568"],
     "rosakodu": ["rosakodu", "Mickhail Vorontsov"],
@@ -13,6 +14,6 @@
     "WowOne987": ["WowOne987"],
     "yangyws": ["SunnyYang"]
   },
-  "additional_logins": [],
+  "additional_logins": ["LaurensBosscher"],
   "avatar_revision": 20261004
 }

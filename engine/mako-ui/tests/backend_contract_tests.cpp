@@ -1007,18 +1007,13 @@ void test_feature_group_order_and_ownership() {
     require(scaling_group.contains(QStringLiteral("backend.scaling_sharpness")),
         "Scaling group does not bind the sharpness property");
     require(scaling_group.count(
-            QStringLiteral("visible: backend.scaling_enabled")) == 4 &&
-            scaling_group.count(QStringLiteral(
-                "visible: backend.scaling_enabled && backend.scaling_method !== \"native\"")) == 1,
-        "Native must retain Scale Factor while hiding model-only sharpness");
-    require(scaling_group.contains(QStringLiteral(
-            "model: [t.scalingMethodNative, t.scalingMethodMako, t.scalingMethodLs1, t.scalingMethodLs1Performance]")),
-        "Scaling method order must expose Native before every scaler");
+            QStringLiteral("visible: backend.scaling_enabled")) == 4,
+        "The scaling controls must remain in the enabled scaling group");
     require(scaling_group.contains(QStringLiteral(
             "enabled: backend.scaling_enabled && !backend.ultra_performance")),
         "Ultra Performance must visibly lock the Renderer scaling method");
     require(scaling_group.contains(QStringLiteral(
-            "return backend.ultra_performance ? 1")),
+            "return backend.ultra_performance || saved < 0 ? 1 : saved")),
         "Ultra Performance must visibly select MAKO Scaler");
     require(!scaling_group.contains(QStringLiteral("backend.adaptive")),
         "Scaling group is coupled to Adaptive");

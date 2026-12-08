@@ -225,6 +225,13 @@ if(BUILD_TESTING AND UNIX)
     set_tests_properties(embedded-spatial-scaling-spirv-freshness PROPERTIES
         LABELS "portable-policy")
 
+    add_test(NAME embedded-cross12-spirv-freshness
+        COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-cross12-spirv.py"
+            --check)
+    set_tests_properties(embedded-cross12-spirv-freshness PROPERTIES
+        LABELS "portable-policy")
+
     add_test(NAME embedded-overlay-blend-spirv-freshness
         COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-overlay-blend-spirv.py"

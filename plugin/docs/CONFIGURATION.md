@@ -31,7 +31,7 @@ For Heroic and Lutris, set the wrapper in each game’s launcher settings. Other
 
 ## Lossless Scaling availability
 
-**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling; unavailable LSFG and LS1 choices are grayed out.
+**MAKO FG, MAKO Scaler, Cross12 and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling; unavailable LSFG and LS1 choices are grayed out.
 
 Lossless Scaling warnings appear above **Image Processing** for the profile and power mode you're editing.
 
@@ -73,10 +73,10 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 | **Steady Base Cap** | Favours even cadence by initially capping real FPS at half the target; may reduce responsiveness. |
 | **Fractional Adaptive** | Keeps more real frames through a changing mix of real and generated frames; may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Base FPS Cap** | Limits real FPS. **Off** adds no manual cap; Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. |
+| **Base FPS Cap** | Limits real FPS whenever MAKO Renderer is loaded, including Scaling-only launches and Frame Generation paused at 0x. **Off** adds no manual cap; with synthesis active, Steady or explicit Fractional caps take precedence. Eligible Zink games have the refresh-based pacing described below. Prefer this over in-game VSync and the SteamOS FPS limiter; see [Renderer configuration](../../engine/docs/CONFIGURATION.md#frame-generation). |
 | **Smooth Cadence** | Favours consistent delivery; compare on and off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off for a supported display during play. |
-| **Auto-disable by Refresh Rate / Refresh Rate Threshold** | Pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains. |
+| **Auto-disable by Refresh Rate / Refresh Rate Threshold** | Pauses generation and Adaptive caps at or below the chosen Gamescope refresh; a manual Base FPS Cap remains, matching live 0x behaviour. |
 
 With Fixed Frame Generation through Zink and **Base FPS Cap** off, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
@@ -118,14 +118,16 @@ Turn on **Enable Scaling (Restart)**. Gamescope/Game Mode is recommended. Set St
 | --- | --- |
 | **Native Resolution** | Simple model-free reconstruction |
 | **MAKO Scaler** | Open scaling with anti-ringing and sharpening |
+| **Cross12** | Built-in SDR reconstruction at exactly 1.5x, without sharpening |
+| **Cross12 + SMAA** | Cross12 with SMAA anti-aliasing before scaling |
 | **LS1 Quality** | Highest-quality LS1 scaling; requires Lossless Scaling |
 | **LS1 Performance** | Lower-cost LS1 scaling; requires Lossless Scaling |
 
 - **Scale Factor:** targets 1.0x–2.0x output dimensions, within display limits.
-- **Sharpness:** adjusts sharpening; hidden for Native Resolution.
+- **Sharpness:** adjusts sharpening; hidden for Native Resolution, Cross12, and Cross12 + SMAA.
 - **Quality Supersampling:** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
 
-If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
+Cross12 methods reconstruct SDR 8-bit images at exactly 1.5x, for example 720p → 1080p or 800p → 1200p, and never apply sharpening. They do not need Lossless Scaling. Both honour the global FP16 colour setting when the GPU enables it; otherwise they stay FP32. HDR output, other scale factors, or unsupported GPU capabilities fall back to MAKO Scaler instead; **Live Status** reports the fallback. If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
 
 ## Shaders
 

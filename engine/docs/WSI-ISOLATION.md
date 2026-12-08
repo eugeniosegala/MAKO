@@ -114,7 +114,7 @@ V1 `refresh_cycle` also includes the compositor limiter, for example 16.7 ms for
 
 Adaptive and Fixed with Dynamic Cadence Recovery keep refresh spacing while generating on both protocols. A Steam limit equal to MAKO’s cap leaves no room for recovery to add output, and following the limiter cycle can make each attempt block for several limited frames. The tested source stalled about 200 ms every 1.3 s on Gamescope 3.16 at a 30 FPS limit, and 170–200 ms about every 0.6 s on Gamescope 3.17.
 
-Both protocols use this feedback with diagnostics disabled and keep the shared Gamescope VRR and focus owner. The bridge submits absolute monotonic deadlines without issuing limiter requests. Relative targets start as soon as possible and dropped frames move their anchor. Nearest-cycle targets permit early selection. Both flags remain disabled pending separate cadence and latency qualification.
+Both protocols use this feedback with diagnostics disabled and keep the shared Gamescope VRR and focus owner. The bridge submits absolute monotonic deadlines without issuing limiter requests; in-game VSync and Steam FPS limits are not substitute pacing owners under Frame Generation—use MAKO's Base FPS Cap or Adaptive target instead. Relative targets start as soon as possible and dropped frames move their anchor. Nearest-cycle targets permit early selection. Both flags remain disabled pending separate cadence and latency qualification. When Adaptive generation ignores a limiter cycle slower than the panel refresh, the bridge logs one `operation=gamescope-limiter-ignored` diagnostic for that swapchain.
 
 ### Readiness and output deadlines
 

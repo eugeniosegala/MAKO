@@ -220,6 +220,10 @@ namespace ls {
         Ls1,
         /// Lossless Scaling's lower-cost LS1 neural model.
         Ls1Performance,
+        /// Folded phase-paired SDR spatial reconstruction.
+        Cross12,
+        /// Input-resolution SMAA followed by Cross12.
+        Cross12Smaa,
     };
 
     /// Optional Fractional Adaptive source cap selected from cadence-friendly
@@ -297,6 +301,10 @@ namespace ls {
                 return "ls1";
             case ScalingMethod::Ls1Performance:
                 return "ls1-performance";
+            case ScalingMethod::Cross12:
+                return "cross12";
+            case ScalingMethod::Cross12Smaa:
+                return "cross12-smaa";
         }
         return "mako";
     }
@@ -311,6 +319,10 @@ namespace ls {
             return ScalingMethod::Ls1;
         if (value == "ls1-performance")
             return ScalingMethod::Ls1Performance;
+        if (value == "cross12")
+            return ScalingMethod::Cross12;
+        if (value == "cross12-smaa")
+            return ScalingMethod::Cross12Smaa;
         return std::nullopt;
     }
 

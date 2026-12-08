@@ -91,11 +91,15 @@ SCALING_SHARPNESS_MIN = 0.0
 SCALING_SHARPNESS_MAX = 1.0
 SCALING_METHOD_NATIVE = "native"
 SCALING_METHOD_MAKO = "mako"
+SCALING_METHOD_CROSS12 = "cross12"
+SCALING_METHOD_CROSS12_SMAA = "cross12-smaa"
 SCALING_METHOD_LS1 = "ls1"
 SCALING_METHOD_LS1_PERFORMANCE = "ls1-performance"
 SCALING_METHOD_VALUES = (
     SCALING_METHOD_NATIVE,
     SCALING_METHOD_MAKO,
+    SCALING_METHOD_CROSS12,
+    SCALING_METHOD_CROSS12_SMAA,
     SCALING_METHOD_LS1,
     SCALING_METHOD_LS1_PERFORMANCE,
 )
@@ -281,7 +285,7 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "scaling_method": {
         "fieldType": ConfigFieldType.STRING,
         "default": SCALING_METHOD_MAKO,
-        "description": "live spatial selection inside a provisioned engine: Native Resolution, MAKO Scaler, LS1 Quality, or LS1 Performance",
+        "description": "live spatial selection inside a provisioned engine: Native Resolution, MAKO Scaler, Cross12, Cross12 + SMAA, LS1 Quality, or LS1 Performance",
         "location": "toml"
     },
 

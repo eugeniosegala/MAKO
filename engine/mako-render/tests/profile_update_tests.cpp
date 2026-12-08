@@ -743,10 +743,12 @@ int main() {
     }
     belowTargetCap.frame_generation_enabled = false;
     aboveTargetCap.frame_generation_enabled = false;
-    const auto dormantNativeOwnership = planProfileUpdate(
+    const auto pausedCapOwnership = planProfileUpdate(
         belowTargetCap, aboveTargetCap, 4, true);
-    expect(dormantNativeOwnership.decision.action == ProfileUpdateAction::NoRuntimeChange,
-        "disabled generation must leave native qualification edits dormant");
+    expect(pausedCapOwnership.decision.action == ProfileUpdateAction::ApplyLive &&
+            pausedCapOwnership.decision.baseFpsCapChanged &&
+            !pausedCapOwnership.decision.generationPolicyChanged,
+        "disabled generation must still apply manual Base FPS Cap changes live");
     expect(!resetGate.pending() && !resetGate.consumeOnResume(),
         "A fresh policy-reset gate must not invent deferred work");
     expect(!resetGate.request(true) && resetGate.pending() &&
@@ -994,12 +996,12 @@ int main() {
                 "Missing refresh feedback must restore normal caps and the fallback target");
             auto explicitlyOff = paused;
             explicitlyOff.frame_generation_enabled = false;
-            expect(effectiveBaseFpsCap(explicitlyOff, 60) == 0.0,
-                "Explicit Frame Generation Off must retain its existing all-caps-dormant policy");
+            expect(effectiveBaseFpsCap(explicitlyOff, 60) == manualCap,
+                "Explicit Frame Generation Off must retain the manual Base FPS Cap while provisioned");
             explicitlyOff.frame_generation_enabled = true;
             explicitlyOff.frame_generation_provisioned = false;
-            expect(effectiveBaseFpsCap(explicitlyOff, 60) == 0.0,
-                "An unprovisioned process must not acquire a manual cap through the display guard");
+            expect(effectiveBaseFpsCap(explicitlyOff, 60) == manualCap,
+                "An unprovisioned process must still apply the manual Base FPS Cap");
             expect(requested.base_fps_cap == manualCap &&
                     paused.base_fps_cap == manualCap &&
                     paused.frame_generation_enabled &&
@@ -1855,36 +1857,39 @@ int main() {
     auto disabled = current;
     disabled.frame_generation_enabled = false;
     disabled.base_fps_cap = 30;
-    expect(effectiveBaseFpsCap(disabled) == 0.0,
-        "Frame Generation Off must make the saved Base FPS Cap dormant");
+    expect(effectiveBaseFpsCap(disabled) == 30.0,
+        "Frame Generation Off must retain the saved Base FPS Cap while provisioned");
     auto enabledWithSavedCap = disabled;
     enabledWithSavedCap.frame_generation_enabled = true;
     decision = classifyProfileUpdate(disabled, enabledWithSavedCap, 3, true);
     expect(decision.action == ProfileUpdateAction::ApplyLive &&
-            decision.baseFpsCapChanged &&
+            !decision.baseFpsCapChanged &&
             effectiveBaseFpsCap(enabledWithSavedCap) == 30.0,
-        "Turning generation back on must restore and reset the saved cap");
+        "Turning generation back on must keep an unchanged manual Base FPS Cap");
     decision = classifyProfileUpdate(disabled, current, 3, true);
     expect(decision.action == ProfileUpdateAction::ApplyLive,
         "Turning generation back on must reuse retained resources");
     decision = classifyProfileUpdate(disabled, current, 0, false);
-    expect(decision.action == ProfileUpdateAction::DeferUntilProcessRestart &&
-            decision.processRestartDeferred &&
-            !liveProfileResourceRecreationAvailable(decision, false),
-        "Turning generation on without resources must wait for process restart");
+    expect(decision.processRestartDeferred &&
+            !decision.frameGenerationChanged &&
+            !liveProfileResourceRecreationAvailable(decision, false) &&
+            decision.action == ProfileUpdateAction::ApplyLive &&
+            decision.baseFpsCapChanged,
+        "Turning generation on without resources must defer synthesis while applying a live Base FPS Cap change");
     auto unavailableEnableWithCap = current;
     unavailableEnableWithCap.base_fps_cap = 48;
     auto unavailableEnablePlan = planProfileUpdate(
         disabled, unavailableEnableWithCap, 0, false
     );
-    expect(unavailableEnablePlan.decision.action ==
-                ProfileUpdateAction::DeferUntilProcessRestart &&
-            unavailableEnablePlan.decision.processRestartDeferred &&
-            !unavailableEnablePlan.decision.baseFpsCapChanged &&
+    expect(unavailableEnablePlan.decision.processRestartDeferred &&
+            unavailableEnablePlan.decision.action ==
+                ProfileUpdateAction::ApplyLive &&
+            unavailableEnablePlan.decision.baseFpsCapChanged &&
+            !unavailableEnablePlan.decision.frameGenerationChanged &&
             !unavailableEnablePlan.appliedProfile.frame_generation_enabled &&
             unavailableEnablePlan.appliedProfile.base_fps_cap == 48 &&
-            effectiveBaseFpsCap(unavailableEnablePlan.appliedProfile) == 0.0,
-        "An unavailable generation enable must save its cap dormant until restart");
+            effectiveBaseFpsCap(unavailableEnablePlan.appliedProfile) == 48.0,
+        "An unavailable generation enable must keep synthesis off and apply the new manual cap while provisioned");
 
     next = current;
     next.flow_scale = 0.75F;

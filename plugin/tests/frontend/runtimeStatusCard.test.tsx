@@ -275,6 +275,26 @@ describe("authoritative live status", () => {
     expect(screen.queryByText(/1440 × 810 →/)).toBeNull();
   });
 
+  test.each([
+    ["cross12", "Cross12"],
+    ["cross12-smaa", "Cross12 + SMAA"],
+  ] as const)("labels the %s live scaling method", (activeMethod, label) => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          scalingActive: true,
+          scalingEnabled: true,
+          activeMethod,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
   test("uses the abbreviated LS1 Performance label in the compact live card", () => {
     window.SP_REACT = React;
     render(
