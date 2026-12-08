@@ -1,14 +1,14 @@
 import type { ConfigurationData } from "./configSchema";
 
 // Frame Generation Type: Fixed multiplies every real frame. Partitioned keeps its own Real FPS and generates the rest
-// up to the display refresh rate, at most the multiplier. Fractional is Adaptive Frame Generation; profiles that used
-// whole-number Adaptive open here too. The Game FPS Limit is separate and applies in every type; with Partitioned,
-// the lower of the two applies.
-export type FrameGenerationType = "fixed" | "partitioned" | "fractional";
+// up to the display refresh rate, at most the multiplier. Adaptive targets an output FPS, Steady by default, with
+// Fractional Adaptive inside it. The Game FPS Limit is separate and applies in every type; with Partitioned, the lower
+// of the two applies.
+export type FrameGenerationType = "fixed" | "partitioned" | "adaptive";
 export const FRAME_GENERATION_TYPES: readonly FrameGenerationType[] = [
   "fixed",
   "partitioned",
-  "fractional",
+  "adaptive",
 ];
 
 // Decky knows no display refresh rate. A multiplier chosen for 120 Hz still fills the Steam Deck's 90 Hz screen and
@@ -18,7 +18,7 @@ export const PARTITIONED_REFRESH_HZ = 120;
 export function frameGenerationType(
   config: Pick<ConfigurationData, "adaptive" | "partitioned_real_fps">,
 ): FrameGenerationType {
-  if (config.adaptive) return "fractional";
+  if (config.adaptive) return "adaptive";
   return (config.partitioned_real_fps ?? 0) > 0 ? "partitioned" : "fixed";
 }
 
@@ -62,14 +62,17 @@ export function frameGenerationTypeChanges(
         dynamic_cadence_recovery: false,
       };
     }
-    case "fractional":
-      // The Fractional Adaptive preset: Adaptive without Steady Base Cap.
-      return {
-        adaptive: true,
-        adaptive_auto_base_fps_cap: false,
-        dynamic_cadence_recovery: false,
-      };
+    case "adaptive":
+      // As the Adaptive switch did: its saved Steady or Fractional choice stays.
+      return { adaptive: true };
   }
+}
+
+// The highest real FPS the slider sets: below the refresh rate, and no higher than a set Game FPS Limit, which caps
+// real frames in every type.
+export function partitionedRealFpsMaximum(refresh: number, limit = 0): number {
+  const top = limit > 0 ? Math.min(limit, refresh - 1) : refresh - 1;
+  return Math.max(top, partitionedRealFpsMinimum(refresh));
 }
 
 // One slider sets the split: its real FPS and the smallest multiplier that fills the display, or at the refresh rate
@@ -77,9 +80,13 @@ export function frameGenerationTypeChanges(
 export function partitionedSliderChanges(
   value: number,
   refresh: number,
+  limit = 0,
 ): Partial<ConfigurationData> {
   if (value >= refresh) return { frame_generation_enabled: false };
-  const realFps = Math.max(value, partitionedRealFpsMinimum(refresh));
+  const realFps = Math.min(
+    Math.max(value, partitionedRealFpsMinimum(refresh)),
+    partitionedRealFpsMaximum(refresh, limit),
+  );
   return {
     frame_generation_enabled: true,
     partitioned_real_fps: realFps,

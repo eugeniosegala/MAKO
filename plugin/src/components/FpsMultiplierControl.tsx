@@ -38,6 +38,7 @@ import {
   TARGET_FPS_MIN,
 } from "../config/configSchema";
 import {
+  fractionalAdaptivePresetChanges,
   fractionalRealFramePriorityCap,
   fractionalRealFramePriorityChanges,
   isFractionalAdaptivePresetEnabled,
@@ -125,8 +126,8 @@ function frameGenerationTypeLabel(type: FrameGenerationType): string {
       return t("FRAME_GENERATION_TYPE_FIXED", "Fixed");
     case "partitioned":
       return t("FRAME_GENERATION_TYPE_PARTITIONED", "Partitioned");
-    case "fractional":
-      return t("FRAME_GENERATION_TYPE_FRACTIONAL", "Fractional");
+    case "adaptive":
+      return t("FRAME_GENERATION_TYPE_ADAPTIVE", "Adaptive");
   }
 }
 
@@ -472,7 +473,7 @@ export function FpsMultiplierControl({
               label={t("FRAME_GENERATION_TYPE", "Frame Generation Type")}
               description={t(
                 "FRAME_GENERATION_TYPE_DESC",
-                "Fixed multiplies every real frame. Partitioned keeps the real FPS you choose and generates the rest up to the display refresh rate. Fractional targets an output FPS and mixes ratios to reach it. Test per game.",
+                "Fixed multiplies every real frame. Partitioned keeps the real FPS you choose and generates the rest up to the display refresh rate. Adaptive targets an output FPS; Fractional Adaptive keeps more real frames. Test per game.",
               )}
               childrenLayout="below"
               childrenContainerWidth="max"
@@ -498,6 +499,31 @@ export function FpsMultiplierControl({
 
           {config.adaptive && (
             <>
+              <PanelSectionRow>
+                <ToggleField
+                  label={t("FRACTIONAL_ADAPTIVE_PRESET", "Fractional Adaptive")}
+                  description={
+                    <>
+                      <div>
+                        {t(
+                          "FRACTIONAL_ADAPTIVE_PRESET_DESC",
+                          "Mixes generation ratios to reach targets such as 60 real FPS → 90 displayed FPS. It keeps more real frames and may reduce input lag and ghosting, but can feel less smooth in some games.",
+                        )}
+                      </div>
+                      <MakoSettingRelationship>
+                        {t(
+                          "FRACTIONAL_ADAPTIVE_PRESET_RELATION",
+                          "Cannot be combined with Steady Base Cap. Changing it also turns Dynamic Cadence Recovery off.",
+                        )}
+                      </MakoSettingRelationship>
+                    </>
+                  }
+                  checked={fractionalAdaptive}
+                  onChange={(value) =>
+                    onConfigUpdate(fractionalAdaptivePresetChanges(value))
+                  }
+                />
+              </PanelSectionRow>
               {fractionalAdaptive && (
                 <PanelSectionRow>
                   <Field
@@ -608,7 +634,7 @@ export function FpsMultiplierControl({
                       <MakoSettingRelationship>
                         {t(
                           "ADAPTIVE_AUTO_BASE_FPS_CAP_RELATION",
-                          "Overrides Game FPS Limit and Real Frame Priority. Cannot be combined with Dynamic Cadence Recovery.",
+                          "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
                         )}
                       </MakoSettingRelationship>
                     </>
@@ -750,7 +776,11 @@ export function FpsMultiplierControl({
                 step={1}
                 onChange={(value) =>
                   onConfigUpdate(
-                    partitionedSliderChanges(value, PARTITIONED_REFRESH_HZ),
+                    partitionedSliderChanges(
+                      value,
+                      PARTITIONED_REFRESH_HZ,
+                      config.base_fps_cap ?? 0,
+                    ),
                   )
                 }
               />

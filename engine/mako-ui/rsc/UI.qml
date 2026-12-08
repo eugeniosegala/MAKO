@@ -709,11 +709,24 @@ ApplicationWindow {
 
                         ComboBox {
                             Layout.fillWidth: true
-                            readonly property var values: ["fixed", "partitioned", "fractional"]
+                            readonly property var values: ["fixed", "partitioned", "adaptive"]
                             model: [t.frameGenerationTypeFixed, t.frameGenerationTypePartitioned,
-                                t.frameGenerationTypeFractional]
+                                t.frameGenerationTypeAdaptive]
                             currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)
                             onActivated: index => backend.frame_generation_type = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.fractionalAdaptive
+                        description: t.fractionalAdaptiveDesc
+                        visible: backend.frame_generation_provisioned && backend.adaptive
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+
+                            checked: backend.fractional_adaptive
+                            onToggled: backend.fractional_adaptive = checked
                         }
                     }
 
@@ -833,6 +846,9 @@ ApplicationWindow {
                         // The screen this window is on, or 120 Hz when Qt reports no rate, as MAKO Decky assumes.
                         readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
                         readonly property int minimumRealFps: Math.ceil(refreshHz / 5)
+                        // A set Game FPS Limit caps real frames in every type, so the slider stops there.
+                        readonly property int maximumRealFps: Math.max(minimumRealFps, backend.base_fps_cap > 0
+                            ? Math.min(backend.base_fps_cap, refreshHz - 1) : refreshHz - 1)
                         readonly property bool paused: !backend.frame_generation_enabled
                         readonly property int realFps: Math.max(minimumRealFps,
                             Math.min(backend.partitioned_real_fps, refreshHz - 1))
@@ -864,8 +880,11 @@ ApplicationWindow {
                                 stepSize: 1
                                 snapMode: Slider.SnapAlways
                                 value: partitionedEntry.paused ? to : partitionedEntry.realFps
-                                onMoved: backend.setPartitionedSplit(
-                                    Math.max(partitionedEntry.minimumRealFps, Math.round(value)),
+                                // The right end pauses; anywhere else stops between what 5x fills and the limit.
+                                onMoved: backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz
+                                    ? partitionedEntry.refreshHz
+                                    : Math.min(Math.max(Math.round(value), partitionedEntry.minimumRealFps),
+                                        partitionedEntry.maximumRealFps),
                                     partitionedEntry.refreshHz)
 
                                 background: Rectangle {

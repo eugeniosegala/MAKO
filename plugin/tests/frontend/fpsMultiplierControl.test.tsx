@@ -392,10 +392,10 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText("Adaptive Frame Generation")).toBeNull();
     const generationType = screen.getByTestId("frame-generation-type-dropdown");
     expect(generationType.getAttribute("data-options")).toBe(
-      JSON.stringify(["fixed", "partitioned", "fractional"]),
+      JSON.stringify(["fixed", "partitioned", "adaptive"]),
     );
     expect(generationType.getAttribute("data-labels")).toBe(
-      JSON.stringify(["Fixed", "Partitioned", "Fractional"]),
+      JSON.stringify(["Fixed", "Partitioned", "Adaptive"]),
     );
     expect(generationType.textContent).toBe("Fixed");
     expect(screen.queryByText(/^Real FPS/)).toBeNull();
@@ -457,8 +457,10 @@ describe("Frame Generation controls", () => {
 
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
-    ).toBe("Fractional");
-    expect(screen.queryByText("Fractional Adaptive")).toBeNull();
+    ).toBe("Adaptive");
+    expect(
+      screen.getByText("Fractional Adaptive").getAttribute("data-checked"),
+    ).toBe("false");
     expect(screen.queryByText("Real Frame Priority")).toBeNull();
     expect(
       screen.queryByText(/MAKO prepares and swaps private resources live/),
@@ -470,7 +472,7 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
     expect(
       screen.getByText(
-        "Overrides Game FPS Limit and Real Frame Priority. Cannot be combined with Dynamic Cadence Recovery.",
+        "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
       ),
     ).toBeTruthy();
     expect(
@@ -634,7 +636,7 @@ describe("Frame Generation controls", () => {
     ).toBeTruthy();
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
-    ).toBe("Fractional");
+    ).toBe("Adaptive");
     expect(screen.getByText("Real Frame Priority")).toBeTruthy();
     expect(screen.getByText("Gamescope VRR")).toBeTruthy();
     const vrr = screen.getByTestId("gamescope-vrr-dropdown");
@@ -699,7 +701,7 @@ describe("Frame Generation controls", () => {
 
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
-    ).toBe("Fractional");
+    ).toBe("Adaptive");
     const activeAdaptiveMultiplier = screen
       .getByText("Maximum Adaptive Multiplier (3x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
@@ -847,7 +849,7 @@ describe("Frame Generation controls", () => {
     );
   });
 
-  test("choosing Fractional applies its preset and keeps the other Adaptive subsettings", () => {
+  test("choosing Adaptive keeps its saved Steady or Fractional choice", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
     const fractionalConfig = {
@@ -868,13 +870,9 @@ describe("Frame Generation controls", () => {
       />,
     );
 
-    // The mocked dropdown picks its third option, Fractional.
+    // The mocked dropdown picks its third option, Adaptive.
     fireEvent.click(screen.getByTestId("frame-generation-type-dropdown"));
-    expect(onConfigUpdate).toHaveBeenCalledWith({
-      adaptive: true,
-      adaptive_auto_base_fps_cap: false,
-      dynamic_cadence_recovery: false,
-    });
+    expect(onConfigUpdate).toHaveBeenCalledWith({ adaptive: true });
   });
 
   test("Partitioned sets its split with one Real FPS slider and picks the multiplier", () => {
@@ -1015,7 +1013,7 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText("Dynamic Cadence Recovery")).toBeNull();
     expect(
       screen.getByTestId("frame-generation-type-dropdown").textContent,
-    ).toBe("Fractional");
+    ).toBe("Adaptive");
     const steady = screen.getByText("Steady Base Cap (45 FPS)");
     expect(steady.getAttribute("data-checked")).toBe("false");
     expect((steady as HTMLButtonElement).disabled).toBe(false);
@@ -1023,6 +1021,60 @@ describe("Frame Generation controls", () => {
     fireEvent.click(steady);
     expect(onConfigUpdate).toHaveBeenCalledWith({
       adaptive_auto_base_fps_cap: true,
+      dynamic_cadence_recovery: false,
+    });
+  });
+
+  test("Fractional Adaptive inside Adaptive turns Steady Base Cap off", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn(async () => undefined);
+    render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: true,
+          adaptive_auto_base_fps_cap: true,
+          dynamic_cadence_recovery: false,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const fractional = screen.getByText("Fractional Adaptive");
+    expect(fractional.getAttribute("data-checked")).toBe("false");
+    fireEvent.click(fractional);
+    expect(onConfigUpdate).toHaveBeenCalledWith({
+      adaptive: true,
+      adaptive_auto_base_fps_cap: false,
+      dynamic_cadence_recovery: false,
+    });
+  });
+
+  test("Partitioned's slider stops at a set Game FPS Limit", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn(async () => undefined);
+    render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 2,
+          partitioned_real_fps: 90,
+          base_fps_cap: 90,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const realFps = screen
+      .getByText("Real FPS (90)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    // D-pad right from the limit asks for 91; the slider keeps the limit.
+    fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: true,
+      partitioned_real_fps: 90,
+      multiplier: 2,
       dynamic_cadence_recovery: false,
     });
   });

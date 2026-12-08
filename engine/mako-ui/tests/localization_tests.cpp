@@ -183,7 +183,9 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("frameGenerationTypeDesc"),
         QStringLiteral("frameGenerationTypeFixed"),
         QStringLiteral("frameGenerationTypePartitioned"),
-        QStringLiteral("frameGenerationTypeFractional"),
+        QStringLiteral("frameGenerationTypeAdaptive"),
+        QStringLiteral("fractionalAdaptive"),
+        QStringLiteral("fractionalAdaptiveDesc"),
         QStringLiteral("partitionedLimitRelation"),
         QStringLiteral("partitionedRealFps"),
         QStringLiteral("partitionedRealFpsDesc"),
@@ -208,6 +210,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
     };
     const QStringList live_or_recreation_labels{
         QStringLiteral("frameGenerationType"),
+        QStringLiteral("fractionalAdaptive"),
         QStringLiteral("partitionedRealFps"),
         QStringLiteral("multiplier"),
         QStringLiteral("baseFpsCap"),
@@ -306,8 +309,10 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
             english.value(QStringLiteral("frameGenerationTypeFixed")).toString() == QStringLiteral("Fixed") &&
             english.value(QStringLiteral("frameGenerationTypePartitioned")).toString() ==
                 QStringLiteral("Partitioned") &&
-            english.value(QStringLiteral("frameGenerationTypeFractional")).toString() ==
-                QStringLiteral("Fractional"),
+            english.value(QStringLiteral("frameGenerationTypeAdaptive")).toString() ==
+                QStringLiteral("Adaptive") &&
+            english.value(QStringLiteral("fractionalAdaptive")).toString() ==
+                QStringLiteral("Fractional Adaptive"),
         "English Frame Generation Type labels do not match Decky");
     require(english.value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
             QStringLiteral("{multiplier}x at {refresh} Hz") &&

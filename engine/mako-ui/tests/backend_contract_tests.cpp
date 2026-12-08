@@ -1013,8 +1013,8 @@ void test_fractional_adaptive_preset() {
     typed.base_fps_cap = 45;
     typed.multiplier = 3;
     typed.dynamic_cadence_recovery = true;
-    require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fractional"),
-        "Whole-number Adaptive must open as Fractional");
+    require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
+        "Adaptive must open as Adaptive");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
             !typed.adaptive && typed.partitioned_real_fps == 40 && typed.base_fps_cap == 45 &&
             !typed.dynamic_cadence_recovery &&
@@ -1024,10 +1024,11 @@ void test_fractional_adaptive_preset() {
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
             typed.partitioned_real_fps == 50,
         "Partitioned must keep a real FPS the player already chose");
-    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
-            typed.adaptive && !typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 45 &&
-            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fractional"),
-        "Fractional must apply the Fractional Adaptive preset and keep the Game FPS Limit");
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("adaptive")) &&
+            typed.adaptive && typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 45 &&
+            !mako::ui::Backend::isFractionalAdaptivePresetEnabled(typed) &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
+        "Adaptive must keep its saved Steady or Fractional choice and the Game FPS Limit");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fixed")) &&
             !typed.adaptive && typed.partitioned_real_fps == 0 && typed.base_fps_cap == 45 &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
@@ -1051,7 +1052,11 @@ void test_fractional_adaptive_preset() {
     mako::ui::Backend::applyPartitionedSplit(split, 120, 120);
     require(!split.frame_generation_enabled && split.partitioned_real_fps == 45,
         "The slider's right end must pause generation and keep the split");
-    require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("adaptive")) &&
+    split.base_fps_cap = 90;
+    mako::ui::Backend::applyPartitionedSplit(split, 110, 120);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 90 && split.multiplier == 2,
+        "The slider must stop at a set Game FPS Limit");
+    require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
         "An unknown Frame Generation Type must change nothing");
 
@@ -1063,9 +1068,11 @@ void test_fractional_adaptive_preset() {
                 "currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)")) &&
             qml.contains(QStringLiteral(
                 "onActivated: index => backend.frame_generation_type = values[index]")) &&
-            !qml.contains(QStringLiteral("title: t.fractionalAdaptive")) &&
+            qml.contains(QStringLiteral("title: t.fractionalAdaptive")) &&
+            qml.contains(QStringLiteral("checked: backend.fractional_adaptive")) &&
+            qml.contains(QStringLiteral("onToggled: backend.fractional_adaptive = checked")) &&
             !qml.contains(QStringLiteral("title: t.adaptiveFrameGen")),
-        "Frame Generation Type must replace the Adaptive and Fractional Adaptive switches");
+        "Frame Generation Type must replace the Adaptive switch and keep Fractional Adaptive inside Adaptive");
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
             qml.contains(QStringLiteral(
                 "readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
@@ -1132,9 +1139,9 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 17 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 18 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 16,
+                "visible: backend.frame_generation_provisioned")) == 17,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
     // Camera View comes first, then Movement Control above Camera Control.
     const qsizetype camera_view_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_view\""));

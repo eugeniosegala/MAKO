@@ -106,19 +106,19 @@ int main(int argc, char** argv) {
     };
     backend.frameGenerationProvisionedUpdated(true);
     backend.adaptiveTargetRefreshRateUpdated(false);
-    for (const char* type : {"fixed", "partitioned", "fractional", "fixed"}) {
+    for (const char* type : {"fixed", "partitioned", "adaptive", "fixed"}) {
         backend.frameGenerationTypeUpdated(QString::fromLatin1(type));
         QCoreApplication::processEvents();
-        const bool fractional = backend.getFrameGenerationType() == QStringLiteral("fractional");
+        const bool adaptive = backend.getFrameGenerationType() == QStringLiteral("adaptive");
         const bool partitioned = backend.getFrameGenerationType() == QStringLiteral("partitioned");
         if (backend.getFrameGenerationType() != QString::fromLatin1(type))
             problems << QStringLiteral("Frame Generation Type did not become %1").arg(QString::fromLatin1(type));
-        for (const char* key : {"targetFpsDesc", "adaptiveTargetRefreshRateDesc", "adaptiveFpsCapDesc",
-                "maxAdaptiveMultiplierDesc"})
-            checkRow(key, fractional);
+        for (const char* key : {"fractionalAdaptiveDesc", "targetFpsDesc", "adaptiveTargetRefreshRateDesc",
+                "adaptiveFpsCapDesc", "maxAdaptiveMultiplierDesc"})
+            checkRow(key, adaptive);
         checkRow("baseFpsCapDesc", true);
         // Partitioned picks its multiplier from its split slider.
-        checkRow("multiplierDesc", !fractional && !partitioned);
+        checkRow("multiplierDesc", !adaptive && !partitioned);
         checkRow("partitionedRealFpsDesc", partitioned);
         checkRow("frameGenerationTypeDesc", true);
         checkRow("smoothCadenceDesc", true);

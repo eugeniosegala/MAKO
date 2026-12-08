@@ -20,10 +20,10 @@ describe("Frame Generation Type", () => {
     const partitioned = { ...defaults, adaptive: false, partitioned_real_fps: 50 };
     expect(frameGenerationType(partitioned)).toBe("partitioned");
     const fractional = { ...defaults, adaptive: true, partitioned_real_fps: 50 };
-    expect(frameGenerationType(fractional)).toBe("fractional");
-    // Whole-number Adaptive opens as Fractional, with Steady Base Cap on.
+    expect(frameGenerationType(fractional)).toBe("adaptive");
+    // Steady and Fractional Adaptive both open as Adaptive.
     const steady = { ...defaults, adaptive: true, adaptive_auto_base_fps_cap: true };
-    expect(frameGenerationType(steady)).toBe("fractional");
+    expect(frameGenerationType(steady)).toBe("adaptive");
   });
 
   test("leaves the Game FPS Limit alone when the type changes", () => {
@@ -44,11 +44,7 @@ describe("Frame Generation Type", () => {
       frameGenerationTypeChanges("partitioned", { ...fixed, partitioned_real_fps: 50 })
         .partitioned_real_fps,
     ).toBe(50);
-    expect(frameGenerationTypeChanges("fractional", defaults)).toEqual({
-      adaptive: true,
-      adaptive_auto_base_fps_cap: false,
-      dynamic_cadence_recovery: false,
-    });
+    expect(frameGenerationTypeChanges("adaptive", defaults)).toEqual({ adaptive: true });
     expect(partitionedSliderChanges(55, 120)).toEqual({
       frame_generation_enabled: true,
       partitioned_real_fps: 55,
@@ -57,6 +53,12 @@ describe("Frame Generation Type", () => {
     });
     expect(partitionedSliderChanges(10, 120).partitioned_real_fps).toBe(24);
     expect(partitionedSliderChanges(120, 120)).toEqual({
+      frame_generation_enabled: false,
+    });
+    // A set Game FPS Limit caps the slider's real FPS.
+    expect(partitionedSliderChanges(110, 120, 90).partitioned_real_fps).toBe(90);
+    expect(partitionedSliderChanges(119, 120, 90).multiplier).toBe(2);
+    expect(partitionedSliderChanges(120, 120, 90)).toEqual({
       frame_generation_enabled: false,
     });
   });

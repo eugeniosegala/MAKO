@@ -275,13 +275,13 @@ namespace mako::ui {
         }
 
         /// Frame Generation Type, as in MAKO Decky. Fixed multiplies every real frame; Partitioned keeps its own Real
-        /// FPS and the Renderer generates the rest up to the display refresh rate, at most the multiplier; Fractional
-        /// is Adaptive, and whole-number Adaptive (Steady Base Cap) opens there too. The Game FPS Limit is separate
+        /// FPS and the Renderer generates the rest up to the display refresh rate, at most the multiplier; Adaptive
+        /// targets an output FPS, Steady by default, with Fractional Adaptive inside it. The Game FPS Limit is separate
         /// and applies in every type; with Partitioned the lower of the two applies.
         [[nodiscard]] static QString frameGenerationType(
                 const ls::GameConf& conf) {
             if (conf.adaptive)
-                return QStringLiteral("fractional");
+                return QStringLiteral("adaptive");
             return conf.partitioned_real_fps > 0
                 ? QStringLiteral("partitioned") : QStringLiteral("fixed");
         }
@@ -312,16 +312,20 @@ namespace mako::ui {
                 return;
             }
             const uint minimum = (refresh + 4) / 5;
+            // A set Game FPS Limit caps real frames in every type, so the slider stops there.
+            const uint top = std::max(minimum, conf.base_fps_cap > 0
+                ? std::min(conf.base_fps_cap, refresh - 1) : refresh - 1);
             conf.frame_generation_enabled = true;
-            conf.partitioned_real_fps = std::max(realFps, minimum);
+            conf.partitioned_real_fps = std::clamp(realFps, minimum, top);
             conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, refresh);
             conf.dynamic_cadence_recovery = false;
         }
 
         static bool applyFrameGenerationType(
                 ls::GameConf& conf, const QString& type) noexcept {
-            if (type == QStringLiteral("fractional")) {
-                applyFractionalAdaptivePreset(conf, true);
+            if (type == QStringLiteral("adaptive")) {
+                // As the Adaptive switch did: its saved Steady or Fractional choice stays.
+                conf.adaptive = true;
             } else if (type == QStringLiteral("fixed")) {
                 conf.adaptive = false;
                 conf.partitioned_real_fps = 0;
