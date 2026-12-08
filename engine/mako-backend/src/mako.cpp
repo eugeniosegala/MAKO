@@ -999,6 +999,10 @@ void Instance::setFrameInput(Context& context, const FrameInput& input) { // NOL
     context.setFrameInput(input);
 }
 
+CameraViewReport Instance::contextCameraView(const Context& context) const { // NOLINT (static)
+    return context.cameraView();
+}
+
 bool Instance::contextLost(const Context& context) const {
     return context.lost();
 }

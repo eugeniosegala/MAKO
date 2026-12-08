@@ -519,6 +519,17 @@ namespace {
             if (!options.empty())
                 text("", {{std::move(options), Tone::Muted}});
 
+            // The view MAKO FG reconstructs for: what it reports, or the profile's setting before a report.
+            if (status.model == ls::FrameGenerationModel::MakoFg) {
+                if (status.cameraView == OverlayCameraView::Unknown)
+                    text("View", {{status.cameraViewSetting == ls::FgCameraView::FirstPerson ? "First person"
+                        : status.cameraViewSetting == ls::FgCameraView::ThirdPerson ? "Third person" : "Automatic",
+                        Tone::Muted}});
+                else
+                    text("View", {{status.cameraView == OverlayCameraView::FirstPerson ? "First person" : "Third person",
+                        Tone::Value}, {status.cameraViewDetected ? " · detected" : " · set", Tone::Muted}});
+            }
+
             if (!status.frameGenerationPaused) {
                 std::vector<TextRun> delivery;
                 delivery.push_back({metrics.realFps >= 0.5

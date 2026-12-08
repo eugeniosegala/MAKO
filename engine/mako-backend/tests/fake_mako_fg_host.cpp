@@ -44,7 +44,9 @@ void serve(int socket,bool crash) {
                     // Reports the real-frame interval it received, so the test can check it arrives.
                     char text[64];std::snprintf(text,sizeof text,"fake interval %g count %u",double(request.interval),request.count);
                     refuse(socket,text);
-                } else reply(socket);
+                } else reply(socket,request.count==2?5:request.count==0?2:0);
+                // Answers like MAKO FG's view report: third person detected for two outputs, first person set for
+                // history only.
                 break;
             case Ready:reply(socket,1);break;
             case ReadProfile: {

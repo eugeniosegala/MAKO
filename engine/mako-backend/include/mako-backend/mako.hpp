@@ -69,6 +69,16 @@ namespace mako::backend {
         bool operator==(const FrameInput&) const = default;
     };
 
+    /// The camera view MAKO FG reports its latest batch used. LSFG and MAKO FG
+    /// programs that predate the report leave it unknown.
+    struct CameraViewReport {
+        enum class View : uint8_t { Unknown, ThirdPerson, FirstPerson };
+        View view{View::Unknown};
+        /// MAKO FG detected the view from the frames (Camera View: Automatic).
+        bool automatic{false};
+        bool operator==(const CameraViewReport&) const = default;
+    };
+
     /// Diagnostic timings for the most recent completed generated-frame batch.
     /// GPU spans include commands/barriers; CPU submit times can overlap GPU work.
     struct FrameProfile {
@@ -270,6 +280,10 @@ namespace mako::backend {
         /// history update. MAKO FG may use them to choose motion analysis;
         /// frames never depend on input alone. LSFG ignores them.
         void setFrameInput(Context& context, const FrameInput& input);
+
+        /// The camera view the context's latest scheduled batch or history
+        /// update used, as MAKO FG reports it with each one.
+        [[nodiscard]] CameraViewReport contextCameraView(const Context& context) const;
 
         /// Check whether the context's separate frame generation program
         /// stopped, so its submitted work will never finish.

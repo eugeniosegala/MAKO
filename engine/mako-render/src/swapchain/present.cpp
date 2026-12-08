@@ -1029,6 +1029,7 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
                     invocation.cadenceStarted
                 )
             );
+            this->reportedCameraView = this->instance->contextCameraView(this->ctx.get());
         } catch (const std::exception& error) {
             std::cerr << "MAKO Renderer: temporarily bypassing frame generation after "
                          "backend scheduling failure; native presentation retained: "

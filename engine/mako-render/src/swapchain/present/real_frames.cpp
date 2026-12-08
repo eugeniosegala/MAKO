@@ -382,6 +382,7 @@ VkResult Swapchain::presentHistoryOnly(
             this->ctx.get(),
             this->frameState.backendSourceInterval(invocation.cadenceStarted)
         );
+        this->reportedCameraView = this->instance->contextCameraView(this->ctx.get());
     } catch (const std::exception& error) {
         phases.schedule = finishPresentDiagnostic(historyScheduleStarted);
         // The fallback copy is already queued and signals the real image's semaphore.

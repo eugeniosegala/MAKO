@@ -237,6 +237,7 @@ void Swapchain::commitFrameGenerationResources(
     this->destinationImages = std::move(resources.destinationImages);
     this->syncSemaphore = std::move(resources.syncSemaphore);
     this->ctx = std::move(resources.context);
+    this->reportedCameraView = {};
     this->frameGenerationHdrReducedPrecision = resources.hdrReducedPrecision;
     // The scaler and FG prepare independently. A pending scaler still owns
     // its applied precision; neither transaction may cancel the other.

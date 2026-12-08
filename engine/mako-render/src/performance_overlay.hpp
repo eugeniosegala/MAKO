@@ -45,6 +45,9 @@ namespace mako::layer {
     };
 
     /// The owner of the real-frame cap applied to the latest game frame.
+    /// The camera view MAKO FG reports its latest frames used.
+    enum class OverlayCameraView : uint8_t { Unknown, ThirdPerson, FirstPerson };
+
     enum class OverlayCapSource : uint8_t {
         None, BaseFpsCap, Steady, RealFramePriority, SmoothCadence, ZinkPacing, GpuHeadroom, Partitioned,
     };
@@ -81,6 +84,11 @@ namespace mako::layer {
         size_t multiplier{2};
         /// Partitioned's real FPS outside Adaptive; zero for Fixed.
         uint32_t partitionedRealFps{0};
+        /// The view MAKO FG reports, whether it detected it, and the profile's Camera View for a program that
+        /// reports none. Only the Rectangle panel shows it.
+        OverlayCameraView cameraView{OverlayCameraView::Unknown};
+        bool cameraViewDetected{false};
+        ls::FgCameraView cameraViewSetting{ls::FgCameraView::Automatic};
         uint32_t targetFps{0};
         size_t adaptiveMaxMultiplier{0};
         std::optional<OverlayAdaptiveActivity> adaptiveActivity;

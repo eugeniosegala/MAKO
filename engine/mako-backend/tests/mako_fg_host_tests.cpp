@@ -47,7 +47,13 @@ void useContext() {
     assert(host.supportsPackedHdr10());
     auto context=openContext(host);
     const std::array<float,2> two{0.25F,0.5F};const std::array<float,3> three{0.25F,0.5F,0.75F};
-    context->scheduleFrames(two,{});context->scheduleFrameHistory({});context->scheduleFrames();
+    assert(context->cameraView()==CameraViewReport{});
+    // Each batch's reply carries the view its frames used, which the Renderer's overlay shows.
+    context->scheduleFrames(two,{});
+    assert((context->cameraView()==CameraViewReport{CameraViewReport::View::ThirdPerson,true}));
+    context->scheduleFrameHistory({});
+    assert((context->cameraView()==CameraViewReport{CameraViewReport::View::FirstPerson,false}));
+    context->scheduleFrames();
     assert(context->waitForIdle(0));
     context->enableFrameProfiling();
     const auto profile=context->readFrameProfile();
