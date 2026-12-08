@@ -202,7 +202,9 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
         : this->fixedRefreshBudget.plan(
             presentNow, fixedBudgetRefreshHz,
             this->configuredFixedGeneratedFrames,
-            fixedSmoothCadenceFullMultiplier
+            fixedSmoothCadenceFullMultiplier,
+            outputQueueWait.value_or(DiagnosticsClock::duration::zero()),
+            static_cast<double>(realFrameLimit(this->profile))
         );
     // Fixed is a user-selected workload. Only explicit menu/lifecycle
     // transitions and direct transport failures may interrupt it; ordinary

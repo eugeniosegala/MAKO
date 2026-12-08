@@ -2293,10 +2293,20 @@ namespace mako::layer {
     public:
         using TimePoint = std::chrono::steady_clock::time_point;
 
+        /// With a real-FPS limit, `ownQueueWait` is how long the previous
+        /// present waited on MAKO's own queued outputs: that hold is not a
+        /// slower game, so it is taken out of the interval, which never
+        /// counts below the limit. Otherwise a frame that once took one
+        /// output too many lengthens the next interval, earns another and
+        /// settles the limit at refresh/multiplier, 40 + 80 for 50 FPS at
+        /// 3x on 120 Hz. A game slower than its limit waits on no outputs,
+        /// so its real interval is followed as before.
         [[nodiscard]] size_t plan(const TimePoint now,
                 const std::optional<uint32_t> refreshHz,
                 const size_t maximumGeneratedFrames,
-                const bool fullMultiplierCadence = false) {
+                const bool fullMultiplierCadence = false,
+                const std::chrono::steady_clock::duration ownQueueWait = {},
+                const double realFpsLimit = 0.0) {
             if (!refreshHz || *refreshHz == 0 || maximumGeneratedFrames == 0) {
                 this->lastRealFrame = now;
                 return maximumGeneratedFrames;
@@ -2306,7 +2316,7 @@ namespace mako::layer {
                 return 0;
             }
 
-            const double rawInterval = std::chrono::duration<double>(
+            double rawInterval = std::chrono::duration<double>(
                 now - *this->lastRealFrame
             ).count();
             this->lastRealFrame = now;
@@ -2314,6 +2324,11 @@ namespace mako::layer {
                 this->smoothedIntervalSeconds = 0.0;
                 this->outputCredit = 0.0;
                 return 0;
+            }
+            if (realFpsLimit > 0.0) {
+                const double held = std::max(
+                    std::chrono::duration<double>(ownQueueWait).count(), 0.0);
+                rawInterval = std::max(rawInterval - held, 1.0 / realFpsLimit);
             }
             if (this->smoothedIntervalSeconds == 0.0)
                 this->smoothedIntervalSeconds = rawInterval;

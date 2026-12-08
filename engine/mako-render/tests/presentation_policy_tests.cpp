@@ -3686,6 +3686,61 @@ int main() {
         }
     }
 
+    // Partitioned 50 FPS at 3x on a 120 Hz desktop FIFO that holds one
+    // output ahead. A present that queues more outputs than fit before the
+    // next real frame holds that frame on MAKO's own queue. Counted as a
+    // slower game, the hold earned three outputs again and settled at
+    // 40 + 80; taken out, the limit keeps about 50 + 70. A game too slow for
+    // its limit waits on no outputs and keeps the full split.
+    {
+        using Seconds = std::chrono::duration<double>;
+        const auto ticks = [](const double seconds) {
+            return std::chrono::duration_cast<std::chrono::steady_clock::duration>(Seconds(seconds));
+        };
+        struct Delivery {
+            double realFps;
+            double outputsPerFrame;
+        };
+        const auto run = [&](const bool takeOutHold, const double limitFps, const double render) {
+            FixedRefreshBudget held;
+            const double vblank = 1.0 / 120.0, limit = 1.0 / limitFps;
+            uint32_t noise = 1;
+            double release = 0.0, queueTail = 0.0, wait = 0.0, measuredStart = 0.0;
+            size_t outputs = 0, frames = 0;
+            for (size_t frame = 0; frame < 1500; ++frame) {
+                const size_t generated = held.plan(start + ticks(release), 120, 2, false,
+                    ticks(takeOutHold ? wait : 0.0), takeOutHold ? limitFps : 0.0);
+                // One late frame takes all three outputs.
+                const size_t count = frame == 300 ? 3 : generated + 1;
+                queueTail = std::max(queueTail, release) + static_cast<double>(count) * vblank;
+                const double returned = std::max(release, queueTail - vblank);
+                wait = returned - release;
+                if (frame == 700)
+                    measuredStart = release;
+                if (frame > 700) {
+                    outputs += count;
+                    ++frames;
+                }
+                noise = noise * 1103515245U + 12345U;
+                const double jitter = 0.003 * static_cast<double>(noise >> 8) / 16777216.0;
+                release = std::max(release + limit, returned + render + jitter);
+            }
+            return Delivery{static_cast<double>(frames) / (release - measuredStart),
+                static_cast<double>(outputs) / static_cast<double>(frames)};
+        };
+        const auto trapped = run(false, 50.0, 0.004);
+        expect(trapped.realFps < 42.0 && trapped.outputsPerFrame > 2.9,
+            "the desktop FIFO model must reproduce the 40 + 80 trap without taking out MAKO's hold");
+        const auto kept = run(true, 50.0, 0.004);
+        expect(kept.realFps > 46.0 && kept.outputsPerFrame > 2.3 && kept.outputsPerFrame < 2.5,
+            "Partitioned 50 FPS at 3x on 120 Hz must keep about 50 real + 70 generated");
+        const auto slowWithout = run(false, 50.0, 0.024);
+        const auto slowWith = run(true, 50.0, 0.024);
+        expect(std::abs(slowWith.realFps - slowWithout.realFps) < 0.5 &&
+                std::abs(slowWith.outputsPerFrame - slowWithout.outputsPerFrame) < 0.05,
+            "a game too slow for its limit must keep following its real frame rate");
+    }
+
     budget.reset();
     generated = 0;
     for (size_t frame = 0; frame < 600; ++frame) {
