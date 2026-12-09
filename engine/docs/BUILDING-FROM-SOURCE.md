@@ -239,7 +239,7 @@ Useful CMake options:
 - `MAKO_BUILD_CLI`: Set to `On` to build the command-line interface (default is `On`).
 - `MAKO_INSTALL_DEVELOP`: Set to `On` to install development files like headers and libraries (default is `Off`).
 - `MAKO_INSTALL_XDG_FILES`: Set to `On` to install XDG desktop files and icons (default is `Off`).
-- `MAKO_UI_LOCAL_RELEASE_BUILD`: Set to `On` to make the Qt app name the version and codename in `engine/RELEASE_NOTES.md` even when they are newer than `engine/VERSION` (default is `Off`, so release builds name only their own version; the fast SteamOS builder sets it to `On`).
+- `MAKO_UI_LOCAL_RELEASE_BUILD`: Set to `On` to make the Qt app name the version and codename in `engine/RELEASE_NOTES.md` even when they are newer than `engine/VERSION` (default is `Off`, so release builds name only their own version; the fast SteamOS builder sets it to `On`, and `scripts/package-local.sh` sets it from `MAKO_LOCAL_RELEASE_BUILD=1`, which MAKO Decky's local engine packages pass).
 - `MAKO_FG` and `MAKO_REQUIRE_FG`: Build the MAKO FG client (default is `On`) and require a verified, publicly cleared release (default is `Off`); see [MAKO FG](#mako-fg).
 - `MAKO_REQUIRE_NATIVE_PACKAGE_HEADERS`: Require the shared native/Flatpak Vulkan header baseline (default is `Off` for direct CMake builds; all package builds set it to `On`).
 - `MAKO_VULKAN_HEADERS_INCLUDE_DIR`: Prefer an explicit Vulkan-Headers `include/` directory for compilation and the required-header check; the fast SteamOS builder sets this to its cache of the shared pin.
