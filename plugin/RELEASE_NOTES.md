@@ -1,4 +1,4 @@
-## What's new in MAKO Decky v5.6.0
+## What's new in MAKO Decky v5.8.0
 
 <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora.png" alt="Pandora release artwork: a blue-and-white mako swims toward a lantern beside an open golden amphora in a submerged shrine" width="100%">
 
@@ -15,9 +15,9 @@
 
 ---
 
-Pandora adds Partitioned frame generation and MAKO FG V1.31, and makes the panel easier to read.
+Pandora brings **Spectral Edge v2** with MAKO FG V1.31, adds Partitioned frame generation and makes the panel easier to read.
 
-- **MAKO FG V1.31:** **Camera View** now detects first or third person from the picture by default, keeping characters steady in third person and weapons and reticles sharp in first person. Road markings, HUDs and repeating structure hold steadier, cuts and fades to and from black stay clean, and **Balanced**, **Performance** and **Extra Performance** are lighter. Map **Camera Control** and **Movement Control** to reduce smearing on starts, stops and turns. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
+- **Spectral Edge v2 (MAKO FG V1.31):** Games don't share their motion vectors, so MAKO FG now builds **virtual motion vectors**: it estimates the picture's motion from the real frames, fits the camera's own movement, follows the real frame pacing and rebuilds each frame for the camera view. **Camera View** detects first or third person from the picture by default, keeping characters steady in third person and weapons and reticles sharp in first person. Road markings, HUDs and repeating structure hold steadier, cuts and fades to and from black stay clean, and **Balanced**, **Performance** and **Extra Performance** are lighter. Map **Camera Control** and **Movement Control** to reduce smearing on starts, stops and turns. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
 - **Frame Generation Type:** Choose **Fixed**, **Adaptive** or the new **Partitioned**. Profiles saved with Adaptive open as Adaptive, with **Fractional Adaptive** inside it.
 - **Partitioned:** Set the real FPS you want in steps of 5, and MAKO generates the rest up to the refresh rate the running game reports, with the smallest multiplier that fills it. A coloured bar under the slider shows the real frames and each generated slot, and stays visible with **Hide info**. The right end pauses generation, and a lower **Game FPS Limit** applies instead. [Configuration guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#frame-generation)
 - **Clearer panel:** Options that another setting reveals are tinted, with a blue bar at the edge, and a purple bar marks the options they reveal in turn. **Performance** now starts with Ultra Performance, Flow Scale, Anti-Lag, GPU Headroom and Disable Steam Overlay.

@@ -205,7 +205,7 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
 def _pending_frame_generation_policy(
         value: object,
 ) -> Optional[RuntimePendingFrameGenerationPolicy]:
-    # Renderers before 5.6.0 do not publish a waiting policy.
+    # Renderers before 5.8.0 do not publish a waiting policy.
     if value is None:
         return None
     if not isinstance(value, dict):

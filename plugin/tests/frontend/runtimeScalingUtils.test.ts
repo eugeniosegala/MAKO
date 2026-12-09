@@ -358,7 +358,7 @@ describe("runtime scaling availability", () => {
       frameGenerationPending: false,
       frameGenerationPolicyPending: { adaptive: false, multiplier: 5 },
     });
-    // Renderers before 5.6.0 publish no waiting policy.
+    // Renderers before 5.8.0 publish no waiting policy.
     expect(
       runtimeScalingUiState(status([context]), "game")
         .frameGenerationPolicyPending,

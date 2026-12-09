@@ -1,4 +1,4 @@
-## What's new in MAKO Renderer v5.6.0
+## What's new in MAKO Renderer v5.8.0
 
 <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora.png" alt="Pandora release artwork: a blue-and-white mako swims toward a lantern beside an open golden amphora in a submerged shrine" width="100%">
 
@@ -15,9 +15,9 @@
 
 ---
 
-Pandora adds Partitioned frame generation, brings MAKO FG V1.31 with automatic first- and third-person handling, and steadies pacing on the desktop.
+Pandora brings **Spectral Edge v2** with MAKO FG V1.31, adds Partitioned frame generation and steadies pacing on the desktop.
 
-- **MAKO FG V1.31:** Automatic Camera View tells first- and third-person games apart from the picture, keeping characters steady in third person and weapons, reticles and scenery sharp in first person. Reticles leave fewer copied marks, repeating structure and road markings stay cleaner, including where they enter or leave the frame, HUDs hold steadier, ghost edges are softer, and cuts and fades to and from black stay clean. It scores higher than V1.30 on most rendered benchmarks. [Model card and benchmarks](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md)
+- **Spectral Edge v2 (MAKO FG V1.31):** Games don't share their motion vectors, so MAKO FG now builds **virtual motion vectors**: it estimates the picture's motion from the real frames, fits the camera's own movement, follows the real frame pacing and rebuilds each frame for the camera view. Automatic Camera View tells first- and third-person games apart from the picture, keeping characters steady in third person and weapons, reticles and scenery sharp in first person. Reticles leave fewer copied marks, repeating structure and road markings stay cleaner, including where they enter or leave the frame, HUDs hold steadier, ghost edges are softer, and cuts and fades to and from black stay clean. It scores higher than V1.30 on most rendered benchmarks. [Model card and benchmarks](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md)
 - **Lighter MAKO FG modes:** Balanced, Performance and Extra Performance build frames more lightly, and motion follows the real frame pacing, so uneven frame times need no extra work. Balanced costs about the same as V1.30 at 2x, and every mode is cheaper than V1.30 at 3x and 4x.
 - **Mapped controls:** Map Camera Control and Movement Control so MAKO FG restarts motion the moment you start, stop or turn, which reduces smearing. MAKO reads them without taking them from the game, and Qt warns when your user can't read the device. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
 - **Partitioned frame generation:** A new Frame Generation Type beside Fixed and Adaptive. Choose your real FPS and MAKO generates the rest up to the display refresh rate with the smallest multiplier that fills it, so 50 real FPS on a 120 Hz display gets 70 generated. In Qt, one slider sets it in steps of 5 FPS, a coloured bar shows the real frames and each generated slot, and the right end pauses generation. A lower Game FPS Limit still applies. [Configuration guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/CONFIGURATION.md#frame-generation)
