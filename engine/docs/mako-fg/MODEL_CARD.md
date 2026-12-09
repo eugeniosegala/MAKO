@@ -61,7 +61,7 @@ Both runtimes take two real frames and an ordered list of intermediate times. A 
 
 | Platform | Integration |
 | --- | --- |
-| [Linux and SteamOS](LINUX.md) | Use the prebuilt host or link the C++20 Vulkan runtime. The client shares images and a timeline semaphore through file descriptors. |
+| [Linux and SteamOS](LINUX.md) | Link the C++20 Vulkan runtime library. The client shares images and a timeline semaphore through file descriptors. |
 | [macOS on Apple Silicon](MACOS.md) (V1.30) | Embed the Metal service in your application. The client shares IOSurfaces and Metal events over XPC. |
 
 ## Architecture
