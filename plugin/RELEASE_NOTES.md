@@ -15,12 +15,15 @@
 
 ---
 
-Pandora gives you more control over frame generation and scaling while you play.
+Pandora adds Partitioned frame generation and MAKO FG V1.31, and makes the panel easier to read.
 
-- **MAKO FG V1.31:** **Camera View** detects first- or third-person views by default. Map **Camera Control** and **Movement Control** to reduce smearing on starts, stops and turns. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
+- **MAKO FG V1.31:** **Camera View** now detects first or third person from the picture by default, keeping characters steady in third person and weapons and reticles sharp in first person. Road markings, HUDs and repeating structure hold steadier, cuts and fades to and from black stay clean, and **Balanced**, **Performance** and **Extra Performance** are lighter. Map **Camera Control** and **Movement Control** to reduce smearing on starts, stops and turns. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
+- **Frame Generation Type:** Choose **Fixed**, **Adaptive** or the new **Partitioned**. Profiles saved with Adaptive open as Adaptive, with **Fractional Adaptive** inside it.
+- **Partitioned:** Set the real FPS you want in steps of 5, and MAKO generates the rest up to the refresh rate the running game reports, with the smallest multiplier that fills it. A coloured bar under the slider shows the real frames and each generated slot, and stays visible with **Hide info**. The right end pauses generation, and a lower **Game FPS Limit** applies instead. [Configuration guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#frame-generation)
+- **Clearer panel:** Options that another setting reveals are tinted, with a blue bar at the edge, and a purple bar marks the options they reveal in turn. **Performance** now starts with Ultra Performance, Flow Scale, Anti-Lag, GPU Headroom and Disable Steam Overlay.
 - **Anti-Alias Before Scaling:** MAKO Scaler adds a live SMAA toggle for SDR. **Live Status** shows whether it’s active. Thanks to LaurensBosscher for the SMAA prototype. [PR #131](https://github.com/eugeniosegala/MAKO/pull/131)
 - **Live multipliers:** Higher Fixed and Adaptive limits can apply during play. **Live Status** names the multiplier if a restart is needed.
-- **Game FPS Limit:** Base FPS Cap has a new name and sits first under **Advanced**.
+- **Game FPS Limit:** Base FPS Cap has a new name and sits first under **Advanced**. With Partitioned, MAKO re-picks the multiplier when you change it.
 - **Lossless Scaling:** LSFG and LS1 choices stay saved. Warnings beside each picker explain fallbacks and flag untested shaders. [Compatibility guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
 - **Copy launch options:** Decky verifies clipboard writes when possible and retries if needed.
-- **Bundled Renderer fixes:** Capped desktop games get steadier pacing, Smooth Cadence recovers sooner, and Game Mode VRR works for games from Flatpak launchers on Btrfs home folders. [#137](https://github.com/eugeniosegala/MAKO/issues/137)
+- **Bundled Renderer fixes:** Capped desktop games get steadier pacing, Desktop Mode games follow their display's own refresh rate, Smooth Cadence recovers sooner, and Game Mode VRR works for games from Flatpak launchers on Btrfs home folders. The MAKO Overlay says what to change when Gaming Mode can't scale a game. [#137](https://github.com/eugeniosegala/MAKO/issues/137)
