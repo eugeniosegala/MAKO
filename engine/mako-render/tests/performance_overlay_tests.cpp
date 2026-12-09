@@ -602,8 +602,11 @@ void testLines() {
     const auto row = [&](const std::string_view text) {
         return std::any_of(lines.begin(), lines.end(), [&](const Line& line) { return joined(line) == text; });
     };
-    expect(row("|Cadence Recovery") && row("|Anti-Lag (queue cap only)"),
-        "a qualified Anti-Lag label too long for the options row takes its own row");
+    expect(row("|Cadence Recovery") && row("|Anti-Lag (queue cap only)") &&
+            std::count_if(lines.begin(), lines.end(), [](const Line& line) {
+                return joined(line).find("Anti-Lag") != std::string::npos;
+            }) == 1,
+        "a qualified Anti-Lag label too long for the options row takes its own row, once");
     status.antiLag.reset();
     using mako::layer::antiLagOverlayLabel;
     using Label = std::optional<std::string_view>;
@@ -634,10 +637,22 @@ void testLines() {
             "DXVK has its latency sleep from 2.6 until 3.2 removed it");
         expect(dxvkVersionName(dxvk(3, 2, 1)) == "3.2.1" && dxvkVersionName(0) == "none",
             "the runtime state names the DXVK version");
-        expect(mako::layer::antiLagLatencySleep(true, false) &&
-                !mako::layer::antiLagLatencySleep(true, true) &&
-                !mako::layer::antiLagLatencySleep(false, false),
-            "a D3D12 game's VKD3D-Proton frames never get DXVK's latency sleep");
+        using mako::layer::antiLagLatencySleepEngine;
+        expect(antiLagLatencySleepEngine("DXVK", dxvk(3, 1, 0)) &&
+                !antiLagLatencySleepEngine("DXVK", dxvk(3, 2, 0)) &&
+                !antiLagLatencySleepEngine("vkd3d", dxvk(3, 1, 0)) &&
+                !antiLagLatencySleepEngine("mesa zink", dxvk(3, 1, 0)) &&
+                !antiLagLatencySleepEngine("", 0),
+            "only a swapchain DXVK presents gets DXVK's latency sleep, never VKD3D-Proton's");
+        auto& version = mako::layer::antiLagDxvkVersion();
+        mako::layer::noteAntiLagInstanceEngine("mesa zink", dxvk(9, 9, 9));
+        expect(version.load() == 0, "other engines leave the DXVK version unset");
+        mako::layer::noteAntiLagInstanceEngine("DXVK", dxvk(3, 2, 1));
+        mako::layer::noteAntiLagInstanceEngine("vkd3d", dxvk(3, 0, 0));
+        expect(version.load() == dxvk(3, 2, 1) && mako::layer::antiLagEngineSeen().load(),
+            "the DXVK version survives a later VKD3D-Proton instance");
+        version.store(0);
+        mako::layer::antiLagEngineSeen().store(false);
     }
     expect(mako::layer::antiLagApplied("1", true) &&
             !mako::layer::antiLagApplied("1", false) &&

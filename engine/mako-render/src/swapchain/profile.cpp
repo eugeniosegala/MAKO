@@ -635,7 +635,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
                   << " effective_dynamic_cadence_recovery="
                   << updatedDynamicCadenceRecoveryActive
                   << " anti_lag_applied=" << antiLagApplied()
-                  << " anti_lag_latency_sleep=" << antiLagLatencySleepApplied()
+                  << " anti_lag_latency_sleep="
+                  << (antiLagApplied() && this->info.antiLagLatencySleep)
                   << " dxvk_version=" << dxvkVersionName(
                       antiLagDxvkVersion().load(std::memory_order_relaxed))
                   << " effective_flow_scale="

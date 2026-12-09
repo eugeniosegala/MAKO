@@ -32,8 +32,9 @@ namespace mako::layer {
     /// `dxvk.latencySleep = True` turns on, and DXVK 3.2 removed it, so 3.2
     /// ignores that option and `dxvk.disableNvLowLatency2`. DXVK reports its
     /// version in VkApplicationInfo as VK_MAKE_API_VERSION(0, major, minor,
-    /// patch). Development builds from late October 2026 report 3.2 but still
-    /// sleep; they read as queue cap only.
+    /// patch). DXVK master reported 3.2 from 16 October 2026 but removed the
+    /// sleep only in early November; builds from that window read as queue
+    /// cap only.
     [[nodiscard]] constexpr bool dxvkHasLatencySleep(
             const std::uint32_t engineVersion) {
         const std::uint32_t major = (engineVersion >> 22U) & 0x7FU;
@@ -57,45 +58,23 @@ namespace mako::layer {
         return version;
     }
 
-    /// Whether this process has a DXVK instance with the latency sleep.
-    [[nodiscard]] inline std::atomic<bool>& antiLagSleepingDxvkSeen() {
-        static std::atomic<bool> seen{false};
-        return seen;
-    }
-
-    /// Whether this process has a VKD3D-Proton instance.
-    [[nodiscard]] inline std::atomic<bool>& antiLagVkd3dSeen() {
-        static std::atomic<bool> seen{false};
-        return seen;
-    }
-
     inline void noteAntiLagInstanceEngine(const std::string_view engineName,
             const std::uint32_t engineVersion) {
         if (!antiLagEngine(engineName))
             return;
         antiLagEngineSeen().store(true, std::memory_order_relaxed);
-        if (engineName == "vkd3d") {
-            antiLagVkd3dSeen().store(true, std::memory_order_relaxed);
-            return;
-        }
-        antiLagDxvkVersion().store(engineVersion, std::memory_order_relaxed);
-        if (dxvkHasLatencySleep(engineVersion))
-            antiLagSleepingDxvkSeen().store(true, std::memory_order_relaxed);
+        if (engineName == "DXVK")
+            antiLagDxvkVersion().store(engineVersion, std::memory_order_relaxed);
     }
 
-    /// Whether Anti-Lag's latency sleep can act on the game's frames. Only
-    /// DXVK's D3D9-D3D11 swapchains have one. VKD3D-Proton (D3D12) never
-    /// had one, and its games also create a DXVK instance for DXGI, so a
-    /// VKD3D-Proton instance means the queue cap alone.
-    [[nodiscard]] constexpr bool antiLagLatencySleep(const bool sleepingDxvkSeen,
-            const bool vkd3dSeen) {
-        return sleepingDxvkSeen && !vkd3dSeen;
-    }
-
-    [[nodiscard]] inline bool antiLagLatencySleep() {
-        return antiLagLatencySleep(
-            antiLagSleepingDxvkSeen().load(std::memory_order_relaxed),
-            antiLagVkd3dSeen().load(std::memory_order_relaxed));
+    /// Whether Anti-Lag's latency sleep acts on swapchains of a device whose
+    /// instance came from this engine. Only DXVK's D3D9-D3D11 swapchains
+    /// have one; VKD3D-Proton (D3D12) never had one. The presenting device
+    /// decides, because a D3D12 game also creates a DXVK instance for DXGI
+    /// and a D3D11 game may create D3D12 devices it does not present with.
+    [[nodiscard]] inline bool antiLagLatencySleepEngine(
+            const std::string_view engineName, const std::uint32_t engineVersion) {
+        return engineName == "DXVK" && dxvkHasLatencySleep(engineVersion);
     }
 
     [[nodiscard]] inline const char* antiLagMarker() {
@@ -113,11 +92,6 @@ namespace mako::layer {
     [[nodiscard]] inline bool antiLagApplied() {
         return antiLagApplied(antiLagMarker(),
             antiLagEngineSeen().load(std::memory_order_relaxed));
-    }
-
-    /// Whether the launch applied Anti-Lag and its latency sleep acts.
-    [[nodiscard]] inline bool antiLagLatencySleepApplied() {
-        return antiLagApplied() && antiLagLatencySleep();
     }
 
     /// The MAKO Overlay label for Anti-Lag, or none when the launch did not
@@ -140,10 +114,10 @@ namespace mako::layer {
     }
 
     [[nodiscard]] inline std::optional<std::string_view> antiLagOverlayLabel(
-            const bool profileRequested) {
+            const bool latencySleep, const bool profileRequested) {
         return antiLagOverlayLabel(antiLagMarker(),
             antiLagEngineSeen().load(std::memory_order_relaxed),
-            antiLagLatencySleep(), profileRequested);
+            latencySleep, profileRequested);
     }
 
 }

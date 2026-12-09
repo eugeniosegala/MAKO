@@ -131,6 +131,9 @@ namespace {
         // found through the dispatch key a physical device shares with it.
         std::unordered_map<const void*, std::string> instanceEngineNames;
         std::unordered_map<VkDevice, std::string> deviceEngineNames;
+        // The engine version each instance reported, kept the same way.
+        std::unordered_map<const void*, uint32_t> instanceEngineVersions;
+        std::unordered_map<VkDevice, uint32_t> deviceEngineVersions;
         struct RetiredSwapchain {
             VkDevice device{VK_NULL_HANDLE};
             VkSurfaceKHR surface{VK_NULL_HANDLE};
@@ -168,6 +171,13 @@ namespace {
         const auto found = instance_info->deviceEngineNames.find(device);
         return found == instance_info->deviceEngineNames.end()
             ? instance_info->engineName : found->second;
+    }
+
+    // Zero when the device's instance is unknown.
+    uint32_t deviceEngineVersion(const VkDevice device) {
+        const auto found = instance_info->deviceEngineVersions.find(device);
+        return found == instance_info->deviceEngineVersions.end()
+            ? 0 : found->second;
     }
 
     // Loaders before Vulkan-Loader's terminator fix, such as 1.3.239 in
@@ -747,8 +757,9 @@ namespace {
             const std::string instanceEngine =
                 info->pApplicationInfo && info->pApplicationInfo->pEngineName
                     ? info->pApplicationInfo->pEngineName : "";
-            noteAntiLagInstanceEngine(instanceEngine,
-                info->pApplicationInfo ? info->pApplicationInfo->engineVersion : 0);
+            const uint32_t instanceEngineVersion =
+                info->pApplicationInfo ? info->pApplicationInfo->engineVersion : 0;
+            noteAntiLagInstanceEngine(instanceEngine, instanceEngineVersion);
             InstanceInfo::SurfaceDispatch dispatch;
             // Gamescope may create a lower Wayland surface on behalf of X11.
             // Only the application-facing role knows which surface API Zink used.
@@ -766,6 +777,8 @@ namespace {
             }
             instance_info->instanceEngineNames.insert_or_assign(
                 dispatchKey(*instance), instanceEngine);
+            instance_info->instanceEngineVersions.insert_or_assign(
+                dispatchKey(*instance), instanceEngineVersion);
             instance_info->handles.push_back(*instance);
             if (present_diagnostics::enabled()) {
                 std::cerr << "MAKO Renderer: present diagnostics: "
@@ -1187,6 +1200,12 @@ namespace {
                 instance_info->deviceEngineNames.insert_or_assign(
                     *device, engine->second);
             }
+            if (const auto version = instance_info->instanceEngineVersions.find(
+                    dispatchKey(physdev));
+                    version != instance_info->instanceEngineVersions.end()) {
+                instance_info->deviceEngineVersions.insert_or_assign(
+                    *device, version->second);
+            }
 
             // Queue handles are stable for the device lifetime. Register
             // every ordinary queue the application requested so scaling can
@@ -1275,6 +1294,7 @@ namespace {
         );
         instance_info->nativeDevices.erase(device);
         instance_info->deviceEngineNames.erase(device);
+        instance_info->deviceEngineVersions.erase(device);
         instance_info->presentRetirementDevices.erase(device);
         instance_info->gamescopeTimingDevices.erase(device);
         instance_info->presentTimingDevices.erase(device);
@@ -1303,8 +1323,10 @@ namespace {
             const std::lock_guard lock(instance_info->surfaceScalingMutex);
             instance_info->surfaceDispatch.erase(instance);
         }
-        if (instance)
+        if (instance) {
             instance_info->instanceEngineNames.erase(dispatchKey(instance));
+            instance_info->instanceEngineVersions.erase(dispatchKey(instance));
+        }
 
         const bool lastInstance = instance_info->handles.empty();
 
@@ -3118,6 +3140,9 @@ namespace {
                 .applicationAcquireWindow = applicationAcquireBudgetApplies(
                     deviceEngineName(device), info->minImageCount,
                     newInfo.minImageCount, modification.surfaceMinImageCount
+                ),
+                .antiLagLatencySleep = antiLagLatencySleepEngine(
+                    deviceEngineName(device), deviceEngineVersion(device)
                 ),
             }).first->second;
             present_diagnostics::recordApplicationSwapchainCreated(*swapchain);

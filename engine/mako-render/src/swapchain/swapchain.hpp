@@ -136,6 +136,9 @@ namespace mako::layer {
         // worker-thread presents also read private acquire waits as FIFO
         // backlog evidence; every other engine keeps ordinary pacing.
         bool applicationAcquireWindow{false};
+        // The presenting device's translation layer is a DXVK whose latency
+        // sleep Anti-Lag turns on (anti_lag.hpp).
+        bool antiLagLatencySleep{false};
 
         [[nodiscard]] SwapchainColorPipeline classifyColor(bool gamescopeHdrActive) const {
             return classifySwapchainColor(format, colorSpace, gamescopeHdrActive, zinkWaylandSdr);
