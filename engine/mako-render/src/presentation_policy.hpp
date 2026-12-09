@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -178,6 +179,14 @@ namespace mako::layer {
         bool gamescopeWsiDisabled{false};
         bool hdrExposureDisabled{false};
     };
+
+    /// MAKO's launchers (`mako-run`, `mako-launch` and prepared Flatpaks)
+    /// always export `MAKO_DISABLE_HDR_EXPOSURE`, so without it the game
+    /// started without them. Fixed at process start, like the policy below.
+    [[nodiscard]] inline bool makoLaunchEnvironment() noexcept {
+        static const bool managed = std::getenv("MAKO_DISABLE_HDR_EXPOSURE") != nullptr;
+        return managed;
+    }
 
     [[nodiscard]] inline PresentationEnvironmentPolicy
     resolvePresentationEnvironmentPolicy(

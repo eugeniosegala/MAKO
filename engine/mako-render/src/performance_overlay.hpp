@@ -113,6 +113,9 @@ namespace mako::layer {
         VkExtent2D sourceExtent{};
         VkExtent2D outputExtent{};
         std::optional<std::string_view> scalingInactiveReason;
+        // Whether one of MAKO's launchers started the game, which decides how a
+        // process-wide scaling refusal is explained.
+        bool makoLaunch{true};
         std::optional<ls::ScalingMethod> scalingFallbackFrom;
         std::string scalingFallbackReason;
         // SMAA before MAKO Scaler, or why saved anti-aliasing is not running.

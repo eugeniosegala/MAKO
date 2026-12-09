@@ -812,6 +812,25 @@ void testLines() {
     status.scalingInactiveReason = "variable-surface-memory-budget";
     expect(contains(overlayLines(status, Metrics{}), "Scaling|Inactive · variable surface memory budget"),
         "inactive scaling explains why in words");
+    // A process-wide refusal says what to change: through MAKO's launchers only Gamescope WSI
+    // Compatibility with HDR refuses scaling; without them, the launch itself does.
+    status.scalingInactiveReason = "process-unsupported";
+    expect(contains(overlayLines(status, Metrics{}), "Scaling|Inactive · turn off WSI or HDR"),
+        "a MAKO launch refusing scaling names the two toggles");
+    status.makoLaunch = false;
+    expect(contains(overlayLines(status, Metrics{}), "Scaling|Inactive · use MAKO's launch option"),
+        "a launch outside MAKO's launchers points to the launch option");
+    for (const bool launched : {true, false}) {
+        status.makoLaunch = launched;
+        for (const auto& line : overlayLines(status, Metrics{}))
+            if (line.label == "Scaling") {
+                size_t cells = 0;
+                for (const auto& run : line.runs)
+                    cells += static_cast<size_t>(std::count_if(run.text.begin(), run.text.end(),
+                        [](const char byte) { return (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U; }));
+                expect(cells <= columns - labelColumns, "the scaling reason fits its row");
+            }
+    }
     status = activeStatus();
     status.gpuHeadroomPercent = 15;
     expect(contains(overlayLines(status, Metrics{}), "Headroom|15% · not limiting") &&

@@ -182,6 +182,16 @@ namespace {
         return result;
     }
 
+    // Why scaling is inactive, in words. In Gaming Mode the Renderer refuses scaling for the whole
+    // game (`process-unsupported`) while HDR may pass through Gamescope's WSI layer. MAKO's
+    // launchers turn that layer off, so through them only Gamescope WSI Compatibility with HDR gets
+    // here; without them, Steam's own WSI does. Both fixes need a game restart.
+    std::string scalingInactiveLabel(std::string_view reason, const bool makoLaunch) {
+        if (reason == "process-unsupported")
+            return makoLaunch ? "turn off WSI or HDR" : "use MAKO's launch option";
+        return words(reason);
+    }
+
     std::string extentLabel(const VkExtent2D extent) {
         return std::to_string(extent.width) + "×" + std::to_string(extent.height);
     }
@@ -580,7 +590,7 @@ namespace {
         } else if (!status.scalingActive) {
             std::string inactive = "Inactive";
             if (status.scalingInactiveReason)
-                inactive += " · " + words(*status.scalingInactiveReason);
+                inactive += " · " + scalingInactiveLabel(*status.scalingInactiveReason, status.makoLaunch);
             text("Scaling", {{std::move(inactive), Tone::Muted}});
         } else {
             text("Scaling", {{std::string(scalingMethodLabel(status.scalingMethod)) + " " +

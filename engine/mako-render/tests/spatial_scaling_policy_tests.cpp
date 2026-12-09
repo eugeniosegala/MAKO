@@ -983,6 +983,9 @@ int main() {
             SpatialScalingInactiveReason::SurfaceChangedAfterCapabilityQuery,
         "A changed fixed presentation extent must invalidate the old contract");
     expect(std::string_view(spatialScalingInactiveReasonName(
+            SpatialScalingInactiveReason::ProcessUnsupported)) == "process-unsupported",
+        "the overlay explains a process-wide refusal by this name");
+    expect(std::string_view(spatialScalingInactiveReasonName(
             SpatialScalingInactiveReason::ApplicationExtentOverrideNoSplit)) ==
             "application-extent-override-no-source-presentation-split" &&
             std::string_view(spatialScalingInactiveReasonName(

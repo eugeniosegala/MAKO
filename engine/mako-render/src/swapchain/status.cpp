@@ -307,6 +307,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .outputExtent = this->info.extent,
         .scalingInactiveReason = facts.spatialInactiveReason
             ? std::optional<std::string_view>{facts.spatialInactiveReason} : std::nullopt,
+        .makoLaunch = makoLaunchEnvironment(),
         .refreshHz = this->gamescopeRefreshHz,
         .gamescope = this->gamescopeDetected || this->info.gamescopeSession,
         .variableRefresh = this->gamescopePresentationFeedback.variableRefreshRequested(),
