@@ -214,6 +214,8 @@ import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl"
 import { InfoHiddenContext } from "../../src/components/MakoInfo";
 import {
   partitionedMultiplier,
+  partitionedSliderPosition,
+  partitionedSliderStops,
   partitionedSlots,
   partitionedSplit,
 } from "../../src/config/frameGenerationType";
@@ -921,8 +923,10 @@ describe("Frame Generation controls", () => {
     const realFps = screen
       .getByText("Real FPS (50 · 2.4x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(realFps?.getAttribute("data-min")).toBe("24");
-    expect(realFps?.getAttribute("data-max")).toBe("120");
+    // Its positions number the stops 5 FPS apart from 25 to 115, then 120, which pauses.
+    expect(realFps?.getAttribute("data-min")).toBe("1");
+    expect(realFps?.getAttribute("data-max")).toBe("20");
+    expect(realFps?.getAttribute("data-value")).toBe("6");
     const split = realFps?.querySelector<HTMLElement>(
       '[data-mako-partitioned-split="true"]',
     );
@@ -947,7 +951,7 @@ describe("Frame Generation controls", () => {
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
       frame_generation_enabled: true,
-      partitioned_real_fps: 51,
+      partitioned_real_fps: 55,
       multiplier: 3,
       dynamic_cadence_recovery: false,
     });
@@ -972,7 +976,7 @@ describe("Frame Generation controls", () => {
     const paused = screen
       .getByText("Real FPS (Paused)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(paused?.getAttribute("data-value")).toBe("120");
+    expect(paused?.getAttribute("data-value")).toBe("20");
     expect(within(paused as HTMLElement).getByText("Generation paused")).toBeTruthy();
     expect(
       (paused as HTMLElement).querySelectorAll('[data-mako-partitioned-piece^="slot-"]'),
@@ -1018,13 +1022,16 @@ describe("Frame Generation controls", () => {
         ["real", applied],
         ...partitionedSlots(split).map((count, index) => [`slot-${index + 1}`, count]),
       ];
-      // The handle sits at the real FPS the bar shows, and real plus generated pieces fill the refresh rate.
+      // The handle sits at the stop nearest the real FPS the bar shows, exactly on it for a step of 5, and real plus
+      // generated pieces fill the refresh rate.
+      const position = partitionedSliderPosition(applied, refresh);
       expect({ real, limit, refresh, value: slider?.getAttribute("data-value") }).toEqual({
         real,
         limit,
         refresh,
-        value: String(applied),
+        value: String(position + 1),
       });
+      if (applied % 5 === 0) expect(partitionedSliderStops(refresh)[position]).toBe(applied);
       expect({ real, limit, refresh, pieces: pieces(container) }).toEqual({
         real,
         limit,
@@ -1115,14 +1122,15 @@ describe("Frame Generation controls", () => {
     const realFps = screen
       .getByText("Real FPS (45 · 2x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(realFps?.getAttribute("data-min")).toBe("18");
-    expect(realFps?.getAttribute("data-max")).toBe("90");
+    // 20 to 85 in steps of 5, then 90.
+    expect(realFps?.getAttribute("data-min")).toBe("1");
+    expect(realFps?.getAttribute("data-max")).toBe("15");
     expect(within(realFps as HTMLElement).getByText("up to 2x at 90 Hz")).toBeTruthy();
     expect(within(realFps as HTMLElement).getByText("45 generated")).toBeTruthy();
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
       frame_generation_enabled: true,
-      partitioned_real_fps: 46,
+      partitioned_real_fps: 50,
       multiplier: 2,
       dynamic_cadence_recovery: false,
     });
@@ -1147,7 +1155,7 @@ describe("Frame Generation controls", () => {
     const realFps = screen
       .getByText("Real FPS (45 · 2x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    expect(realFps?.getAttribute("data-value")).toBe("45");
+    expect(realFps?.getAttribute("data-value")).toBe("5");
     expect(
       within(realFps as HTMLElement).getByText(
         "Game FPS Limit (45 FPS) is lower and applies instead.",
@@ -1255,12 +1263,40 @@ describe("Frame Generation controls", () => {
     const realFps = screen
       .getByText("Real FPS (90 · 1.3x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    // D-pad right from the limit asks for 91; the slider keeps the limit.
+    // D-pad right from the limit asks for 95; the slider keeps the limit.
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
       frame_generation_enabled: true,
       partitioned_real_fps: 90,
       multiplier: 2,
+      dynamic_cadence_recovery: false,
+    });
+  });
+
+  test("Partitioned's slider stops at the step below a Game FPS Limit off the steps", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn(async () => undefined);
+    render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 3,
+          partitioned_real_fps: 40,
+          base_fps_cap: 47,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const realFps = screen
+      .getByText("Real FPS (40 · 3x)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: true,
+      partitioned_real_fps: 45,
+      multiplier: 3,
       dynamic_cadence_recovery: false,
     });
   });

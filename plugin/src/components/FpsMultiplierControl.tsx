@@ -190,7 +190,9 @@ export function FpsMultiplierControl({
     fixedMultiplier,
     partitionedRefresh,
   );
-  // The slider moves between stops 5 FPS apart, so its positions index them; the last pauses generation.
+  // The slider moves between stops 5 FPS apart, so its positions number them from 1; the last pauses generation.
+  // No stop sits on 0, where a Steam slider instance that moves there stops taking D-pad steps (the multiplier
+  // sliders remount for it).
   const partitionedStops = partitionedSliderStops(partitionedRefresh);
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
@@ -789,23 +791,25 @@ export function FpsMultiplierControl({
                       />
                     </>
                   }
-                  value={partitionedSliderPosition(
-                    frameGenerationEnabled
-                      ? partitionedRealFpsApplied
-                      : partitionedRefresh,
-                    partitionedRefresh,
-                  )}
-                  min={0}
-                  max={partitionedStops.length - 1}
+                  value={
+                    partitionedSliderPosition(
+                      frameGenerationEnabled
+                        ? partitionedRealFpsApplied
+                        : partitionedRefresh,
+                      partitionedRefresh,
+                    ) + 1
+                  }
+                  min={1}
+                  max={partitionedStops.length}
                   step={1}
                   onChange={(position) =>
                     onConfigUpdate(
                       partitionedSliderChanges(
                         partitionedStops[
                           Math.min(
-                            Math.max(Math.round(position), 0),
-                            partitionedStops.length - 1,
-                          )
+                            Math.max(Math.round(position), 1),
+                            partitionedStops.length,
+                          ) - 1
                         ],
                         partitionedRefresh,
                         config.base_fps_cap ?? 0,

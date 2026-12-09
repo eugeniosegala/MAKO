@@ -217,10 +217,28 @@ int main(int argc, char** argv) {
                 if (child->isVisible() && child->width() > 0 && child->property("color").value<QColor>().alpha() == 255)
                     filled = std::max(filled, child->x() + child->width());
             const int applied = entry->property("appliedRealFps").toInt();
-            if (slider->property("value").toInt() != applied || applied != entry->property("minimumRealFps").toInt() ||
-                    filled < track->width() - 1)
+            if (slider->property("value").toInt() != applied || applied != entry->property("firstStop").toInt() ||
+                    applied % 5 != 0 || filled < track->width() - 1)
                 problems << QStringLiteral("A clamped drag leaves the handle at %1 for %2 real FPS, pieces filling %3 of %4")
                     .arg(slider->property("value").toDouble()).arg(applied).arg(filled).arg(track->width());
+            // A drag between stops takes the nearest step of 5, and one near the right end pauses.
+            const auto drag = [&](double value) {
+                slider->setProperty("value", value);
+                QMetaObject::invokeMethod(slider, "moved");
+                QCoreApplication::processEvents();
+            };
+            drag(48.2);
+            if (entry->property("appliedRealFps").toInt() != 50 || slider->property("value").toInt() != 50)
+                problems << QStringLiteral("A drag to 48.2 sets %1 real FPS with the handle at %2, not 50")
+                    .arg(entry->property("appliedRealFps").toInt()).arg(slider->property("value").toDouble());
+            const int refresh = entry->property("refreshHz").toInt();
+            drag(refresh - 1);
+            if (backend.property("frame_generation_enabled").toBool() || slider->property("value").toInt() != refresh)
+                problems << QStringLiteral("A drag to %1 on %2 Hz leaves generation %3 with the handle at %4")
+                    .arg(refresh - 1).arg(refresh)
+                    .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused")
+                    .arg(slider->property("value").toDouble());
+            backend.setPartitionedSplit(50, 120);
         }
     }
     const QSize narrow = quickWindow->size();

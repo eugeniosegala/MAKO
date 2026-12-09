@@ -1025,6 +1025,10 @@ void test_fractional_adaptive_preset() {
     require(mako::ui::Backend::applyFrameGenerationType(handheld, QStringLiteral("partitioned"), 90) &&
             handheld.partitioned_real_fps == 45 && handheld.multiplier == 2,
         "Partitioned must start at half the screen's own refresh rate");
+    ls::GameConf odd;
+    require(mako::ui::Backend::applyFrameGenerationType(odd, QStringLiteral("partitioned"), 144) &&
+            odd.partitioned_real_fps == 70 && odd.multiplier == 3,
+        "Partitioned must start on a step of 5 when half the refresh rate is not one");
     typed.partitioned_real_fps = 50;
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
             typed.partitioned_real_fps == 50,
@@ -1049,8 +1053,19 @@ void test_fractional_adaptive_preset() {
     require(split.partitioned_real_fps == 70 && split.multiplier == 2,
         "Partitioned at 70 real on 120 Hz must save 2x");
     mako::ui::Backend::applyPartitionedSplit(split, 10, 120);
-    require(split.partitioned_real_fps == 24 && split.multiplier == 5,
-        "Partitioned must not go below what 5x fills");
+    require(split.partitioned_real_fps == 25 && split.multiplier == 5,
+        "Partitioned must stop at the lowest step of 5 that 5x fills");
+    mako::ui::Backend::applyPartitionedSplit(split, 47, 120);
+    require(split.partitioned_real_fps == 45 && split.multiplier == 3,
+        "Partitioned must move in steps of 5");
+    mako::ui::Backend::applyPartitionedSplit(split, 48, 120);
+    require(split.partitioned_real_fps == 50, "Partitioned must take the nearest step of 5");
+    mako::ui::Backend::applyPartitionedSplit(split, 118, 120);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 115,
+        "Partitioned's last stop before the pause must be a step of 5");
+    mako::ui::Backend::applyPartitionedSplit(split, 46, 47);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 45 && split.multiplier == 2,
+        "A refresh rate off the steps must keep its last step below it");
     mako::ui::Backend::applyPartitionedSplit(split, 45, 90);
     require(split.partitioned_real_fps == 45 && split.multiplier == 2,
         "Partitioned must fit the screen's own refresh rate");
@@ -1061,6 +1076,11 @@ void test_fractional_adaptive_preset() {
     mako::ui::Backend::applyPartitionedSplit(split, 110, 120);
     require(split.frame_generation_enabled && split.partitioned_real_fps == 90 && split.multiplier == 2,
         "The slider must stop at a set Game FPS Limit");
+    split.base_fps_cap = 47;
+    mako::ui::Backend::applyPartitionedSplit(split, 60, 120);
+    require(split.partitioned_real_fps == 45 && split.multiplier == 3,
+        "The slider must stop at the last step of 5 under a Game FPS Limit");
+    split.base_fps_cap = 90;
     // A Game FPS Limit change re-picks Partitioned's multiplier for the real FPS that then applies.
     ls::GameConf limited;
     limited.partitioned_real_fps = 60;
@@ -1096,7 +1116,7 @@ void test_fractional_adaptive_preset() {
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
             qml.contains(QStringLiteral(
                 "readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
-            qml.contains(QStringLiteral("backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz")) &&
+            qml.contains(QStringLiteral("backend.setPartitionedSplit(target, partitionedEntry.refreshHz)")) &&
             qml.contains(QStringLiteral("color: partitionedEntry.realColor")) &&
             qml.contains(QStringLiteral("visible: backend.frame_generation_provisioned\n"
                 "                            && backend.frame_generation_type === \"fixed\"")) &&

@@ -893,10 +893,21 @@ ApplicationWindow {
                             && backend.frame_generation_type === "partitioned"
                         // The screen this window is on, or 120 Hz when Qt reports no rate, as MAKO Decky assumes.
                         readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
+                        // The lowest real FPS 5x fills. A saved Real FPS below it runs at it.
                         readonly property int minimumRealFps: Math.ceil(refreshHz / 5)
-                        // A set Game FPS Limit caps real frames in every type, so the slider stops there.
-                        readonly property int maximumRealFps: Math.max(minimumRealFps, backend.base_fps_cap > 0
-                            ? Math.min(backend.base_fps_cap, refreshHz - 1) : refreshHz - 1)
+                        // The slider moves in steps of 5, so splits stay even: 45 or 50 real rather than 47.
+                        readonly property int realFpsStep: 5
+                        // Its first stop is the lowest step that 5x still fills; its last before the pause is the last
+                        // step below the refresh rate.
+                        readonly property int firstStop: {
+                            const stepped = Math.ceil(minimumRealFps / realFpsStep) * realFpsStep
+                            return stepped < refreshHz ? stepped : minimumRealFps
+                        }
+                        readonly property int lastStop: Math.max(firstStop,
+                            Math.floor((refreshHz - 1) / realFpsStep) * realFpsStep)
+                        // A set Game FPS Limit caps real frames in every type, so the slider stops at its last step.
+                        readonly property int maximumRealFps: Math.max(firstStop, Math.floor((backend.base_fps_cap > 0
+                            ? Math.min(backend.base_fps_cap, refreshHz - 1) : refreshHz - 1) / realFpsStep) * realFpsStep)
                         readonly property bool paused: !backend.frame_generation_enabled
                         readonly property int realFps: Math.max(minimumRealFps,
                             Math.min(backend.partitioned_real_fps, refreshHz - 1))
@@ -946,18 +957,24 @@ ApplicationWindow {
                                 // split; the right end pauses generation.
                                 from: 0
                                 to: partitionedEntry.refreshHz
-                                stepSize: 1
-                                snapMode: Slider.SnapAlways
+                                // Arrow keys move one step. The handle snaps below, so a refresh rate off the steps,
+                                // such as 47 Hz, still reaches its pause stop.
+                                stepSize: partitionedEntry.realFpsStep
+                                snapMode: Slider.NoSnap
                                 // The handle sits at the real FPS that applies, so a lower limit moves it.
                                 value: partitionedEntry.paused ? to : partitionedEntry.appliedRealFps
-                                // The right end pauses; anywhere else stops between what 5x fills and the limit. A drag
-                                // past either stop leaves the handle there unless it returns to the real FPS that applies.
+                                // Past halfway from the last stop to the right end pauses; anywhere else takes the
+                                // nearest step between the first stop and the limit. The handle then returns to what
+                                // applies, so it moves from stop to stop.
                                 onMoved: {
-                                    backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz
+                                    const step = partitionedEntry.realFpsStep
+                                    const target = value >= (partitionedEntry.lastStop + partitionedEntry.refreshHz) / 2
                                         ? partitionedEntry.refreshHz
-                                        : Math.min(Math.max(Math.round(value), partitionedEntry.minimumRealFps),
-                                            partitionedEntry.maximumRealFps),
-                                        partitionedEntry.refreshHz)
+                                        : Math.min(Math.max(Math.round(value / step) * step, partitionedEntry.firstStop),
+                                            partitionedEntry.maximumRealFps)
+                                    if (target !== (partitionedEntry.paused ? partitionedEntry.refreshHz
+                                            : partitionedEntry.appliedRealFps))
+                                        backend.setPartitionedSplit(target, partitionedEntry.refreshHz)
                                     value = Qt.binding(() => partitionedEntry.paused ? to : partitionedEntry.appliedRealFps)
                                 }
 
