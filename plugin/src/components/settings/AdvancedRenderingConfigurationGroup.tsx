@@ -50,7 +50,7 @@ import {
   partitionedRefreshHz,
 } from "../../config/frameGenerationType";
 import t from "../../i18n/i18n";
-import { MakoSettingRelationship } from "../MakoUi";
+import { MakoRevealed, MakoSettingRelationship } from "../MakoUi";
 import type { ConfigurationUpdateGroupProps } from "./types";
 import { CollapseControl } from "./CollapseControl";
 
@@ -219,91 +219,87 @@ export function AdvancedRenderingConfigurationGroup({
           </PanelSectionRow>
 
           {config.overlay && (
-            <PanelSectionRow>
-              <Field
-                label={t("CONFIG_OVERLAY_STYLE", "Overlay Style")}
-                description={t(
-                  "CONFIG_OVERLAY_STYLE_DESC",
-                  "Choose a full panel, a horizontal bar or just the total FPS.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={config.overlay_style}
-                  rgOptions={overlayStyleOptions}
-                  onChange={(option) =>
-                    onConfigChange(OVERLAY_STYLE, String(option.data))
-                  }
-                />
-              </Field>
-            </PanelSectionRow>
-          )}
+            <MakoRevealed>
+              <PanelSectionRow>
+                <Field
+                  label={t("CONFIG_OVERLAY_STYLE", "Overlay Style")}
+                  description={t(
+                    "CONFIG_OVERLAY_STYLE_DESC",
+                    "Choose a full panel, a horizontal bar or just the total FPS.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={config.overlay_style}
+                    rgOptions={overlayStyleOptions}
+                    onChange={(option) =>
+                      onConfigChange(OVERLAY_STYLE, String(option.data))
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
 
-          {config.overlay && (
-            <PanelSectionRow>
-              <Field
-                label={t("CONFIG_OVERLAY_POSITION", "Overlay Position")}
-                description={t(
-                  "CONFIG_OVERLAY_POSITION_DESC",
-                  "Where the MAKO Overlay appears on screen.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={
-                    bar ? config.overlay_bar_position : config.overlay_position
-                  }
-                  rgOptions={bar ? barPositionOptions : overlayPositionOptions}
-                  onChange={(option) =>
-                    onConfigChange(
-                      bar ? OVERLAY_BAR_POSITION : OVERLAY_POSITION,
-                      String(option.data),
-                    )
-                  }
-                />
-              </Field>
-            </PanelSectionRow>
-          )}
+              <PanelSectionRow>
+                <Field
+                  label={t("CONFIG_OVERLAY_POSITION", "Overlay Position")}
+                  description={t(
+                    "CONFIG_OVERLAY_POSITION_DESC",
+                    "Where the MAKO Overlay appears on screen.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={
+                      bar ? config.overlay_bar_position : config.overlay_position
+                    }
+                    rgOptions={bar ? barPositionOptions : overlayPositionOptions}
+                    onChange={(option) =>
+                      onConfigChange(
+                        bar ? OVERLAY_BAR_POSITION : OVERLAY_POSITION,
+                        String(option.data),
+                      )
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
 
-          {config.overlay && (
-            <PanelSectionRow>
-              <Field
-                label={t("CONFIG_OVERLAY_SIZE", "Overlay Size")}
-                description={t(
-                  "CONFIG_OVERLAY_SIZE_DESC",
-                  "Medium and Small are about 25% and 50% smaller than Large.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={config.overlay_size}
-                  rgOptions={overlaySizeOptions}
-                  onChange={(option) =>
-                    onConfigChange(OVERLAY_SIZE, String(option.data))
-                  }
-                />
-              </Field>
-            </PanelSectionRow>
-          )}
+              <PanelSectionRow>
+                <Field
+                  label={t("CONFIG_OVERLAY_SIZE", "Overlay Size")}
+                  description={t(
+                    "CONFIG_OVERLAY_SIZE_DESC",
+                    "Medium and Small are about 25% and 50% smaller than Large.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={config.overlay_size}
+                    rgOptions={overlaySizeOptions}
+                    onChange={(option) =>
+                      onConfigChange(OVERLAY_SIZE, String(option.data))
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
 
-          {config.overlay && (
-            <PanelSectionRow>
-              <SliderField
-                label={`${t("CONFIG_OVERLAY_OPACITY", "Overlay Opacity")} (${config.overlay_opacity}%)`}
-                description={t(
-                  "CONFIG_OVERLAY_OPACITY_DESC",
-                  "Adjusts the opacity of the background, text and frame graph together.",
-                )}
-                value={config.overlay_opacity}
-                min={OVERLAY_OPACITY_MIN}
-                max={OVERLAY_OPACITY_MAX}
-                step={OVERLAY_OPACITY_STEP}
-                onChange={(value) => onConfigChange(OVERLAY_OPACITY, value)}
-              />
-            </PanelSectionRow>
+              <PanelSectionRow>
+                <SliderField
+                  label={`${t("CONFIG_OVERLAY_OPACITY", "Overlay Opacity")} (${config.overlay_opacity}%)`}
+                  description={t(
+                    "CONFIG_OVERLAY_OPACITY_DESC",
+                    "Adjusts the opacity of the background, text and frame graph together.",
+                  )}
+                  value={config.overlay_opacity}
+                  min={OVERLAY_OPACITY_MIN}
+                  max={OVERLAY_OPACITY_MAX}
+                  step={OVERLAY_OPACITY_STEP}
+                  onChange={(value) => onConfigChange(OVERLAY_OPACITY, value)}
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
 
           <PanelSectionRow>
@@ -347,25 +343,27 @@ export function AdvancedRenderingConfigurationGroup({
           </PanelSectionRow>
 
           {config.frame_generation_refresh_threshold > 0 && (
-            <PanelSectionRow>
-              <SliderField
-                label={`${t(
-                  "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD",
-                  "Refresh Rate Threshold",
-                )} (${config.frame_generation_refresh_threshold} Hz)`}
-                description={t(
-                  "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD_DESC",
-                  "Choose the highest refresh rate where frame generation should remain paused.",
-                )}
-                value={config.frame_generation_refresh_threshold}
-                min={FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN}
-                max={FRAME_GENERATION_REFRESH_THRESHOLD_MAX}
-                step={1}
-                onChange={(value) =>
-                  onConfigChange(FRAME_GENERATION_REFRESH_THRESHOLD, value)
-                }
-              />
-            </PanelSectionRow>
+            <MakoRevealed>
+              <PanelSectionRow>
+                <SliderField
+                  label={`${t(
+                    "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD",
+                    "Refresh Rate Threshold",
+                  )} (${config.frame_generation_refresh_threshold} Hz)`}
+                  description={t(
+                    "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD_DESC",
+                    "Choose the highest refresh rate where frame generation should remain paused.",
+                  )}
+                  value={config.frame_generation_refresh_threshold}
+                  min={FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN}
+                  max={FRAME_GENERATION_REFRESH_THRESHOLD_MAX}
+                  step={1}
+                  onChange={(value) =>
+                    onConfigChange(FRAME_GENERATION_REFRESH_THRESHOLD, value)
+                  }
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
         </>
       )}

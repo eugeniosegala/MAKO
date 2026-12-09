@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include <QColor>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QQmlApplicationEngine>
@@ -11,10 +13,13 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QResizeEvent>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QWheelEvent>
+#include <algorithm>
 #include <iostream>
+#include <utility>
 
 #include "backend.hpp"
 #include "localization.hpp"
@@ -88,6 +93,12 @@ int main(int argc, char** argv) {
             releaseIdentity->property("text").toString() != expectedIdentity) {
         problems << QStringLiteral("Main window did not display the Renderer release identity");
     } else {
+        // A local development build names the release in progress, as MAKO Decky's local builds do.
+        window->setProperty("releaseVersion", QStringLiteral("9.8.7"));
+        window->setProperty("releaseCodename", QStringLiteral("pandora"));
+        if (releaseIdentity->property("text").toString() != QStringLiteral("v9.8.7 - pandora"))
+            problems << QStringLiteral("Main window did not name the release in progress");
+        window->setProperty("releaseVersion", QStringLiteral(MAKO_BUILD_VERSION));
         window->setProperty("releaseCodename", QString{});
         if (releaseIdentity->property("text").toString() != versionLabel)
             problems << QStringLiteral("Main window did not display the version by itself without a codename");
@@ -124,6 +135,21 @@ int main(int argc, char** argv) {
         checkRow("frameGenerationTypeDesc", true);
         checkRow("smoothCadenceDesc", true);
     }
+    // Rows another row reveals sit in a band under it: one level for a type's or a switch's options, two for the
+    // options of those; the rows that reveal them stay plain.
+    const auto revealDepth = [&](const char* descriptionKey) {
+        const QString description = localization.strings().value(descriptionKey).toString();
+        for (auto* item : window->findChildren<QObject*>())
+            if (!description.isEmpty() && item->property("description").toString() == description)
+                return item->property("revealDepth").toInt();
+        return -1;
+    };
+    for (const auto& [key, depth] : {std::pair{"frameGenerationTypeDesc", 0}, std::pair{"partitionedRealFpsDesc", 1},
+             std::pair{"multiplierDesc", 1}, std::pair{"fractionalAdaptiveDesc", 1}, std::pair{"gpuHeadroomDesc", 0},
+             std::pair{"gpuHeadroomTradeoff", 1}, std::pair{"ultraPerformanceDesc", 0}})
+        if (revealDepth(key) != depth)
+            problems << QStringLiteral("%1 has reveal depth %2 instead of %3")
+                .arg(QString::fromLatin1(key)).arg(revealDepth(key)).arg(depth);
     // Partitioned's split stays inside the settings column at any width: its labels wrap rather than widen it.
     backend.frameGenerationTypeUpdated(QStringLiteral("partitioned"));
     auto* quickWindow = qobject_cast<QQuickWindow*>(window);
@@ -152,6 +178,50 @@ int main(int argc, char** argv) {
                 "%2, slider at %3, labels at %4, multiplier spans %5-%6 of %7")
                 .arg(width).arg(right(picker)).arg(right(slider)).arg(right(labels)).arg(multiplier->x())
                 .arg(multiplier->x() + multiplier->width()).arg(labels->width());
+    }
+    // Partitioned's track shows each generated slot after a real frame as its own piece in its own colour.
+    backend.setPartitionedSplit(50, 120);
+    QTimer::singleShot(100, &application, &QCoreApplication::quit);
+    QCoreApplication::exec();
+    for (int frame = 0; frame < 2; ++frame)
+        quickWindow->grabWindow();
+    {
+        auto* slider = window->findChild<QQuickItem*>(QStringLiteral("partitionedSplit"));
+        QQuickItem* entry = slider;
+        while (entry && !entry->property("slotCount").isValid())
+            entry = entry->parentItem();
+        auto* track = slider ? slider->property("background").value<QQuickItem*>() : nullptr;
+        int pieces = 0;
+        QSet<QString> colors;
+        for (auto* child : track ? track->childItems() : QList<QQuickItem*>{}) {
+            if (child->objectName() == QStringLiteral("partitionedSlotPiece") && child->isVisible() &&
+                    child->width() > 0) {
+                ++pieces;
+                colors.insert(child->property("color").value<QColor>().name());
+            }
+        }
+        const int slotCount = entry ? entry->property("slotCount").toInt() : 0;
+        if (slotCount < 1 || pieces != slotCount || colors.size() != pieces)
+            problems << QStringLiteral("Partitioned's track shows %1 generated pieces in %2 colours for %3 slots")
+                .arg(pieces).arg(colors.size()).arg(slotCount);
+        // A drag below the lowest real FPS clamps it and returns the handle there, and the pieces still fill the track.
+        if (slider && entry && track) {
+            slider->setProperty("value", 0.0);
+            QMetaObject::invokeMethod(slider, "moved");
+            QTimer::singleShot(100, &application, &QCoreApplication::quit);
+            QCoreApplication::exec();
+            for (int frame = 0; frame < 2; ++frame)
+                quickWindow->grabWindow();
+            double filled = 0;
+            for (auto* child : track->childItems())
+                if (child->isVisible() && child->width() > 0 && child->property("color").value<QColor>().alpha() == 255)
+                    filled = std::max(filled, child->x() + child->width());
+            const int applied = entry->property("appliedRealFps").toInt();
+            if (slider->property("value").toInt() != applied || applied != entry->property("minimumRealFps").toInt() ||
+                    filled < track->width() - 1)
+                problems << QStringLiteral("A clamped drag leaves the handle at %1 for %2 real FPS, pieces filling %3 of %4")
+                    .arg(slider->property("value").toDouble()).arg(applied).arg(filled).arg(track->width());
+        }
     }
     const QSize narrow = quickWindow->size();
     quickWindow->resize(windowWidth, narrow.height());

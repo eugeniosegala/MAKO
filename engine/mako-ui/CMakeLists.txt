@@ -6,8 +6,17 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 file(STRINGS "${MAKO_UI_RELEASE_NOTES}" MAKO_UI_RELEASE_HEADING LIMIT_COUNT 1 REGEX "[^ \t]")
 string(STRIP "${MAKO_UI_RELEASE_HEADING}" MAKO_UI_RELEASE_HEADING)
 set(MAKO_UI_RELEASE_CODENAME "")
-# Draft notes may describe a newer release than the version this binary carries.
-if(MAKO_UI_RELEASE_HEADING STREQUAL "## What's new in MAKO Renderer v${MAKO_VERSION}")
+set(MAKO_UI_RELEASE_VERSION "${MAKO_VERSION}")
+# Draft notes may describe a newer release than the version this binary carries, so a release build names only its
+# own. A local development build names the release in progress, as MAKO Decky's local builds do.
+option(MAKO_UI_LOCAL_RELEASE_BUILD "Show the release notes' version and codename even when they are newer than VERSION" OFF)
+string(REGEX MATCH "^## What's new in MAKO Renderer v([0-9]+[.][0-9]+[.][0-9]+)$" MAKO_UI_RELEASE_HEADING_MATCH
+    "${MAKO_UI_RELEASE_HEADING}")
+set(MAKO_UI_NOTES_VERSION "${CMAKE_MATCH_1}")
+if(MAKO_UI_LOCAL_RELEASE_BUILD AND MAKO_UI_NOTES_VERSION)
+    set(MAKO_UI_RELEASE_VERSION "${MAKO_UI_NOTES_VERSION}")
+endif()
+if(MAKO_UI_NOTES_VERSION AND MAKO_UI_NOTES_VERSION STREQUAL MAKO_UI_RELEASE_VERSION)
     file(STRINGS "${MAKO_UI_RELEASE_NOTES}" MAKO_UI_RELEASE_CODENAME LIMIT_COUNT 1
         REGEX "^### Release codename:" ENCODING UTF-8)
     string(REGEX REPLACE "^### Release codename:" "" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
@@ -17,6 +26,7 @@ if(MAKO_UI_RELEASE_HEADING STREQUAL "## What's new in MAKO Renderer v${MAKO_VERS
 endif()
 set(MAKO_UI_RELEASE_DEFINITIONS
     MAKO_BUILD_VERSION="${MAKO_VERSION}"
+    MAKO_UI_RELEASE_VERSION="${MAKO_UI_RELEASE_VERSION}"
     MAKO_UI_RELEASE_CODENAME="${MAKO_UI_RELEASE_CODENAME}")
 
 set(UI_SOURCES

@@ -1096,7 +1096,7 @@ void test_fractional_adaptive_preset() {
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
             qml.contains(QStringLiteral(
                 "readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
-            qml.contains(QStringLiteral("onMoved: backend.setPartitionedSplit(")) &&
+            qml.contains(QStringLiteral("backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz")) &&
             qml.contains(QStringLiteral("color: partitionedEntry.realColor")) &&
             qml.contains(QStringLiteral("visible: backend.frame_generation_provisioned\n"
                 "                            && backend.frame_generation_type === \"fixed\"")) &&

@@ -26,7 +26,7 @@ import {
 } from "../config/configSchema";
 import t from "../i18n/i18n";
 import { effectiveScalingMethod as resolveScalingMethod } from "../config/ultraPerformancePreset";
-import { MakoExperimentalSettingLabel, MakoInlineTip } from "./MakoUi";
+import { MakoExperimentalSettingLabel, MakoInlineTip, MakoRevealed } from "./MakoUi";
 
 interface ScalingControlProps extends ConfigurationControlProps {
   modelWarning?: ModelFamilyWarning | null;
@@ -253,48 +253,52 @@ export function ScalingControl({
           </PanelSectionRow>
 
           {scalerActive && (
-            <PanelSectionRow>
-              <SliderField
-                label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}
-                description={t(
-                  "SCALING_SHARPNESS_DESC",
-                  "MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants.",
-                )}
-                value={config.scaling_sharpness}
-                min={SCALING_SHARPNESS_MIN}
-                max={SCALING_SHARPNESS_MAX}
-                step={0.01}
-                className={unavailableControlClassName}
-                disabled={disabled || runningSurfaceUnsupported}
-                bottomSeparator="none"
-                onChange={(value) =>
-                  onConfigChange(SCALING_SHARPNESS, Number(value.toFixed(2)))
-                }
-              />
-            </PanelSectionRow>
-          )}
-
-          {effectiveScalingMethod === SCALING_METHOD_MAKO && (
-            <PanelSectionRow>
-              <div
-                className={unavailableControlClassName}
-                style={{ width: "100%" }}
-              >
-                <ToggleField
-                  label={t("SCALING_ANTI_ALIASING", "Anti-Alias Before Scaling")}
+            <MakoRevealed>
+              <PanelSectionRow>
+                <SliderField
+                  label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}
                   description={t(
-                    "SCALING_ANTI_ALIASING_DESC",
-                    "Smooths jagged edges with SMAA at the game's resolution, then MAKO Scaler upscales the result. This costs less than Shaders anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it.",
+                    "SCALING_SHARPNESS_DESC",
+                    "MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants.",
                   )}
-                  checked={config.scaling_anti_aliasing}
+                  value={config.scaling_sharpness}
+                  min={SCALING_SHARPNESS_MIN}
+                  max={SCALING_SHARPNESS_MAX}
+                  step={0.01}
+                  className={unavailableControlClassName}
                   disabled={disabled || runningSurfaceUnsupported}
                   bottomSeparator="none"
                   onChange={(value) =>
-                    onConfigChange(SCALING_ANTI_ALIASING, value)
+                    onConfigChange(SCALING_SHARPNESS, Number(value.toFixed(2)))
                   }
                 />
-              </div>
-            </PanelSectionRow>
+              </PanelSectionRow>
+            </MakoRevealed>
+          )}
+
+          {effectiveScalingMethod === SCALING_METHOD_MAKO && (
+            <MakoRevealed>
+              <PanelSectionRow>
+                <div
+                  className={unavailableControlClassName}
+                  style={{ width: "100%" }}
+                >
+                  <ToggleField
+                    label={t("SCALING_ANTI_ALIASING", "Anti-Alias Before Scaling")}
+                    description={t(
+                      "SCALING_ANTI_ALIASING_DESC",
+                      "Smooths jagged edges with SMAA at the game's resolution, then MAKO Scaler upscales the result. This costs less than Shaders anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it.",
+                    )}
+                    checked={config.scaling_anti_aliasing}
+                    disabled={disabled || runningSurfaceUnsupported}
+                    bottomSeparator="none"
+                    onChange={(value) =>
+                      onConfigChange(SCALING_ANTI_ALIASING, value)
+                    }
+                  />
+                </div>
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
         </>
       )}

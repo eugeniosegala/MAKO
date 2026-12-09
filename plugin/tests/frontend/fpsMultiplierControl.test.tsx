@@ -183,6 +183,9 @@ vi.mock("@decky/ui", () => ({
   },
 }));
 vi.mock("../../src/components/MakoUi", () => ({
+  MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
+    <div data-mako-revealed="true">{children}</div>
+  ),
   MakoInlineTip: ({
     children,
     tone,
@@ -209,6 +212,11 @@ vi.mock("../../src/i18n/i18n", () => ({
 
 import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl";
 import { InfoHiddenContext } from "../../src/components/MakoInfo";
+import {
+  partitionedMultiplier,
+  partitionedSlots,
+  partitionedSplit,
+} from "../../src/config/frameGenerationType";
 import { getDefaults } from "../../src/config/configSchema";
 
 afterEach(() => {
@@ -404,6 +412,7 @@ describe("Frame Generation controls", () => {
       .getByText("Fixed Multiplier (2x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(fixedMultiplierField).toBeTruthy();
+    expect(fixedMultiplierField?.closest('[data-mako-revealed="true"]')).toBeTruthy();
     expect(fixedMultiplierField?.getAttribute("data-value")).toBe("1");
     expect(fixedMultiplierField?.getAttribute("data-min")).toBe("0");
     expect(fixedMultiplierField?.getAttribute("data-max")).toBe("4");
@@ -639,6 +648,16 @@ describe("Frame Generation controls", () => {
       screen.getByTestId("frame-generation-type-dropdown").textContent,
     ).toBe("Adaptive");
     expect(screen.getByText("Real Frame Priority")).toBeTruthy();
+    // Adaptive's options sit in a band under the type, and Fractional's own option in a band inside it.
+    const revealedLevels = (element: Element) => {
+      let levels = 0;
+      for (let node = element.parentElement; node; node = node.parentElement)
+        if (node.getAttribute("data-mako-revealed") === "true") levels += 1;
+      return levels;
+    };
+    expect(revealedLevels(screen.getByTestId("frame-generation-type-dropdown"))).toBe(0);
+    expect(revealedLevels(screen.getByText("Real Frame Priority"))).toBe(2);
+    expect(revealedLevels(screen.getByText("Gamescope VRR"))).toBe(0);
     expect(screen.getByText("Gamescope VRR")).toBeTruthy();
     const vrr = screen.getByTestId("gamescope-vrr-dropdown");
     expect(vrr.textContent).toBe("Follow Steam");
@@ -908,9 +927,21 @@ describe("Frame Generation controls", () => {
       '[data-mako-partitioned-split="true"]',
     );
     expect(split).toBeTruthy();
+    expect(realFps?.closest('[data-mako-revealed="true"]')).toBeTruthy();
     expect(within(split as HTMLElement).getByText("50 real")).toBeTruthy();
     expect(within(split as HTMLElement).getByText("up to 3x at 120 Hz")).toBeTruthy();
     expect(within(split as HTMLElement).getByText("70 generated")).toBeTruthy();
+    // Every real frame gets one generated frame and 20 get a second, each slot in its own colour.
+    const pieces = [
+      ...(split as HTMLElement).querySelectorAll<HTMLElement>("[data-mako-partitioned-piece]"),
+    ];
+    expect(pieces.map((piece) => piece.getAttribute("data-mako-partitioned-piece"))).toEqual([
+      "real",
+      "slot-1",
+      "slot-2",
+    ]);
+    expect(pieces.map((piece) => piece.style.flexGrow)).toEqual(["50", "50", "20"]);
+    expect(new Set(pieces.map((piece) => piece.style.background)).size).toBe(3);
     expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
 
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
@@ -943,6 +974,80 @@ describe("Frame Generation controls", () => {
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(paused?.getAttribute("data-value")).toBe("120");
     expect(within(paused as HTMLElement).getByText("Generation paused")).toBeTruthy();
+    expect(
+      (paused as HTMLElement).querySelectorAll('[data-mako-partitioned-piece^="slot-"]'),
+    ).toHaveLength(0);
+  });
+
+  test("Partitioned's slider and bar agree on every split, with the bar always filling the display", () => {
+    window.SP_REACT = React;
+    const pieces = (container: HTMLElement) =>
+      [...container.querySelectorAll<HTMLElement>("[data-mako-partitioned-piece]")].map((piece) => [
+        piece.getAttribute("data-mako-partitioned-piece"),
+        Number(piece.style.flexGrow),
+      ]);
+    const cases: { real: number; limit?: number; refresh?: number }[] = [
+      ...[24, 29, 30, 37, 40, 45, 50, 57, 60, 70, 89, 100, 119].map((real) => ({ real })),
+      { real: 60, limit: 45 },
+      { real: 50, limit: 90 },
+      { real: 45, refresh: 90 },
+      { real: 18, refresh: 90 },
+    ];
+    for (const { real, limit = 0, refresh = 120 } of cases) {
+      const applied = limit > 0 ? Math.min(real, limit) : real;
+      const multiplier = partitionedMultiplier(applied, refresh);
+      const { container, unmount } = render(
+        <FpsMultiplierControl
+          config={{
+            ...getDefaults(),
+            adaptive: false,
+            multiplier,
+            partitioned_real_fps: real,
+            base_fps_cap: limit,
+          }}
+          displayRefreshHz={refresh}
+          onConfigChange={vi.fn(async () => undefined)}
+          onConfigUpdate={vi.fn(async () => undefined)}
+        />,
+      );
+      const slider = within(container)
+        .getByText(/^Real FPS \(/)
+        .closest<HTMLElement>('[data-slider-field="true"]');
+      const split = partitionedSplit(applied, multiplier, refresh);
+      const expected = [
+        ["real", applied],
+        ...partitionedSlots(split).map((count, index) => [`slot-${index + 1}`, count]),
+      ];
+      // The handle sits at the real FPS the bar shows, and real plus generated pieces fill the refresh rate.
+      expect({ real, limit, refresh, value: slider?.getAttribute("data-value") }).toEqual({
+        real,
+        limit,
+        refresh,
+        value: String(applied),
+      });
+      expect({ real, limit, refresh, pieces: pieces(container) }).toEqual({
+        real,
+        limit,
+        refresh,
+        pieces: expected,
+      });
+      expect(expected.reduce((sum, [, count]) => sum + Number(count), 0)).toBe(refresh);
+      unmount();
+    }
+
+    // A multiplier saved before the split was re-picked shows the refresh slots it leaves empty.
+    const { container } = render(
+      <FpsMultiplierControl
+        config={{ ...getDefaults(), adaptive: false, multiplier: 2, partitioned_real_fps: 30, base_fps_cap: 0 }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(pieces(container)).toEqual([
+      ["real", 30],
+      ["slot-1", 30],
+      ["unfilled", 60],
+    ]);
   });
 
   test("Partitioned keeps its split bar when info is hidden", () => {

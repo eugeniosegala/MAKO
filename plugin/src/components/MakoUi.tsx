@@ -309,6 +309,24 @@ export function MakoSettingRelationship({ children }: { children: ReactNode }) {
   );
 }
 
+// Rows that another setting's choice reveals, tinted and indented under it so they read as its options. A
+// MakoRevealed inside another marks the options that a revealed row reveals in turn.
+export function MakoRevealed({ children }: { children: ReactNode }) {
+  return (
+    <div
+      data-mako-revealed="true"
+      style={{
+        background: "rgba(131, 191, 240, 0.06)",
+        borderLeft: "3px solid rgba(131, 191, 240, 0.6)",
+        borderRadius: "4px",
+        paddingLeft: "10px",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function MakoReleaseIdentity({
   version,
   codename,

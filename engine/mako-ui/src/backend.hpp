@@ -286,9 +286,22 @@ namespace mako::ui {
                 ? QStringLiteral("partitioned") : QStringLiteral("fixed");
         }
 
-        /// Partitioned starts at half the refresh rate, the even 2x split, and the player moves it from there.
+        /// Partitioned's slider moves Real FPS in steps of 5, as in MAKO Decky, so splits stay even: 45 or 50 real
+        /// rather than 47.
+        static constexpr uint partitionedRealFpsStep = 5;
+
+        /// Partitioned starts near half the refresh rate, the even 2x split, on a step of 5, and the player moves it
+        /// from there.
         [[nodiscard]] static uint partitionedDefaultRealFps(const uint refreshHz) noexcept {
-            return (refreshHz + 1) / 2;
+            return (refreshHz + partitionedRealFpsStep) / (2 * partitionedRealFpsStep) * partitionedRealFpsStep;
+        }
+
+        /// The slider's first stop: the lowest step of 5 that 5x still fills.
+        [[nodiscard]] static uint partitionedSliderMinimum(const uint refreshHz) noexcept {
+            const uint minimum = (refreshHz + 4) / 5;
+            const uint stepped = (minimum + partitionedRealFpsStep - 1) / partitionedRealFpsStep
+                * partitionedRealFpsStep;
+            return stepped < refreshHz ? stepped : minimum;
         }
 
         /// The smallest multiplier that fills the display at this real FPS, as in MAKO Decky. The Renderer generates
@@ -315,8 +328,8 @@ namespace mako::ui {
                 std::clamp(applied, (refresh + 4) / 5, refresh - 1), refresh);
         }
 
-        /// One slider sets Partitioned's split: its real FPS with the smallest multiplier that fills the display, or
-        /// at the refresh rate it pauses generation live, as 0x does elsewhere.
+        /// One slider sets Partitioned's split: its real FPS, on the nearest step of 5, with the smallest multiplier
+        /// that fills the display, or at the refresh rate it pauses generation live, as 0x does elsewhere.
         static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
                 const uint refreshHz) noexcept {
             const uint refresh = refreshHz > 1 ? refreshHz : 120;
@@ -324,12 +337,14 @@ namespace mako::ui {
                 conf.frame_generation_enabled = false;
                 return;
             }
-            const uint minimum = (refresh + 4) / 5;
-            // A set Game FPS Limit caps real frames in every type, so the slider stops there.
-            const uint top = std::max(minimum, conf.base_fps_cap > 0
-                ? std::min(conf.base_fps_cap, refresh - 1) : refresh - 1);
+            const uint minimum = partitionedSliderMinimum(refresh);
+            // A set Game FPS Limit caps real frames in every type, so the slider stops at its last step: 45 for 47.
+            const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, refresh - 1) : refresh - 1;
+            const uint top = std::max(minimum, cap / partitionedRealFpsStep * partitionedRealFpsStep);
+            const uint stepped = (realFps + partitionedRealFpsStep / 2) / partitionedRealFpsStep
+                * partitionedRealFpsStep;
             conf.frame_generation_enabled = true;
-            conf.partitioned_real_fps = std::clamp(realFps, minimum, top);
+            conf.partitioned_real_fps = std::clamp(stepped, minimum, top);
             conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, refresh);
             conf.dynamic_cadence_recovery = false;
         }

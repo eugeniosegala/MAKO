@@ -173,6 +173,9 @@ vi.mock("@decky/ui", () => ({
   showModal: vi.fn(),
 }));
 vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
+  MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
+    <div data-mako-revealed="true">{children}</div>
+  ),
   makoDialogButtonStyle: (
     await importOriginal<typeof import("../../src/components/MakoUi")>()
   ).makoDialogButtonStyle,

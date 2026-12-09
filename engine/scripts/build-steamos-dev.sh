@@ -248,6 +248,7 @@ build_layer() {
         -DMAKO_VULKAN_HEADERS_INCLUDE_DIR="$vulkan_headers_include_dir" \
         -DMAKO_BUILD_VK_LAYER=ON \
         -DMAKO_BUILD_UI="$ui" \
+        -DMAKO_UI_LOCAL_RELEASE_BUILD=ON \
         -DMAKO_BUILD_CLI="$build_cli" \
         -DMAKO_EXPERIMENTAL_LSFG_FP16="$experimental_lsfg_fp16" \
         -DMAKO_LSFG_FP16_TOOLS_SOURCE="$lsfg_fp16_tools_source" \

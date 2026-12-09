@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-RowLayout {
+Item {
     property string title
     property string description
     property string experimentalLabel: ""
@@ -12,6 +12,11 @@ RowLayout {
     property bool noticeIsWarning: true
     // The width the control column asks for; a wide control such as Partitioned's split can ask for more.
     property real controlPreferredWidth: Math.max(160, Math.min(280, root.width * 0.4))
+    // 1 for a row that another row's choice reveals, 2 for one revealed by such a row. Revealed rows sit in a
+    // tinted band with one guide per level, indented under the row that reveals them, so they read as its options.
+    property int revealDepth: 0
+    readonly property color revealColor: "#83bff0"
+    readonly property int revealIndent: 12
     default property alias content: inner.children
 
     function escapeRichText(value) {
@@ -37,73 +42,103 @@ RowLayout {
 
     id: root
     Layout.fillWidth: true
-    spacing: 12
+    implicitWidth: row.implicitWidth + row.anchors.leftMargin
+    implicitHeight: row.implicitHeight
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 120
-
-        Label {
-            Layout.fillWidth: true
-            text: root.compactRestartMarker
-                ? root.formattedTitle(root.title)
-                : root.title
-            textFormat: root.compactRestartMarker ? Text.RichText : Text.PlainText
-            font.bold: true
-            wrapMode: Text.Wrap
-        }
-
-        Label {
-            visible: root.experimentalLabel.length > 0
-            text: root.experimentalLabel
-            textFormat: Text.PlainText
-            font.pixelSize: 10
-            font.bold: true
-            font.capitalization: Font.AllUppercase
-            leftPadding: 6
-            rightPadding: 6
-            topPadding: 2
-            bottomPadding: 2
-            background: Rectangle {
-                radius: height / 2
-                color: Qt.rgba(0.96, 0.64, 0.35, 0.16)
-                border.color: Qt.rgba(0.96, 0.64, 0.35, 0.5)
-            }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: root.description
-            wrapMode: Text.Wrap
-            font.pixelSize: 10
-            color: Qt.rgba(
-                palette.text.r,
-                palette.text.g,
-                palette.text.b,
-                0.7
-            )
-        }
-
-        Label {
-            objectName: "group_entry_notice"
-            Layout.fillWidth: true
-            visible: root.notice.length > 0
-            text: root.notice
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            font.pixelSize: 11
-            // The app's warning colour, as the Remote Play attention message.
-            color: root.noticeIsWarning ? "#f4a259" : palette.text
+    // The band reaches half the group's row spacing above and below, so consecutive revealed rows join up.
+    Rectangle {
+        objectName: "group_entry_reveal_band"
+        visible: root.revealDepth > 0
+        x: -6
+        y: -6
+        width: root.width + 12
+        height: root.height + 12
+        color: Qt.rgba(root.revealColor.r, root.revealColor.g, root.revealColor.b, 0.05 * root.revealDepth)
+    }
+    Repeater {
+        model: root.revealDepth
+        Rectangle {
+            required property int index
+            x: -6 + index * root.revealIndent
+            y: -6
+            width: 3
+            height: root.height + 12
+            color: Qt.rgba(root.revealColor.r, root.revealColor.g, root.revealColor.b, 0.6)
         }
     }
 
-    ColumnLayout {
-        id: inner
-        Layout.fillWidth: true
-        Layout.minimumWidth: 160
-        Layout.preferredWidth: root.controlPreferredWidth
-        Layout.maximumWidth: Math.max(160, root.width * 0.5)
-        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-        spacing: 0
+    RowLayout {
+        id: row
+        anchors.fill: parent
+        anchors.leftMargin: root.revealDepth * root.revealIndent
+        spacing: 12
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 120
+
+            Label {
+                Layout.fillWidth: true
+                text: root.compactRestartMarker
+                    ? root.formattedTitle(root.title)
+                    : root.title
+                textFormat: root.compactRestartMarker ? Text.RichText : Text.PlainText
+                font.bold: true
+                wrapMode: Text.Wrap
+            }
+
+            Label {
+                visible: root.experimentalLabel.length > 0
+                text: root.experimentalLabel
+                textFormat: Text.PlainText
+                font.pixelSize: 10
+                font.bold: true
+                font.capitalization: Font.AllUppercase
+                leftPadding: 6
+                rightPadding: 6
+                topPadding: 2
+                bottomPadding: 2
+                background: Rectangle {
+                    radius: height / 2
+                    color: Qt.rgba(0.96, 0.64, 0.35, 0.16)
+                    border.color: Qt.rgba(0.96, 0.64, 0.35, 0.5)
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: root.description
+                wrapMode: Text.Wrap
+                font.pixelSize: 10
+                color: Qt.rgba(
+                    palette.text.r,
+                    palette.text.g,
+                    palette.text.b,
+                    0.7
+                )
+            }
+
+            Label {
+                objectName: "group_entry_notice"
+                Layout.fillWidth: true
+                visible: root.notice.length > 0
+                text: root.notice
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pixelSize: 11
+                // The app's warning colour, as the Remote Play attention message.
+                color: root.noticeIsWarning ? "#f4a259" : palette.text
+            }
+        }
+
+        ColumnLayout {
+            id: inner
+            Layout.fillWidth: true
+            Layout.minimumWidth: 160
+            Layout.preferredWidth: root.controlPreferredWidth
+            Layout.maximumWidth: Math.max(160, root.width * 0.5)
+            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+            spacing: 0
+        }
     }
 }

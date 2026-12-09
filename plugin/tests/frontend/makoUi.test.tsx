@@ -16,12 +16,34 @@ import {
   MakoInlineTip,
   MakoReleaseIdentity,
   MakoRestartLabel,
+  MakoRevealed,
   MakoSectionHeader,
   MakoSectionTail,
   makoDialogButtonStyle,
 } from "../../src/components/MakoUi";
 
 afterEach(cleanup);
+
+describe("MAKO revealed rows", () => {
+  test("tints and indents rows another setting reveals, nesting for a second level", () => {
+    window.SP_REACT = React;
+    render(
+      <MakoRevealed>
+        <div>Child option</div>
+        <MakoRevealed>
+          <div>Grandchild option</div>
+        </MakoRevealed>
+      </MakoRevealed>,
+    );
+    const outer = screen.getByText("Child option").parentElement as HTMLElement;
+    expect(outer.getAttribute("data-mako-revealed")).toBe("true");
+    expect(outer.style.borderLeft).toBe("3px solid rgba(131, 191, 240, 0.6)");
+    expect(outer.style.paddingLeft).toBe("10px");
+    const inner = screen.getByText("Grandchild option").parentElement as HTMLElement;
+    expect(inner.getAttribute("data-mako-revealed")).toBe("true");
+    expect(inner.parentElement).toBe(outer);
+  });
+});
 
 describe("MAKO release identity", () => {
   test("renders the version and codename at half opacity", () => {

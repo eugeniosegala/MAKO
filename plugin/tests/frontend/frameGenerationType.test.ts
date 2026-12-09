@@ -12,6 +12,7 @@ import {
   partitionedRealFpsMinimum,
   partitionedRefreshHz,
   partitionedSliderChanges,
+  partitionedSlots,
   partitionedSplit,
 } from "../../src/config/frameGenerationType";
 
@@ -99,6 +100,15 @@ describe("Frame Generation Type", () => {
     expect(gameFpsLimitChanges(45, { adaptive: true, partitioned_real_fps: 60 })).not.toHaveProperty(
       "multiplier",
     );
+  });
+
+  test("splits generated frames by their slot after each real frame", () => {
+    expect(partitionedSlots(partitionedSplit(50, 3, 120))).toEqual([50, 20]);
+    expect(partitionedSlots(partitionedSplit(30, 4, 120))).toEqual([30, 30, 30]);
+    expect(partitionedSlots(partitionedSplit(60, 2, 120))).toEqual([60]);
+    expect(partitionedSlots(partitionedSplit(45, 3, 120))).toEqual([45, 30]);
+    expect(partitionedSlots(partitionedSplit(24, 5, 120))).toEqual([24, 24, 24, 24]);
+    expect(partitionedSlots(partitionedSplit(100, 2, 90))).toEqual([]);
   });
 
   test("starts Partitioned at half the refresh rate", () => {

@@ -12,6 +12,8 @@ import "kofi.mjs" as KoFi
 ApplicationWindow {
     id: mainWindow
     required property string releaseCodename
+    // The release this build belongs to; a local development build names the release in progress.
+    property string releaseVersion: Qt.application.version
     property var t: localization.strings
     property string profileErrorText: {
         switch (backend.profile_operation_error) {
@@ -352,14 +354,43 @@ ApplicationWindow {
                 width: settings_scroll.availableWidth
                 spacing: 12
 
-                Label {
+                // The version and release codename, styled as MAKO Decky's identity line: the whole line at half
+                // opacity, a muted dash and the codename in MAKO's accent.
+                Row {
                     objectName: "releaseIdentity"
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.pixelSize: 12
-                    text: "v" + Qt.application.version + (mainWindow.releaseCodename ? " - " + mainWindow.releaseCodename : "")
+                    readonly property string text: "v" + mainWindow.releaseVersion
+                        + (mainWindow.releaseCodename ? " - " + mainWindow.releaseCodename : "")
+                    Layout.alignment: Qt.AlignHCenter
+                    opacity: 0.5
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+
+                    Label {
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.55
+                        text: "v" + mainWindow.releaseVersion
+                    }
+                    Label {
+                        visible: mainWindow.releaseCodename.length > 0
+                        leftPadding: 6
+                        rightPadding: 6
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "#557f88"
+                        text: "-"
+                    }
+                    Label {
+                        visible: mainWindow.releaseCodename.length > 0
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.55
+                        color: "#83bff0"
+                        text: mainWindow.releaseCodename
+                    }
                 }
 
                 Group {
@@ -507,6 +538,7 @@ ApplicationWindow {
 
                     GroupEntry {
                         title: t.editPowerMode
+                        revealDepth: 1
                         visible: backend.separate_power_modes
 
                         ComboBox {
@@ -617,6 +649,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.makoFgMode
                         description: t.makoFgModeDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
 
                         ComboBox {
@@ -641,6 +674,7 @@ ApplicationWindow {
                         objectName: "fg_camera_view"
                         title: t.fgCameraView
                         description: t.fgCameraViewDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
 
                         ComboBox {
@@ -656,6 +690,7 @@ ApplicationWindow {
                         objectName: "fg_movement_input"
                         title: t.fgMovementInput
                         description: t.fgMovementInputDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
                         // The Renderer reads input devices as the game's user, which may not read keyboards.
                         notice: !backend.fg_movement_input_unreadable ? ""
@@ -682,6 +717,7 @@ ApplicationWindow {
                         objectName: "fg_camera_input"
                         title: t.fgCameraInput
                         description: t.fgCameraInputDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
                         // The Renderer reads input devices as the game's user, which may not read mice.
                         notice: !backend.fg_camera_input_unreadable ? ""
@@ -722,6 +758,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.fractionalAdaptive
                         description: t.fractionalAdaptiveDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
@@ -737,6 +774,7 @@ ApplicationWindow {
                             ? t.fallbackTargetFps : t.targetFps
                         description: backend.adaptive_target_refresh_rate
                             ? t.fallbackTargetFpsDesc : t.targetFpsDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         SpinBox {
@@ -755,6 +793,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.adaptiveTargetRefreshRate
                         description: t.adaptiveTargetRefreshRateDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
@@ -773,6 +812,7 @@ ApplicationWindow {
                                 + t.realFramePriorityActivePrefix
                                 + Number(backend.adaptive_fractional_real_frame_priority_cap.toFixed(1))
                                 + t.realFramePriorityActiveSuffix
+                        revealDepth: 2
                         visible: backend.frame_generation_provisioned
                             && backend.fractional_adaptive
 
@@ -802,6 +842,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.adaptiveFpsCapPrefix + (backend.target_fps / 2) + t.adaptiveFpsCapSuffix
                         description: t.adaptiveFpsCapDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
@@ -815,6 +856,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.maxAdaptiveMultiplier
                         description: t.maxAdaptiveMultiplierDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         ComboBox {
@@ -828,6 +870,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.multiplier
                         description: t.multiplierDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "fixed"
 
@@ -845,6 +888,7 @@ ApplicationWindow {
                         title: t.partitionedRealFps + " (" + (paused ? t.partitionedPaused
                             : appliedRealFps + " · " + ratioText + "x") + ")"
                         description: t.partitionedRealFpsDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "partitioned"
                         // The screen this window is on, or 120 Hz when Qt reports no rate, as MAKO Decky assumes.
@@ -866,9 +910,24 @@ ApplicationWindow {
                             const ratio = (appliedRealFps + generatedFps) / appliedRealFps
                             return Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1)
                         }
-                        // Real frames in MAKO's accent and generated frames in purple, as in MAKO Decky.
+                        // How the generated frames fall after each real frame: one count per slot, the first right
+                        // after a real frame, such as 50 and 20 for 50 real at 3x on 120 Hz.
+                        readonly property var slots: {
+                            const counts = []
+                            for (let slot = 0; slot < backend.multiplier - 1; ++slot) {
+                                const count = Math.min(appliedRealFps, generatedFps - slot * appliedRealFps)
+                                if (count <= 0)
+                                    break
+                                counts.push(count)
+                            }
+                            return counts
+                        }
+                        readonly property int slotCount: paused ? 0 : slots.length
+                        // Real frames in MAKO's accent and generated frames in purple, each slot in its own colour from
+                        // purple to rose, as in MAKO Decky.
                         readonly property color realColor: "#83bff0"
                         readonly property color generatedColor: "#a98bd8"
+                        readonly property var slotColors: [generatedColor, "#c590dd", "#dd94c8", "#e899a9"]
                         notice: !paused && appliedRealFps < realFps
                             ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) : ""
                         noticeIsWarning: false
@@ -891,27 +950,73 @@ ApplicationWindow {
                                 snapMode: Slider.SnapAlways
                                 // The handle sits at the real FPS that applies, so a lower limit moves it.
                                 value: partitionedEntry.paused ? to : partitionedEntry.appliedRealFps
-                                // The right end pauses; anywhere else stops between what 5x fills and the limit.
-                                onMoved: backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz
-                                    ? partitionedEntry.refreshHz
-                                    : Math.min(Math.max(Math.round(value), partitionedEntry.minimumRealFps),
-                                        partitionedEntry.maximumRealFps),
-                                    partitionedEntry.refreshHz)
+                                // The right end pauses; anywhere else stops between what 5x fills and the limit. A drag
+                                // past either stop leaves the handle there unless it returns to the real FPS that applies.
+                                onMoved: {
+                                    backend.setPartitionedSplit(Math.round(value) >= partitionedEntry.refreshHz
+                                        ? partitionedEntry.refreshHz
+                                        : Math.min(Math.max(Math.round(value), partitionedEntry.minimumRealFps),
+                                            partitionedEntry.maximumRealFps),
+                                        partitionedEntry.refreshHz)
+                                    value = Qt.binding(() => partitionedEntry.paused ? to : partitionedEntry.appliedRealFps)
+                                }
 
-                                background: Rectangle {
+                                // The real piece covers the real FPS that applies, and each generated slot follows as its
+                                // own piece, all sized by their counts against the refresh rate, with a small gap between.
+                                background: Item {
+                                    id: partitionedTrack
                                     x: partitionedSlider.leftPadding
                                     y: partitionedSlider.topPadding + partitionedSlider.availableHeight / 2 - height / 2
                                     width: partitionedSlider.availableWidth
                                     height: 6
-                                    radius: 3
-                                    color: partitionedEntry.paused
-                                        ? partitionedEntry.realColor : partitionedEntry.generatedColor
+                                    readonly property real gap: 2
+                                    readonly property real realEnd: partitionedEntry.paused
+                                        ? width : span(partitionedEntry.appliedRealFps)
+                                    // The track width a count of frames covers.
+                                    function span(count) {
+                                        return count / partitionedEntry.refreshHz * width
+                                    }
+                                    function slotStart(index) {
+                                        let before = 0
+                                        for (let slot = 0; slot < index; ++slot)
+                                            before += partitionedEntry.slots[slot]
+                                        return realEnd + span(before)
+                                    }
+                                    readonly property real filledEnd: Math.min(width,
+                                        slotStart(partitionedEntry.slotCount))
 
                                     Rectangle {
-                                        width: partitionedSlider.visualPosition * parent.width
+                                        width: Math.max(0, partitionedTrack.realEnd
+                                            - (partitionedTrack.realEnd < partitionedTrack.width ? partitionedTrack.gap / 2 : 0))
                                         height: parent.height
                                         radius: 3
                                         color: partitionedEntry.realColor
+                                    }
+                                    Repeater {
+                                        model: partitionedEntry.slotCount
+                                        Rectangle {
+                                            required property int index
+                                            objectName: "partitionedSlotPiece"
+                                            readonly property real start: Math.min(partitionedTrack.width,
+                                                partitionedTrack.slotStart(index) + partitionedTrack.gap / 2)
+                                            readonly property real end: Math.min(partitionedTrack.width,
+                                                partitionedTrack.slotStart(index + 1) - partitionedTrack.gap / 2)
+                                            x: start
+                                            width: Math.max(0, end - start)
+                                            height: partitionedTrack.height
+                                            radius: 3
+                                            color: partitionedEntry.slotColors[index % partitionedEntry.slotColors.length]
+                                        }
+                                    }
+                                    // Refresh slots no frame fills, when the multiplier cannot reach the refresh rate.
+                                    Rectangle {
+                                        visible: !partitionedEntry.paused
+                                            && partitionedTrack.filledEnd + partitionedTrack.gap < partitionedTrack.width
+                                        x: partitionedTrack.filledEnd + partitionedTrack.gap / 2
+                                        width: Math.max(0, partitionedTrack.width - x)
+                                        height: parent.height
+                                        radius: 3
+                                        color: Qt.rgba(1, 1, 1, 0.12)
                                     }
                                 }
 
@@ -1104,6 +1209,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.scalingSharpness
                         description: t.scalingSharpnessDesc
+                        revealDepth: 1
                         visible: backend.scaling_enabled && backend.scaling_method !== "native"
                         enabled: backend.scaling_enabled && backend.scaling_method !== "native"
 
@@ -1122,6 +1228,7 @@ ApplicationWindow {
                         objectName: "scaling_anti_aliasing"
                         title: t.scalingAntiAliasing
                         description: t.scalingAntiAliasingDesc
+                        revealDepth: 1
                         // A MAKO Scaler stage, which Ultra Performance also selects.
                         visible: backend.scaling_enabled &&
                             (backend.ultra_performance || backend.scaling_method === "mako")
@@ -1332,6 +1439,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.shaderSharpness
                         description: t.shaderSharpnessDesc
+                        revealDepth: 1
                         visible: backend.enable_vkbasalt && backend.vkbasalt_sharpening !== "none"
 
                         FlowSlider {
@@ -1346,6 +1454,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.shaderDlsDenoise
                         description: t.shaderDlsDenoiseDesc
+                        revealDepth: 1
                         visible: backend.enable_vkbasalt && backend.vkbasalt_sharpening === "dls"
 
                         FlowSlider {
@@ -1416,31 +1525,6 @@ ApplicationWindow {
                     enabled: backend.available
 
                     GroupEntry {
-                        title: t.antiLag
-                        description: t.antiLagDesc
-                        experimentalLabel: t.experimentalLabel
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.anti_lag
-                            onToggled: backend.anti_lag = checked
-                        }
-                    }
-
-                    GroupEntry {
-                        title: t.disableSteamOverlay
-                        description: t.disableSteamOverlayDesc
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.disable_steam_overlay
-                            onToggled: backend.disable_steam_overlay = checked
-                        }
-                    }
-
-                    GroupEntry {
                         title: t.ultraPerformance
                         description: t.ultraPerformanceDesc
                         compactRestartMarker: true
@@ -1471,6 +1555,19 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        title: t.antiLag
+                        description: t.antiLagDesc
+                        experimentalLabel: t.experimentalLabel
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.anti_lag
+                            onToggled: backend.anti_lag = checked
+                        }
+                    }
+
+                    GroupEntry {
                         title: t.gpuHeadroom
                         description: t.gpuHeadroomDesc
                         CheckBox {
@@ -1482,6 +1579,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.gpuHeadroomReserve
                         description: t.gpuHeadroomTradeoff
+                        revealDepth: 1
                         visible: backend.gpu_headroom_percent > 0
                         ComboBox {
                             Layout.fillWidth: true
@@ -1492,6 +1590,17 @@ ApplicationWindow {
                         }
                     }
 
+                    GroupEntry {
+                        title: t.disableSteamOverlay
+                        description: t.disableSteamOverlayDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.disable_steam_overlay
+                            onToggled: backend.disable_steam_overlay = checked
+                        }
+                    }
                 }
 
                 Group {
@@ -1542,6 +1651,7 @@ ApplicationWindow {
                         visible: backend.frame_generation_refresh_threshold > 0
                         title: t.refreshRateThreshold
                         description: t.refreshRateThresholdDesc
+                        revealDepth: 1
 
                         SpinBox {
                             Layout.alignment: Qt.AlignRight
@@ -1583,6 +1693,7 @@ ApplicationWindow {
                         visible: backend.dynamic_cadence_recovery
                         title: t.dynamicCadenceProbeInterval
                         description: t.dynamicCadenceProbeIntervalDesc
+                        revealDepth: 1
 
                         ComboBox {
                             id: dynamic_cadence_probe_interval
@@ -1666,6 +1777,7 @@ ApplicationWindow {
                         visible: backend.enable_hdr
                         title: t.hdrQuality
                         description: t.hdrQualityDesc
+                        revealDepth: 1
 
                         ComboBox {
                             Layout.alignment: Qt.AlignRight
@@ -1691,6 +1803,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlayStyle
                         description: t.overlayStyleDesc
+                        revealDepth: 1
 
                         ModelComboBox {
                             objectName: "overlayStyle"
@@ -1706,6 +1819,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlayPosition
                         description: t.overlayPositionDesc
+                        revealDepth: 1
 
                         ModelComboBox {
                             objectName: "overlayPosition"
@@ -1727,6 +1841,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlaySize
                         description: t.overlaySizeDesc
+                        revealDepth: 1
 
                         ModelComboBox {
                             Layout.alignment: Qt.AlignRight
@@ -1741,6 +1856,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlayOpacity
                         description: t.overlayOpacityDesc
+                        revealDepth: 1
 
                         FlowSlider {
                             Layout.fillWidth: true
@@ -1770,6 +1886,7 @@ ApplicationWindow {
                         visible: backend.enable_zink
                         title: t.zinkGamescopeComposition
                         description: t.zinkGamescopeCompositionDesc
+                        revealDepth: 1
                         compactRestartMarker: true
 
                         CheckBox {
@@ -1815,6 +1932,7 @@ ApplicationWindow {
                         visible: backend.enable_mangohud
                         title: t.mangoHudCountRealFrames
                         description: t.mangoHudCountRealFramesDesc
+                        revealDepth: 1
                         compactRestartMarker: true
 
                         CheckBox {

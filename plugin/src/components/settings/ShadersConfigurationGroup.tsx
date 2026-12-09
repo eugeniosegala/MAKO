@@ -56,12 +56,7 @@ import {
 } from "../../config/configSchema";
 import t from "../../i18n/i18n";
 import { MakoInfo } from "../MakoInfo";
-import {
-  MakoFocusable,
-  MakoInlineTip,
-  MakoRestartLabel,
-  makoDialogButtonStyle,
-} from "../MakoUi";
+import { makoDialogButtonStyle, MakoFocusable, MakoInlineTip, MakoRestartLabel, MakoRevealed } from "../MakoUi";
 import type { ConfigurationControlProps } from "./types";
 import { EffectsChecklist } from "./shaders/EffectsChecklist";
 
@@ -538,45 +533,45 @@ export function ShadersConfigurationGroup({
           </PanelSectionRow>
 
           {sharpeningEnabled && (
-            <PanelSectionRow>
-              <SliderField
-                label={t("CONFIG_VKBASALT_SHARPNESS", "Sharpness ({value}%)", {
-                  value: Math.round(config.vkbasalt_sharpness * 100),
-                })}
-                description={t(
-                  "CONFIG_VKBASALT_SHARPNESS_DESC",
-                  "Higher values produce a stronger effect but can exaggerate grain and create halos around high-contrast edges.",
-                )}
-                value={config.vkbasalt_sharpness}
-                min={VKBASALT_STRENGTH_MIN}
-                max={VKBASALT_STRENGTH_MAX}
-                step={0.01}
-                onChange={(value) => onConfigChange(VKBASALT_SHARPNESS, value)}
-              />
-            </PanelSectionRow>
-          )}
+            <MakoRevealed>
+              <PanelSectionRow>
+                <SliderField
+                  label={t("CONFIG_VKBASALT_SHARPNESS", "Sharpness ({value}%)", {
+                    value: Math.round(config.vkbasalt_sharpness * 100),
+                  })}
+                  description={t(
+                    "CONFIG_VKBASALT_SHARPNESS_DESC",
+                    "Higher values produce a stronger effect but can exaggerate grain and create halos around high-contrast edges.",
+                  )}
+                  value={config.vkbasalt_sharpness}
+                  min={VKBASALT_STRENGTH_MIN}
+                  max={VKBASALT_STRENGTH_MAX}
+                  step={0.01}
+                  onChange={(value) => onConfigChange(VKBASALT_SHARPNESS, value)}
+                />
+              </PanelSectionRow>
 
-          {config.vkbasalt_sharpening === VKBASALT_SHARPENING_DLS && (
-            <PanelSectionRow>
-              <SliderField
-                label={t(
-                  "CONFIG_VKBASALT_DLS_DENOISE",
-                  "DLS denoise ({value}%)",
-                  { value: Math.round(config.vkbasalt_dls_denoise * 100) },
-                )}
-                description={t(
-                  "CONFIG_VKBASALT_DLS_DENOISE_DESC",
-                  "Limits how strongly DLS sharpens film grain and fine noise.",
-                )}
-                value={config.vkbasalt_dls_denoise}
-                min={VKBASALT_STRENGTH_MIN}
-                max={VKBASALT_STRENGTH_MAX}
-                step={0.01}
-                onChange={(value) =>
-                  onConfigChange(VKBASALT_DLS_DENOISE, value)
-                }
-              />
-            </PanelSectionRow>
+              <PanelSectionRow>
+                <SliderField
+                  label={t(
+                    "CONFIG_VKBASALT_DLS_DENOISE",
+                    "DLS denoise ({value}%)",
+                    { value: Math.round(config.vkbasalt_dls_denoise * 100) },
+                  )}
+                  description={t(
+                    "CONFIG_VKBASALT_DLS_DENOISE_DESC",
+                    "Limits how strongly DLS sharpens film grain and fine noise.",
+                  )}
+                  value={config.vkbasalt_dls_denoise}
+                  min={VKBASALT_STRENGTH_MIN}
+                  max={VKBASALT_STRENGTH_MAX}
+                  step={0.01}
+                  onChange={(value) =>
+                    onConfigChange(VKBASALT_DLS_DENOISE, value)
+                  }
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
 
           <PanelSectionRow>

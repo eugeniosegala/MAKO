@@ -19,7 +19,7 @@ import {
   ultraPerformanceFlowScale,
 } from "../../config/ultraPerformancePreset";
 import t from "../../i18n/i18n";
-import { MakoExperimentalSettingLabel, MakoRestartLabel } from "../MakoUi";
+import { MakoExperimentalSettingLabel, MakoRestartLabel, MakoRevealed } from "../MakoUi";
 import type { ConfigurationEditorProps } from "./types";
 
 export function PerformanceConfigurationGroup({
@@ -29,42 +29,6 @@ export function PerformanceConfigurationGroup({
 }: ConfigurationEditorProps) {
   return (
     <>
-      <PanelSectionRow>
-        <ToggleField
-          label={
-            <MakoExperimentalSettingLabel
-              label={t("CONFIG_ANTI_LAG", "Anti-Lag (Restart)")}
-              badgeLabel={t("EXPERIMENTAL_LABEL", "Experimental")}
-            />
-          }
-          description={t(
-            "CONFIG_ANTI_LAG_DESC",
-            "Minimizes input lag by stopping DirectX games from queuing frames ahead. May lower FPS or make pacing less even in GPU-heavy games.",
-          )}
-          checked={config.anti_lag}
-          onChange={(value) => onConfigChange(ANTI_LAG, value)}
-        />
-      </PanelSectionRow>
-
-      <PanelSectionRow>
-        <ToggleField
-          label={
-            <MakoRestartLabel
-              label={t(
-                "CONFIG_DISABLE_STEAM_OVERLAY",
-                "Disable Steam Overlay (Restart)",
-              )}
-            />
-          }
-          description={t(
-            "CONFIG_DISABLE_STEAM_OVERLAY_DESC",
-            "May improve performance and reduce stutter. Disables Steam's overlay, chat, browser and FPS counter in Desktop Mode/Big Picture; may affect Steam Input. Gaming Mode menus and performance overlay remain available.",
-          )}
-          checked={config.disable_steam_overlay}
-          onChange={(value) => onConfigChange(DISABLE_STEAM_OVERLAY, value)}
-        />
-      </PanelSectionRow>
-
       <PanelSectionRow>
         <ToggleField
           label={
@@ -115,6 +79,23 @@ export function PerformanceConfigurationGroup({
 
       <PanelSectionRow>
         <ToggleField
+          label={
+            <MakoExperimentalSettingLabel
+              label={t("CONFIG_ANTI_LAG", "Anti-Lag (Restart)")}
+              badgeLabel={t("EXPERIMENTAL_LABEL", "Experimental")}
+            />
+          }
+          description={t(
+            "CONFIG_ANTI_LAG_DESC",
+            "Minimizes input lag by stopping DirectX games from queuing frames ahead. May lower FPS or make pacing less even in GPU-heavy games.",
+          )}
+          checked={config.anti_lag}
+          onChange={(value) => onConfigChange(ANTI_LAG, value)}
+        />
+      </PanelSectionRow>
+
+      <PanelSectionRow>
+        <ToggleField
           label={t("CONFIG_GPU_HEADROOM", "GPU Headroom")}
           description={t(
             "CONFIG_GPU_HEADROOM_DESC",
@@ -130,29 +111,50 @@ export function PerformanceConfigurationGroup({
         />
       </PanelSectionRow>
       {config.gpu_headroom_percent > 0 && (
-        <PanelSectionRow>
-          <DropdownItem
-            label={t("CONFIG_GPU_HEADROOM_RESERVE", "Reserved GPU capacity")}
-            description={t(
-              "CONFIG_GPU_HEADROOM_TRADEOFF",
-              "10% targets about 90% GPU usage. Adaptive can add generated frames; Fixed may lower output FPS. Disables Dynamic Cadence Recovery.",
-            )}
-            rgOptions={GPU_HEADROOM_PERCENT_VALUES.filter(
-              (value) => value > 0,
-            ).map((value) => ({
-              data: value,
-              label: `${value}%`,
-            }))}
-            selectedOption={config.gpu_headroom_percent}
-            onChange={(option) =>
-              onConfigUpdate({
-                gpu_headroom_percent: Number(option.data),
-                dynamic_cadence_recovery: false,
-              })
-            }
-          />
-        </PanelSectionRow>
+        <MakoRevealed>
+          <PanelSectionRow>
+            <DropdownItem
+              label={t("CONFIG_GPU_HEADROOM_RESERVE", "Reserved GPU capacity")}
+              description={t(
+                "CONFIG_GPU_HEADROOM_TRADEOFF",
+                "10% targets about 90% GPU usage. Adaptive can add generated frames; Fixed may lower output FPS. Disables Dynamic Cadence Recovery.",
+              )}
+              rgOptions={GPU_HEADROOM_PERCENT_VALUES.filter(
+                (value) => value > 0,
+              ).map((value) => ({
+                data: value,
+                label: `${value}%`,
+              }))}
+              selectedOption={config.gpu_headroom_percent}
+              onChange={(option) =>
+                onConfigUpdate({
+                  gpu_headroom_percent: Number(option.data),
+                  dynamic_cadence_recovery: false,
+                })
+              }
+            />
+          </PanelSectionRow>
+        </MakoRevealed>
       )}
+
+      <PanelSectionRow>
+        <ToggleField
+          label={
+            <MakoRestartLabel
+              label={t(
+                "CONFIG_DISABLE_STEAM_OVERLAY",
+                "Disable Steam Overlay (Restart)",
+              )}
+            />
+          }
+          description={t(
+            "CONFIG_DISABLE_STEAM_OVERLAY_DESC",
+            "May improve performance and reduce stutter. Disables Steam's overlay, chat, browser and FPS counter in Desktop Mode/Big Picture; may affect Steam Input. Gaming Mode menus and performance overlay remain available.",
+          )}
+          checked={config.disable_steam_overlay}
+          onChange={(value) => onConfigChange(DISABLE_STEAM_OVERLAY, value)}
+        />
+      </PanelSectionRow>
 
       <PanelSectionRow>
         <ToggleField
