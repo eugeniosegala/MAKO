@@ -746,9 +746,10 @@ ApplicationWindow {
                         ComboBox {
                             objectName: "frameGenerationTypePicker"
                             Layout.fillWidth: true
-                            readonly property var values: ["fixed", "partitioned", "adaptive"]
-                            model: [t.frameGenerationTypeFixed, t.frameGenerationTypePartitioned,
-                                t.frameGenerationTypeAdaptive]
+                            // Fixed, Adaptive, then Partitioned, as in MAKO Decky.
+                            readonly property var values: ["fixed", "adaptive", "partitioned"]
+                            model: [t.frameGenerationTypeFixed, t.frameGenerationTypeAdaptive,
+                                t.frameGenerationTypePartitioned]
                             currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)
                             onActivated: index => backend.selectFrameGenerationType(values[index],
                                 Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120)

@@ -125,6 +125,13 @@ int main(int argc, char** argv) {
         const bool partitioned = backend.getFrameGenerationType() == QStringLiteral("partitioned");
         if (backend.getFrameGenerationType() != QString::fromLatin1(type))
             problems << QStringLiteral("Frame Generation Type did not become %1").arg(QString::fromLatin1(type));
+        // The picker lists Fixed, Adaptive, then Partitioned.
+        const int expectedIndex = adaptive ? 1 : partitioned ? 2 : 0;
+        if (auto* picker = window->findChild<QObject*>(QStringLiteral("frameGenerationTypePicker"));
+                !picker || picker->property("currentIndex").toInt() != expectedIndex)
+            problems << QStringLiteral("Frame Generation Type picker shows entry %1 for %2, not %3")
+                .arg(picker ? picker->property("currentIndex").toInt() : -1).arg(QString::fromLatin1(type))
+                .arg(expectedIndex);
         for (const char* key : {"fractionalAdaptiveDesc", "targetFpsDesc", "adaptiveTargetRefreshRateDesc",
                 "adaptiveFpsCapDesc", "maxAdaptiveMultiplierDesc"})
             checkRow(key, adaptive);

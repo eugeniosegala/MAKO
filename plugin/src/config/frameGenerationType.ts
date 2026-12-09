@@ -6,10 +6,11 @@ import { baseFpsCapChanges } from "./fractionalAdaptivePreset";
 // Fractional Adaptive inside it. The Game FPS Limit is separate and applies in every type; with Partitioned, the lower
 // of the two applies.
 export type FrameGenerationType = "fixed" | "partitioned" | "adaptive";
+// Dropdown order: Fixed, Adaptive, then Partitioned.
 export const FRAME_GENERATION_TYPES: readonly FrameGenerationType[] = [
   "fixed",
-  "partitioned",
   "adaptive",
+  "partitioned",
 ];
 
 // The running game's Renderer reports the display refresh it fills. Until one does, Partitioned works its split out

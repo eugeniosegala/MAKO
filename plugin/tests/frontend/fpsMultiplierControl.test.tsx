@@ -37,7 +37,17 @@ vi.mock("@decky/ui", () => ({
       }
       data-options={JSON.stringify(rgOptions.map((option) => option.data))}
       data-labels={JSON.stringify(rgOptions.map((option) => option.label))}
-      onClick={() => onChange(rgOptions[rgOptions[0]?.data === "mako-fg" ? 0 : 2])}
+      onClick={() =>
+        onChange(
+          rgOptions[
+            rgOptions[0]?.data === "mako-fg"
+              ? 0
+              : rgOptions[0]?.data === "fixed"
+                ? 1
+                : 2
+          ],
+        )
+      }
     >
       {rgOptions.find((option) => option.data === selectedOption)?.label}
     </button>
@@ -403,10 +413,10 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText("Adaptive Frame Generation")).toBeNull();
     const generationType = screen.getByTestId("frame-generation-type-dropdown");
     expect(generationType.getAttribute("data-options")).toBe(
-      JSON.stringify(["fixed", "partitioned", "adaptive"]),
+      JSON.stringify(["fixed", "adaptive", "partitioned"]),
     );
     expect(generationType.getAttribute("data-labels")).toBe(
-      JSON.stringify(["Fixed", "Partitioned", "Adaptive"]),
+      JSON.stringify(["Fixed", "Adaptive", "Partitioned"]),
     );
     expect(generationType.textContent).toBe("Fixed");
     expect(screen.queryByText(/^Real FPS/)).toBeNull();
@@ -892,7 +902,7 @@ describe("Frame Generation controls", () => {
       />,
     );
 
-    // The mocked dropdown picks its third option, Adaptive.
+    // The mocked type dropdown picks its second option, Adaptive.
     fireEvent.click(screen.getByTestId("frame-generation-type-dropdown"));
     expect(onConfigUpdate).toHaveBeenCalledWith({ adaptive: true });
   });
