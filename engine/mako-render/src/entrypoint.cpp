@@ -747,7 +747,8 @@ namespace {
             const std::string instanceEngine =
                 info->pApplicationInfo && info->pApplicationInfo->pEngineName
                     ? info->pApplicationInfo->pEngineName : "";
-            noteAntiLagInstanceEngine(instanceEngine);
+            noteAntiLagInstanceEngine(instanceEngine,
+                info->pApplicationInfo ? info->pApplicationInfo->engineVersion : 0);
             InstanceInfo::SurfaceDispatch dispatch;
             // Gamescope may create a lower Wayland surface on behalf of X11.
             // Only the application-facing role knows which surface API Zink used.

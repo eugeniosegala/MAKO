@@ -365,7 +365,8 @@ if [[ -x "$mako_launch_profile_tool" ]]; then
 fi
 if [[ $'\n'"$mako_launch_profile_settings"$'\n' == *$'\n'anti_lag=1$'\n'* ]]; then
     # Anti-Lag stops DXVK (D3D9-D3D11) and VKD3D-Proton (D3D12) games queuing
-    # frames ahead of the display and starts each DXVK frame just in time.
+    # frames ahead of the display, and DXVK 2.6 to 3.1 start each frame just in
+    # time; DXVK 3.2 removed that sleep and ignores its two options.
     # DXVK's own latency sleep runs above MAKO and sees only real frames, so
     # its driver-level NV_low_latency2 path stays off. Caller DXVK options
     # follow these, so DXVK applies them last; a caller VKD3D value stays.

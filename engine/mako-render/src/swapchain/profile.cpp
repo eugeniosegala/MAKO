@@ -635,6 +635,9 @@ ProfileUpdateDecision Swapchain::updateProfile(
                   << " effective_dynamic_cadence_recovery="
                   << updatedDynamicCadenceRecoveryActive
                   << " anti_lag_applied=" << antiLagApplied()
+                  << " anti_lag_latency_sleep=" << antiLagLatencySleepApplied()
+                  << " dxvk_version=" << dxvkVersionName(
+                      antiLagDxvkVersion().load(std::memory_order_relaxed))
                   << " effective_flow_scale="
                   << ls::effectiveFlowScale(this->profile)
                   << " lighter_model="

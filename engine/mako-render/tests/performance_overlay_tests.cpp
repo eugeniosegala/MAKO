@@ -597,18 +597,48 @@ void testLines() {
     status.antiLag = "Anti-Lag";
     lines = overlayLines(status, metrics);
     expect(contains(lines, "|Cadence Recovery · Anti-Lag"), "Anti-Lag joins the policy options");
+    status.antiLag = "Anti-Lag (queue cap only)";
+    lines = overlayLines(status, metrics);
+    const auto row = [&](const std::string_view text) {
+        return std::any_of(lines.begin(), lines.end(), [&](const Line& line) { return joined(line) == text; });
+    };
+    expect(row("|Cadence Recovery") && row("|Anti-Lag (queue cap only)"),
+        "a qualified Anti-Lag label too long for the options row takes its own row");
     status.antiLag.reset();
     using mako::layer::antiLagOverlayLabel;
     using Label = std::optional<std::string_view>;
-    expect(antiLagOverlayLabel("1", true, true) == Label("Anti-Lag") &&
-            antiLagOverlayLabel("1", true, false) == Label("Anti-Lag") &&
-            antiLagOverlayLabel("1", false, true) == Label("Anti-Lag (no effect)") &&
-            antiLagOverlayLabel(nullptr, false, true) == Label("Anti-Lag (no effect)") &&
-            antiLagOverlayLabel(nullptr, true, true) == Label("Anti-Lag (not applied)") &&
-            antiLagOverlayLabel("0", true, true) == Label("Anti-Lag (not applied)") &&
-            !antiLagOverlayLabel("0", true, false) &&
-            !antiLagOverlayLabel(nullptr, true, false),
+    expect(antiLagOverlayLabel("1", true, true, true) == Label("Anti-Lag") &&
+            antiLagOverlayLabel("1", true, true, false) == Label("Anti-Lag") &&
+            antiLagOverlayLabel("1", false, false, true) == Label("Anti-Lag (no effect)") &&
+            antiLagOverlayLabel(nullptr, false, false, true) == Label("Anti-Lag (no effect)") &&
+            antiLagOverlayLabel(nullptr, true, true, true) == Label("Anti-Lag (not applied)") &&
+            antiLagOverlayLabel("0", true, false, true) == Label("Anti-Lag (not applied)") &&
+            !antiLagOverlayLabel("0", true, true, false) &&
+            !antiLagOverlayLabel(nullptr, true, true, false),
         "Anti-Lag shows what the launch applied, and a profile request it could not apply");
+    expect(antiLagOverlayLabel("1", true, false, true) == Label("Anti-Lag (queue cap only)") &&
+            antiLagOverlayLabel("1", true, false, false) == Label("Anti-Lag (queue cap only)"),
+        "Anti-Lag without DXVK's latency sleep says it only caps the game's queue");
+    {
+        using mako::layer::dxvkHasLatencySleep;
+        using mako::layer::dxvkVersionName;
+        const auto dxvk = [](const std::uint32_t major, const std::uint32_t minor,
+                const std::uint32_t patch) {
+            return (major << 22U) | (minor << 12U) | patch;
+        };
+        expect(!dxvkHasLatencySleep(dxvk(2, 5, 0)) && dxvkHasLatencySleep(dxvk(2, 6, 0)) &&
+                dxvkHasLatencySleep(dxvk(2, 7, 1)) && dxvkHasLatencySleep(dxvk(3, 0, 0)) &&
+                dxvkHasLatencySleep(dxvk(3, 1, 0)) && !dxvkHasLatencySleep(dxvk(3, 2, 0)) &&
+                !dxvkHasLatencySleep(dxvk(3, 2, 1)) && !dxvkHasLatencySleep(dxvk(4, 0, 0)) &&
+                !dxvkHasLatencySleep(0),
+            "DXVK has its latency sleep from 2.6 until 3.2 removed it");
+        expect(dxvkVersionName(dxvk(3, 2, 1)) == "3.2.1" && dxvkVersionName(0) == "none",
+            "the runtime state names the DXVK version");
+        expect(mako::layer::antiLagLatencySleep(true, false) &&
+                !mako::layer::antiLagLatencySleep(true, true) &&
+                !mako::layer::antiLagLatencySleep(false, false),
+            "a D3D12 game's VKD3D-Proton frames never get DXVK's latency sleep");
+    }
     expect(mako::layer::antiLagApplied("1", true) &&
             !mako::layer::antiLagApplied("1", false) &&
             !mako::layer::antiLagApplied("0", true) &&

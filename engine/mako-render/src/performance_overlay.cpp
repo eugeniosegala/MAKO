@@ -524,10 +524,16 @@ namespace {
                 option("Refresh target");
             if (status.cadenceRecovery)
                 option("Cadence Recovery");
-            if (status.antiLag)
+            // Anti-Lag takes its own row rather than lose its qualifier to the ellipsis.
+            const bool antiLagRow = status.antiLag && !options.empty() &&
+                utf8Length(options) + utf8Length(" · ") + utf8Length(*status.antiLag) >
+                    columns - labelColumns;
+            if (status.antiLag && !antiLagRow)
                 option(std::string(*status.antiLag));
             if (!options.empty())
                 text("", {{std::move(options), Tone::Muted}});
+            if (antiLagRow)
+                antiLagLine();
 
             if (!status.frameGenerationPaused) {
                 std::vector<TextRun> delivery;

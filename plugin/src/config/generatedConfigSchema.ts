@@ -604,7 +604,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "anti_lag",
     fieldType: ConfigFieldType.BOOLEAN,
     default: false,
-    description: "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead and starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart"
+    description: "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead, and in DXVK 2.6 to 3.1 by starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart"
   },
 };
 

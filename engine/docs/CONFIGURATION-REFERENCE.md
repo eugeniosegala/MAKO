@@ -129,13 +129,16 @@ When the helper reports `anti_lag=1`, MAKO’s launchers set the following value
 - `VKD3D_SWAPCHAIN_LATENCY_FRAMES=1` when the caller has supplied no nonempty value.
 - `MAKO_ANTI_LAG=1` to record that the launch requested these settings.
 
-DXVK’s latency sleep operates on the game’s real frames. The defaults disable its driver-level `VK_NV_low_latency2` path using the option names for older and newer DXVK builds. [Dynamic Cadence Recovery](ADAPTIVE-VALIDATION.md#dynamic-cadence-recovery) keeps its configured probe timer when the launch marker and a supported translation layer are present.
+DXVK 2.6 to 3.1 also start each D3D9–D3D11 frame just in time with a built-in latency sleep, which operates on the game’s real frames. DXVK 3.2 removed that sleep and ignores `dxvk.latencySleep` and `dxvk.disableNvLowLatency2`, so with DXVK 3.2 or later, and with VKD3D-Proton, which never had one, Anti-Lag is the one-frame queue cap alone. The Proton build decides the DXVK version: in December 2026, Proton Experimental shipped DXVK 3.2 and Proton 11.0 an earlier DXVK. The Renderer reads the version DXVK reports to Vulkan. The defaults disable DXVK’s driver-level `VK_NV_low_latency2` path using the option names for older and newer DXVK builds. [Dynamic Cadence Recovery](ADAPTIVE-VALIDATION.md#dynamic-cadence-recovery) keeps its configured probe timer when the launch marker and a supported translation layer are present.
 
 The MAKO Overlay can show Anti-Lag with Frame Generation off. Its status combines the launch marker, the detected translation layer and the saved profile.
 
-- **Anti-Lag** means the launch requested the settings and the Renderer detected DXVK or VKD3D-Proton. Caller overrides and translation-layer support still determine what takes effect.
+- **Anti-Lag** means the launch requested the settings and the Renderer detected a DXVK with the latency sleep. Caller overrides and translation-layer support still determine what takes effect.
+- **Anti-Lag (queue cap only)** means the launch requested the settings for VKD3D-Proton or a DXVK without the latency sleep, so only the frame-queue cap acts. It takes its own row when the options row has no room for it.
 - **Anti-Lag (no effect)** means MAKO detected neither supported translation layer.
 - **Anti-Lag (not applied)** means the profile requests Anti-Lag for a detected translation layer, but the launch marker is absent. Restart after enabling it, and check the launch profile if the label persists.
+
+The `runtime-state-applied` diagnostics record reports `anti_lag_applied`, `anti_lag_latency_sleep` for whether DXVK’s latency sleep acts, and `dxvk_version` for the DXVK the game reported, or `none`.
 
 The reported Final Fantasy VII Remake test at Fixed 3× and 40 real FPS found the queue cap felt more responsive with the same pacing and output. Hardware evidence for DXVK latency sleep, D3D12, Steady and Fractional was still pending when Anti-Lag was introduced.
 
