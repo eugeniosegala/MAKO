@@ -78,7 +78,7 @@ The local candidate ZIP is not promoted byte-for-byte: publication makes its own
 
 ## Publish
 
-Publish the bundled MAKO FG version on Hugging Face first. The bundled model card links the `eugeniosegala/MAKO-FG` repository, so the version must be there before the packages reference it. The repository's default branch `main` always holds the latest released version, and every version keeps its own tag, for example `V1.24` and then `V1.30`. Never squash the repository, and never move or delete an earlier tag: its history and every earlier version stay available.
+Publish the bundled MAKO FG version on Hugging Face first. The bundled release's Linux guide, linked from its model card, sends readers to the `eugeniosegala/MAKO-FG` repository, so the version must be there before the packages reference it. The repository's default branch `main` always holds the latest released version, and every version keeps its own tag, for example `V1.24` and then `V1.30`. Never squash the repository, and never move or delete an earlier tag: its history and every earlier version stay available.
 
 Run these steps with the private MAKO FG checkout's pinned `.venv/bin/hf`. Do not use `mako-fg release hf` for a release: its `--squash` option deletes every earlier tag, and republishing a version moves that version's tag.
 

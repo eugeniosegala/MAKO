@@ -21,10 +21,12 @@ Do not try to bypass a permission error with `sudo`, `chmod -R 777`, or a broad 
       systemctl status plugin_loader.service --no-pager --full 2>&1 || true
       journalctl -u plugin_loader.service -b --no-pager -n 800 2>&1 || true
       printf '\n%s\n' '=== MAKO Decky plugin log ==='
-      if [ -f "$HOME/homebrew/logs/Mako/plugin.log" ]; then
-        tail -n 1200 "$HOME/homebrew/logs/Mako/plugin.log"
+      plugin_log="$(ls -1t "$HOME/homebrew/logs/Mako"/*.log 2>/dev/null | head -n 1)"
+      if [ -n "$plugin_log" ]; then
+        printf '%s\n' "$plugin_log"
+        tail -n 1200 "$plugin_log"
       else
-        printf 'MAKO Decky plugin log not found: %s\n' "$HOME/homebrew/logs/Mako/plugin.log"
+        printf 'MAKO Decky plugin log not found in %s\n' "$HOME/homebrew/logs/Mako"
       fi
       printf '\n%s\n' '=== Relevant Decky path permissions ==='
       ls -ld "$HOME/homebrew" "$HOME/homebrew/plugins" \

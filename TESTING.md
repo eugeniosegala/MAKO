@@ -35,8 +35,33 @@ The `Tests` workflow runs on every pull request and push to `main`:
 - MAKO Renderer CTest with GCC and Clang using the [native package Vulkan-Headers revision](engine/vulkan-headers-revision.txt) and its required-header check, including Qt, localization, synthetic model inspection, launch policy, generated-SPIR-V freshness, shared Flatpak-header module freshness/mutation checks, and the pinned vkBasalt release/generated-module contract;
 - the Arch package release-pin, alternative-package identity, non-mutating lifecycle-hook, automated release-sync, and exact-release build-wrapper contracts;
 - portable Renderer policy tests under ASan and UBSan using the same pinned Vulkan headers as the native package;
-- protected-input, trace-producer, and local release-candidate contracts on their supported hosts; and
+- protected-input, private push-guard, contributor-identity, trace-producer, and local release-candidate contracts on their supported hosts; and
 - Markdown formatting.
+
+Run `just test` for the protected-input, private push-guard, contributor-identity, and local release-candidate contracts, Renderer CTest, Decky backend/frontend tests, and the trace producer. Add the checks below for the complete local portable gate:
+
+```bash
+just check-markdown-format
+just test
+pnpm --dir plugin run test:frontend:typecheck
+pnpm --dir plugin run test:frontend:coverage
+MAKO_LOCAL_RELEASE_BUILD=1 pnpm --dir plugin run build
+just test-engine-sanitized
+```
+
+The local frontend build uses the prepared release-note version while `plugin/package.json` still carries the published version. The local package script and CI set the same flag; publication later aligns the versioned manifests and validates the exact release heading.
+
+The focused Renderer policy script, `engine/scripts/test-adaptive-scheduler.sh` (`just test-engine-portable`), compiles Vulkan-facing policies and the optional Gamescope surface adapter against a local client fixture, so it needs Vulkan, X11, and XCB headers even though it does not need a Vulkan device, compositor, or Wayland development package. It builds only the test binaries added to the `mako-portable-policy-test-binaries` target, which `engine/mako-render/CMakeLists.txt` defines; a test labelled `portable-policy` without that dependency reports Not Run there even when full CTest passes it. The full Renderer suite additionally needs the Vulkan loader:
+
+```bash
+cmake -S engine -B engine/build/local -DBUILD_TESTING=ON -DMAKO_BUILD_UI=OFF
+cmake --build engine/build/local
+ctest --test-dir engine/build/local --output-on-failure
+```
+
+Use `-DMAKO_BUILD_UI=ON` when Qt 6 Base and Declarative development packages are installed. Shader changes must regenerate their adjacent embedded payloads with the owning generator; never edit generated SPIR-V arrays or hashes directly.
+
+### Portable test coverage
 
 The owning component tests remain authoritative for their detailed invariants. `optional-device-features` exercises the production storage-write capability query with enabled/disabled logical features, Vulkan 1.3 and the Vulkan 1.2 extension path, missing per-format support or entrypoints, and failed optional extension discovery. `spatial-scaling-policy` rejects direct presentation when storage-image extent, mip, layer or sample limits do not admit the actual swapchain; those cases retain the existing copy path.
 
@@ -75,29 +100,6 @@ Decky process-detection tests cover Heroic/UMU replacing the usual Steam identit
 Flatpak catalogue freshness runs in Renderer CTest, Renderer packaging, and Decky's generated-contract gate; `just check-flatpak-runtimes` checks both components directly. `engine/dist/flatpak/mako-render/runtime-versions.json` and the adjacent common manifest template generate every Renderer manifest, the shell matrix, and Decky's Python runtime list; `just generate-flatpak-runtimes` also regenerates the TypeScript descriptors. Portable regression tests exercise adding and retiring a branch, missing/stale/foreign manifests, read-only failures, invalid catalogues, standalone Decky bindings, direct and inherited runtime detection, extension refresh, and 26.08 install/update/removal actions in the Decky UI. Package checks require a bundle for every generated branch; actual package builds must qualify both architectures.
 
 Decky's backend suite includes `plugin/tests/test_flatpak_override_integration.py`, which uses the real Linux `flatpak override` command in a temporary `FLATPAK_USER_DIR`. It checks preparation, repeated app-list refreshes, a 25.08-to-26.08 runtime change without rewriting overrides, removal, and preservation of unrelated settings for Heroic, Lutris, and Dolphin. Application/runtime inventory is simulated; no installed apps, runtime downloads, licensed inputs, or GPU are required. The test skips when Linux or Flatpak is unavailable locally; the Decky CI job installs Flatpak before running it. Frontend tests cover runtime-change warnings, installing a missing shared extension without re-preparing apps, removal, pending-operation guards, install failure, and unavailable runtime/status reads. Actual sandbox launches and rendering remain MAKO Gym evidence.
-
-Run `just test` for protected-input and local release-candidate contracts, Renderer CTest, Decky backend/frontend tests, and the trace producer. Add the checks below for the complete local portable gate:
-
-```bash
-just check-markdown-format
-just test
-pnpm --dir plugin run test:frontend:typecheck
-pnpm --dir plugin run test:frontend:coverage
-MAKO_LOCAL_RELEASE_BUILD=1 pnpm --dir plugin run build
-just test-engine-sanitized
-```
-
-The local frontend build uses the prepared release-note version while `plugin/package.json` still carries the published version. The local package script and CI set the same flag; publication later aligns the versioned manifests and validates the exact release heading.
-
-The focused Renderer policy script compiles Vulkan-facing policies and the optional Gamescope surface adapter against a local client fixture, so it needs Vulkan, X11, and XCB headers even though it does not need a Vulkan device, compositor, or Wayland development package. It builds only the test binaries that `engine/mako-render/CMakeLists.txt` adds to `mako-portable-policy-test-binaries`; a test labelled `portable-policy` without that dependency reports Not Run there even when full CTest passes it. The full Renderer suite additionally needs the Vulkan loader:
-
-```bash
-cmake -S engine -B engine/build/local -DBUILD_TESTING=ON -DMAKO_BUILD_UI=OFF
-cmake --build engine/build/local
-ctest --test-dir engine/build/local --output-on-failure
-```
-
-Use `-DMAKO_BUILD_UI=ON` when Qt 6 Base and Declarative development packages are installed. Shader changes must regenerate their adjacent embedded payloads with the owning generator; never edit generated SPIR-V arrays or hashes directly.
 
 AC/battery tests join parsing/serialization, matching, cached system-supply detection, and the production transition planner in `watched-configuration`, `power-source-monitor`, `power-profile-update`, and `ui-backend-contract`. Held reads and FIFO fixtures cover bounded startup fallback, stalled/failed reads, idle/re-enabled workers, teardown, and configuration edits without queued retries or supply I/O on presentation. Transition cases include same-name power switches, inactive edits, mixed live/private/restart changes, pending extents, reversion, and absent startup resources. Decky contracts cover every schema-owned native field, shared shaders, lifecycle/layer discovery, and delayed mode edits. `contentPowerReload.test.tsx` joins real session/configuration/save-queue hooks for manual and automatic switches and failed-write reconciliation; virtual build metadata allows clean-checkout tests. Real unplug/replug, Flatpak sysfs visibility, and game transitions require hardware evidence.
 
@@ -213,8 +215,6 @@ The native-probe controls cover slow sources, insufficient projected recovery, S
 
 ## Selecting MAKO Gym coverage
 
-For diagnostic changes, `runtime-overhead --diagnostics-overhead` compares logging off/on while keeping Frame Generation active, rather than comparing FG off/on. It reuses the canonical cases and production workload, balanced pair order, portable health validator, exact allocation checks, and hardware identity guard. At least 60-second measured windows reduce short-window CPU drift and cover repeated health samples. Missing or expensive health evidence fails collection; noisy paired costs become INVALID. The paired gate covers CPU/frame, present/full-frame p95/p99, RSS, and cadence with distinct comparison metadata. Run FP32 and FP16 cases and report host-specific deltas; a short synthetic pass does not establish Deck/Flatpak overhead or hour-long game behavior. Phase-window portable coverage retains sub-threshold means/maxima, isolates contexts, and handles long gaps without growth.
-
 MAKO Gym is an optional sibling checkout for targeted hardware work. The bridge skips clearly when Gym is absent unless `--require` is used; required mode also rejects a missing runner or incompatible `GYM_CONTRACT_VERSION`.
 
 Gym contract version 20 makes `spatial-performance` time direct output into the application image, the production scaling-only and post-Frame Generation path, after proving it byte-identical to the copy-back graph through `mako-cli spatial-profile --compare-direct-output`. It also passes an explicit precision to every spatial command, times MAKO Scaler in both FP32 and FP16 because the CLI's spatial default is FP32 while production follows `allow_fp16`, and warms each run up for a fixed time through `spatial-profile --warmup-ms` so automatic GPU clocks settle. It retains version 19's `pacing` suite for explicit Gamescope VRR feedback, pacing-owner transitions, and independent compositor-completion evidence, plus defined-content benchmark inputs, performance baseline schema 4, and explicit CLI precision selection. Use a matching Gym checkout; older runners must not silently omit direct-output or VRR pacing coverage or reinterpret an FP32 workload through the CLI default.
@@ -253,6 +253,8 @@ Retained evidence may be reused when the exact Renderer/package identity and sou
 | D3D11/DXVK or D3D12/VKD3D-Proton translation | `proton-e2e` |
 | Proton-family/version behavior | `proton-compatibility` |
 
+For diagnostic changes, `runtime-overhead --diagnostics-overhead` compares logging off/on while keeping Frame Generation active, rather than comparing FG off/on. It reuses the canonical cases and production workload, balanced pair order, portable health validator, exact allocation checks, and hardware identity guard. At least 60-second measured windows reduce short-window CPU drift and cover repeated health samples. Missing or expensive health evidence fails collection; noisy paired costs become INVALID. The paired gate covers CPU/frame, present/full-frame p95/p99, RSS, and cadence with distinct comparison metadata. Run FP32 and FP16 cases and report host-specific deltas; a short synthetic pass does not establish Deck/Flatpak overhead or hour-long game behavior. Phase-window portable coverage retains sub-threshold means/maxima, isolates contexts, and handles long gaps without growth.
+
 `just test-engine-gym-*` provides equivalent shortcuts. Set `MAKO_GYM_REPO` or pass `--gym-repo <path>` when the checkout is not a sibling.
 
 MAKO Gym's manifests and guides are authoritative for current rows, thresholds, prerequisites, artifacts, and claim limits. Portable validation proves inventory correctness only. A GPU suite does not prove subjective quality, input-to-photon latency, power, scanout timing, arbitrary games, other GPUs or drivers, 32-bit presentation, Flatpak behavior, or HDR unless a selected row covers that boundary. Record unselected and unavailable coverage as **not tested**.
@@ -261,9 +263,9 @@ Spatial changes must also follow the surface, extent, queue, format, startup, li
 
 ## Local release-candidate check
 
-Build one complete portable MAKO Decky ZIP from the clean pushed candidate and pass its printed path to `scripts/check-release-candidate.sh`. The check reuses the ZIP and verifies the package contract, source commit, portable native builder identity, 64-bit/32-bit host layers, and every supported Flatpak bundle. It does not create a GitHub runner, rebuild, install, or run MAKO Gym. [How to release MAKO](HOW_TO_RELEASE.md#prepare-the-release) gives the commands.
+Build one complete portable MAKO Decky ZIP from the clean pushed candidate and pass its printed path to `scripts/check-release-candidate.sh`. The check reuses the ZIP and verifies the package contract, source commit, portable native builder identity, 64-bit/32-bit host layers, and every supported Flatpak bundle. It does not create a GitHub runner, rebuild, install, or run MAKO Gym. [How to release MAKO](HOW_TO_RELEASE.md#qualify-the-candidate) gives the commands.
 
-Run MAKO Gym separately when a changed boundary needs targeted hardware evidence. Use the table above to choose the suite and retain the package identity, source commit, host/driver, Gym commit, configuration, and results. Direct-desktop coverage must start from a graphical session outside Gamescope. Record unavailable or unselected rows as not tested; local game tests and the final published-package installation check remain separate.
+Run MAKO Gym separately when a changed boundary needs targeted hardware evidence. Choose the suite with [Selecting MAKO Gym coverage](#selecting-mako-gym-coverage) and retain the package identity, source commit, host/driver, Gym commit, configuration, and results. Direct-desktop coverage must start from a graphical session outside Gamescope. Record unavailable or unselected rows as not tested; local game tests and the final published-package installation check remain separate.
 
 ## Real-game traces
 

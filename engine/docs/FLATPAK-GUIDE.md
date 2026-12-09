@@ -8,7 +8,7 @@
 
 In **MAKO Renderer Configuration**, match the game's executable, such as `Game.exe` or `dolphin-emu`, and enable the features you want. Match the executable, not the Flatpak application ID.
 
-MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling; the matching Flatpak extension includes MAKO FG (see [MAKO FG](MAKO-FG.md)). Only the optional Lossless Scaling frame generation model and LS1 require Lossless Scaling's default Steam version; for those, set its absolute **Lossless.dll Path**.
+MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling; the matching Flatpak extension includes MAKO FG (see [MAKO FG](MAKO-FG.md)). Only the optional Lossless Scaling frame generation model and LS1 require Lossless Scaling from Steam; for those, set the absolute **Lossless.dll Path (Restart)** so the sandbox does not rely on Steam discovery, and grant its folder [below](#manual-application-override).
 
 ## Identify the application and runtime
 

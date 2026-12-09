@@ -4,7 +4,7 @@ Install `mako-renderer-bin` for a system-wide MAKO Renderer on writable x86_64 A
 
 ## Contents
 
-The package includes the CLI, launcher, Qt UI, diagnostics helper, Remote Play and Gamescope helpers, and 64-bit/32-bit Vulkan layers under `/usr`. Use pacman to manage these files; the user-local archive installer is not included. Maintainers can find the [payload layout and checks](../../docs/BUILDING-FROM-SOURCE.md#arch-package-maintenance) in the build guide.
+The package includes the CLI, launcher, Qt UI, diagnostics helper, Remote Play and Gamescope helpers, MAKO FG, and 64-bit/32-bit Vulkan layers under `/usr`. Use pacman to manage these files; the user-local archive installer is not included. Maintainers can find the [payload layout and checks](../../docs/BUILDING-FROM-SOURCE.md#arch-package-maintenance) in the build guide.
 
 ## Install the release package
 
@@ -22,7 +22,7 @@ sudo pacman -U "$HOME/Downloads/mako-renderer-bin-X.Y.Z-1-x86_64.pkg.tar.zst"
 
 If pacman reports `could not find or read package`, check that the file exists at the path you supplied and that its filename matches exactly. Download it again if it was deleted or the download did not finish. Reinstalling after removal uses the same steps.
 
-Pacman verifies the package database transaction, installs the declared dependencies, owns every installed path, and runs the non-mutating coexistence report. The GitHub release records the package's SHA-256 in its release notes and the repository's release metadata.
+Pacman verifies the package database transaction, installs the declared dependencies, owns every installed path, and runs the non-mutating coexistence report. GitHub shows the package's SHA-256 digest beside the release asset, and the repository's release metadata in `plugin/package.json` records the same value.
 
 ### Configure and launch
 

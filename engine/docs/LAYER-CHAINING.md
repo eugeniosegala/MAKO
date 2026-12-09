@@ -1,6 +1,6 @@
 # Optional graphics integrations
 
-Use MAKO's managed integration controls. Restart the game after changing layer activation.
+This guide covers the tools that can run alongside MAKO Renderer: bundled vkBasalt for Shaders, host MangoHud, the Gamescope WSI layer, and game-local Proton integrations. Enable them through MAKO's managed controls, and restart the game after changing which layers load.
 
 ## Default MAKO Decky launch
 

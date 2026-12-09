@@ -4,7 +4,7 @@ This document owns MAKO's transitional compatibility and cleanup policy. It is n
 
 GPU Headroom adds optional `gpu_headroom_percent` (default `0`) to version-2 profiles and schema-5 runtime profile snapshots, and `gpu_headroom_state` to schema-5 context records. Decky accepts older records with reserve `0` and state `unavailable`; it must not infer support from a saved toggle. Keep these absent-field defaults until supported older Renderer installations can no longer produce schema-5 records. Configuration round-trip, runtime-reader and RPC contract tests cover the compatibility boundary. No wrapper or persisted-value migration is needed.
 
-Partitioned adds optional `partitioned_real_fps` (default `0`, which is Fixed) to version-2 profiles and schema-5 runtime profile snapshots, and nullable `display_refresh_hz` to schema-5 context records. Decky reads records from older Renderers as `0` and unknown refresh, and then works Partitioned's split out for 120 Hz. Keep these absent-field defaults until supported older Renderer installations can no longer produce schema-5 records. Configuration round-trip and runtime-reader tests cover the boundary. No wrapper or persisted-value migration is needed.
+Partitioned adds optional `partitioned_real_fps` (default `0`, which is Fixed) to version-2 profiles and schema-5 runtime profile snapshots, and nullable `display_refresh_hz` to schema-5 context records. Decky reads records from older Renderers as `0` and unknown refresh, and then works out Partitioned's split for 120 Hz. Keep these absent-field defaults until supported older Renderer installations can no longer produce schema-5 records. Configuration round-trip and runtime-reader tests cover the boundary. No wrapper or persisted-value migration is needed.
 
 Schema-5 context records add optional `pending.frame_generation_policy`, the Fixed multiplier or Adaptive ceiling that waits for game swapchain recreation or restart. Decky reads an absent field from older Renderers as `null` and then shows no waiting multiplier. Keep that absent-field default until supported older Renderer installations can no longer produce schema-5 records. The runtime-status, runtime-reader and RPC contract tests cover the boundary. No persisted-value migration is needed.
 
@@ -16,9 +16,9 @@ The optional `adaptive_target_refresh_rate` boolean defaults to false for existi
 
 The shader editor adds optional `mako-shader-tool` payload discovery while published older Renderer archives remain installable. Older archives cannot open the new editor; installing one removes a stale private helper, with rollback preserving it on failure. Remove this optional-package branch only when all supported install/rollback targets include the matching helper and effect-local parameter runtime. Legacy bare-name shader overrides are persisted user data and remain readable until a tested migration preserves their values for every effect.
 
-## Policy
-
 The unreleased HDR precision toggle has been replaced by `hdr_quality` without a saved-value migration or legacy-field reader. Older runtime records without this field decode as `quality`, matching their full-precision behavior; retain this missing-field default until all supported Renderers report HDR quality. Older shader binaries without the optional precision hook retain full precision.
+
+## Policy
 
 Generated files and user data have different lifecycles:
 
@@ -86,4 +86,4 @@ Before deleting a current obligation:
 5. Run the boundary-specific suite in `TESTING.md`; package/install changes also require local archive verification.
 6. Mention user-visible compatibility removals in the component release notes.
 
-Diagnostic input compatibility, stable package identifiers, and published archive names have their own contracts in `AGENTS.md`; do not treat them as generated-wrapper cleanup.
+Diagnostic input compatibility, stable package identifiers, and published archive names have their own contracts in [AGENTS.md](AGENTS.md#product-names-and-compatibility-identifiers); do not treat them as generated-wrapper cleanup.

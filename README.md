@@ -62,6 +62,7 @@ Join the official <a href="https://discord.gg/NAVkyCq7Rc" target="_blank" rel="n
 - **Spatial scaling:** The open MAKO Scaler by default, with optional SMAA anti-aliasing before scaling, or optional LS1 Quality and LS1 Performance, used alone or alongside frame generation.
 - **Per-game shaders:** Live sharpening, anti-aliasing, colour, cinematic, and retro effects through bundled vkBasalt.
 - **Adaptive Frame Generation:** Choose a target FPS and a 2x–5x generation ceiling. MAKO Decky offers targets from 30 to 240 FPS.
+- **Partitioned Frame Generation:** Choose the real FPS to keep, and MAKO generates the rest up to the display refresh rate.
 - **Display-aware pacing:** Adapts frame delivery to the presentation plan and Gamescope VRR state.
 - **Experimental HDR:** HDR support for Scaling, Frame Generation, and Shaders through Gamescope.
 - **64-bit and 32-bit x86 support:** Matching Vulkan layers for native and Flatpak games.
@@ -72,7 +73,7 @@ Join the official <a href="https://discord.gg/NAVkyCq7Rc" target="_blank" rel="n
 
 ## What MAKO is
 
-MAKO (**Motion-Adaptive Kernel Orchestration**) brings frame generation, spatial scaling, and bundled shader effects to Linux gaming. **MAKO FG and MAKO Scaler are the defaults and, with Shaders, work without Lossless Scaling. Only the optional Lossless Scaling frame generation model and LS1 scaling require it.** Scaling can run alone or alongside Fixed or Adaptive Frame Generation.
+MAKO (**Motion-Adaptive Kernel Orchestration**) brings frame generation, spatial scaling, and bundled shader effects to Linux gaming. **MAKO FG and MAKO Scaler are the defaults and, with Shaders, work without Lossless Scaling. Only the optional Lossless Scaling frame generation model and LS1 scaling require it.** Scaling can run alone or alongside Frame Generation.
 
 The project consists of two closely integrated components:
 
@@ -93,7 +94,7 @@ If Frame Generation, Scaling, or Shaders behave unexpectedly, try Fullscreen, Bo
 
 1. **Install Decky Loader (if you haven't already).** Switch to Desktop Mode and follow the <a href="https://github.com/SteamDeckHomebrew/decky-loader#-installation" target="_blank" rel="noopener noreferrer">official Decky Loader installation guide</a>, then return to Game Mode.
 2. Open the <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target="_blank" rel="noopener noreferrer">latest MAKO Decky release</a> and download its ZIP under **Assets**.
-3. In Decky's settings, enable **Developer Mode**, then select **Developer > Install Plugin from Zip**.
+3. In Decky's settings, enable **Developer mode**, then select **Developer > Install Plugin from ZIP File**.
 4. Open **MAKO Decky** and select **Install MAKO Renderer**. Installing the ZIP alone does not install its bundled Renderer.
 5. For a native Steam or Proton game, add this under **Steam Properties > Launch Options**:
 
@@ -123,14 +124,12 @@ Shaders use bundled vkBasalt; no separate installation is needed. MAKO Decky als
 - [Other Flatpak apps](plugin/docs/LAUNCHERS.md#manually-added-flatpak-shortcuts)
 - [Other non-Steam games](plugin/docs/LAUNCHERS.md#other-non-steam-games)
 
-For a step-by-step guide that creates a shareable report on the Desktop, see <a href="plugin/docs/COLLECT_DIAGNOSTICS.md" target="_blank" rel="noopener noreferrer">Collect MAKO Decky Diagnostics</a>.
-
 ### Updating MAKO Decky
 
 1. Quit the games using MAKO.
-2. Uninstall MAKO Decky, then install the newer ZIP through **Developer > Install Plugin from Zip**.
+2. Uninstall MAKO Decky, then install the newer ZIP through **Developer > Install Plugin from ZIP File**.
 3. Restart your Steam Deck or Steam Machine.
-4. Open MAKO Decky and select **Install MAKO Renderer** or the offered **Update**, even if the version number is the same. This installs the ZIP’s bundled Renderer and MAKO FG and refreshes the MAKO Flatpak extensions you already have.
+4. Open MAKO Decky and select **Install MAKO Renderer** or the offered **Update MAKO Renderer**, even if the version number is the same. This installs the ZIP’s bundled Renderer and MAKO FG and refreshes the MAKO Flatpak extensions you already have.
 
 Valid profiles and Steam launch options are kept. Removing or reinstalling MAKO Decky leaves Renderer, launchers, and the Remote Play override in place. Older Decky versions may remove Renderer; step 4 restores it. Invalid or unreadable Renderer configurations reset to defaults.
 
@@ -148,7 +147,7 @@ Run the installer again to update. See the <a href="engine/README.md#direct-linu
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
-> MAKO Decky and the standalone archive share one native Renderer. Installing either selects its version: the standalone installer warns before replacing Decky's version, while Decky adopts a valid standalone installation or offers its bundled update when payloads differ, including same-version model changes. **Uninstall MAKO Renderer** removes the shared native files but keeps MAKO Decky and profiles; removing MAKO Decky preserves the independent Renderer and its launchers. Shared Flatpak extensions remain installed.
+> MAKO Decky and the standalone archive share one native Renderer. Installing either selects its version: the standalone installer warns before replacing Decky's version, while Decky adopts a valid standalone installation or offers its bundled update when payloads differ, including same-version model changes. **Uninstall MAKO Renderer** removes the shared native files but keeps MAKO Decky, and keeps your profiles unless you choose to delete them; removing MAKO Decky preserves the independent Renderer and its launchers. Shared Flatpak extensions remain installed.
 
 ## Documentation
 
@@ -187,7 +186,7 @@ MAKO uses coding agents as part of an evidence-driven engineering workflow while
 
 ## Contributors
 
-MAKO thanks everyone whose commits or co-authored work is in this repository. This gallery uses the current branch's Git history and MAKO's contributor profile mappings. GitHub's sidebar counts linked commit authors, and its Contributors graph also credits co-authors when it can link their commit email to an account. Upstream projects and other forms of help are credited above. [GitHub Contributors graph](https://github.com/eugeniosegala/MAKO/graphs/contributors)
+MAKO thanks everyone whose commits or co-authored work is in this repository. This gallery is generated from the current branch's Git history, so it can differ from GitHub's own counts. Upstream projects and other forms of help are credited above. [GitHub Contributors graph](https://github.com/eugeniosegala/MAKO/graphs/contributors)
 
 <!-- mako-contributors:start -->
 

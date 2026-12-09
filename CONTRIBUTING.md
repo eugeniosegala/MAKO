@@ -10,7 +10,7 @@ Existing third-party notices remain applicable to inherited code. Do not remove 
 
 ## Protected and proprietary inputs
 
-Never commit or attach `Lossless.dll`, extracted Lossless Scaling models or shaders, licensed application files, credentials, game assets, ROMs, crash dumps containing private data, or other protected binary payloads. MAKO's tests use synthetic unlicensed fixtures. Run `./scripts/test-protected-inputs.sh` before submitting changes that affect packaging, model inspection, shaders, or test data.
+Never commit or attach `Lossless.dll`, extracted Lossless Scaling models or shaders, licensed application files, credentials, game assets, ROMs, crash dumps containing private data, or other protected binary payloads. MAKO's tests use synthetic unlicensed fixtures. Run `./scripts/check-protected-inputs.sh` before submitting changes that affect packaging, model inspection, shaders, or test data; it scans the staged files, and the pre-commit hook from `just install-hooks` runs it automatically. If you change the scanner, also run `./scripts/test-protected-inputs.sh`.
 
 ## Visual and generated material
 

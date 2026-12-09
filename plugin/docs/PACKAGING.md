@@ -22,6 +22,8 @@ pnpm install --frozen-lockfile
 pnpm run package:local-engine
 ```
 
+The complete command writes under `out/`, regenerates bindings, builds the frontend, creates the native host and Flatpak Renderer payloads, verifies them, and packages the result without tagging or publishing. `package:local` is an exact alias for `package:local-engine`.
+
 For testing intended to qualify a public release, use `MAKO_PORTABLE_PACKAGE=1 pnpm run package:local-engine`. This uses the publication container builders for both the native Renderer and Flatpak bundles, selecting Docker or Podman automatically. Without that flag, Flatpak packaging uses host `flatpak-builder` when available and falls back to the same container path when it is absent. Portable and default builds use separate local archive names; retain build identity and artifact hashes, and invalidate an archive if its external SDK or container toolchain changes without a source change. See [tester/release build alignment](../../HOW_TO_RELEASE.md#keep-tester-and-release-builds-aligned).
 
 The [Renderer source-build guide](../../engine/docs/BUILDING-FROM-SOURCE.md#package-dependency-pins) owns the shared Vulkan-Headers/vkBasalt pins and required presentation-header checks. SteamOS and portable native builders use the shared header revision; default host builds use installed headers with the same minimum check. Flatpak builds retain their runtime SDK compilers and libraries. Keep build identities distinct from release-owned archive pins.
@@ -30,7 +32,7 @@ Every Renderer payload built from local source carries MAKO FG, the default fram
 
 Native Remote Play is owned by [`engine/scripts/mako_remote_play/`](../../engine/scripts/mako_remote_play/), bundled byte-identically into Decky and checked by `check:generated-config`. Components have no runtime import between them. Changes to Qt controls or `mako-remote-play` require a matching Renderer build; a Decky-only ZIP uses the pinned release and cannot include newer Renderer changes.
 
-`package:local` is an exact alias for `package:local-engine`. Use `pnpm run package:local-engine-fast` only for a native 64-bit focused package; it omits 32-bit and Flatpak payloads and cannot become a release candidate.
+`pnpm run package:local-engine-fast` builds only a native 64-bit package and cannot become a release candidate.
 
 For a frontend, backend, or wrapper change that does not need a new Renderer build, use the pinned released payloads:
 
@@ -38,7 +40,7 @@ For a frontend, backend, or wrapper change that does not need a new Renderer bui
 scripts/package-local.sh --local-plugin
 ```
 
-The complete command writes under `out/`, regenerates bindings, builds the frontend, creates the native host and Flatpak Renderer payloads, verifies them, and packages the result without tagging or publishing. For another Renderer checkout or output path:
+For another Renderer checkout or output path:
 
 ```bash
 scripts/package-local.sh --local-engine-repo /path/to/MAKO/engine
@@ -93,7 +95,11 @@ Flatpak development commands place verified bundles in the installed plugin. In 
 
 Complete direct SteamOS host builds require `lib32-glibc`. Direct Flatpak deployment requires host `flatpak-builder`; `deploy-dev.sh` checks for it before invoking the packager. For archive builds with automatic Docker/Podman fallback, use the [Renderer packager](../../engine/docs/BUILDING-FROM-SOURCE.md#flatpak-extension-builds).
 
-Set `DECKY_PLUGIN_DIR` for another installed path or pass `--engine-repo <path>` to `scripts/deploy-dev.sh`. Every direct deployment updates the plugin's development status box with source identity, scopes, and available artifact hashes. If the installed Decky manifest is protected, deployment leaves it unchanged and prints a warning; reinstall a verified ZIP to apply listing-name or manifest changes.
+Set `DECKY_PLUGIN_DIR` or pass `--plugin-dir PATH` for another installed path, or pass `--engine-repo PATH` to `scripts/deploy-dev.sh` for another Renderer checkout. Every direct deployment updates the plugin's development status box with source identity, scopes, and available artifact hashes. If the installed Decky manifest is protected, deployment leaves it unchanged and prints a warning; reinstall a verified ZIP to apply listing-name or manifest changes.
+
+### Native model and Qt iteration
+
+From `plugin/`, `pnpm run dev:host --ui --reload` includes the Qt app alongside Decky and both native Renderer architectures. `--ui` is opt-in; ordinary `dev:all` remains a 64-bit Renderer and Decky deployment. The Qt app goes to `~/.local/bin/mako-ui` and prefers the tools in the same folder. When MAKO Decky owns the active Renderer, `--ui` links `mako-cli`, `mako-shader-tool` and `mako-vrr-lease` there to the active copies, so `mako-cli` finds `mako-fg-host` and the links follow later Renderer updates. It copies `mako-launch` from source. It installs the active MAKO FG release from `engine/models/mako-fg` as a separate program beside the 64-bit Renderer, and every requested native Frame Generation layer is checked to contain none of its weights before installation; [the MAKO FG guide](../../engine/docs/MAKO-FG.md) covers optional local model overrides. No Flatpak extensions are changed by this command.
 
 ## Build cache
 
@@ -113,11 +119,7 @@ Add `-- --confirm` only when intentionally removing the corresponding repository
 Use [How to release MAKO](../../HOW_TO_RELEASE.md). Update and commit both component release-note files, check the complete local candidate ZIP and applicable game matrix, then run:
 
 ```bash
-cd .. && ./scripts/publish-release.sh 1.2.0
+cd .. && ./scripts/publish-release.sh X.Y.Z
 ```
 
-The resumable workflow publishes Renderer first, records immutable checksums, then builds and publishes the matching Decky package. It refuses dirty state, the wrong branch, stale/local pins, mismatched versions, or reused tags pointing to different code.
-
-### Native model and Qt iteration
-
-From `plugin/`, `pnpm run dev:host --ui --reload` includes the Qt app alongside Decky and both native Renderer architectures. `--ui` is opt-in; ordinary `dev:all` remains a 64-bit Renderer and Decky deployment. The Qt app goes to `~/.local/bin/mako-ui` and prefers the tools in the same folder. When MAKO Decky owns the active Renderer, `--ui` links `mako-cli`, `mako-shader-tool` and `mako-vrr-lease` there to the active copies, so `mako-cli` finds `mako-fg-host` and the links follow later Renderer updates. It copies `mako-launch` from source. It installs the active MAKO FG release from `engine/models/mako-fg` as a separate program beside the 64-bit Renderer, and every requested native Frame Generation layer is checked to contain none of its weights before installation; [the MAKO FG guide](../../engine/docs/MAKO-FG.md) covers optional local model overrides. No Flatpak extensions are changed by this command.
+Replace `X.Y.Z` with the new release version. The resumable workflow publishes Renderer first, records immutable checksums, then builds and publishes the matching Decky package. It refuses dirty state, the wrong branch, stale/local pins, mismatched versions, or reused tags pointing to different code.

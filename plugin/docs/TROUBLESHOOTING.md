@@ -3,7 +3,7 @@
 ## A game does not start or MAKO appears inactive
 
 1. Open MAKO Decky and select **Install MAKO Renderer**; installing the ZIP alone is not enough.
-2. For native Steam/Proton games, use this Launch Option, replacing the path if MAKO shows a different **Wrapper path for this device**:
+2. For native Steam/Proton games, use the launch option shown under **Usage Instructions** in MAKO Decky. With the default home directory, it is:
 
     ```text
     /home/deck/.local/bin/mako-run %command%

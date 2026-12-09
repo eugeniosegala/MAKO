@@ -4,7 +4,7 @@ Use this guide when MAKO Decky opens and games use `mako-run`. For `mako-launch`
 
 ## 1. Enable logs
 
-Confirm **MAKO Renderer is installed** in MAKO Decky. Fully close the game and save its current launch settings so you can restore them afterward.
+Confirm MAKO Decky shows **MAKO Renderer installed**. Fully close the game and save its current launch settings so you can restore them afterward.
 
 **Steam or Proton:** prepend the two diagnostics variables to your existing Launch Options, preserving any other settings. For a basic launch, the result is:
 
@@ -27,7 +27,7 @@ MAKO_PRESENT_DIAGNOSTICS=1 MAKO_PRESENT_DIAGNOSTICS_THRESHOLD_MS=25 /home/deck/.
 
 Keep all original emulator arguments and the ROM path. Do not add `%command%` here. Native emulators and AppImages use the Steam method above.
 
-If MAKO Decky's **Wrapper path for this device** uses another home directory, replace `/home/deck` in all commands in this guide with that directory.
+If the launch option under MAKO Decky's **Usage Instructions** uses another home directory, replace `/home/deck` in all commands in this guide with that directory.
 
 ## 2. Reproduce the problem
 
@@ -41,7 +41,7 @@ Switch to **Desktop Mode**, open **Konsole** and run the following command.
 "$HOME/.local/bin/mako-diagnostics" --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
 ```
 
-Open `MAKO-diagnostics.txt` on your Desktop. If the command is missing, select **Install MAKO Renderer** in Decky and retry. If the helper finds no log, check the temporary launch settings and reproduce the issue again.
+Open `MAKO-diagnostics.txt` on your Desktop. If the command is missing, install or update MAKO Renderer in MAKO Decky and retry. If the helper finds no log, check the temporary launch settings and reproduce the issue again.
 
 The report uses the latest diagnostics-enabled launch by default. Add `--session previous` for the preceding launch, `--session previous-two` for the two before the latest, or `--session all` for all retained launches (up to ten). For a slowdown late in a session, use `--lines 200000`.
 

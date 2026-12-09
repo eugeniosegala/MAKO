@@ -1,6 +1,6 @@
 # Third-party launcher setup
 
-Install MAKO Renderer through MAKO Decky first. The examples use `/home/deck/.local/bin/mako-run`; use **Flatpak Setup > Wrapper path for this device** if yours differs. MAKO needs Vulkan, including DXVK/VKD3D for compatible Windows games.
+Install MAKO Renderer through MAKO Decky first. The examples use `/home/deck/.local/bin/mako-run`; if yours differs, use the path shown under **Wrapper installed on this device** in **Flatpak Setup**. MAKO needs Vulkan, including DXVK/VKD3D for compatible Windows games.
 
 - [Heroic](#heroic)
 - [Lutris](#lutris)
@@ -81,8 +81,8 @@ Launch, configure the game profile, and restart after enabling features. For Ope
 
 ## Updates and help
 
-Installing or updating MAKO Renderer through Decky also refreshes installed MAKO Flatpak extensions. Restart the app and its games afterward. If an extension update fails, retry it through **Flatpak Setup > Update**. Flatpak Heroic/Lutris use per-game wrappers; emulator preparation is app-wide.
+Installing or updating MAKO Renderer through Decky also refreshes installed MAKO Flatpak extensions. Restart the app and its games afterward. If an extension update fails, retry it through **Flatpak Setup > Update**.
 
-If an app update changes its runtime, reopen **Flatpak Setup**. Select **Install <version> extension** if the matching extension is missing, then restart the app and its games. You do not need to re-prepare an app whose ID and overrides are unchanged. If MAKO cannot identify a supported runtime, follow the displayed warning rather than guessing a branch.
+If an app update changes its runtime, reopen **Flatpak Setup**. If the matching extension is missing, select **Install VERSION extension** beside the app (the button names the runtime version), then restart the app and its games. You do not need to re-prepare an app whose ID and overrides are unchanged. If MAKO cannot identify a supported runtime, follow the displayed warning rather than guessing a branch.
 
 MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling. The matching Flatpak extension includes MAKO FG; only the optional Lossless Scaling frame generation model and LS1 require Lossless Scaling. See [MAKO FG](../../engine/docs/MAKO-FG.md). For problems, [collect diagnostics](COLLECT_DIAGNOSTICS.md).

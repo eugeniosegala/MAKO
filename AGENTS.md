@@ -90,7 +90,6 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 - The public website lives under `website/`: `website/app/` owns page code and styling, `website/public/` owns browser assets, `website/vite.pages.config.ts` owns the Pages build, and `.github/workflows/pages.yml` is the only publishing entry point.
 - Put Decky Python tests in `plugin/tests/`, frontend tests in `plugin/tests/frontend/`, and Renderer tests with their CMake component. Cross-component static contracts belong in `plugin/tests/`; independently deployed components must not import each other at runtime.
 - When independently deployed components cannot share one runtime owner, keep native declarations and add a focused cross-component contract test instead of duplicating utility or serialization layers.
-
 - Keep swapchain construction, resource replacement, profile application, presentation, and status assembly together under `engine/mako-render/src/swapchain/`, with one `Swapchain` state owner. Keep Decky's settings-section renderers and shared editor prop types in `plugin/src/components/settings/`; profile persistence and effects remain in their existing hooks.
 
 ## Structured mappings and localization contracts
@@ -107,7 +106,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | --- | --- | --- |
 | Understand validation coverage | `TESTING.md` | `justfile`, `.github/workflows/tests.yml` |
 | Audit upstream changes and run focused maintenance checks | `MAINTENANCE.md` | `.agents/skills/mako-maintenance-audit/SKILL.md` (`$mako-maintenance-audit`) and the checklist's linked owners and checks |
-| Format Markdown or enable the Git hooks | `AGENTS.md` | `just format-markdown`, `just check-markdown-format`, `just install-hooks`; with a `mako-private` remote, `.githooks/pre-push` lets only main reach other remotes and sends branches to `mako-private` |
+| Format Markdown or enable the Git hooks | `AGENTS.md` | `just format-markdown`, `just check-markdown-format`, `just install-hooks`; with a `mako-private` remote, `.githooks/pre-push` lets only main and its tags reach other remotes, so working branches go to `mako-private` |
 | Review non-skill Markdown for clarity, duplication, and accuracy | `AGENTS.md` | `.agents/skills/mako-refactor-docs/SKILL.md` (`$mako-refactor-docs`) |
 | Review and reclaim MAKO experiments and desktop/system storage after approval | `AGENTS.md` | `.agents/skills/mako-cleanup/SKILL.md` (`$mako-cleanup`) |
 | Update the README contributor gallery | `CONTRIBUTING.md` | `just update-contributors`, `just check-contributors` |
@@ -117,7 +116,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Change native spatial scaling | `engine/docs/SCALING.md`, `engine/docs/WSI-ISOLATION.md`, `engine/docs/HDR-PIPELINE.md` | `engine/mako-render/src/spatial_scaler.*`, `engine/mako-render/src/spatial_anti_aliasing.*`, `engine/mako-render/src/spatial_scaling_policy.hpp`, `engine/scripts/generate-spatial-scaling-spirv.py`, `engine/scripts/generate-smaa-lookup-tables.py` |
 | Change runtime configuration transitions or setting lifetimes | `engine/docs/RUNTIME-TRANSITIONS.md`, `engine/docs/CONFIGURATION-REFERENCE.md` | `engine/mako-render/src/profile_update.hpp`, `engine/mako-render/src/instance.cpp`, `engine/mako-render/src/swapchain/profile.cpp`, `engine/mako-render/src/swapchain/resources.cpp` |
 | Change Adaptive scheduling or generated-frame plans | `engine/docs/ADAPTIVE-VALIDATION.md` | `engine/mako-render/src/adaptive_scheduler.*`, `engine/mako-render/src/generated_frame_plan.hpp`, `engine/mako-render/src/generated_frame_delivery.hpp` |
-| Build host or complete local Renderer artifacts | `engine/docs/BUILDING-FROM-SOURCE.md` | `engine/scripts/package-local.sh`, `engine/scripts/package-local-release.sh` |
+| Build host or complete local Renderer artifacts | `engine/docs/BUILDING-FROM-SOURCE.md` | `engine/scripts/package-local.sh`, `engine/scripts/package-local-release.sh`, `.agents/skills/mako-build-renderer-local-release/SKILL.md` (`$mako-build-renderer-local-release`) |
 | Change or verify the Arch binary package | `engine/dist/arch/README.md` | `just sync-arch-package`, `just check-arch-package`, `engine/dist/arch/verify-release-package.sh` |
 | Add, retire, or build Flatpak runtime extensions | `engine/docs/BUILDING-FROM-SOURCE.md#flatpak-extension-builds` | `engine/dist/flatpak/mako-render/runtime-versions.json`, `just generate-flatpak-runtimes`, `just check-flatpak-runtimes`, `engine/scripts/package-flatpaks.sh` |
 | Test AMD image quality | `engine/docs/IMAGE-QUALITY-REGRESSION.md`, sibling `MAKO-Gym/docs/AMD-QUALITY-REGRESSION.md` | `engine/mako-cli/src/tools/quality.cpp`, `engine/scripts/run-mako-gym.sh --suite quality` |
@@ -134,7 +133,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Validate real SteamOS hardware | `TESTING.md` | `engine/scripts/run-mako-gym.sh`; sibling Gym owns hardware runners |
 | Exercise the game/runtime matrix | `engine/docs/ADAPTIVE-VALIDATION.md` | Manual DXVK, VKD3D-Proton, native Vulkan, Gamescope, and supported desktop scenarios |
 | Change or exercise comparative game capture | `TRACES.md` | `scripts/capture-trace.sh`, `scripts/test-capture-trace.sh`, sibling private `MAKO-Traces` checkout |
-| Build or package MAKO Decky | `plugin/docs/PACKAGING.md` | `plugin/package.json`, `plugin/scripts/package-local.sh` |
+| Build or package MAKO Decky | `plugin/docs/PACKAGING.md` | `plugin/package.json`, `plugin/scripts/package-local.sh`; complete tester ZIP: `.agents/skills/mako-build-decky-tester-zip/SKILL.md` (`$mako-build-decky-tester-zip`) |
 | Build or publish the product website | `website/README.md` | `website/package.json`, `.github/workflows/pages.yml` |
 | Change Decky's shared configuration or runtime contract | `plugin/README.md`, `plugin/docs/CONFIGURATION.md` | `plugin/shared_config.py`, `plugin/scripts/generate_ts_schema.py`, `plugin/scripts/check_generated_config.py` |
 | Record a tested Lossless Scaling build (public or `lsfg-vk` branch) | `MAINTENANCE.md`, `engine/docs/SCALING.md` | `mako-cli inspect-dll --dll <path>`, `engine/mako-backend/lossless-tested-models.json`, `just generate-lossless-tested-models`, `just check-lossless-tested-models` |
@@ -145,7 +144,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Add or remove transitional compatibility | `CLEANUPS.md` | Owning migration/generator and its focused regression tests |
 | Track confirmed work triggered by a SteamOS or Gamescope release | `FOLLOW-UPS.md` | Each entry names the release, the affected code or MAKO Gym checks, and the result that closes it. |
 | Change native Steam Remote Play override | `plugin/docs/REMOTE-PLAY.md`, `INSTALLATION-TRANSACTIONS.md` | `engine/scripts/mako_remote_play/`, `engine/scripts/mako-remote-play`, `engine/scripts/generate-remote-play-bindings.py`, Qt/Decky adapters, `just generate-remote-play`, `just check-remote-play`, and focused Remote Play tests |
-| Deploy/reload a local Decky install | `plugin/docs/PACKAGING.md` | `plugin/scripts/deploy-dev.sh`, `plugin/scripts/reload-decky-plugin.mjs` |
+| Deploy/reload a local Decky install | `plugin/docs/PACKAGING.md` | `plugin/scripts/deploy-dev.sh`, `plugin/scripts/reload-decky-plugin.mjs`, `.agents/skills/mako-deploy-local/SKILL.md` (`$mako-deploy-local`) |
 | Collect diagnostics | `COLLECT_DIAGNOSTICS.md` | `scripts/mako-diagnostics` |
 | Prepare release notes, artwork, and flavor text | `HOW_TO_RELEASE.md#notes-identity-and-artwork` | `.agents/skills/mako-prepare-release/SKILL.md` (`$mako-prepare-release`) |
 | Publish both components, MAKO FG on Hugging Face, and clean up branches | `HOW_TO_RELEASE.md` | `scripts/publish-release.sh`, `.agents/skills/mako-publish-release/SKILL.md` (`$mako-publish-release`) |

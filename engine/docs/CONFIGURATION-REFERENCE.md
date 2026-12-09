@@ -8,7 +8,7 @@ Only `version = 2` is supported. Unknown keys are ignored and removed on the nex
 
 ## Profiles
 
-`active_in` matches executable names, process names, or executable-path suffixes. For Wine or Proton with an identified Windows executable, use the mapped `.exe` name or path. The Linux process name is eligible only when it matches the first 15 bytes of the executable’s basename, with ASCII case folding. `MAKO_PROFILE` selects an exact profile and overrides automatic matching. If nothing matches, MAKO Renderer stays inactive. A minimal example:
+`active_in` matches executable names, process names, or executable-path suffixes. For Wine or Proton with an identified Windows executable, use the mapped `.exe` name or path. The Linux process name is then eligible only when it matches the first 15 bytes of that executable’s basename, with ASCII case folding. `MAKO_PROFILE` selects an exact profile and overrides automatic matching. If nothing matches, MAKO Renderer stays inactive. A minimal example:
 
 ```toml
 version = 2
@@ -33,7 +33,7 @@ scaling_anti_aliasing = false
 
 ### AC and battery settings
 
-Both optional `handheld` and `docked` tables must exist when enabled. They inherit omitted Renderer values from the preceding profile and cannot override its name or matches. DLL, FP16, Shaders, and launcher settings stay shared.
+Both optional `handheld` and `docked` tables must exist when enabled. They inherit omitted Renderer values from their base `[[profile]]` table and cannot override its name or matches. DLL, FP16, Shaders, and launcher settings stay shared.
 
 ```toml
 [[profile]]
@@ -69,20 +69,20 @@ Known launchers and helpers stay inactive while their child games can match. The
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `frame_generation_provisioned` | `true` | Prepares Frame Generation at process start. Set `false` for Scaling-only use. Requires restart. |
-| `frame_generation_enabled` | `true` | Live execution state. `false` is the UI's `0x` position. |
-| `multiplier` | `2` | Fixed total output multiplier, from 2–5. |
-| `adaptive` | `false` | Enables Adaptive instead of Fixed generation. |
-| `target_fps` | `90` | Adaptive generation target, or saved fallback when refresh matching is on. Fractional Automatic permits sustained native FPS above this target when the manual base cap is off or at least the target; the cap remains enforced. |
+| `frame_generation_enabled` | `true` | Live execution state. `false` is the UI's `0x` position, or the right end of Partitioned's Real FPS slider. |
+| `multiplier` | `2` | Fixed total output multiplier, from 2–5. Partitioned uses it as its ceiling. |
+| `adaptive` | `false` | Enables Adaptive instead of Fixed or Partitioned generation; `partitioned_real_fps` has no effect while it is on. |
+| `target_fps` | `90` | Adaptive generation target from 10–1000, or saved fallback when refresh matching is on. Fractional Automatic permits sustained native FPS above this target when the manual base cap is off or at least the target; the cap remains enforced. |
 | `adaptive_target_refresh_rate` | `false` | Matches Adaptive's output target to confirmed Gamescope display refresh, or outside Gamescope the X11 window's RandR refresh read at swapchain creation, clamped to the Renderer’s 10–1000 FPS range. Applies live; unavailable or zero refresh uses the saved `target_fps`. Fixed ignores this choice. |
 | `adaptive_max_multiplier` | `3` | Adaptive multiplier ceiling, from 2–5. |
 | `adaptive_auto_base_fps_cap` | `true` | Enables Steady Base Cap behavior. Set `false` for Fractional Adaptive. |
 | `adaptive_fractional_real_frame_priority` | `auto` | Fractional real-frame preference: `auto`, `low`, `medium`, `high`, or `very-high`. |
 | `adaptive_stable_cadence` | `true` | Favours a stable validated cadence when available. |
 | `gamescope_vrr_mode` | `follow-steam` | Per-profile live Gamescope VRR choice: `follow-steam`, `on`, or `off`. On and Off take effect only when Gamescope reports that the active display supports VRR; otherwise they are saved but leave the live setting untouched. |
-| `base_fps_cap` | `0` | **Game FPS Limit**, the manual cap on real frames. Set `0` to turn it off. Eligible Fixed and Fractional Adaptive Zink games still use [automatic refresh-based pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) when Dynamic Cadence Recovery is off. |
-| `partitioned_real_fps` | `0` | **Partitioned**'s Real FPS outside Adaptive; `0` is Fixed. Another cap on real frames: with a Game FPS Limit, the lower one applies. Generation fills the display refresh, at most `multiplier`. Outside Gamescope the refresh comes from the X11 window's RandR mode. Dynamic Cadence Recovery clears it. |
-| `frame_generation_refresh_threshold` | `0` | Pauses generation at or below a confirmed Gamescope refresh, or outside Gamescope the X11 window's RandR refresh; `0` disables it. |
-| `dynamic_cadence_recovery` | `false` | Rechecks native cadence for games that switch rates between gameplay and menus. Temporarily reduces generated work while sampling; checks can lower output FPS or cause hitches under sustained GPU load. |
+| `base_fps_cap` | `0` | **Game FPS Limit**, the manual cap on real frames, from 1–1000. Set `0` to turn it off. Eligible Fixed and Fractional Adaptive Zink games still use [automatic refresh-based pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) when Dynamic Cadence Recovery is off. |
+| `partitioned_real_fps` | `0` | **Partitioned**'s Real FPS outside Adaptive, from 1–1000; `0` is Fixed. Another cap on real frames: with a Game FPS Limit, the lower one applies. Generation fills the display refresh, at most `multiplier`. Outside Gamescope the refresh comes from the X11 window's RandR mode. Dynamic Cadence Recovery clears it. |
+| `frame_generation_refresh_threshold` | `0` | Pauses generation at or below a confirmed Gamescope refresh, or outside Gamescope the X11 window's RandR refresh, from 1–1000 Hz; `0` disables it. |
+| `dynamic_cadence_recovery` | `false` | Rechecks native cadence for games that switch rates between gameplay and menus. Temporarily reduces generated work while sampling; checks can lower output FPS or cause hitches under sustained GPU load. While `true`, the Renderer treats `adaptive_auto_base_fps_cap`, `base_fps_cap`, `partitioned_real_fps` and `gpu_headroom_percent` as off and `adaptive_fractional_real_frame_priority` as `auto`. |
 | `dynamic_cadence_probe_interval_seconds` | `2.0` | Recovery interval from 0.1–3 seconds. |
 
 See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
@@ -107,7 +107,7 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 | --- | --- | --- |
 | `anti_lag` | `false` | Experimental. Sets [launch-time frame queue limits](#anti-lag) for DXVK and VKD3D-Proton. Requires restart. |
 | `gpu_headroom_percent` | `0` | [GPU Headroom](#gpu-headroom) reserve of `0` (Off), `5`, `10`, `15`, or `20` percent. Applies live with Frame Generation on. |
-| `flow_scale` | `0.8` | Motion-estimation resolution from 0.25–1.0. MAKO FG applies it relative to the packaged analysis grid and requires a compatible operator shader. For inputs with more pixels than 2560×1440, the Renderer reduces MAKO FG’s applied value to target the 1440p motion-grid size. The minimum is 0.25. At 3840×2160, 0.8 becomes about 0.53. See [MAKO FG Flow Scale](MAKO-FG.md#test-a-game). Lossless Scaling uses it unchanged. Lower values reduce GPU cost and may reduce quality; RGB output resolution stays unchanged. |
+| `flow_scale` | `0.8` | Motion-estimation resolution from 0.25–1.0. MAKO FG applies it relative to the packaged analysis grid and requires a compatible operator shader. For inputs with more pixels than 2560×1440, the Renderer reduces MAKO FG’s applied value to target the 1440p motion-grid size. The minimum is 0.25. At 3840×2160, 0.8 becomes about 0.53. See [MAKO FG Flow Scale](MAKO-FG.md#flow-scale). Lossless Scaling uses it unchanged. Lower values reduce GPU cost and may reduce quality; RGB output resolution stays unchanged. |
 | `performance_mode` | `false` | Uses the lighter LSFG model, shown as **LSFG Performance** in the model picker. |
 | `fg_camera_input` | `'off'` | Optional control that turns the game camera, read by MAKO FG: `'off'`, `'right-stick'`, `'left-stick'` or `'mouse'`. See [mapped controls](MAKO-FG.md#mapped-controls). Applies live. |
 | `fg_camera_view` | `'automatic'` | The game's camera view, `'automatic'`, `'third-person'` or `'first-person'`. MAKO FG keeps characters steady in third person and uses its per-pixel reconstruction for reticles, weapons and layered scenery in first person. Automatic asks the MAKO FG host to detect the view from the frames; a host without detection keeps third person. Applies live. |
@@ -175,7 +175,7 @@ The bar keeps FPS and three seconds of real-frame history together. The graph oc
 | **FPS** | Images MAKO presented in the last second, split into real frames from the game and generated frames. |
 | Graph | Gaps between the game's frames over the last three seconds. Typical frames sit at half height; a gap at least twice as long fills the graph in salmon. The corner value is the top of the scale. |
 | **Timing** | Average real and output frame times, and the longest real gap in three seconds, highlighted when it is a hitch. |
-| **Frame Gen** | The running model with its MAKO FG Mode or LSFG model and Ultra Performance; Fixed multiplier, Partitioned's Real FPS and multiplier, or the Steady or Fractional target and maximum multiplier, with Flow Scale and, when MAKO FG lowers it above 1440p, the applied value; then Smooth Cadence, Real Frame Priority, the display-refresh target, Dynamic Cadence Recovery and Anti-Lag when they are on. Anti-Lag can appear with Frame Generation off. [Status meanings](#anti-lag) |
+| **Frame Gen** | The running model with its MAKO FG Mode or LSFG model and Ultra Performance; Fixed multiplier, Partitioned's Real FPS and multiplier, or the Steady or Fractional target and maximum multiplier, with Flow Scale and, when MAKO FG lowers it above 1440p, the applied value; then, when they are on, Adaptive's Smooth Cadence, Real Frame Priority and display-refresh target, Dynamic Cadence Recovery and Anti-Lag. Anti-Lag can appear with Frame Generation off. [Status meanings](#anti-lag) |
 | **View** | MAKO FG only: the camera view it reconstructs for, **Third person** or **First person**, marked **detected** when Camera View is Automatic or **set** when the profile chooses it. Before the first frames report one, or with a MAKO FG program that predates the report, the row shows the Camera View setting. Rectangle style only. |
 | **Delivery** | The output-to-real ratio now; generated frames the active policy asked for but did not present (refresh budget, admission, timeouts or recovery) as skipped per second; and, for Adaptive, what it is doing: warming up, settling, testing a higher multiplier, checking native cadence, recovering, or running up to its current ceiling. |
 | **Note** | Model fallbacks, pending resolution changes, and settings waiting for restart, including an unapplied Fixed multiplier or Adaptive ceiling. |
@@ -210,17 +210,17 @@ MAKO_CONFIG="$HOME/.config/mako-render/conf.toml" MAKO_PROFILE="My game" ~/.loca
 
 ## Environment-only configuration
 
-Set `MAKO_ENV=1` to build one profile from environment variables instead of TOML:
+Set `MAKO_ENV=1` to build one profile from environment variables instead of TOML. Any value enables this mode, including `0`. Set the boolean variables below to `1` or `0`:
 
-- global: `MAKO_DLL_PATH`, `MAKO_NO_FP16`;
+- global: `MAKO_DLL_PATH`, `MAKO_NO_FP16` (`1` selects FP32);
 - Fixed and identity: `MAKO_GPU`, `MAKO_MULTIPLIER`, `MAKO_FRAME_GENERATION_PROVISIONED`, `MAKO_FRAME_GENERATION_ENABLED`, `MAKO_FRAME_GENERATION_REFRESH_THRESHOLD`, `MAKO_BASE_FPS_CAP`, `MAKO_PARTITIONED_REAL_FPS`;
 - Adaptive: `MAKO_ADAPTIVE`, `MAKO_ADAPTIVE_AUTO_BASE_FPS_CAP`, `MAKO_ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY`, `MAKO_TARGET_FPS`, `MAKO_ADAPTIVE_TARGET_REFRESH_RATE`, `MAKO_ADAPTIVE_MAX_MULTIPLIER`, `MAKO_ADAPTIVE_STABLE_CADENCE`, `MAKO_DYNAMIC_CADENCE_RECOVERY`, `MAKO_DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS`;
 - Gamescope VRR: `MAKO_GAMESCOPE_VRR_MODE` (`follow-steam`, `on`, or `off`);
 - HDR quality: `MAKO_HDR_QUALITY` (`quality`, `balanced`, or `performance`; defaults to `performance`);
 - Scaling: `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, `MAKO_SCALING_ANTI_ALIASING`, `MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY`, `MAKO_MAILBOX_PRESENTATION_COMPATIBILITY`;
-- `MAKO_GPU_HEADROOM_PERCENT` accepts only `0`, `5`, `10`, `15`, or `20` for the GPU Headroom reserve.
+- GPU Headroom: `MAKO_GPU_HEADROOM_PERCENT` (only `0`, `5`, `10`, `15`, or `20`);
 - resources: `MAKO_ULTRA_PERFORMANCE`, `MAKO_FG_MODE`, `MAKO_FLOW_SCALE`, `MAKO_PERFORMANCE_MODE`, `MAKO_PACING`;
-- MAKO FG mapped controls: `MAKO_FG_CAMERA_INPUT` (`off`, `right-stick`, `left-stick`, or `mouse`) and `MAKO_FG_MOVEMENT_INPUT` (`off`, `left-stick`, `right-stick`, `wasd`, or `arrows`) and `MAKO_FG_CAMERA_VIEW` (`third-person`, `first-person` or `automatic`); and
+- MAKO FG controls: `MAKO_FG_CAMERA_INPUT` (`off`, `right-stick`, `left-stick`, or `mouse`), `MAKO_FG_MOVEMENT_INPUT` (`off`, `left-stick`, `right-stick`, `wasd`, or `arrows`) and `MAKO_FG_CAMERA_VIEW` (`automatic`, `third-person` or `first-person`); and
 - MAKO Overlay: `MAKO_OVERLAY` (`1` enables it), `MAKO_OVERLAY_STYLE` (`rectangle`, `bar` or `fps-only`), `MAKO_OVERLAY_BAR_POSITION` (`top` or `bottom`), `MAKO_OVERLAY_POSITION` (`top-left`, `top-center`, `top-right`, `center`, `bottom-left`, `bottom-center`, or `bottom-right`), `MAKO_OVERLAY_SIZE` (`small`, `medium`, or `large`), and `MAKO_OVERLAY_OPACITY` (an integer from `10` to `100`).
 
 `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK` defaults to `1` in MAKO Decky's game wrapper and standalone `mako-launch` when the Renderer is enabled. They set it before Wine starts and preserve explicit caller values, including `0` to opt out. This launch default bypasses the affected offscreen path on Proton 8 and 9; it is not a live Renderer setting or a guarantee of direct presentation on other versions. See [standalone setup](CONFIGURATION.md#proton-offscreen-windows) and the [Wine presentation contract](WSI-ISOLATION.md#wine-offscreen-windows).

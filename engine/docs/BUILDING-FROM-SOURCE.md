@@ -6,7 +6,7 @@ Once cloned, run build and packaging commands from `engine/` unless a section sa
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
-> If you are planning on compiling MAKO Renderer on SteamOS, check the direct-build prerequisites from the repository root, then run the installer if anything is missing:
+> To compile MAKO Renderer on SteamOS, check the direct-build prerequisites from the repository root, then run the installer if anything is missing:
 >
 > ```bash
 > ./engine/scripts/install-steamos-build-tools.sh --check
@@ -25,7 +25,7 @@ Install:
 
 - Build tools such as `git` and `curl`
 - A C++ compiler that supports C++20 or later
-- CMake 3.15 or newer for the commands below, which use [`cmake --install`](https://cmake.org/cmake/help/v3.15/release/3.15.html#command-line); the optional forced-FP16 build requires 3.22.1 or newer
+- CMake 3.15 or newer for the commands below, which use [`cmake --install`](https://cmake.org/cmake/help/v3.15/release/3.15.html#command-line); installing a staged [MAKO FG](#mako-fg) release requires 3.19 or newer, and the optional forced-FP16 build requires 3.22.1 or newer
 - Ninja (recommended; other CMake generators may work)
 - Vulkan headers and loader development files
 - X11 and XCB headers (`libx11`, `libxcb`, and `xorgproto` on Arch/SteamOS)
@@ -65,7 +65,7 @@ The release packager builds the 64-bit CLI, UI, launcher, and both Renderer role
 
 | Need | Entry point | Result |
 | --- | --- | --- |
-| Incremental native Renderer work on SteamOS | `engine/scripts/build-steamos-dev.sh` | Reuses a development tree and builds the 64-bit layer and CLI; no distributable archive |
+| Incremental native Renderer work on SteamOS | `engine/scripts/build-steamos-dev.sh` | Reuses a development tree and builds both 64-bit Renderer roles and the CLI; no distributable archive |
 | Standalone Renderer archive | `engine/scripts/package-local.sh` | Tests and packages the host Renderer payload; does not build MAKO Decky or publish |
 | Complete local Renderer release-shaped set | `engine/scripts/package-local-release.sh` | Builds the portable host archive, Flatpak archive, verified Arch package, and `SHA256SUMS` without changing release pins or publishing |
 | Complete MAKO Decky tester package from current Renderer source | `pnpm --dir plugin run package:local-engine` from the repository root | Builds and embeds the native and Flatpak Renderer payloads in a self-contained local ZIP |
@@ -76,6 +76,8 @@ The release packager builds the 64-bit CLI, UI, launcher, and both Renderer role
 
 For an explicitly requested maintainer exception, `MAKO_RELEASE_SKIP_TESTS=1` omits test compilation, CTest, and launcher tests while retaining build, ABI, archive, and checksum verification. See the [hotfix exception](../../HOW_TO_RELEASE.md#maintainer-directed-hotfix-without-automated-validation). Publication always uses the portable builders: Ubuntu 22.04, Clang 14, Qt 6.2, and the pinned Vulkan headers for the native archive, plus Ubuntu 24.04 driving each declared Flatpak runtime SDK. Use `MAKO_PORTABLE_PACKAGE=1` for complete tester packages too; the scripts select Docker or Podman automatically. Without that flag, Flatpak packaging uses host `flatpak-builder` when available and falls back to the container builder when it is absent. Follow the [build-alignment and evidence requirements](../../HOW_TO_RELEASE.md#keep-tester-and-release-builds-aligned) when comparing tester and release artifacts.
 
+Distributable archives and Flatpak extensions include the project license, third-party notices, and asset-provenance record. Packaging fails if those files or another required payload entry is missing. The standalone installer also rewrites its desktop entries to the selected installation prefix.
+
 ## Package dependency pins
 
 ### Vulkan-Headers
@@ -84,27 +86,25 @@ Native and Flatpak archive builds and `scripts/build-steamos-dev.sh` enable `MAK
 
 [`engine/vulkan-headers-revision.txt`](../vulkan-headers-revision.txt) is the single owner of the native and Flatpak Vulkan-Headers build pin and minimum header version. It contains one upstream SDK branch (`vulkan-sdk-X.Y.Z`) or release tag (`vX.Y.Z`). The portable packager, fast SteamOS development builder, and main Renderer CI builds fetch that ref, and CMake derives its minimum version from the same file.
 
-The fast builder caches a release tag under `engine/build/cache/vulkan-headers/`, resolves a movable SDK branch on each run, and logs the selected commit. `scripts/generate-flatpak-vulkan-headers.py` derives the shared Flatpak module from the pin; regenerate after pin changes, then run its read-only `--check` gate. Every generated Flatpak manifest includes that generated module before its two Renderer builds. The headers are removed during Flatpak cleanup and are not a runtime dependency. An SDK branch can advance, so retain the resolved header commit with the build evidence. MAKO Decky delegates native source builds to the owning Renderer builder and has no separate header pin.
+The fast builder caches a release tag under `engine/build/cache/vulkan-headers/`, resolves a movable SDK branch on each run, and logs the selected commit. `scripts/generate-flatpak-vulkan-headers.py` derives the shared Flatpak module from the pin; regenerate it with `just generate-flatpak-headers` after pin changes, then run the read-only `just check-flatpak-headers` gate. Every generated Flatpak manifest includes that generated module before its two Renderer builds. The headers are removed during Flatpak cleanup and are not a runtime dependency. An SDK branch can advance, so retain the resolved header commit with the build evidence. MAKO Decky delegates native source builds to the owning Renderer builder and has no separate header pin.
 
 The sanitizer CI job also fetches this pin and compiles its policy tests against the same headers; manual portable-policy runs can still exercise distribution headers for compatibility coverage. To update the baseline, change this file and qualify the resulting packages under the tester/release build-alignment requirements above.
 
-The Vulkan layer manifests' `api_version` describes the layer's supported API and is maintained separately; it must not automatically follow header updates. MAKO’s pinned vkBasalt release records its Vulkan-Headers revision and resolved commit; its header revision must match the Renderer pin, and its reviewed API declaration must match both Renderer layer manifests. `manage-vkbasalt-release.py` rejects drift and verifies archive provenance. After downloading and verifying a new public vkBasalt asset, use `python3 engine/scripts/manage-vkbasalt-release.py --update-from-archive /path/to/asset.tar.xz` from the repository root, then `just generate-vkbasalt-release`; the latter generates the Flatpak dependency and both architecture manifests from the verified pin.
+The Vulkan layer manifests' `api_version` describes the layer's supported API and is maintained separately; it must not automatically follow header updates. MAKO’s pinned [vkBasalt](#vkbasalt) release records its Vulkan-Headers revision and resolved commit; its header revision must match the Renderer pin, and its reviewed API declaration must match both Renderer layer manifests. `manage-vkbasalt-release.py` rejects drift and verifies archive provenance.
 
 ### vkBasalt
 
 [`engine/vkbasalt-release.json`](../vkbasalt-release.json) owns MAKO's runtime vkBasalt dependency. The pin identifies an immutable tag and source commit in MAKO's maintained fork, the exact dual-architecture release asset, its upstream baseline, and its SHA-256. `scripts/manage-vkbasalt-release.py` validates the pin, release provenance, internal checksums, both ELF classes, Vulkan layer entry points, manifests, and activation gates. Native packaging stages the verified libraries under `lib/vkbasalt` and `lib32/vkbasalt`; the generated Flatpak module stages the same release inside each runtime extension. Neither path installs vkBasalt system-wide. The cached download lives under `build/cache/vkbasalt` and can be relocated with `MAKO_BUILD_CACHE_ROOT` through the package scripts.
 
-To update vkBasalt, merge the intended upstream baseline into the maintained fork, increment the fork release revision, run its dual-architecture release workflow, and retain the successful workflow and artifact attestations. Then update `vkbasalt-release.json`, regenerate `dist/flatpak/mako-render/vkbasalt-module.json` with `just generate-vkbasalt-release`, and run `just check-vkbasalt-release`. Never retag or replace a pinned asset: publish a new fork tag and change the MAKO pin. A released MAKO Renderer archive contains the verified libraries, manifests, licenses, source record, and pin, so an installed or downloaded MAKO release does not depend on the upstream vkBasalt repository remaining available. Rebuilding the same MAKO source from an empty cache still requires the pinned fork release asset.
+To update vkBasalt, merge the intended upstream baseline into the maintained fork, increment the fork release revision, run its dual-architecture release workflow, and retain the successful workflow and artifact attestations. Then download and verify the new public asset and, from the repository root, rewrite `vkbasalt-release.json` from it with `python3 engine/scripts/manage-vkbasalt-release.py --update-from-archive /path/to/asset.tar.xz`. Run `just generate-vkbasalt-release` to regenerate `dist/flatpak/mako-render/vkbasalt-module.json` and both architecture manifests from the verified pin, then `just check-vkbasalt-release`. Never retag or replace a pinned asset: publish a new fork tag and change the MAKO pin. A released MAKO Renderer archive contains the verified libraries, manifests, licenses, source record, and pin, so an installed or downloaded MAKO release does not depend on the upstream vkBasalt repository remaining available. Rebuilding the same MAKO source from an empty cache still requires the pinned fork release asset.
 
 ### MAKO FG
 
 MAKO FG runs as a separate 64-bit program, `mako-fg-host`, for both x86 game-process architectures on native and Flatpak installs. Its Ubuntu 22.04 build requires glibc 2.35, the portable Renderer baseline. [MAKO FG](MAKO-FG.md#installed-release) describes the installed release and how to select it.
 
-Source builds can omit the bundle or set `-DMAKO_FG=OFF` to omit the client. A 64-bit build without a staged release warns at CMake configuration, and Qt [grays out MAKO FG](CONFIGURATION.md#mako-fg-availability) when the host is missing. Packagers set `-DMAKO_REQUIRE_FG=ON`, which rejects a missing or altered release or a manifest lacking `public_release_cleared`. The SteamOS development builder enables the check when it finds the local `versions.json`.
+Source builds can omit the bundle or set `-DMAKO_FG=OFF` to omit the client. A 64-bit build without a staged release in `engine/models/mako-fg/` warns at CMake configuration, and Qt [grays out MAKO FG](CONFIGURATION.md#mako-fg-availability) when the host is missing. Packagers set `-DMAKO_REQUIRE_FG=ON`, which rejects a missing or altered release or a manifest lacking `public_release_cleared`. The SteamOS development builder enables the check when it finds `engine/models/mako-fg/versions.json`.
 
 After building, the SteamOS development builder and each packager check that no frame generation layer (`libmako-render.so`, 64-bit and 32-bit, before and after Flatpak deployment) contains any release's weights. Packagers also check that each layer can find the active release's unmodified program and model files, and that the program's protocol matches the Renderer's. Each native or Flatpak archive also gets an adjacent `.mako-fg.json` verification receipt containing its SHA-256 and the active release version and model hash. Decky's local-source packager reuses an archive only when that receipt matches both the archive and the current active release; missing or stale receipts trigger a rebuild. Keep receipts with cached archives. Without the program, profiles that select MAKO FG report an error and keep presenting real frames.
-
-Distributable archives and Flatpak extensions include the project license, third-party notices, and asset-provenance record. Packaging fails if those files or another required payload entry is missing. The standalone installer also rewrites its desktop entries to the selected installation prefix.
 
 ## Reusable SteamOS release-build SDK
 
@@ -126,13 +126,15 @@ For native Steam-game iteration, use the persistent incremental build instead of
 
 This native host build uses the shared Vulkan-Headers pin and package presentation check while retaining its incremental CMake tree. When a local [MAKO FG](#mako-fg) release is present, the build verifies it and checks that every requested Frame Generation layer is free of its weights. Its first run needs network access to cache the pinned headers; later runs reuse a pinned release tag offline. It still needs the host C++ toolchain and X11/XCB development headers. Use the portable package builder when the output itself must match the release toolchain and packaging checks.
 
-It builds both 64-bit Renderer roles and the CLI, retaining `build/steamos-dev` between runs. For real AMD validation with a sibling MAKO Gym checkout, run `./scripts/run-mako-gym.sh --suite quality --cli build/steamos-dev/mako-cli/mako-cli`. To retain a second tree for genuine 32-bit games, run:
+It builds both 64-bit Renderer roles, the CLI and the Remote Play SDR helper, retaining `build/steamos-dev` between runs. For real AMD validation with a sibling MAKO Gym checkout, run `./scripts/run-mako-gym.sh --suite quality --cli build/steamos-dev/mako-cli/mako-cli`. To retain a second tree for genuine 32-bit games, run:
 
 ```bash
 ./scripts/build-steamos-dev.sh --with-32-bit
 ```
 
-The 32-bit tree defaults to `build/steamos-dev-32`. Add `--with-ui` to build the native 64-bit Qt app. This development path skips Flatpak extensions, the general test suite, archives, Decky ZIP, and hardware QA. It uses `ccache` under `build/cache/ccache` when available.
+The 32-bit tree defaults to the 64-bit tree's path with `-32` appended, normally `build/steamos-dev-32`; `--32-bit-only` builds only that tree. Add `--with-ui` to build the native 64-bit Qt app. The builder configures every tree with `MAKO_UI_LOCAL_RELEASE_BUILD=ON`, so that app names the release in progress: the version and codename in `engine/RELEASE_NOTES.md`, even when they are newer than `engine/VERSION`. This development path skips Flatpak extensions, the general test suite, archives, Decky ZIP, and hardware QA. It uses `ccache` under `build/cache/ccache` when available.
+
+Set `MAKO_BUILD_JOBS=4` to limit parallelism on a memory-constrained Deck, `MAKO_BUILD_DIR=/path/to/build` to relocate the incremental development tree, or `CXX` to choose another compiler than `clang++`. `--help` lists every option.
 
 ### Experimental forced LSFG FP16
 
@@ -170,7 +172,7 @@ just generate-flatpak-runtimes
 just check-flatpak-runtimes
 ```
 
-Without `just`, run `python3 scripts/generate-flatpak-runtimes.py`, then `python3 plugin/scripts/generate_ts_schema.py`; validate with `python3 plugin/scripts/check_generated_config.py`.
+Without `just`, run `python3 scripts/generate-flatpak-runtimes.py`, then `python3 plugin/scripts/generate_ts_schema.py`; validate with `python3 scripts/generate-flatpak-runtimes.py --check` and `python3 plugin/scripts/check_generated_config.py`.
 
 Generation updates Renderer manifests and the shell matrix, removes retired generated manifests, and updates Decky's self-contained Python list and TypeScript descriptors. Never edit generated outputs independently. Packaging, Renderer CTest, and Decky's freshness gate reject stale outputs without rewriting them.
 
@@ -199,8 +201,6 @@ Add `--confirm` to remove only those Flatpak directories:
 ```
 
 Both pruners target only the default repository-local paths. They do not remove custom locations selected through environment overrides.
-
-Set `MAKO_BUILD_JOBS=4` to limit parallelism on a memory-constrained Deck, or `MAKO_BUILD_DIR=/path/to/build` to relocate the incremental development tree.
 
 ## Build and install MAKO Renderer
 
@@ -239,6 +239,8 @@ Useful CMake options:
 - `MAKO_BUILD_CLI`: Set to `On` to build the command-line interface (default is `On`).
 - `MAKO_INSTALL_DEVELOP`: Set to `On` to install development files like headers and libraries (default is `Off`).
 - `MAKO_INSTALL_XDG_FILES`: Set to `On` to install XDG desktop files and icons (default is `Off`).
+- `MAKO_UI_LOCAL_RELEASE_BUILD`: Set to `On` to make the Qt app name the version and codename in `engine/RELEASE_NOTES.md` even when they are newer than `engine/VERSION` (default is `Off`, so release builds name only their own version; the fast SteamOS builder sets it to `On`).
+- `MAKO_FG` and `MAKO_REQUIRE_FG`: Build the MAKO FG client (default is `On`) and require a verified, publicly cleared release (default is `Off`); see [MAKO FG](#mako-fg).
 - `MAKO_REQUIRE_NATIVE_PACKAGE_HEADERS`: Require the shared native/Flatpak Vulkan header baseline (default is `Off` for direct CMake builds; all package builds set it to `On`).
 - `MAKO_VULKAN_HEADERS_INCLUDE_DIR`: Prefer an explicit Vulkan-Headers `include/` directory for compilation and the required-header check; the fast SteamOS builder sets this to its cache of the shared pin.
 - `MAKO_LAYER_LIBRARY_PATH`: Override the frame-generation role library path stored in its manifest.
@@ -278,7 +280,7 @@ User installation, updates and removal are in the [Arch guide](../dist/arch/READ
 The package installs:
 
 - `mako-cli`, `mako-launch`, `mako-ui`, `mako-diagnostics`, `mako-shader-tool`, `mako-remote-play`, and `mako-vrr-lease` into `/usr/bin`.
-- the separate MAKO FG host and model into `/usr/lib/mako-fg`, and the native Remote Play modules and SDR helper into `/usr/share/mako-render/mako_remote_play`.
+- the separate MAKO FG host and model into `/usr/lib/mako-fg`, with its licence, notices and model card under `/usr/share/doc/mako-renderer-bin/mako-fg`, and the native Remote Play modules and SDR helper into `/usr/share/mako-render/mako_remote_play`.
 - the 64-bit Vulkan layers into `/usr/lib` and the 32-bit layers into `/usr/lib32`.
 - the public implicit-layer manifests into `/usr/share/vulkan/implicit_layer.d`, gated by `ENABLE_MAKO` and `ENABLE_MAKO_SPATIAL_SCALING`.
 - the private manifests used by `mako-launch` into `/usr/share/mako-render/vulkan/implicit_layer.d` and `/usr/share/mako-render/vulkan/spatial_scaling.d`.

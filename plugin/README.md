@@ -24,7 +24,7 @@ Published MAKO Renderer packages target x86_64 Linux hosts, with 64-bit and 32-b
 - Bundles vkBasalt shader effects and supports optional host-installed MangoHud and Gamescope WSI compatibility. See [graphics integrations](../engine/docs/LAYER-CHAINING.md) for limits.
 - Offers an opt-in [native Steam Remote Play override](docs/CONFIGURATION.md#native-steam-remote-play) using ordinary saved profiles and verified original-client restoration.
 - Prepares matching Vulkan runtime extensions and application access for supported Flatpak workflows.
-- Shares the native Renderer with the standalone installer. Removing Decky keeps Renderer, its launchers, the Remote Play override, and your profiles. To remove the native Renderer itself, select **Remove MAKO Renderer** in Decky or **Uninstall MAKO Renderer** on the desktop. From a terminal, run `~/.local/bin/mako-installer --uninstall`. These removal options keep your profiles and Flatpak extensions.
+- Shares the native Renderer with the standalone installer. Removing Decky keeps Renderer, its launchers, the Remote Play override, and your profiles. To remove the native Renderer itself, select **Remove MAKO Renderer** in Decky or **Uninstall MAKO Renderer** on the desktop. From a terminal, run `~/.local/bin/mako-installer --uninstall`. These removal options keep your Flatpak extensions. Decky keeps your profiles; the desktop and terminal uninstaller asks before deleting them.
 
 Close games using MAKO before installing or updating the Renderer. Installation keeps valid profiles, resets unreadable or invalid configuration to defaults, and stops if the configuration is read-only. See [updates and recovery](docs/TROUBLESHOOTING.md#updates-and-flatpak-runtimes).
 
