@@ -88,16 +88,29 @@ export function PartitionedSplitBar({
           </span>
         ) : (
           <>
-            <span style={{ color: PARTITIONED_REAL_COLOR }}>
+            <span style={{ color: PARTITIONED_REAL_COLOR, flexShrink: 0, whiteSpace: "nowrap" }}>
               {t("PARTITIONED_SPLIT_REAL", "{real} real", { real })}
             </span>
-            <span style={{ color: "#c8dce8" }}>
+            <span
+              style={{
+                color: "#c8dce8",
+                flex: "0 1 auto",
+                minWidth: 0,
+                textAlign: "center",
+              }}
+            >
               {t("PARTITIONED_SPLIT_MULTIPLIER", "up to {multiplier}x at {refresh} Hz", {
                 multiplier,
                 refresh,
               })}
             </span>
-            <span style={{ color: PARTITIONED_GENERATED_COLOR }}>
+            <span
+              style={{
+                color: PARTITIONED_GENERATED_COLOR,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+              }}
+            >
               {t("PARTITIONED_SPLIT_GENERATED", "{generated} generated", {
                 generated,
               })}

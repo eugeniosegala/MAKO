@@ -157,6 +157,23 @@ int main(int argc, char** argv) {
         if (revealDepth(key) != depth)
             problems << QStringLiteral("%1 has reveal depth %2 instead of %3")
                 .arg(QString::fromLatin1(key)).arg(revealDepth(key)).arg(depth);
+    // A second level adds a purple guide beside the blue one.
+    {
+        bool checkedSecondLevel = false;
+        for (auto* item : window->findChildren<QQuickItem*>())
+            if (item->property("revealDepth").toInt() == 2) {
+                QStringList guides;
+                for (auto* child : item->childItems())
+                    if (child->objectName() == QStringLiteral("group_entry_reveal_guide"))
+                        guides << child->property("color").value<QColor>().name();
+                if (guides != QStringList{QStringLiteral("#83bff0"), QStringLiteral("#a98bd8")})
+                    problems << QStringLiteral("A second-level row has guides %1").arg(guides.join(u','));
+                checkedSecondLevel = true;
+                break;
+            }
+        if (!checkedSecondLevel)
+            problems << QStringLiteral("No second-level revealed row to check");
+    }
     // Partitioned's split stays inside the settings column at any width: its labels wrap rather than widen it.
     backend.frameGenerationTypeUpdated(QStringLiteral("partitioned"));
     auto* quickWindow = qobject_cast<QQuickWindow*>(window);

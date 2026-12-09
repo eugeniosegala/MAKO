@@ -16,6 +16,9 @@ Item {
     // tinted band with one guide per level, indented under the row that reveals them, so they read as its options.
     property int revealDepth: 0
     readonly property color revealColor: "#83bff0"
+    // One guide per level: MAKO's blue for the first, the purple of generated frames for the second, as in
+    // MAKO Decky.
+    readonly property var revealGuideColors: [Qt.rgba(0.514, 0.749, 0.941, 0.6), Qt.rgba(0.663, 0.545, 0.847, 0.75)]
     readonly property int revealIndent: 12
     default property alias content: inner.children
 
@@ -59,11 +62,12 @@ Item {
         model: root.revealDepth
         Rectangle {
             required property int index
+            objectName: "group_entry_reveal_guide"
             x: -6 + index * root.revealIndent
             y: -6
             width: 3
             height: root.height + 12
-            color: Qt.rgba(root.revealColor.r, root.revealColor.g, root.revealColor.b, 0.6)
+            color: root.revealGuideColors[Math.min(index, root.revealGuideColors.length - 1)]
         }
     }
 
