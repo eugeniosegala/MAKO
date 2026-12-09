@@ -184,9 +184,6 @@ export enum ConfigFieldType {
 // Field name constants for type-safe access
 export const FRAME_GENERATION_MODEL = "frame_generation_model" as const;
 export const MAKO_FG_MODE = "mako_fg_mode" as const;
-export const FG_CAMERA_INPUT = "fg_camera_input" as const;
-export const FG_MOVEMENT_INPUT = "fg_movement_input" as const;
-export const FG_CAMERA_VIEW = "fg_camera_view" as const;
 export const DLL = "dll" as const;
 export const ALLOW_FP16 = "allow_fp16" as const;
 export const SCALING_ENABLED = "scaling_enabled" as const;
@@ -266,24 +263,6 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.STRING,
     default: "balanced",
     description: "how often MAKO FG solves motion: quality, balanced, performance or extra-performance; higher modes free GPU time and can add artifacts"
-  },
-  fg_camera_input: {
-    name: "fg_camera_input",
-    fieldType: ConfigFieldType.STRING,
-    default: "off",
-    description: "optional control that turns the camera, read by MAKO FG: off, right-stick, left-stick or mouse"
-  },
-  fg_movement_input: {
-    name: "fg_movement_input",
-    fieldType: ConfigFieldType.STRING,
-    default: "off",
-    description: "optional control that moves the character, read by MAKO FG: off, left-stick, right-stick, wasd or arrows"
-  },
-  fg_camera_view: {
-    name: "fg_camera_view",
-    fieldType: ConfigFieldType.STRING,
-    default: "automatic",
-    description: "the game's camera view, which selects MAKO FG's reconstruction: automatic (detected from the frames), third-person or first-person"
   },
   dll: {
     name: "dll",
@@ -633,9 +612,6 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
 export interface ConfigurationData {
   frame_generation_model: string;
   mako_fg_mode: string;
-  fg_camera_input: string;
-  fg_movement_input: string;
-  fg_camera_view: string;
   dll: string;
   allow_fp16: boolean;
   scaling_enabled: boolean;
@@ -707,9 +683,6 @@ export function getDefaults(): ConfigurationData {
   return {
     frame_generation_model: "mako-fg",
     mako_fg_mode: "balanced",
-    fg_camera_input: "off",
-    fg_movement_input: "off",
-    fg_camera_view: "automatic",
     dll: "",
     allow_fp16: true,
     scaling_enabled: false,
@@ -774,9 +747,6 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
   return {
     frame_generation_model: ConfigFieldType.STRING,
     mako_fg_mode: ConfigFieldType.STRING,
-    fg_camera_input: ConfigFieldType.STRING,
-    fg_movement_input: ConfigFieldType.STRING,
-    fg_camera_view: ConfigFieldType.STRING,
     dll: ConfigFieldType.STRING,
     allow_fp16: ConfigFieldType.BOOLEAN,
     scaling_enabled: ConfigFieldType.BOOLEAN,

@@ -16,7 +16,6 @@
 #include "mako-common/configuration/config.hpp"
 #include "mako-common/configuration/launch.hpp"
 #include "mako-common/configuration/vkbasalt.hpp"
-#include "mako-common/helpers/input_devices.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -73,8 +72,6 @@ namespace mako::ui {
         Q_PROPERTY(QString ls1_branch_advice READ ls1BranchAdvice NOTIFY refreshUI)
         Q_PROPERTY(bool mako_fg_unavailable READ isMakoFgUnavailable NOTIFY refreshUI)
         Q_PROPERTY(bool mako_fg_warning READ makoFgWarning NOTIFY refreshUI)
-        Q_PROPERTY(bool fg_camera_input_unreadable READ isFgCameraInputUnreadable NOTIFY refreshUI)
-        Q_PROPERTY(bool fg_movement_input_unreadable READ isFgMovementInputUnreadable NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_completed_steps READ makoFgShaderCompletedSteps NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_total_steps READ makoFgShaderTotalSteps NOTIFY makoFgShaderStatusChanged)
@@ -113,9 +110,6 @@ namespace mako::ui {
         Q_PROPERTY(bool frame_generation_provisioned READ getFrameGenerationProvisioned WRITE frameGenerationProvisionedUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_model READ getFrameGenerationModel WRITE frameGenerationModelUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_mode READ getMakoFgMode WRITE makoFgModeUpdated NOTIFY refreshUI)
-        Q_PROPERTY(QString fg_camera_input READ getFgCameraInput WRITE fgCameraInputUpdated NOTIFY refreshUI)
-        Q_PROPERTY(QString fg_movement_input READ getFgMovementInput WRITE fgMovementInputUpdated NOTIFY refreshUI)
-        Q_PROPERTY(QString fg_camera_view READ getFgCameraView WRITE fgCameraViewUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool frame_generation_enabled READ getFrameGenerationEnabled WRITE frameGenerationEnabledUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint frame_generation_factor_index READ getFrameGenerationFactorIndex WRITE frameGenerationFactorIndexUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_enabled READ getScalingEnabled WRITE scalingEnabledUpdated NOTIFY refreshUI)
@@ -238,14 +232,6 @@ namespace mako::ui {
         /// Frame Generation would run the missing MAKO FG: it is the visible
         /// selection, or the Renderer would use it instead of an unavailable LSFG.
         [[nodiscard]] bool makoFgWarning() const;
-        /// The mapped Camera or Movement Control's device is connected, but this
-        /// user can read none of that kind, so the Renderer, which opens input
-        /// devices as the game's user, cannot read it. A sandboxed app cannot
-        /// see the host's devices and never reports it.
-        [[nodiscard]] bool isFgCameraInputUnreadable() const;
-        [[nodiscard]] bool isFgMovementInputUnreadable() const;
-        /// Check which kinds of input device are connected and readable again.
-        void refreshFgInputAccess();
         /// The shared MAKO FG shader cache: not-prepared, preparing, ready, failed or unavailable.
         [[nodiscard]] QString makoFgShaderState() const { return m_mako_fg_shader_state; }
         [[nodiscard]] int makoFgShaderCompletedSteps() const { return m_mako_fg_shader_completed_steps; }
@@ -612,18 +598,6 @@ namespace mako::ui {
         [[nodiscard]] QString getMakoFgMode() const {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::makoFgModeName(ls::GameConfDefaults::makoFgMode)))
             return QString::fromUtf8(ls::makoFgModeName(conf.mako_fg_mode));
-        }
-        [[nodiscard]] QString getFgCameraInput() const {
-            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgCameraInputName(ls::GameConfDefaults::fgCameraInput)))
-            return QString::fromUtf8(ls::fgCameraInputName(conf.fg_camera_input));
-        }
-        [[nodiscard]] QString getFgCameraView() const {
-            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgCameraViewName(ls::GameConfDefaults::fgCameraView)))
-            return QString::fromUtf8(ls::fgCameraViewName(conf.fg_camera_view));
-        }
-        [[nodiscard]] QString getFgMovementInput() const {
-            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgMovementInputName(ls::GameConfDefaults::fgMovementInput)))
-            return QString::fromUtf8(ls::fgMovementInputName(conf.fg_movement_input));
         }
         [[nodiscard]] QString getScalingMethod() const {
             VALIDATE_AND_GET_PROFILE(
@@ -1111,29 +1085,6 @@ namespace mako::ui {
             conf.mako_fg_mode = *mode;
             MARK_DIRTY()
         }
-        void fgCameraInputUpdated(const QString& value) {
-            VALIDATE_AND_GET_PROFILE()
-            const auto mapping = ls::fgCameraInputFromName(value.toStdString());
-            if (!mapping) return;
-            conf.fg_camera_input = *mapping;
-            this->refreshFgInputAccess();
-            MARK_DIRTY()
-        }
-        void fgCameraViewUpdated(const QString& value) {
-            VALIDATE_AND_GET_PROFILE()
-            const auto view = ls::fgCameraViewFromName(value.toStdString());
-            if (!view) return;
-            conf.fg_camera_view = *view;
-            MARK_DIRTY()
-        }
-        void fgMovementInputUpdated(const QString& value) {
-            VALIDATE_AND_GET_PROFILE()
-            const auto mapping = ls::fgMovementInputFromName(value.toStdString());
-            if (!mapping) return;
-            conf.fg_movement_input = *mapping;
-            this->refreshFgInputAccess();
-            MARK_DIRTY()
-        }
         void frameGenerationModelUpdated(const QString& value) {
             VALIDATE_AND_GET_PROFILE()
             const auto model = ls::frameGenerationModelFromName(value.toStdString());
@@ -1461,7 +1412,6 @@ namespace mako::ui {
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
         bool m_mako_fg_unavailable{false};
-        std::optional<ls::FgInputDeviceAccess> m_fg_input_access;
         QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};
         int m_mako_fg_shader_completed_steps{0};
         int m_mako_fg_shader_total_steps{0};

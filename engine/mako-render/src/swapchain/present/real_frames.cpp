@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "swapchain/swapchain.hpp"
-#include "fg_input_monitor.hpp"
 #include "swapchain/present/internal.hpp"
 #include "swapchain/retirement.hpp"
 #include "adaptive_scheduler.hpp"
@@ -377,12 +376,10 @@ VkResult Swapchain::presentHistoryOnly(
 
     const auto historyScheduleStarted = startPresentDiagnostic();
     try {
-        attachMappedFrameInput(*this->instance, this->ctx.get(), this->profile);
         this->instance->scheduleFrameHistory(
             this->ctx.get(),
             this->frameState.backendSourceInterval(invocation.cadenceStarted)
         );
-        this->reportedCameraView = this->instance->contextCameraView(this->ctx.get());
     } catch (const std::exception& error) {
         phases.schedule = finishPresentDiagnostic(historyScheduleStarted);
         // The fallback copy is already queued and signals the real image's semaphore.

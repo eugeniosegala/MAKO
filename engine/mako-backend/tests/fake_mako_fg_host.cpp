@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // Stands in for mako-fg-host so the Renderer's side of the protocol can be tested without MAKO FG.
 #include "mako_fg_protocol.hpp"
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -34,8 +35,9 @@ void serve(int socket,bool crash) {
             case Schedule:
                 if(request.count==3&&crash)_exit(9);
                 if(request.count==3)refuse(socket,"fake schedule failure");
-                else if(request.period!=0) {
-                    // Reports mapped input from the fields only Open otherwise reads.
+                else if(request.period!=0||(request.count<=inputSlot&&std::any_of(request.times+inputSlot,request.times+maxOutputs,
+                        [](float value){return value!=0;}))) {
+                    // Refuses mapped input in the fields only Open otherwise reads: the Renderer leaves them zero.
                     char text[96];std::snprintf(text,sizeof text,"fake input %d camera %g %g movement %g %g count %u",request.period,
                         double(request.times[inputSlot]),double(request.times[inputSlot+1]),double(request.times[inputSlot+2]),
                         double(request.times[inputSlot+3]),request.count);
@@ -45,8 +47,7 @@ void serve(int socket,bool crash) {
                     char text[64];std::snprintf(text,sizeof text,"fake interval %g count %u",double(request.interval),request.count);
                     refuse(socket,text);
                 } else reply(socket,request.count==2?5:request.count==0?2:0);
-                // Answers like MAKO FG's view report: third person detected for two outputs, first person set for
-                // history only.
+                // Answers with a camera view like a host that reports one, which the Renderer ignores.
                 break;
             case Ready:reply(socket,1);break;
             case ReadProfile: {

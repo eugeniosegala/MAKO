@@ -995,14 +995,6 @@ void Instance::setContextLossHandler(Context& context, std::function<void()> han
     context.setLossHandler(std::move(handler));
 }
 
-void Instance::setFrameInput(Context& context, const FrameInput& input) { // NOLINT (static)
-    context.setFrameInput(input);
-}
-
-CameraViewReport Instance::contextCameraView(const Context& context) const { // NOLINT (static)
-    return context.cameraView();
-}
-
 bool Instance::contextLost(const Context& context) const {
     return context.lost();
 }

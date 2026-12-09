@@ -17,10 +17,6 @@ public:
     // Sets what releases application work waiting on this context, for a separate program that stops. A context
     // that already lost its program runs it at once; an empty handler withdraws an earlier one.
     virtual void setLossHandler(std::function<void()>) {}
-    // Mapped controls for the next scheduled batch (Instance::setFrameInput); only MAKO FG reads them.
-    virtual void setFrameInput(const FrameInput&) {}
-    // The camera view the latest batch used (Instance::contextCameraView); only MAKO FG reports one.
-    [[nodiscard]] virtual CameraViewReport cameraView() const { return {}; }
     // Whether this context's separate program stopped, so its work will never finish.
     [[nodiscard]] virtual bool lost() const { return false; }
     // Which start of that program this context belongs to.

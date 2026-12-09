@@ -27,13 +27,7 @@ vi.mock("@decky/ui", () => ({
           ? "real-frame-priority-dropdown"
           : rgOptions.some((option) => option.data === "extra-performance")
             ? "mako-fg-mode-dropdown"
-            : rgOptions.some((option) => option.data === "mouse")
-              ? "fg-camera-input-dropdown"
-              : rgOptions.some((option) => option.data === "wasd")
-                ? "fg-movement-input-dropdown"
-                : rgOptions[0]?.data === "automatic"
-                  ? "fg-camera-view-dropdown"
-                  : "gamescope-vrr-dropdown"
+            : "gamescope-vrr-dropdown"
       }
       data-options={JSON.stringify(rgOptions.map((option) => option.data))}
       data-labels={JSON.stringify(rgOptions.map((option) => option.label))}
@@ -539,94 +533,6 @@ describe("Frame Generation controls", () => {
       />,
     );
     expect(screen.queryByText("MAKO FG Mode")).toBeNull();
-  });
-
-  test("offers optional MAKO FG camera and movement controls", () => {
-    window.SP_REACT = React;
-    const onConfigChange = vi.fn(async () => undefined);
-    const onConfigUpdate = vi.fn(async () => undefined);
-    const { rerender } = render(
-      <FpsMultiplierControl
-        config={{ ...getDefaults(), frame_generation_model: "mako-fg" }}
-        onConfigChange={onConfigChange}
-        onConfigUpdate={onConfigUpdate}
-      />,
-    );
-    const camera = screen.getByTestId("fg-camera-input-dropdown");
-    const movement = screen.getByTestId("fg-movement-input-dropdown");
-    expect(camera.textContent).toBe("Off");
-    expect(movement.textContent).toBe("Off");
-    expect(
-      movement.compareDocumentPosition(camera) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(JSON.parse(camera.getAttribute("data-options") ?? "[]")).toEqual([
-      "off",
-      "right-stick",
-      "left-stick",
-      "mouse",
-    ]);
-    expect(JSON.parse(movement.getAttribute("data-options") ?? "[]")).toEqual([
-      "off",
-      "left-stick",
-      "right-stick",
-      "wasd",
-      "arrows",
-    ]);
-    fireEvent.click(camera);
-    expect(onConfigChange).toHaveBeenCalledWith("fg_camera_input", "left-stick");
-    fireEvent.click(movement);
-    expect(onConfigChange).toHaveBeenCalledWith(
-      "fg_movement_input",
-      "right-stick",
-    );
-    rerender(
-      <FpsMultiplierControl
-        config={{
-          ...getDefaults(),
-          frame_generation_model: "mako-fg",
-          fg_camera_input: "mouse",
-          fg_movement_input: "unknown",
-        }}
-        onConfigChange={onConfigChange}
-        onConfigUpdate={onConfigUpdate}
-      />,
-    );
-    expect(screen.getByTestId("fg-camera-input-dropdown").textContent).toBe(
-      "Mouse",
-    );
-    expect(screen.getByTestId("fg-movement-input-dropdown").textContent).toBe(
-      "Off",
-    );
-    rerender(
-      <FpsMultiplierControl
-        config={{ ...getDefaults(), frame_generation_model: "lossless-scaling" }}
-        onConfigChange={onConfigChange}
-        onConfigUpdate={onConfigUpdate}
-      />,
-    );
-    expect(screen.queryByTestId("fg-camera-input-dropdown")).toBeNull();
-    expect(screen.queryByTestId("fg-movement-input-dropdown")).toBeNull();
-    expect(screen.queryByTestId("fg-camera-view-dropdown")).toBeNull();
-  });
-
-  test("offers the MAKO FG camera view", () => {
-    window.SP_REACT = React;
-    const onConfigChange = vi.fn(async () => undefined);
-    render(
-      <FpsMultiplierControl
-        config={{ ...getDefaults(), frame_generation_model: "mako-fg" }}
-        onConfigChange={onConfigChange}
-        onConfigUpdate={vi.fn(async () => undefined)}
-      />,
-    );
-    const view = screen.getByTestId("fg-camera-view-dropdown");
-    expect(view.textContent).toBe("Automatic");
-    expect(JSON.parse(view.getAttribute("data-options") ?? "[]")).toEqual([
-      "automatic",
-      "third-person",
-      "first-person",
-    ]);
   });
 
   test("uses 0x as the live generation switch without collapsing saved controls", () => {

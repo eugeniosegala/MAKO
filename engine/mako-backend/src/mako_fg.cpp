@@ -190,25 +190,16 @@ public:
     void scheduleFrames() override {
         Request request{};request.op=Schedule;request.count=uint32_t(capacity);
         for(size_t i=0;i<capacity;i++)request.times[i]=float(i+1)/float(capacity+1);
-        attachInput(request);schedule(request);
+        call(request);
     }
     void scheduleFrames(std::span<const float> times,std::chrono::nanoseconds interval) override {
         if(times.size()>maxOutputs)throw error("Too many MAKO FG output timestamps");
         Request request{};request.op=Schedule;request.count=uint32_t(times.size());request.interval=seconds(interval);
-        std::copy(times.begin(),times.end(),request.times);attachInput(request);schedule(request);
+        std::copy(times.begin(),times.end(),request.times);call(request);
     }
     void scheduleFrameHistory(std::chrono::nanoseconds interval) override {
-        Request request{};request.op=Schedule;request.interval=seconds(interval);attachInput(request);schedule(request);
+        Request request{};request.op=Schedule;request.interval=seconds(interval);call(request);
     }
-    CameraViewReport cameraView() const override {
-        const uint32_t code=reportedView.load(std::memory_order_relaxed);
-        CameraViewReport report;
-        if(code&2u)report.view=CameraViewReport::View::FirstPerson;
-        else if(code&1u)report.view=CameraViewReport::View::ThirdPerson;
-        report.automatic=report.view!=CameraViewReport::View::Unknown&&(code&4u);
-        return report;
-    }
-    void setFrameInput(const FrameInput& input) override {pendingInput=input;}
     bool waitForIdle(uint64_t ns) const override {
         // A lost host has no work left, and every gate that waits for idle must be able to continue.
         if(lost())return true;
@@ -228,18 +219,7 @@ public:
         result.timestampPeriodNs=p.period;result.timestampValidBits=p.validBits;return result;
     }
 private:
-    // One summary per real-frame interval: it goes with the next request that advances the context.
-    void attachInput(Request& request) {
-        const auto input=std::exchange(pendingInput,FrameInput{});
-        if(!input.flags||request.count>inputSlot)return;
-        request.period=int32_t(input.flags);
-        request.times[inputSlot]=input.camera[0];request.times[inputSlot+1]=input.camera[1];
-        request.times[inputSlot+2]=input.movement[0];request.times[inputSlot+3]=input.movement[1];
-    }
     void call(const Request& request) const {Reply reply;call(request,reply);}
-    // A Schedule reply's first value is the view the frames used: 1 third person, 2 first person, plus 4 when MAKO FG
-    // detected it. A program that predates the report answers 0, unknown.
-    void schedule(const Request& request) {Reply reply;call(request,reply);reportedView.store(reply.first,std::memory_order_relaxed);}
     // After a lost reply a late answer would pair with the wrong request, so this context stays failed.
     void call(const Request& request,Reply& reply) const {
         if(lost())throw error("MAKO FG host stopped responding");
@@ -251,8 +231,6 @@ private:
     int socket{-1};
     uint32_t analysisWidth{},analysisHeight{};
     std::shared_ptr<HostLink> link;
-    FrameInput pendingInput;
-    std::atomic<uint32_t> reportedView{0};
 };
 // Every MAKO exchange encoding, numbered as the host expects.
 int32_t fgEncoding(FrameEncoding encoding) {

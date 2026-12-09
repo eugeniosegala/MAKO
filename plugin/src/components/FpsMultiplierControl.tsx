@@ -28,9 +28,6 @@ import {
   type AdaptiveFractionalRealFramePriority,
   FRAME_GENERATION_ENABLED,
   MAKO_FG_MODE,
-  FG_CAMERA_INPUT,
-  FG_MOVEMENT_INPUT,
-  FG_CAMERA_VIEW,
   FRAME_GENERATION_PROVISIONED,
   GAMESCOPE_VRR_MODE,
   getDefaults,
@@ -72,16 +69,6 @@ import {
   makoFgModeLabel,
   type MakoFgMode,
 } from "../config/makoFgMode";
-import {
-  FG_CAMERA_INPUT_CHOICES,
-  FG_MOVEMENT_INPUT_CHOICES,
-  effectiveFgCameraInput,
-  effectiveFgMovementInput,
-  fgInputLabel,
-  FG_CAMERA_VIEW_CHOICES,
-  effectiveFgCameraView,
-  fgCameraViewLabel,
-} from "../config/fgInput";
 import t from "../i18n/i18n";
 import { MakoRestartLabel, MakoRevealed, MakoSettingRelationship } from "./MakoUi";
 import { InfoHiddenContext } from "./MakoInfo";
@@ -407,77 +394,6 @@ export function FpsMultiplierControl({
                     selectedOption={effectiveMakoFgMode(config)}
                     onChange={(option) =>
                       onConfigChange(MAKO_FG_MODE, option.data as MakoFgMode)
-                    }
-                  />
-                </Field>
-              </PanelSectionRow>
-
-              <PanelSectionRow>
-                <Field
-                  label={t("CONFIG_FG_CAMERA_VIEW", "Camera View")}
-                  description={t(
-                    "CONFIG_FG_CAMERA_VIEW_DESC",
-                    "Tells MAKO FG how to rebuild the picture as the camera turns. Third person keeps scenery from bleeding into your character. First person keeps reticles, weapons and scenery sharp. Automatic detects the view from the picture; pick the game's view yourself if it chooses wrong.",
-                  )}
-                  childrenLayout="below"
-                  childrenContainerWidth="max"
-                >
-                  <Dropdown
-                    rgOptions={FG_CAMERA_VIEW_CHOICES.map((value) => ({
-                      data: value,
-                      label: fgCameraViewLabel(value),
-                    }))}
-                    selectedOption={effectiveFgCameraView(config.fg_camera_view)}
-                    onChange={(option) =>
-                      onConfigChange(FG_CAMERA_VIEW, option.data as string)
-                    }
-                  />
-                </Field>
-              </PanelSectionRow>
-
-              <PanelSectionRow>
-                <Field
-                  label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control")}
-                  description={t(
-                    "CONFIG_FG_MOVEMENT_INPUT_DESC",
-                    "Optional. Reduces smearing and jerky motion just after your character starts, stops or changes direction. Pick the stick or keys that move the character, and MAKO FG works out motion afresh at those moments instead of reusing old motion. The game still gets every input.",
-                  )}
-                  childrenLayout="below"
-                  childrenContainerWidth="max"
-                >
-                  <Dropdown
-                    rgOptions={FG_MOVEMENT_INPUT_CHOICES.map((value) => ({
-                      data: value,
-                      label: fgInputLabel(value),
-                    }))}
-                    selectedOption={effectiveFgMovementInput(
-                      config.fg_movement_input,
-                    )}
-                    onChange={(option) =>
-                      onConfigChange(FG_MOVEMENT_INPUT, option.data as string)
-                    }
-                  />
-                </Field>
-              </PanelSectionRow>
-
-              <PanelSectionRow>
-                <Field
-                  label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
-                  description={t(
-                    "CONFIG_FG_CAMERA_INPUT_DESC",
-                    "Optional. Reduces smearing and jerky motion just after the camera starts, stops or changes direction. Pick the stick or mouse that turns the camera, and MAKO FG works out motion afresh at those moments instead of reusing old motion. The game still gets every input.",
-                  )}
-                  childrenLayout="below"
-                  childrenContainerWidth="max"
-                >
-                  <Dropdown
-                    rgOptions={FG_CAMERA_INPUT_CHOICES.map((value) => ({
-                      data: value,
-                      label: fgInputLabel(value),
-                    }))}
-                    selectedOption={effectiveFgCameraInput(config.fg_camera_input)}
-                    onChange={(option) =>
-                      onConfigChange(FG_CAMERA_INPUT, option.data as string)
                     }
                   />
                 </Field>

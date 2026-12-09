@@ -280,12 +280,6 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .antiLag = antiLagOverlayLabel(this->profile.anti_lag),
         .multiplier = this->profile.multiplier,
         .partitionedRealFps = this->profile.adaptive ? 0 : this->profile.partitioned_real_fps,
-        .cameraView = this->reportedCameraView.view == backend::CameraViewReport::View::FirstPerson
-            ? OverlayCameraView::FirstPerson
-            : this->reportedCameraView.view == backend::CameraViewReport::View::ThirdPerson
-                ? OverlayCameraView::ThirdPerson : OverlayCameraView::Unknown,
-        .cameraViewDetected = this->reportedCameraView.automatic,
-        .cameraViewSetting = this->profile.fg_camera_view,
         .targetFps = this->profile.target_fps,
         .adaptiveMaxMultiplier = this->profile.adaptive_max_multiplier,
         .liveCapFps = this->overlayLiveCapFps,

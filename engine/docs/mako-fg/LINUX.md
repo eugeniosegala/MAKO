@@ -30,32 +30,17 @@ context.setMotionPeriod(2);
 
 | MAKO FG Mode | Standalone call | Motion estimation at 2x and 3x |
 | --- | --- | --- |
-| Quality | `context.setMotionPeriod(1)` | Every real-frame pair, except one right after a solve when frames arrive evenly at 45 FPS or more and recent solves agreed |
-| Balanced (MAKO default) | `context.setMotionPeriod(2)` | One pair in two, or fewer on steady motion; the others corrected (twice at 30 FPS); lighter frame building |
-| Performance | `context.setMotionPeriod(3)` | One pair in three, or fewer on steady motion; the others corrected, every third moved forward; lighter frame building |
-| Extra Performance | `context.setMotionPeriod(4)` | One pair in four, or fewer on steady motion; the others moved forward while frames arrive evenly (corrected at 4x and above); lightest frame building |
+| Quality | `context.setMotionPeriod(1)` | Every real-frame pair, except one right after a solve when frames arrive evenly at about 40 FPS or more and recent solves agreed |
+| Balanced (MAKO default) | `context.setMotionPeriod(2)` | One pair in two, or fewer on steady motion; the others corrected (twice at 30 FPS) |
+| Performance | `context.setMotionPeriod(3)` | One pair in three, or fewer on steady motion; the others corrected |
+| Extra Performance | `context.setMotionPeriod(4)` | One pair in four; the others moved forward while frames arrive evenly and corrected otherwise |
 
 The standalone default is `1` (Quality). Change the period between completed batches without recreating the context. Between full solves the runtime reuses motion and the HUD map, but every output is rebuilt from the current two real frames; on steady motion it can carry motion up to two extra pairs. Fast reversals can show artifacts outside Quality.
 
-Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, Balanced corrects instead of solving only when there is enough image detail and little change between frames, so its cost depends on the scene; Performance and Extra Performance correct there whenever recent motion agrees.
+Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough image detail and little change between frames, so a mode's cost depends on the scene as well as the multiplier.
 
 **Camera view and mapped controls**
 
-Before each `schedule` call, `input(flags, camera_x, camera_y, movement_x, movement_y)` can report the game's camera view and its mapped controls, as MAKO does. Without it, the runtime rebuilds every frame for a third-person view and reads no controls. To match MAKO's default Automatic Camera View with no mapped controls, call this before every `schedule`:
-
-```cpp
-context.input(32, 0, 0, 0, 0);
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `32` | Detect the view from the frames (Automatic); pass it with every call |
-| `16` | The view is reported: third person, or first person when `8` is also set; a reported view lasts until the next report |
-| `1` / `2` | A camera / movement control is mapped and readable |
-| `4` | The camera control is a mouse |
-
-`context.view()` returns the view the latest frames used: `0` before a batch reports one, `1` third person, `2` first person, with `4` added when the runtime detected it from the frames.
-
-Stick and key values are the mean deflection over the last real-frame interval, from -1 to 1; mouse values are counts per millisecond. A mapped control that starts, stops, reverses or changes speed sharply makes motion solve afresh for that pair and the next two. Frames never depend on input alone, so a wrong mapping can only add motion searches.
+`input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()` stay in the API, but V1.32's model ignores mapped controls and the reported view: its frames never depend on them, and `view()` returns `0`.
 
 `external.hpp` documents each call. Use outside MAKO must follow the [licence and terms](MODEL_CARD.md#licence-and-terms).

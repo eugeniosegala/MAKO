@@ -19,8 +19,6 @@ MAKO Decky's panel composes independently owned state and view modules. Keep pro
 | Launch options | `src/components/UsageInstructions.tsx`, `LaunchOptionGamesModal.tsx`, and `src/api/steamLaunchOptions.ts` | The dialog lists games and shortcuts. The Steam adapter classifies entries and edits the wrapper. The dialog directs users to manual setup when the adapter cannot safely edit an entry. |
 | Shared presentation | `src/components/MakoUi.tsx`, `ContentNotices.tsx`, `SupportMakoButton.tsx`, and `RuntimeStatusCard.tsx` | Renders controls, notices and status. `MakoRevealed` in `MakoUi.tsx` tints the rows another setting reveals, adding a second accent bar for options that a revealed row reveals in turn. The support button opens the Ko-fi dialog and stays visible when R1 hides optional explanations. |
 
-`src/config/fgInput.ts` supplies the camera view and mapped controls for `FpsMultiplierControl.tsx`, which saves edits through the ordinary profile writer.
-
 ## Model checks and status
 
 `FpsMultiplierControl.tsx` and `ScalingControl.tsx` render `ModelWarning.tsx` above their pickers, including when R1 hides optional help. `config/losslessModelSelection.ts` scopes checks to the visible choices. The Frame Generation Model picker needs provisioning and remains available at live `0x`. The scaling picker needs Scaling, and Ultra Performance forces MAKO Scaler. Model checks discard results from the preceding profile or power mode.

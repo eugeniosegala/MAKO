@@ -564,23 +564,6 @@ void testLines() {
     partitioned.liveCapSource = OverlayCapSource::BaseFpsCap;
     expect(contains(overlayLines(partitioned, metrics), "Real cap|45 FPS · Game FPS Limit"),
         "a lower Game FPS Limit is still named on Partitioned's cap");
-    auto viewed = status;
-    viewed.model = ls::FrameGenerationModel::MakoFg;
-    viewed.cameraViewSetting = ls::FgCameraView::Automatic;
-    expect(contains(overlayLines(viewed, metrics), "View|Automatic"),
-        "before MAKO FG reports a view, the panel shows the Camera View setting");
-    viewed.cameraView = OverlayCameraView::ThirdPerson;
-    viewed.cameraViewDetected = true;
-    expect(contains(overlayLines(viewed, metrics), "View|Third person · detected"),
-        "the panel shows the view MAKO FG detected");
-    viewed.cameraView = OverlayCameraView::FirstPerson;
-    viewed.cameraViewDetected = false;
-    expect(contains(overlayLines(viewed, metrics), "View|First person · set"),
-        "the panel shows a view the profile sets");
-    expect(!find(overlayLines(viewed, metrics, ls::OverlayStyle::Bar), "View"),
-        "only the Rectangle panel shows the camera view");
-    viewed.model = ls::FrameGenerationModel::LosslessScaling;
-    expect(!find(overlayLines(viewed, metrics), "View"), "LSFG has no camera view");
     expect(contains(lines, "Delivery|2.0× now") && !contains(lines, "skipped"),
         "Fixed delivery reports the live ratio without a shortfall");
     expect(contains(lines, "Shaders|CAS · HDR Look (SDR)"), "active shaders use Decky's names in order");

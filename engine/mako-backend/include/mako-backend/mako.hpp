@@ -45,40 +45,6 @@ namespace mako::backend {
     class MakoFG;
     using Context = ContextImpl;
 
-    /// Optional mapped controls for MAKO FG, summarised over one real-frame
-    /// interval. A context sends them with its next batch; LSFG ignores them.
-    struct FrameInput {
-        /// A camera control is mapped and at least one of its devices is readable.
-        static constexpr uint32_t cameraMapped = 1U << 0;
-        /// A movement control is mapped and at least one of its devices is readable.
-        static constexpr uint32_t movementMapped = 1U << 1;
-        /// The camera values are mouse counts per millisecond rather than stick deflection.
-        static constexpr uint32_t cameraPointer = 1U << 2;
-        /// The player set this game's camera view to first person.
-        static constexpr uint32_t firstPersonView = 1U << 3;
-        /// The camera view bit is meaningful: every MAKO FG batch from this Renderer sets it.
-        static constexpr uint32_t viewReported = 1U << 4;
-        /// The player asked MAKO FG to detect the camera view from the frames. firstPersonView is then clear, so a
-        /// host without detection keeps third person.
-        static constexpr uint32_t automaticView = 1U << 5;
-        uint32_t flags{0};
-        /// Mean stick deflection in [-1, 1], or mouse counts per millisecond.
-        std::array<float, 2> camera{};
-        /// Mean stick deflection or key direction in [-1, 1].
-        std::array<float, 2> movement{};
-        bool operator==(const FrameInput&) const = default;
-    };
-
-    /// The camera view MAKO FG reports its latest batch used. LSFG and MAKO FG
-    /// programs that predate the report leave it unknown.
-    struct CameraViewReport {
-        enum class View : uint8_t { Unknown, ThirdPerson, FirstPerson };
-        View view{View::Unknown};
-        /// MAKO FG detected the view from the frames (Camera View: Automatic).
-        bool automatic{false};
-        bool operator==(const CameraViewReport&) const = default;
-    };
-
     /// Diagnostic timings for the most recent completed generated-frame batch.
     /// GPU spans include commands/barriers; CPU submit times can overlap GPU work.
     struct FrameProfile {
@@ -275,15 +241,6 @@ namespace mako::backend {
         /// timeline, should its separate frame generation program stop. It can
         /// run on another thread. Closing the context withdraws it first.
         void setContextLossHandler(Context& context, std::function<void()> handler);
-
-        /// Attach mapped controls to the context's next scheduled batch or
-        /// history update. MAKO FG may use them to choose motion analysis;
-        /// frames never depend on input alone. LSFG ignores them.
-        void setFrameInput(Context& context, const FrameInput& input);
-
-        /// The camera view the context's latest scheduled batch or history
-        /// update used, as MAKO FG reports it with each one.
-        [[nodiscard]] CameraViewReport contextCameraView(const Context& context) const;
 
         /// Check whether the context's separate frame generation program
         /// stopped, so its submitted work will never finish.

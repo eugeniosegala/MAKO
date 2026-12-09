@@ -454,6 +454,46 @@ class GameProfileTests(unittest.TestCase):
         self.assertNotIn("removed_profile_option", rewritten)
         self.assertNotIn("removed_global_option", rewritten)
 
+    def test_retired_mako_fg_input_and_camera_view_keys_are_inert(self):
+        # The Camera View and mapped-control settings were removed. Profiles
+        # saved with them, power profiles included, keep loading.
+        retired = ("fg_camera_input", "fg_movement_input", "fg_camera_view")
+        content = "\n".join([
+            "version = 2",
+            "[global]",
+            "allow_fp16 = true",
+            "[[profile]]",
+            'name = "mako"',
+            "multiplier = 3",
+            'fg_camera_input = "mouse"',
+            'fg_movement_input = "wasd"',
+            'fg_camera_view = "first-person"',
+            "[profile.handheld]",
+            "multiplier = 2",
+            'fg_camera_input = "right-stick"',
+            "[profile.docked]",
+            "multiplier = 4",
+            "fg_camera_view = 3",
+            "",
+        ])
+
+        profile_data = ConfigurationManager.parse_toml_content_multi_profile(content)
+
+        self.assertEqual(profile_data["profiles"]["mako"]["multiplier"], 3)
+        power = profile_data["power_profiles"]["mako"]
+        self.assertEqual(power["handheld"]["multiplier"], 2)
+        self.assertEqual(power["docked"]["multiplier"], 4)
+        for key in retired:
+            self.assertNotIn(key, profile_data["profiles"]["mako"])
+            self.assertNotIn(key, power["handheld"])
+            self.assertNotIn(key, power["docked"])
+
+        rewritten = ConfigurationManager.generate_toml_content_multi_profile(
+            profile_data
+        )
+        for key in retired:
+            self.assertNotIn(key, rewritten)
+
     def test_missing_steady_cap_uses_current_default_for_existing_profiles(self):
         content = "\n".join([
             "version = 2",

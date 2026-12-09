@@ -30,9 +30,6 @@ from shared_config import (
     GAMESCOPE_VRR_MODE_VALUES,
     FRAME_GENERATION_MODEL_VALUES,
     MAKO_FG_MODE_VALUES,
-    FG_CAMERA_INPUT_VALUES,
-    FG_MOVEMENT_INPUT_VALUES,
-    FG_CAMERA_VIEW_VALUES,
     PROFILE_KIND_DEFAULT,
     PROFILE_KIND_GAME,
     PROFILE_KIND_MANUAL,
@@ -250,13 +247,6 @@ class ConfigurationManager:
                 "mako_fg_mode must be 'quality', 'balanced', 'performance', or 'extra-performance'"
             )
         validated["mako_fg_mode"] = mako_fg_mode
-        for field, values in (("fg_camera_input", FG_CAMERA_INPUT_VALUES),
-                              ("fg_movement_input", FG_MOVEMENT_INPUT_VALUES),
-                              ("fg_camera_view", FG_CAMERA_VIEW_VALUES)):
-            mapping = validated[field].strip().lower()
-            if mapping not in values:
-                raise ValueError(f"{field} must be one of " + ", ".join(f"'{v}'" for v in values))
-            validated[field] = mapping
         hdr_quality = validated["hdr_quality"].strip().lower()
         if hdr_quality not in ("quality", "balanced", "performance"):
             raise ValueError("hdr_quality must be 'quality', 'balanced', or 'performance'")

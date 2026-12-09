@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
-#include "fg_input_monitor.hpp"
 #include "swapchain/swapchain.hpp"
 #include "layer_role.hpp"
 #include "swapchain/present/internal.hpp"
@@ -1022,14 +1021,12 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     if (!bypassGeneratedFrames) {
         const auto scheduleStarted = startPresentDiagnostic();
         try {
-            attachMappedFrameInput(*this->instance, this->ctx.get(), this->profile);
             this->instance->scheduleFrames(
                 this->ctx.get(), plan.scheduledGeneratedFrames.timestamps(),
                 this->frameState.backendSourceInterval(
                     invocation.cadenceStarted
                 )
             );
-            this->reportedCameraView = this->instance->contextCameraView(this->ctx.get());
         } catch (const std::exception& error) {
             std::cerr << "MAKO Renderer: temporarily bypassing frame generation after "
                          "backend scheduling failure; native presentation retained: "

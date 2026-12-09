@@ -18,6 +18,8 @@ The shader editor adds optional `mako-shader-tool` payload discovery while publi
 
 The unreleased HDR precision toggle has been replaced by `hdr_quality` without a saved-value migration or legacy-field reader. Older runtime records without this field decode as `quality`, matching their full-precision behavior; retain this missing-field default until all supported Renderers report HDR quality. Older shader binaries without the optional precision hook retain full precision.
 
+The MAKO FG Camera View, Camera Control and Movement Control settings (`fg_camera_input`, `fg_movement_input` and `fg_camera_view`) were removed without a migration or legacy-field reader. The Renderer and Decky parsers both treat them as unknown keys, so profiles that still contain them load unchanged and lose them at the next canonical write; `watched-configuration` (`testRetiredMakoFgInputKeys`) and `test_retired_mako_fg_input_and_camera_view_keys_are_inert` cover that. The Renderer leaves the host protocol's optional input fields zero and ignores the view value in its replies; the fields stay on the wire for protocol 3.
+
 ## Policy
 
 Generated files and user data have different lifecycles:

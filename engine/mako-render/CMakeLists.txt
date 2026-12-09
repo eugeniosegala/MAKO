@@ -189,7 +189,7 @@ if(BUILD_TESTING)
     # cannot drift when another policy test is added.
     add_custom_target(mako-portable-policy-test-binaries)
     add_dependencies(mako-portable-policy-test-binaries mako-power-source-monitor-tests
-        mako-profile-metadata-tests mako-input-device-access-tests)
+        mako-profile-metadata-tests)
     function(mako_register_portable_policy_test target test_name)
         add_dependencies(mako-portable-policy-test-binaries ${target})
         set_tests_properties(${test_name} PROPERTIES
@@ -300,17 +300,6 @@ if(BUILD_TESTING)
         COMMAND mako-generated-frame-plan-tests)
     mako_register_portable_policy_test(
         mako-generated-frame-plan-tests generated-frame-plan)
-
-    add_executable(mako-fg-input-monitor-tests
-        "tests/fg_input_monitor_tests.cpp")
-    target_include_directories(mako-fg-input-monitor-tests
-        PRIVATE "src"
-        PRIVATE "../mako-common/include"
-        PRIVATE "../mako-backend/include")
-    add_test(NAME fg-input-monitor
-        COMMAND mako-fg-input-monitor-tests)
-    mako_register_portable_policy_test(
-        mako-fg-input-monitor-tests fg-input-monitor)
 
     add_executable(mako-runtime-transition-tests
         "tests/runtime_transition_tests.cpp")

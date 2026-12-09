@@ -579,8 +579,6 @@ namespace mako::layer {
 
         backend::Instance* instance{nullptr};
         ls::owned_ptr<ls::R<backend::Context>> ctx;
-        /// The camera view MAKO FG reported with this context's latest batch, for the Rectangle overlay.
-        backend::CameraViewReport reportedCameraView;
         FrameState frameState;
         RecoveryState recoveryState;
         DiagnosticsState diagnosticsState;

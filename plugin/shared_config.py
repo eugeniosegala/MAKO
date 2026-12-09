@@ -243,9 +243,6 @@ class ConfigFieldDefinition(TypedDict):
 
 FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
-FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
-FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")
-FG_CAMERA_VIEW_VALUES = ("automatic", "third-person", "first-person")
 
 CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "frame_generation_model": {
@@ -258,24 +255,6 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "fieldType": ConfigFieldType.STRING,
         "default": "balanced",
         "description": "how often MAKO FG solves motion: quality, balanced, performance or extra-performance; higher modes free GPU time and can add artifacts",
-        "location": "toml"
-    },
-    "fg_camera_input": {
-        "fieldType": ConfigFieldType.STRING,
-        "default": "off",
-        "description": "optional control that turns the camera, read by MAKO FG: off, right-stick, left-stick or mouse",
-        "location": "toml"
-    },
-    "fg_movement_input": {
-        "fieldType": ConfigFieldType.STRING,
-        "default": "off",
-        "description": "optional control that moves the character, read by MAKO FG: off, left-stick, right-stick, wasd or arrows",
-        "location": "toml"
-    },
-    "fg_camera_view": {
-        "fieldType": ConfigFieldType.STRING,
-        "default": "automatic",
-        "description": "the game's camera view, which selects MAKO FG's reconstruction: automatic (detected from the frames), third-person or first-person",
         "location": "toml"
     },
     "dll": {

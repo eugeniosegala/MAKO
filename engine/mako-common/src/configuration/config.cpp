@@ -76,9 +76,6 @@ overlay_bar_position = 'top'
 overlay_position = 'top-left'
 overlay_size = 'medium'
 overlay_opacity = 100 # whole-panel opacity in percent (10-100)
-fg_camera_input = 'off' # MAKO FG camera control: off, right-stick, left-stick or mouse
-fg_movement_input = 'off' # MAKO FG movement control: off, left-stick, right-stick, wasd or arrows
-fg_camera_view = 'automatic' # MAKO FG camera view: automatic, third-person or first-person
 
 [[profile]]
 name = "2x FG / 100%"
@@ -203,21 +200,6 @@ namespace {
         if (const auto parsed = overlayStyleFromName(value))
             return *parsed;
         throw ls::error("overlay_style must be 'rectangle', 'bar' or 'fps-only'");
-    }
-    FgCameraInput fgCameraInputFromString(const std::string& value) {
-        if (const auto parsed = fgCameraInputFromName(value))
-            return *parsed;
-        throw ls::error("fg_camera_input must be 'off', 'right-stick', 'left-stick' or 'mouse'");
-    }
-    FgMovementInput fgMovementInputFromString(const std::string& value) {
-        if (const auto parsed = fgMovementInputFromName(value))
-            return *parsed;
-        throw ls::error("fg_movement_input must be 'off', 'left-stick', 'right-stick', 'wasd' or 'arrows'");
-    }
-    FgCameraView fgCameraViewFromString(const std::string& value) {
-        if (const auto parsed = fgCameraViewFromName(value))
-            return *parsed;
-        throw ls::error("fg_camera_view must be 'automatic', 'third-person' or 'first-person'");
     }
     OverlayBarPosition overlayBarPositionFromString(const std::string& value) {
         if (const auto parsed = overlayBarPositionFromName(value))
@@ -399,12 +381,6 @@ namespace {
             throw ls::error("anti_lag must be true or false");
         if (tbl.contains("overlay_style") && !tbl["overlay_style"].is_string())
             throw ls::error("overlay_style must be a string");
-        if (tbl.contains("fg_camera_input") && !tbl["fg_camera_input"].is_string())
-            throw ls::error("fg_camera_input must be a string");
-        if (tbl.contains("fg_movement_input") && !tbl["fg_movement_input"].is_string())
-            throw ls::error("fg_movement_input must be a string");
-        if (tbl.contains("fg_camera_view") && !tbl["fg_camera_view"].is_string())
-            throw ls::error("fg_camera_view must be a string");
         if (tbl.contains("overlay_bar_position") && !tbl["overlay_bar_position"].is_string())
             throw ls::error("overlay_bar_position must be a string");
         if (tbl.contains("overlay_position") && !tbl["overlay_position"].is_string())
@@ -544,13 +520,7 @@ namespace {
                     overlaySizeName(GameConfDefaults::overlaySize)
                 )
             ),
-            .overlay_opacity = overlayOpacity,
-            .fg_camera_input = fgCameraInputFromString(tbl["fg_camera_input"].value_or<std::string>(
-                fgCameraInputName(GameConfDefaults::fgCameraInput))),
-            .fg_movement_input = fgMovementInputFromString(tbl["fg_movement_input"].value_or<std::string>(
-                fgMovementInputName(GameConfDefaults::fgMovementInput))),
-            .fg_camera_view = fgCameraViewFromString(tbl["fg_camera_view"].value_or<std::string>(
-                fgCameraViewName(GameConfDefaults::fgCameraView)))
+            .overlay_opacity = overlayOpacity
         };
 
         if (conf.gpu && conf.gpu->empty()) conf.gpu.reset();
@@ -646,9 +616,6 @@ namespace {
         profile.insert("overlay_position", overlayPositionName(conf.overlay_position));
         profile.insert("overlay_size", overlaySizeName(conf.overlay_size));
         profile.insert("overlay_opacity", static_cast<int64_t>(conf.overlay_opacity));
-        profile.insert("fg_camera_input", fgCameraInputName(conf.fg_camera_input));
-        profile.insert("fg_movement_input", fgMovementInputName(conf.fg_movement_input));
-        profile.insert("fg_camera_view", fgCameraViewName(conf.fg_camera_view));
 
         return profile;
     }
@@ -853,12 +820,6 @@ namespace {
             conf.overlay_size = overlaySizeFromString(size);
         if (const char* opacity = std::getenv("MAKO_OVERLAY_OPACITY"))
             conf.overlay_opacity = overlayOpacityFromString(opacity);
-        if (const char* value = std::getenv("MAKO_FG_CAMERA_INPUT"))
-            conf.fg_camera_input = fgCameraInputFromString(value);
-        if (const char* value = std::getenv("MAKO_FG_MOVEMENT_INPUT"))
-            conf.fg_movement_input = fgMovementInputFromString(value);
-        if (const char* value = std::getenv("MAKO_FG_CAMERA_VIEW"))
-            conf.fg_camera_view = fgCameraViewFromString(value);
 
         validateGameConf(conf);
         if (conf.dynamic_cadence_recovery) {
