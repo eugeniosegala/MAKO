@@ -107,6 +107,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Understand validation coverage | `TESTING.md` | `justfile`, `.github/workflows/tests.yml` |
 | Audit upstream changes and run focused maintenance checks | `MAINTENANCE.md` | `.agents/skills/mako-maintenance-audit/SKILL.md` (`$mako-maintenance-audit`) and the checklist's linked owners and checks |
 | Format Markdown or enable the Git hooks | `AGENTS.md` | `just format-markdown`, `just check-markdown-format`, `just install-hooks`; with a `mako-private` remote, `.githooks/pre-push` lets only main and its tags reach other remotes, so working branches go to `mako-private` |
+| Commit and push coordinated work across MAKO, the vkBasalt fork, MAKO FG, MAKO Gym, and MAKO Traces, only when explicitly requested | `AGENTS.md` | `.agents/skills/mako-sync-services/SKILL.md` (`$mako-sync-services`) |
 | Review non-skill Markdown for clarity, duplication, and accuracy | `AGENTS.md` | `.agents/skills/mako-refactor-docs/SKILL.md` (`$mako-refactor-docs`) |
 | Review and reclaim MAKO experiments and desktop/system storage after approval | `AGENTS.md` | `.agents/skills/mako-cleanup/SKILL.md` (`$mako-cleanup`) |
 | Update the README contributor gallery | `CONTRIBUTING.md` | `just update-contributors`, `just check-contributors` |

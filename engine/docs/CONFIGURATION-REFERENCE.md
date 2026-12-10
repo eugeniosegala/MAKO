@@ -218,7 +218,7 @@ Set `MAKO_ENV=1` to build one profile from environment variables instead of TOML
 - HDR quality: `MAKO_HDR_QUALITY` (`quality`, `balanced`, or `performance`; defaults to `performance`);
 - Scaling: `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, `MAKO_SCALING_ANTI_ALIASING`, `MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY`, `MAKO_MAILBOX_PRESENTATION_COMPATIBILITY`;
 - GPU Headroom: `MAKO_GPU_HEADROOM_PERCENT` (only `0`, `5`, `10`, `15`, or `20`);
-- resources: `MAKO_ULTRA_PERFORMANCE`, `MAKO_FG_MODE`, `MAKO_FLOW_SCALE`, `MAKO_PERFORMANCE_MODE`, `MAKO_PACING`; and
+- resources: `MAKO_FRAME_GENERATION_MODEL` (`mako-fg` or `lossless-scaling`), `MAKO_ULTRA_PERFORMANCE`, `MAKO_FG_MODE`, `MAKO_FLOW_SCALE`, `MAKO_PERFORMANCE_MODE`, `MAKO_PACING`; and
 - MAKO Overlay: `MAKO_OVERLAY` (`1` enables it), `MAKO_OVERLAY_STYLE` (`rectangle`, `bar` or `fps-only`), `MAKO_OVERLAY_BAR_POSITION` (`top` or `bottom`), `MAKO_OVERLAY_POSITION` (`top-left`, `top-center`, `top-right`, `center`, `bottom-left`, `bottom-center`, or `bottom-right`), `MAKO_OVERLAY_SIZE` (`small`, `medium`, or `large`), and `MAKO_OVERLAY_OPACITY` (an integer from `10` to `100`).
 
 `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK` defaults to `1` in MAKO Decky's game wrapper and standalone `mako-launch` when the Renderer is enabled. They set it before Wine starts and preserve explicit caller values, including `0` to opt out. This launch default bypasses the affected offscreen path on Proton 8 and 9; it is not a live Renderer setting or a guarantee of direct presentation on other versions. See [standalone setup](CONFIGURATION.md#proton-offscreen-windows) and the [Wine presentation contract](WSI-ISOLATION.md#wine-offscreen-windows).
@@ -229,7 +229,7 @@ Native Wayland Zink games use the 8-bit sRGB pass-through path by default. For a
 
 ## Presentation acquisition timeout
 
-`MAKO_PRESENT_ACQUIRE_TIMEOUT_MS` limits how long MAKO waits for generated-image availability before native recovery. MAKO Decky uses 50 ms; standalone launches have no explicit default, although Adaptive VRR delivery and constrained Fixed image pools enforce a 50 ms limit. For a focused stall reproduction, try `25` and include the log. See [presentation recovery](LIFECYCLE.md) for deadline and fallback rules.
+`MAKO_PRESENT_ACQUIRE_TIMEOUT_MS` limits how long MAKO waits for generated-image availability before native recovery. MAKO Decky uses 50 ms; standalone launches have no explicit default, although Adaptive VRR delivery and image pools without a spare relief image enforce a 50 ms limit. For a focused stall reproduction, try `25` and include the log. See [presentation recovery](LIFECYCLE.md#pressure-and-recovery-policies) for deadline and fallback rules.
 
 ## Frame generation model
 

@@ -11,7 +11,7 @@
 
 Detection finds the executable; MAKO activates on the next launch. The configuration window can be closed during play. Try display modes and V-Sync on/off if a feature does not work smoothly.
 
-The top of the settings pane shows the MAKO Renderer version and release codename, for example `v5.5.0 - deep-sea`. A source build shows just the version when its release notes describe a different version.
+The top of the settings pane shows the MAKO Renderer version and release codename, for example `v5.5.0 - deep-sea`. A manual source build shows just the version when its release notes describe a different version; the fast SteamOS builder and MAKO Decky's local test packages name the release in progress instead.
 
 Under **Support MAKO**, choose **Open Ko-fi** to visit the support page or **Show QR Code** to scan it with your device. The section starts expanded and remembers when you collapse it.
 
@@ -33,7 +33,7 @@ The first LSFG launch may need to compile pipelines. [LSFG pipeline cache](SCALI
 
 **Create New Profile** copies the selected profile’s settings, matches, power modes, and shaders. Use **Rename Profile** or **Delete Profile** to manage copies. You can reset **Default** but cannot rename or delete it.
 
-**Reset to Defaults** restores the selected profile’s Renderer defaults, removes separate power settings, turns off Shaders, and clears sharpening, anti-aliasing, and effect selections. It keeps the profile name, process matches, shared DLL and FP16 settings, and global launch settings. Custom shader registrations and shader parameter adjustments are kept. MAKO Decky’s per-profile settings, including MangoHud, return to their defaults.
+**Reset to Defaults** restores the selected profile’s Renderer defaults, removes separate power settings, turns off Shaders, restores the default sharpening and anti-aliasing, and unticks every effect. It keeps the profile name, process matches, shared DLL and FP16 settings, and global launch settings. Custom shader registrations and shader parameter adjustments are kept. MAKO Decky’s per-profile settings, including MangoHud, return to their defaults.
 
 The profile list and MAKO Overlay use the game names saved by MAKO Decky. Renaming a profile updates its saved and displayed names. Duplicate labels include the saved name in brackets, for example **Dolphin (game-3172004768)**.
 
@@ -84,6 +84,8 @@ After a heavy scene, Fractional Adaptive can automatically recover real FPS if M
 
 For games switching between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz display, try Fractional Adaptive with a 2x ceiling, a 60 FPS target, and **Dynamic Cadence Recovery** enabled. Recovery clears base caps and selects **Automatic** Real Frame Priority; keep those settings to let gameplay reach its native rate. Its checks can briefly lower output FPS or hitch. **Match Display Refresh Rate** can supply the target. **Auto-disable Frame Generation by Refresh Rate** instead checks display Hz, not the game's real FPS.
 
+Games that create their own in-between frames for the display refresh, such as RT64 N64 recompilations with their frame rate set to **Display**, look choppy with Fixed: MAKO holds real frames to the refresh divided by the multiplier, and the game discards the frames that do not fit. Set the game's frame rate to the refresh divided by the multiplier instead, such as 40 at 3x on a 120 Hz display. [Games that interpolate their own frames](../../plugin/docs/CONFIGURATION.md#games-that-interpolate-their-own-frames)
+
 #### Proton offscreen windows
 
 `mako-launch` automatically applies a Wine workaround that allows generated frames to reach the screen in affected Proton 8 and 9 games. It takes effect on the first launch with the updated launcher; restart an already running game to receive it.
@@ -132,7 +134,7 @@ The first five controls are in **Performance Settings**, in this order.
 | Control | What it does |
 | --- | --- |
 | **Ultra Performance (Restart)** | Uses 60% Flow Scale and at least the Performance mode with MAKO FG, 70% Flow Scale and LSFG Performance with LSFG, and MAKO Scaler when scaling is enabled. |
-| **Flow Scale** | 25–100% motion-estimation resolution; lower saves GPU work at a quality cost. Ultra Performance sets the starting value to 60% with MAKO FG and 70% with LSFG. For inputs with more pixels than 2560×1440, MAKO FG lowers the applied value, down to a minimum of 25%. At 3840×2160, a saved 80% becomes 53%. The overlay shows both values. |
+| **Flow Scale** | 25–100% motion-estimation resolution; lower saves GPU work at a quality cost. Ultra Performance locks it at 60% with MAKO FG and 70% with LSFG. For inputs with more pixels than 2560×1440, MAKO FG lowers the applied value, down to a minimum of 25%. At 3840×2160, a saved 80% becomes 53%. The overlay shows both values. |
 | **Anti-Lag (Restart)** | Experimental and off by default. Reduces frame queueing in DXVK and VKD3D-Proton games. It can reduce input lag, with a possible FPS or pacing cost in GPU-heavy games. Saved per profile and shared with MAKO Decky. When a launcher stub hides the game executable, use an explicit `MAKO_PROFILE`. [Launch matching and status](CONFIGURATION-REFERENCE.md#anti-lag) |
 | **GPU Headroom** | Live, Frame Generation-only control that reduces real FPS to target spare GPU capacity; see below. Off by default. |
 | **Disable Steam Overlay (Restart)** | Global and on by default for `mako-launch` games. May reduce stutter, but disables Steam's in-game overlay and FPS counter and may affect Steam Input. Gaming Mode menus and performance overlay remain available. |
