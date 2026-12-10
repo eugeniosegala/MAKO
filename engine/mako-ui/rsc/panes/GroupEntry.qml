@@ -45,7 +45,9 @@ Item {
 
     id: root
     Layout.fillWidth: true
-    implicitWidth: row.implicitWidth + row.anchors.leftMargin
+    // Report the columns' minimum widths, not the row's: the row's preferred widths follow this entry's own width, so
+    // binding to them would let every relayout change the width the parent gives back.
+    implicitWidth: 120 + row.spacing + 160 + row.x
     implicitHeight: row.implicitHeight
 
     // The band reaches half the group's row spacing above and below, so consecutive revealed rows join up.
@@ -71,10 +73,13 @@ Item {
         }
     }
 
+    // The row takes the entry's width and keeps its own height. Filling the entry's height too would feed each
+    // wrapped-text relayout back into the row through the entry's implicit height, which Qt 6.2 aborts as a polish
+    // loop.
     RowLayout {
         id: row
-        anchors.fill: parent
-        anchors.leftMargin: root.revealDepth * root.revealIndent
+        x: root.revealDepth * root.revealIndent
+        width: root.width - x
         spacing: 12
 
         ColumnLayout {
