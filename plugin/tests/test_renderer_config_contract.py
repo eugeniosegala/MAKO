@@ -31,6 +31,8 @@ from shared_config import (
     OVERLAY_BAR_POSITION_VALUES,
     OVERLAY_POSITION_VALUES,
     OVERLAY_STYLE_VALUES,
+    FG_CAMERA_INPUT_VALUES,
+    FG_MOVEMENT_INPUT_VALUES,
     OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MIN,
     TARGET_FPS_MAX,
@@ -344,6 +346,8 @@ class RendererConfigContractTests(unittest.TestCase):
         for field, parser, values in (
             ("overlay_style", "overlayStyleFromName", OVERLAY_STYLE_VALUES),
             ("overlay_bar_position", "overlayBarPositionFromName", OVERLAY_BAR_POSITION_VALUES),
+            ("fg_camera_input", "fgCameraInputFromName", FG_CAMERA_INPUT_VALUES),
+            ("fg_movement_input", "fgMovementInputFromName", FG_MOVEMENT_INPUT_VALUES),
         ):
             body = re.search(rf"{parser}\([^{{]+{{(.*?)return std::nullopt;", config, flags=re.DOTALL)
             self.assertIsNotNone(body)
@@ -441,6 +445,8 @@ class RendererConfigContractTests(unittest.TestCase):
             ("overlay_size", "QString"),
             ("anti_lag", "bool"),
             ("overlay_opacity", "uint"),
+            ("fg_camera_input", "QString"),
+            ("fg_movement_input", "QString"),
         ):
             with self.subTest(field=field):
                 self.assertIn(f"backend.{field}", ui_source)

@@ -190,16 +190,17 @@ public:
     void scheduleFrames() override {
         Request request{};request.op=Schedule;request.count=uint32_t(capacity);
         for(size_t i=0;i<capacity;i++)request.times[i]=float(i+1)/float(capacity+1);
-        call(request);
+        attachInput(request);call(request);
     }
     void scheduleFrames(std::span<const float> times,std::chrono::nanoseconds interval) override {
         if(times.size()>maxOutputs)throw error("Too many MAKO FG output timestamps");
         Request request{};request.op=Schedule;request.count=uint32_t(times.size());request.interval=seconds(interval);
-        std::copy(times.begin(),times.end(),request.times);call(request);
+        std::copy(times.begin(),times.end(),request.times);attachInput(request);call(request);
     }
     void scheduleFrameHistory(std::chrono::nanoseconds interval) override {
-        Request request{};request.op=Schedule;request.interval=seconds(interval);call(request);
+        Request request{};request.op=Schedule;request.interval=seconds(interval);attachInput(request);call(request);
     }
+    void setFrameInput(const FrameInput& input) override {pendingInput=input;}
     bool waitForIdle(uint64_t ns) const override {
         // A lost host has no work left, and every gate that waits for idle must be able to continue.
         if(lost())return true;
@@ -219,6 +220,15 @@ public:
         result.timestampPeriodNs=p.period;result.timestampValidBits=p.validBits;return result;
     }
 private:
+    // One summary per real-frame interval: it goes with the next request that advances the context. Without a mapped
+    // control the input fields stay zero.
+    void attachInput(Request& request) {
+        const auto input=std::exchange(pendingInput,FrameInput{});
+        if(!input.flags||request.count>inputSlot)return;
+        request.period=int32_t(input.flags);
+        request.times[inputSlot]=input.camera[0];request.times[inputSlot+1]=input.camera[1];
+        request.times[inputSlot+2]=input.movement[0];request.times[inputSlot+3]=input.movement[1];
+    }
     void call(const Request& request) const {Reply reply;call(request,reply);}
     // After a lost reply a late answer would pair with the wrong request, so this context stays failed.
     void call(const Request& request,Reply& reply) const {
@@ -231,6 +241,7 @@ private:
     int socket{-1};
     uint32_t analysisWidth{},analysisHeight{};
     std::shared_ptr<HostLink> link;
+    FrameInput pendingInput;
 };
 // Every MAKO exchange encoding, numbered as the host expects.
 int32_t fgEncoding(FrameEncoding encoding) {

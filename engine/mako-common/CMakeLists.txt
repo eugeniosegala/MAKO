@@ -6,6 +6,7 @@ set(COMMON_SOURCES
     "src/configuration/profile_metadata.cpp"
     "src/configuration/vkbasalt.cpp"
     "src/helpers/errors.cpp"
+    "src/helpers/input_devices.cpp"
     "src/helpers/paths.cpp"
     "src/quality/image_quality.cpp"
     "src/vulkan/buffer.cpp"
@@ -79,6 +80,11 @@ if(BUILD_TESTING)
     target_include_directories(mako-config-tests PRIVATE src)
     add_test(NAME watched-configuration
         COMMAND mako-config-tests)
+
+    add_executable(mako-input-device-access-tests "tests/input_devices_tests.cpp")
+    target_link_libraries(mako-input-device-access-tests PRIVATE mako-common)
+    add_test(NAME fg-input-device-access COMMAND mako-input-device-access-tests)
+    set_tests_properties(fg-input-device-access PROPERTIES LABELS "portable-policy")
 
     add_executable(mako-profile-metadata-tests "tests/profile_metadata_tests.cpp")
     target_link_libraries(mako-profile-metadata-tests PRIVATE mako-common)

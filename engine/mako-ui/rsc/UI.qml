@@ -671,6 +671,58 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "fg_movement_input"
+                        title: t.fgMovementInput
+                        description: t.fgMovementInputDesc
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+                        // The Renderer reads input devices as the game's user, which may not read keyboards.
+                        notice: !backend.fg_movement_input_unreadable ? ""
+                            : backend.fg_movement_input === "wasd" || backend.fg_movement_input === "arrows"
+                                ? t.fgInputKeyboardUnreadable : t.fgInputGamepadUnreadable
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "left-stick", "right-stick", "wasd", "arrows"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "left-stick": t.fgInputLeftStick,
+                                "right-stick": t.fgInputRightStick,
+                                "wasd": t.fgInputWasd,
+                                "arrows": t.fgInputArrows
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_movement_input), 0)
+                            onActivated: backend.fg_movement_input = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        objectName: "fg_camera_input"
+                        title: t.fgCameraInput
+                        description: t.fgCameraInputDesc
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+                        // The Renderer reads input devices as the game's user, which may not read mice.
+                        notice: !backend.fg_camera_input_unreadable ? ""
+                            : backend.fg_camera_input === "mouse" ? t.fgInputMouseUnreadable : t.fgInputGamepadUnreadable
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "right-stick", "left-stick", "mouse"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "right-stick": t.fgInputRightStick,
+                                "left-stick": t.fgInputLeftStick,
+                                "mouse": t.fgInputMouse
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_camera_input), 0)
+                            onActivated: backend.fg_camera_input = values[index]
+                        }
+                    }
+
+                    GroupEntry {
                         title: t.frameGenerationType
                         description: t.frameGenerationTypeDesc
                         visible: backend.frame_generation_provisioned

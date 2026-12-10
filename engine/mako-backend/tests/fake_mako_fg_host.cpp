@@ -37,7 +37,8 @@ void serve(int socket,bool crash) {
                 if(request.count==3)refuse(socket,"fake schedule failure");
                 else if(request.period!=0||(request.count<=inputSlot&&std::any_of(request.times+inputSlot,request.times+maxOutputs,
                         [](float value){return value!=0;}))) {
-                    // Refuses mapped input in the fields only Open otherwise reads: the Renderer leaves them zero.
+                    // Reports mapped input from the fields only Open otherwise reads. Without a mapped control the
+                    // Renderer leaves them zero, so only a batch that carries input reaches this refusal.
                     char text[96];std::snprintf(text,sizeof text,"fake input %d camera %g %g movement %g %g count %u",request.period,
                         double(request.times[inputSlot]),double(request.times[inputSlot+1]),double(request.times[inputSlot+2]),
                         double(request.times[inputSlot+3]),request.count);

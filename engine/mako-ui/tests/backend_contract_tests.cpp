@@ -292,6 +292,8 @@ void test_scaling_properties() {
         "Ultra Performance does not select MAKO Scaler with MAKO FG");
 
     require_property("mako_fg_mode", "QString", true, false);
+    require_property("fg_camera_input", "QString", true, false);
+    require_property("fg_movement_input", "QString", true, false);
     require_property("scaling_enabled", "bool", true, false);
     require_property(
         "swapchain_image_count_compatibility", "bool", true, false
@@ -1196,10 +1198,23 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 15 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 17 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 14,
+                "visible: backend.frame_generation_provisioned")) == 16,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
+    // Movement Control comes above Camera Control, and Camera View stays removed.
+    const qsizetype movement_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_movement_input\""));
+    const qsizetype camera_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_input\""));
+    require(movement_entry >= 0 && movement_entry < camera_entry &&
+            !frame_generation_group.contains(QStringLiteral("fg_camera_view")),
+        "MAKO FG must list Movement Control above Camera Control without Camera View");
+    // Each mapped control warns when its connected device kind is unreadable by this user.
+    require(frame_generation_group.indexOf(QStringLiteral("backend.fg_movement_input_unreadable"), movement_entry) <
+                camera_entry &&
+            frame_generation_group.indexOf(QStringLiteral("t.fgInputKeyboardUnreadable"), movement_entry) < camera_entry &&
+            frame_generation_group.indexOf(QStringLiteral("backend.fg_camera_input_unreadable"), camera_entry) > camera_entry &&
+            frame_generation_group.indexOf(QStringLiteral("t.fgInputMouseUnreadable"), camera_entry) > camera_entry,
+        "Movement Control and Camera Control must warn when their devices are unreadable");
     // Game FPS Limit is the first Advanced Settings entry, above HDR and the MAKO Overlay.
     require(!frame_generation_group.contains(QStringLiteral("title: t.baseFpsCap")),
         "Game FPS Limit must live in Advanced Settings, not Frame Generation");

@@ -47,7 +47,8 @@ void useContext() {
     assert(host.supportsPackedHdr10());
     auto context=openContext(host);
     const std::array<float,2> two{0.25F,0.5F};const std::array<float,3> three{0.25F,0.5F,0.75F};
-    // The fake refuses a batch with mapped input, so each accepted batch shows the Renderer leaves those fields zero.
+    // The fake refuses a batch with mapped input, so each accepted batch shows the Renderer leaves those fields zero
+    // without a mapped control.
     context->scheduleFrames(two,{});
     context->scheduleFrameHistory({});
     context->scheduleFrames();
@@ -64,6 +65,15 @@ void useContext() {
     assert(failure([&]{context->scheduleFrames(one,std::chrono::milliseconds(25));})=="fake interval 0.025 count 1");
     assert(failure([&]{context->scheduleFrameHistory(std::chrono::microseconds(22222));})=="fake interval 0.022222 count 0");
     context->scheduleFrames(two,-std::chrono::milliseconds(5));
+    // Mapped input travels once, with the next batch or history update, in fields only Open otherwise reads.
+    FrameInput input;input.flags=FrameInput::cameraMapped|FrameInput::movementMapped;
+    input.camera={0.5F,-0.25F};input.movement={0.0F,1.0F};
+    context->setFrameInput(input);
+    assert(failure([&]{context->scheduleFrames(two,{});})=="fake input 3 camera 0.5 -0.25 movement 0 1 count 2");
+    context->scheduleFrames(two,{});
+    context->setFrameInput(input);
+    assert(failure([&]{context->scheduleFrameHistory({});})=="fake input 3 camera 0.5 -0.25 movement 0 1 count 0");
+    context->setFrameInput({});context->scheduleFrames(two,{});
 }
 void lostHost() {
     setenv("FAKE_HOST_MODE","crash",1);

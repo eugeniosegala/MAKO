@@ -132,12 +132,44 @@ bool Backend::makoFgWarning() const {
     return editingProfile().frame_generation_model == ls::FrameGenerationModel::MakoFg || isLsfgUnavailable();
 }
 
+namespace {
+    // A mapped control whose device kind is connected but readable by no device of that kind.
+    bool unreadable(const std::optional<ls::FgInputDeviceAccess>& access, const uint8_t kinds) {
+        return access && kinds && (access->present & kinds) && !(access->readable & kinds);
+    }
+}
+
+void Backend::refreshFgInputAccess() {
+    if (QFileInfo::exists(QStringLiteral("/.flatpak-info"))) return;
+    m_fg_input_access = ls::fgInputDeviceAccess();
+}
+
+bool Backend::isFgCameraInputUnreadable() const {
+    if (!isValidProfileIndex() || !editingProfile().frame_generation_provisioned ||
+            editingProfile().frame_generation_model != ls::FrameGenerationModel::MakoFg)
+        return false;
+    return unreadable(m_fg_input_access, ls::fgInputKindsNeeded(editingProfile().fg_camera_input, ls::FgMovementInput::Off));
+}
+
+bool Backend::isFgMovementInputUnreadable() const {
+    if (!isValidProfileIndex() || !editingProfile().frame_generation_provisioned ||
+            editingProfile().frame_generation_model != ls::FrameGenerationModel::MakoFg)
+        return false;
+    return unreadable(m_fg_input_access, ls::fgInputKindsNeeded(ls::FgCameraInput::Off, editingProfile().fg_movement_input));
+}
+
 void Backend::refreshMakoFgShaderStatus() {
     // Installing or removing a MAKO Renderer while the app is open shows at the next poll.
     if (const bool missing = makoFgMissing(); missing != m_mako_fg_unavailable) {
         m_mako_fg_unavailable = missing;
         emit refreshUI();
     }
+    // So do connected devices and changed access, such as a new udev rule.
+    const auto previousAccess = m_fg_input_access;
+    refreshFgInputAccess();
+    if (m_fg_input_access.has_value() != previousAccess.has_value() || (m_fg_input_access && previousAccess &&
+            (m_fg_input_access->present != previousAccess->present || m_fg_input_access->readable != previousAccess->readable)))
+        emit refreshUI();
     // Without the program there is nothing to prepare.
     const auto status = m_mako_fg_unavailable ? ShaderStatus{QStringLiteral("unavailable")} : readStatus();
     const bool waiting = QDateTime::currentMSecsSinceEpoch() < m_mako_fg_shader_requested_until;
