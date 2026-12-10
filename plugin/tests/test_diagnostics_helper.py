@@ -427,6 +427,35 @@ class DiagnosticsHelperTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.splitlines(), records)
 
+    def test_settled_rung_check_outcomes_survive_focused_collection(self):
+        # The settled first-rung check ends in native fallback or a retained
+        # rung; focused presets that show its probe must also show the result.
+        records = [
+            "MAKO Renderer: present diagnostics: operation=adaptive-settled-rung-native-check context=1 generated_limit=1 baseline_base_fps=80 current_base_fps=72 projected_output_fps=144 reason=settled-unpaid-real-frame-cost",
+            "MAKO Renderer: present diagnostics: operation=dynamic-cadence-probe-start context=1 generated_limit=1 baseline_base_fps=80 measured_base_fps=0 confirmed_samples=0 native_frames=0 native_ms=0 reason=settled-unpaid-real-frame-cost layer_share_max=unknown",
+            "MAKO Renderer: present diagnostics: operation=dynamic-cadence-recovered context=1 generated_limit=0 baseline_base_fps=80 measured_base_fps=86 confirmed_samples=12 native_frames=12 native_ms=140 reason=settled-unpaid-real-frame-cost layer_share_max=unknown",
+            "MAKO Renderer: present diagnostics: operation=adaptive-load-shed context=1 previous_generated_limit=0 tested_generated_limit=1 previous_base_fps=86 current_base_fps=72 previous_output_fps=86 current_output_fps=144 reason=settled-unpaid-real-frame-cost",
+            "MAKO Renderer: present diagnostics: operation=adaptive-settled-rung-retained context=1 generated_limit=1 baseline_base_fps=70 current_base_fps=72 projected_output_fps=144 reason=scene-native-not-faster",
+        ]
+        producer = (
+            REPOSITORY_ROOT / "engine/mako-render/src/adaptive_scheduler.cpp"
+        ).read_text(encoding="utf-8")
+        for operation in ("adaptive-settled-rung-native-check", "adaptive-settled-rung-retained"):
+            self.assertIn(f'"{operation}"', producer)
+        self.assertIn('"settled-unpaid-real-frame-cost"', producer)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settled-rung.log"
+            path.write_text("\n".join(records) + "\n", encoding="utf-8")
+            for preset in ("all", "adaptive", "recovery", "performance"):
+                with self.subTest(preset=preset):
+                    result = self._run("--log", str(path), preset)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    kept = result.stdout.splitlines()
+                    for record in records:
+                        if preset == "recovery" and "operation=dynamic-cadence-" in record:
+                            continue
+                        self.assertIn(record, kept)
+
     def test_context_anchors_isolate_layer_roles_and_processes(self):
         records = []
         for role in ("frame-generation", "spatial-scaling"):
