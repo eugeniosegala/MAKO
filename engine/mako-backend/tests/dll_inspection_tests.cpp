@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -24,9 +25,11 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -146,6 +149,33 @@ namespace {
         );
         if (!output)
             throw std::runtime_error("failed to write synthetic DLL fixture");
+    }
+
+    /// The DLL cache keys on inode, size, mtime and ctime. A same-size
+    /// rewrite whose mtime is restored differs only in ctime, and on
+    /// filesystems with coarse timestamps, such as bcachefs and ramfs, two
+    /// quick writes can share one. Wait until a write beside the file gets a
+    /// later ctime, so the rewrite that follows does too (issue #142).
+    void waitForChangeTimeToMove(const std::filesystem::path& path) {
+        struct stat before{};
+        if (::stat(path.c_str(), &before) != 0)
+            throw std::runtime_error("failed to stat the synthetic DLL fixture");
+        const auto probe = path.parent_path() / ".change-time-probe";
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        for (;;) {
+            writeFile(probe, {0U});
+            struct stat current{};
+            if (::stat(probe.c_str(), &current) != 0)
+                throw std::runtime_error("failed to stat the change-time probe");
+            if (current.st_ctim.tv_sec > before.st_ctim.tv_sec ||
+                    (current.st_ctim.tv_sec == before.st_ctim.tv_sec &&
+                        current.st_ctim.tv_nsec > before.st_ctim.tv_nsec))
+                break;
+            if (std::chrono::steady_clock::now() >= deadline)
+                throw std::runtime_error("the filesystem's change time did not move within 5 seconds");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::filesystem::remove(probe);
     }
 
     class TemporaryDirectory {
@@ -588,6 +618,7 @@ namespace {
             "DLL fingerprints were not emitted");
 
         const auto oldTime = std::filesystem::last_write_time(firstPath);
+        waitForChangeTimeToMove(firstPath);
         writeFile(firstPath, syntheticPe(
             {3U, 2U, 1U}, {
                 .extraRootResource = true,
@@ -696,6 +727,7 @@ namespace {
         }
         const auto modelTime = std::filesystem::last_write_time(modelPath);
         model[0x300U] = 0U;
+        waitForChangeTimeToMove(modelPath);
         writeFile(modelPath, model);
         std::filesystem::last_write_time(modelPath, modelTime);
         const auto replacement = mako::backend::loadDllResourceArchive(modelPath);
