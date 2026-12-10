@@ -880,17 +880,17 @@ ApplicationWindow {
                         readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
                         // The lowest real FPS 5x fills.
                         readonly property int minimumRealFps: Math.ceil(refreshHz / 5)
-                        // The slider moves in steps of 5, so splits stay even: 45 or 50 real rather than 47.
-                        readonly property int realFpsStep: 5
-                        // Its first stop is the lowest step that 5x still fills; its last before the pause is the last
-                        // step below the refresh rate.
+                        // The slider moves one FPS at a time, as in MAKO Decky.
+                        readonly property int realFpsStep: 1
+                        // Its first stop is the lowest real FPS that 5x still fills; its last before the pause is one
+                        // below the refresh rate.
                         readonly property int firstStop: {
                             const stepped = Math.ceil(minimumRealFps / realFpsStep) * realFpsStep
                             return stepped < refreshHz ? stepped : minimumRealFps
                         }
                         readonly property int lastStop: Math.max(firstStop,
                             Math.floor((refreshHz - 1) / realFpsStep) * realFpsStep)
-                        // A set Game FPS Limit caps real frames in every type, so the slider stops at its last step.
+                        // A set Game FPS Limit caps real frames in every type, so the slider stops at the limit.
                         readonly property int maximumRealFps: Math.max(firstStop, Math.floor((backend.base_fps_cap > 0
                             ? Math.min(backend.base_fps_cap, refreshHz - 1) : refreshHz - 1) / realFpsStep) * realFpsStep)
                         // A Real FPS saved at or above this screen's refresh rate, with no lower Game FPS Limit,
@@ -949,8 +949,7 @@ ApplicationWindow {
                                 // split; the right end pauses generation.
                                 from: 0
                                 to: partitionedEntry.refreshHz
-                                // Arrow keys move one step. The handle snaps below, so a refresh rate off the steps,
-                                // such as 47 Hz, still reaches its pause stop.
+                                // Arrow keys move one FPS. The handle snaps below to the stop that applies.
                                 stepSize: partitionedEntry.realFpsStep
                                 snapMode: Slider.NoSnap
                                 // The handle sits at the real FPS that applies, so a lower limit moves it.

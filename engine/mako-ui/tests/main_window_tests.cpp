@@ -242,24 +242,31 @@ int main(int argc, char** argv) {
                     filled = std::max(filled, child->x() + child->width());
             const int applied = entry->property("appliedRealFps").toInt();
             if (slider->property("value").toInt() != applied || applied != entry->property("firstStop").toInt() ||
-                    applied % 5 != 0 || filled < track->width() - 1)
+                    filled < track->width() - 1)
                 problems << QStringLiteral("A clamped drag leaves the handle at %1 for %2 real FPS, pieces filling %3 of %4")
                     .arg(slider->property("value").toDouble()).arg(applied).arg(filled).arg(track->width());
-            // A drag between stops takes the nearest step of 5, and one near the right end pauses.
+            // A drag takes the nearest whole real FPS, one below the refresh rate is still a split, and the right end
+            // pauses.
             const auto drag = [&](double value) {
                 slider->setProperty("value", value);
                 QMetaObject::invokeMethod(slider, "moved");
                 QCoreApplication::processEvents();
             };
             drag(48.2);
-            if (entry->property("appliedRealFps").toInt() != 50 || slider->property("value").toInt() != 50)
-                problems << QStringLiteral("A drag to 48.2 sets %1 real FPS with the handle at %2, not 50")
+            if (entry->property("appliedRealFps").toInt() != 48 || slider->property("value").toInt() != 48)
+                problems << QStringLiteral("A drag to 48.2 sets %1 real FPS with the handle at %2, not 48")
                     .arg(entry->property("appliedRealFps").toInt()).arg(slider->property("value").toDouble());
             const int refresh = entry->property("refreshHz").toInt();
             drag(refresh - 1);
+            if (!backend.property("frame_generation_enabled").toBool() ||
+                    entry->property("appliedRealFps").toInt() != refresh - 1)
+                problems << QStringLiteral("A drag to %1 on %2 Hz sets %3 real FPS with generation %4")
+                    .arg(refresh - 1).arg(refresh).arg(entry->property("appliedRealFps").toInt())
+                    .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused");
+            drag(refresh);
             if (backend.property("frame_generation_enabled").toBool() || slider->property("value").toInt() != refresh)
-                problems << QStringLiteral("A drag to %1 on %2 Hz leaves generation %3 with the handle at %4")
-                    .arg(refresh - 1).arg(refresh)
+                problems << QStringLiteral("A drag to %1 Hz leaves generation %2 with the handle at %3")
+                    .arg(refresh)
                     .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused")
                     .arg(slider->property("value").toDouble());
             // A Real FPS saved at or above this screen's refresh rate, such as a profile from a faster display, leaves
@@ -302,9 +309,9 @@ int main(int argc, char** argv) {
                     backend.property("partitioned_real_fps").toInt() != firstStop)
                 problems << QStringLiteral("A step left from the pause stop under a Game FPS Limit sets %1 real FPS")
                     .arg(backend.property("partitioned_real_fps").toInt());
-            // Steps from below stop at a limit off the steps, a jump past it stops there too, and the next step pauses.
+            // Steps from below stop at the limit, a jump past it stops there too, and the next step pauses.
             const int limitStop = firstStop + 2 * partitionedStep;
-            backend.setGameFpsLimit(limitStop + 2, refresh);
+            backend.setGameFpsLimit(limitStop, refresh);
             step(partitionedStep);
             step(partitionedStep);
             const int steppedTo = backend.property("partitioned_real_fps").toInt();
@@ -317,7 +324,7 @@ int main(int argc, char** argv) {
             if (steppedTo != limitStop || jumpedTo != limitStop || backend.property("frame_generation_enabled").toBool())
                 problems << QStringLiteral("Under a Game FPS Limit of %1, steps reach %2, a jump reaches %3 and the "
                     "next step leaves generation %4")
-                    .arg(limitStop + 2).arg(steppedTo).arg(jumpedTo)
+                    .arg(limitStop).arg(steppedTo).arg(jumpedTo)
                     .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused");
             backend.setGameFpsLimit(0, refresh);
             backend.setPartitionedSplit(50, 120);

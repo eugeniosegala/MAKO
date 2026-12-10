@@ -285,17 +285,16 @@ namespace mako::ui {
                 ? QStringLiteral("partitioned") : QStringLiteral("fixed");
         }
 
-        /// Partitioned's slider moves Real FPS in steps of 5, as in MAKO Decky, so splits stay even: 45 or 50 real
-        /// rather than 47.
-        static constexpr uint partitionedRealFpsStep = 5;
+        /// Partitioned's slider moves Real FPS one FPS at a time, as in MAKO Decky.
+        static constexpr uint partitionedRealFpsStep = 1;
 
-        /// Partitioned starts near half the refresh rate, the even 2x split, on a step of 5, and the player moves it
-        /// from there.
+        /// Partitioned starts at half the refresh rate, the even 2x split, rounded up, and the player moves it from
+        /// there.
         [[nodiscard]] static uint partitionedDefaultRealFps(const uint refreshHz) noexcept {
             return (refreshHz + partitionedRealFpsStep) / (2 * partitionedRealFpsStep) * partitionedRealFpsStep;
         }
 
-        /// The slider's first stop: the lowest step of 5 that 5x still fills.
+        /// The slider's first stop: the lowest real FPS that 5x still fills.
         [[nodiscard]] static uint partitionedSliderMinimum(const uint refreshHz) noexcept {
             const uint minimum = (refreshHz + 4) / 5;
             const uint stepped = (minimum + partitionedRealFpsStep - 1) / partitionedRealFpsStep
@@ -332,7 +331,7 @@ namespace mako::ui {
             conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
         }
 
-        /// One slider sets Partitioned's split: its real FPS, on the nearest step of 5, with the smallest multiplier
+        /// One slider sets Partitioned's split: its real FPS, a whole number, with the smallest multiplier
         /// that fills the display at the real FPS that applies, or at the refresh rate it pauses generation live, as 0x
         /// does elsewhere.
         static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
@@ -343,7 +342,7 @@ namespace mako::ui {
                 return;
             }
             const uint minimum = partitionedSliderMinimum(refresh);
-            // A set Game FPS Limit caps real frames in every type, so the slider stops at its last step: 45 for 47.
+            // A set Game FPS Limit caps real frames in every type, so the slider stops at the limit.
             const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, refresh - 1) : refresh - 1;
             const uint top = std::max(minimum, cap / partitionedRealFpsStep * partitionedRealFpsStep);
             const uint stepped = (realFps + partitionedRealFpsStep / 2) / partitionedRealFpsStep

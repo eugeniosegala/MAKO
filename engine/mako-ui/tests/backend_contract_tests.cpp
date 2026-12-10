@@ -1028,8 +1028,8 @@ void test_fractional_adaptive_preset() {
         "Partitioned must start at half the screen's own refresh rate");
     ls::GameConf odd;
     require(mako::ui::Backend::applyFrameGenerationType(odd, QStringLiteral("partitioned"), 144) &&
-            odd.partitioned_real_fps == 70 && odd.multiplier == 3,
-        "Partitioned must start on a step of 5 when half the refresh rate is not one");
+            odd.partitioned_real_fps == 72 && odd.multiplier == 2,
+        "Partitioned must start at half the refresh rate whatever it is");
     typed.partitioned_real_fps = 50;
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
             typed.partitioned_real_fps == 50,
@@ -1054,19 +1054,19 @@ void test_fractional_adaptive_preset() {
     require(split.partitioned_real_fps == 70 && split.multiplier == 2,
         "Partitioned at 70 real on 120 Hz must save 2x");
     mako::ui::Backend::applyPartitionedSplit(split, 10, 120);
-    require(split.partitioned_real_fps == 25 && split.multiplier == 5,
-        "Partitioned must stop at the lowest step of 5 that 5x fills");
+    require(split.partitioned_real_fps == 24 && split.multiplier == 5,
+        "Partitioned must stop at the lowest real FPS that 5x fills");
     mako::ui::Backend::applyPartitionedSplit(split, 47, 120);
-    require(split.partitioned_real_fps == 45 && split.multiplier == 3,
-        "Partitioned must move in steps of 5");
+    require(split.partitioned_real_fps == 47 && split.multiplier == 3,
+        "Partitioned must move one FPS at a time");
     mako::ui::Backend::applyPartitionedSplit(split, 48, 120);
-    require(split.partitioned_real_fps == 50, "Partitioned must take the nearest step of 5");
+    require(split.partitioned_real_fps == 48, "Partitioned must keep any whole real FPS");
     mako::ui::Backend::applyPartitionedSplit(split, 118, 120);
-    require(split.frame_generation_enabled && split.partitioned_real_fps == 115,
-        "Partitioned's last stop before the pause must be a step of 5");
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 118,
+        "Partitioned's last stops before the pause must be the real FPS below the refresh rate");
     mako::ui::Backend::applyPartitionedSplit(split, 46, 47);
-    require(split.frame_generation_enabled && split.partitioned_real_fps == 45 && split.multiplier == 2,
-        "A refresh rate off the steps must keep its last step below it");
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 46 && split.multiplier == 2,
+        "Any refresh rate must keep its last real FPS below it");
     mako::ui::Backend::applyPartitionedSplit(split, 45, 90);
     require(split.partitioned_real_fps == 45 && split.multiplier == 2,
         "Partitioned must fit the screen's own refresh rate");
@@ -1079,12 +1079,12 @@ void test_fractional_adaptive_preset() {
         "The slider must stop at a set Game FPS Limit");
     split.base_fps_cap = 47;
     mako::ui::Backend::applyPartitionedSplit(split, 60, 120);
-    require(split.partitioned_real_fps == 45 && split.multiplier == 3,
-        "The slider must stop at the last step of 5 under a Game FPS Limit");
+    require(split.partitioned_real_fps == 47 && split.multiplier == 3,
+        "The slider must stop at a Game FPS Limit");
     ls::GameConf lowLimitSplit;
     lowLimitSplit.base_fps_cap = 17;
     mako::ui::Backend::applyPartitionedSplit(lowLimitSplit, 20, 80);
-    require(lowLimitSplit.partitioned_real_fps == 20 && lowLimitSplit.multiplier == 5,
+    require(lowLimitSplit.partitioned_real_fps == 17 && lowLimitSplit.multiplier == 5,
         "The slider must pick the multiplier for the real FPS that applies under a lower Game FPS Limit");
     ls::GameConf switched;
     switched.base_fps_cap = 30;

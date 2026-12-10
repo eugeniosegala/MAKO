@@ -194,7 +194,7 @@ export function FpsMultiplierControl({
     fixedMultiplier,
     partitionedRefresh,
   );
-  // The slider moves between stops 5 FPS apart, so its positions number them from 1; the last pauses generation, and
+  // The slider moves between stops 1 FPS apart, so its positions number them from 1; the last pauses generation, and
   // follows a set Game FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
   // instance that moves there stops taking D-pad steps (the multiplier sliders remount for it).
   const partitionedStops = partitionedSliderStops(
