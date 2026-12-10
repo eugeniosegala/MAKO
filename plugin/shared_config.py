@@ -330,7 +330,7 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "frame_generation_refresh_threshold": {
         "fieldType": ConfigFieldType.INTEGER,
         "default": 0,
-        "description": "pause frame generation at or below a confirmed Gamescope refresh rate; zero disables the guard",
+        "description": "pause frame generation at or below a confirmed Gamescope refresh rate, or outside Gamescope the X11 game window's display refresh rate; zero disables the guard",
         "location": "toml"
     },
 

@@ -328,7 +328,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "frame_generation_refresh_threshold",
     fieldType: ConfigFieldType.INTEGER,
     default: 0,
-    description: "pause frame generation at or below a confirmed Gamescope refresh rate; zero disables the guard"
+    description: "pause frame generation at or below a confirmed Gamescope refresh rate, or outside Gamescope the X11 game window's display refresh rate; zero disables the guard"
   },
   gpu_headroom_percent: {
     name: "gpu_headroom_percent",

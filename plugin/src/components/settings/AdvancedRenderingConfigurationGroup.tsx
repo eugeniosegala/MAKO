@@ -325,7 +325,7 @@ export function AdvancedRenderingConfigurationGroup({
               )}
               description={t(
                 "CONFIG_FRAME_GENERATION_REFRESH_GUARD_DESC",
-                "Pauses generation at or below the chosen Gamescope refresh rate; resumes above it. Requires refresh feedback.",
+                "Pauses generation at or below the chosen refresh rate; resumes above it. Uses Gamescope's rate in Gaming Mode, or the game window's display rate for X11 games in Desktop Mode.",
               )}
               bottomSeparator={
                 config.frame_generation_refresh_threshold > 0

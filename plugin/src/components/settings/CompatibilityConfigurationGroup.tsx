@@ -63,7 +63,7 @@ export function CompatibilityConfigurationGroup({
               }
               description={t(
                 "CONFIG_ENABLE_HDR_DESC",
-                "For external HDR displays. HDR must also be enabled in the game. Off by default.",
+                "For Steam Deck OLED and external HDR displays in Gaming Mode. HDR must also be enabled in the game. Off by default.",
               )}
               checked={hdrEnabled}
               onChange={(enabled) => onConfigChange(DISABLE_HDR_EXPOSURE, !enabled)}
