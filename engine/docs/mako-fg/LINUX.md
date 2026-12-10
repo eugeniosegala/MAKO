@@ -37,7 +37,7 @@ context.setMotionPeriod(2);
 
 The standalone default is `1` (Quality). Change the period between completed batches without recreating the context. Between full solves the runtime reuses motion and the HUD map, but every output is rebuilt from the current two real frames; on steady motion it can carry motion up to two extra pairs. Fast reversals can show artifacts outside Quality.
 
-Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough image detail and little change between frames, so a mode's cost depends on the scene as well as the multiplier.
+Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, Quality and Balanced correct a pair instead of solving it only when there is enough image detail and little change between frames, so their cost depends on the scene as well as the multiplier; Performance and Extra Performance correct every carried pair there.
 
 **Other calls**
 
