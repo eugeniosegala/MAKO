@@ -39,8 +39,8 @@ The standalone default is `1` (Quality). Change the period between completed bat
 
 Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, a pair is corrected instead of solved only when there is enough image detail and little change between frames, so a mode's cost depends on the scene as well as the multiplier.
 
-**Camera view and mapped controls**
+**Other calls**
 
-`input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()` stay in the API, but V1.32's model ignores mapped controls and the reported view: its frames never depend on them, and `view()` returns `0`.
+`external.hpp` also declares `input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()`. V1.32's model does not use them: its frames never depend on input, and `view()` returns `0`.
 
 `external.hpp` documents each call. Use outside MAKO must follow the [licence and terms](MODEL_CARD.md#licence-and-terms).

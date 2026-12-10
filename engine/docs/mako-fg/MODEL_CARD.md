@@ -2,7 +2,7 @@
 
 # MAKO FG V1.32
 
-**Model card · Version V1.32 (1.32) · Released 2026-12-09**
+**Model card · Version V1.32 (1.32) · Released 2026-12-10**
 
 **Free, non-commercial research release.** You can use MAKO FG in other applications, including open-source projects, for non-commercial research and educational use under the [licence terms below](#licence-and-terms).
 
@@ -21,7 +21,7 @@
 
 MAKO FG is a state-of-the-art, fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games. It generates frames on the GPU between consecutive real frames. [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders, includes the model. **At 3x, two generated frames share one motion estimate**, so 30 FPS can become 90 FPS or 40 FPS can become 120 FPS when the game and GPU sustain it. MAKO FG also supports 2x, 4x and other schedules, including Adaptive frame generation.
 
-**New in V1.32: V1.30's picture on a faster runtime.** V1.32 returns to V1.30's model and reconstruction, which keeps third-person characters steadier in play than V1.31, and runs it on the newer runtime: motion follows the real frame pacing and continues smoothly into the frame's edges, the motion search runs faster with a per-GPU choice of equivalent variants, and Quality reuses settled motion for one pair at about 40 FPS and above. On rendered camera paths V1.32 costs 8 to 25% less than V1.30 at 4x in every mode and 1 to 5% less at 2x and 3x, while image quality stays within 2% of V1.30 in 57 of 60 long-sequence settings. Camera View and mapped controls have no effect on V1.32. See [Evaluation](#evaluation).
+**New in V1.32: V1.30's picture on a faster runtime, steadier on repeating textures.** V1.32 keeps V1.30's model and runs it on a newer runtime: motion follows the real frame pacing and continues smoothly into the frame's edges, the motion search runs faster with a per-GPU choice of equivalent variants, and Quality reuses settled motion for one pair at about 40 FPS and above. Roof tiles, balcony grilles and other repeating textures no longer flicker with texture copied unmoved from the real frames. On rendered scenes V1.32 is sharper than V1.30, with fewer ghost copies, and at 30 to 60 FPS its error is lower in every sequence and mode. On 1280x800 camera paths it costs within 2% of V1.30 at 2x and 3x and 10 to 20% less at 4x; at 2560x1440 it costs 2 to 4% more at 2x and 3x in Balanced and the lighter modes, and less at 4x. See [Evaluation](#evaluation).
 
 Flow Scale sets motion-analysis resolution and MAKO FG Mode how often motion is solved; MAKO defaults to Balanced at 80% Flow Scale. Reusing motion saves GPU time but can add artifacts when motion changes quickly. The model has 211 learned parameters (under 1 KB of weights).
 
@@ -68,7 +68,7 @@ Both runtimes take two real frames and an ordered list of intermediate times. A 
 A compact model: one small learned stage surrounded by fixed, non-learned algorithms.
 
 - **Motion.** A coarse-to-fine search finds how each part of the picture moved, starting at very low resolution to catch fast turns. It continues from the previous pair's motion, scaled to the real time between frames, lets the camera's own motion settle near-ties so repeating stairs, railings and road markings do not tear, and carries motion smoothly into the frame's edges.
-- **Blending.** A small learned stage blends motion-compensated pixels from the two real frames, and the Spectral Edge filter reduces ghosting around moving edges, including background colour bleeding into a character's silhouette.
+- **Blending.** A small learned stage blends motion-compensated pixels from the two real frames, and the Spectral Edge filter reduces ghosting around moving edges, including background colour bleeding into a character's silhouette. Repeating textures, such as roof tiles and grilles, follow the motion instead of being held in place.
 - **HUD.** A fixed stage keeps static overlays such as text, crosshairs, health bars, subtitles and translucent reticles in place while the scenery moves behind them.
 - **Thin objects.** At 4x and above, a fixed stage places thin moving objects such as blades, poles and wires at each generated time; it can skip this search for a few stable pairs when the last one found no thin detail.
 
@@ -101,20 +101,30 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
-Every row uses scenes rendered with Blender from the project's own scene scripts, so each result can be reproduced from the repository; no game footage or recordings are used. V1.32 draws with V1.30's model and reconstruction; the rows below measure what the newer runtime changes, against V1.30 on the same frames and settings, with timings in alternating runs. Timings use one AMD Steam Machine (RADV NAVI33, Mesa 26.2) and are the mean time per real-frame pair, including all generated frames and excluding game rendering.
+Every row uses scenes made by the project's own scripts, so each result can be reproduced: Blender scenes for the game-like, real-time pipeline, character-orbit and aiming suites, and procedurally drawn scenes for the third-person turns and thin objects (over frames from the REDS video dataset), the long motion sequences and the camera paths taken from them. No game footage or recordings are used. Each row measures V1.32 and V1.30 (its own released runtime and model) in the same session on the same driver, so the two can be compared directly; timings alternate between them. Timings use one AMD Steam Machine (RADV NAVI33, Mesa 26.2) and are the mean complete GPU time per real-frame pair, including all generated frames and excluding game rendering.
 
-Image-quality scores compare generated frames with rendered frames at the same times; a large-error pixel differs by at least 32 levels in a colour channel.
+Image-quality scores compare generated frames with rendered frames at the same times. PSNR is higher for better; mean error is the mean absolute difference in 8-bit levels, and a visibly wrong pixel differs by at least 32 levels in a colour channel (both lower is better).
 
 | Benchmark | Setting | Metric | Result | Notes |
 | --- | --- | --- | --- | --- |
-| Long motion sequences: driving, facades and three third-person figure scenes (5 sequences) | 60, 40 and 30 FPS sources to 120 Hz, every mode | Settings within 2% of V1.30 (whole-frame mean error) | 57 of 60 | 2 better, 1 worse. The faint ghost of lane paint rises from 0.11% to 0.17% of paint pixels at 60 FPS in Balanced while missing paint is unchanged; in Quality at 60 FPS a distant figure's outline has 6.0% large-error pixels against V1.30's 5.0%. |
-| Long motion sequences at 30 FPS to 60 FPS (5 sequences) | 2x, Balanced, Flow Scale 0.8 | Whole-frame mean error against V1.30 | Lower in 4 of 5 | Close figure 3.78 (V1.30 3.90), distant figure 1.44 (1.47), driving 5.30 (5.39), facades 3.52 (3.56); a figure crossing the view 1.32 (1.29). In Quality V1.32 is within 0.8% of V1.30 in every sequence. |
-| GPU time on four rendered camera paths | 1280x720, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair (Balanced) | 0.583 ms at 2x | 0.824 ms at 3x and 1.293 ms at 4x. V1.30 0.597, 0.846 and 1.481 ms. |
-| GPU time on the same camera paths in the other modes | 1280x720, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair (Quality) | 0.736 ms at 2x | 0.989 ms at 3x and 1.315 ms at 4x. V1.30 0.867, 1.127 and 1.712 ms. |
-| GPU time on the same camera paths in the other modes | 1280x720, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair (Performance) | 0.555 ms at 2x | 0.792 ms at 3x and 1.273 ms at 4x. V1.30 0.565, 0.809 and 1.473 ms. |
-| GPU time on the same camera paths in the other modes | 1280x720, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair (Extra Performance) | 0.424 ms at 2x | 0.655 ms at 3x and 1.312 ms at 4x. V1.30 0.411, 0.658 and 1.732 ms. |
-| GPU time on the same camera paths with uneven frame pacing | 1280x720, Flow Scale 0.8, intervals varying by one tick of the 120 Hz render | Mean complete GPU time per real-frame pair (Balanced) | 0.745 ms at 2x | 0.918 ms at 3x and 1.304 ms at 4x; V1.30 0.776, 0.942 and 1.697 ms. Every mode is 1 to 5% cheaper than V1.30 at 2x and 3x and 23 to 25% at 4x. |
-| GPU output versus independent reference implementation | Six test cases, full and half precision | Worst maximum / mean absolute RGB error | 0.29712 / 0.000269 | Full precision, on RGB in [0, 1]. In half storage 0.51417 / 0.037166. Both exceed the strict tolerance on random textures, as every release has. |
+| Game-like rendered 3D scenes (12 scenes, 82 pairs) | 2x, Flow Scale 0.8 | PSNR | 29.28 dB | Shooters with aiming HUDs, sword fights, racing, strategy, platforming, weather and menus; 29.83 dB at 4x. V1.30 28.65 dB at 2x and 29.41 dB at 4x. Characters -5%, halos -3%, first-person weapon +4% (mean error against V1.30). |
+| Game scenes through a real-time rendering pipeline (13 scenes, 26 cases at 2560x1440) | 2x, Flow Scale 0.8 | PSNR | 28.12 dB | Temporal anti-aliasing, upscaling, motion blur, bloom, sharpening and grain; 28.82 dB at 4x. V1.30 27.88 dB at 2x and 28.74 dB at 4x. Thin objects -7%, characters -4%. |
+| Camera orbits around a character in rendered 3D scenes (3 scenes, 75 cases) | 2x, Flow Scale 0.8 | PSNR | 31.15 dB | A staircase with railings, a grass hillside and a furnished room, turning 2 to 14 degrees per real frame; 31.62 dB at 4x. V1.30 30.68 dB at 2x and 31.32 dB at 4x. Body -3%, hair +2%, thin structure -10%. |
+| Third-person camera turns (procedural suite, 5 scenes) | 2x, Flow Scale 0.8 | PSNR | 31.84 dB | A character at the screen centre while the world pans 16 to 80 pixels per real frame; 32.65 dB at 4x. V1.30 30.66 dB at 2x and 31.74 dB at 4x. Halo around the character -7%, the character itself +3%. |
+| Thin moving objects (procedural suite, 8 scenes) | 2x, Flow Scale 1.0 | PSNR | 42.17 dB | Swinging blade, counter-panning pole, wire, turning handle and fast fence; 42.28 dB at 4x. V1.30 42.16 dB at 2x and 42.27 dB at 4x. |
+| Aiming in rendered 3D scenes: reticle and first-person weapon (3 suites, 477 pairs) | 2x, Flow Scale 0.8 | Visibly wrong reticle pixels | 6.50% | V1.30 6.53% in turns; over layered structure 5.04% (4.92%), over open vistas 1.28% (1.24%). Around the reticle, 29% fewer world pixels are visibly wrong and 14% fewer show ghost copies; the first-person weapon has 3 to 8% more. |
+| Long motion sequences: driving, facades and three third-person figure scenes (5 sequences) | 60, 40 and 30 FPS sources to 120 Hz, every mode | Whole-frame mean error against V1.30 | Lower in 39 of 60 | Within 2% in 20, higher in 1. Facades, walls and halos are lower in almost every setting; the faint ghost of lane paint rises from 0.11% to 0.18% of paint pixels at 60 FPS in Balanced. |
+| Long motion sequences at 30 FPS to 60 FPS (5 sequences) | 2x, every mode, Flow Scale 0.8 | Whole-frame mean error against V1.30 | Lower in 5 of 5 in every mode | Balanced: close figure 3.35 (V1.30 3.90), driving 4.76 (5.39), facades 3.29 (3.56). |
+| GPU time on four rendered camera paths, 1280x800 | Quality, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.789 ms at 2x | 1.055 ms at 3x and 1.442 ms at 4x. V1.30 0.895, 1.224 and 1.776 ms (two runs per path). |
+| GPU time on four rendered camera paths, 1280x800 | Balanced, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.624 ms at 2x | 0.873 ms at 3x and 1.421 ms at 4x. V1.30 0.621, 0.888 and 1.572 ms (two runs per path). |
+| GPU time on four rendered camera paths, 1280x800 | Performance, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.582 ms at 2x | 0.843 ms at 3x and 1.393 ms at 4x. V1.30 0.589, 0.851 and 1.550 ms (two runs per path). |
+| GPU time on four rendered camera paths, 1280x800 | Extra Performance, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.438 ms at 2x | 0.710 ms at 3x and 1.433 ms at 4x. V1.30 0.429, 0.712 and 1.800 ms (two runs per path). |
+| GPU time on four rendered camera paths, 2560x1440 | Quality, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 2.065 ms at 2x | 2.924 ms at 3x and 3.963 ms at 4x. V1.30 2.195, 3.050 and 4.477 ms (one run per path). |
+| GPU time on four rendered camera paths, 2560x1440 | Balanced, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 1.681 ms at 2x | 2.508 ms at 3x and 3.910 ms at 4x. V1.30 1.620, 2.454 and 3.969 ms (one run per path). |
+| GPU time on four rendered camera paths, 2560x1440 | Performance, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 1.591 ms at 2x | 2.436 ms at 3x and 3.863 ms at 4x. V1.30 1.556, 2.388 and 3.978 ms (one run per path). |
+| GPU time on four rendered camera paths, 2560x1440 | Extra Performance, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 1.227 ms at 2x | 2.096 ms at 3x and 3.972 ms at 4x. V1.30 1.179, 2.023 and 4.525 ms (one run per path). |
+| GPU time on the same camera paths with uneven frame pacing | 1280x800, Balanced, Flow Scale 0.8, intervals varying by one tick of the 120 Hz render | Mean complete GPU time per real-frame pair | 0.811 ms at 2x | 0.996 ms at 3x and 1.448 ms at 4x; V1.30 0.795, 0.981 and 1.765 ms. |
+| GPU output versus independent reference implementation | Six test cases, full and half precision | Worst maximum / mean absolute RGB error | 0.37233 / 0.000280 | Full precision, on RGB in [0, 1]. In half storage 0.56564 / 0.039199. Both exceed the strict tolerance on random textures, as every release has. |
 
 ## Licence and terms
 
@@ -161,7 +171,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-V1.30's model and picture on a faster runtime: motion that follows the real frame pacing and continues into the frame's edges, a motion search tuned to each GPU, and lower GPU cost in every mode, most at 4x. Camera View and mapped controls no longer affect frames.
+V1.30's model and picture on a faster runtime: motion that follows the real frame pacing and continues into the frame's edges, a motion search tuned to each GPU, steadier roof tiles, grilles and other repeating textures, and lower GPU cost at 4x.
 
 ## Files and integrity
 
