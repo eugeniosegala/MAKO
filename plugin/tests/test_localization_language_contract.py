@@ -101,6 +101,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "pt-PT": {"Experimental", "Nostalgia", "LSFG Q"},
             "es": {"Error", "Error:", "Experimental", "Factor", "Nostalgia", "Sepia"},
             "de": {"Details", "Installation", "Name", "Sepia", "Vignette", "Alpha", "Lossless Scaling (optional)", "LSFG Q"},
+            "tr": {"Bleach Bypass", "Gamescope VRR", "LSFG P", "LSFG Q", "Model", "Noir"},
         }
         for component, language, catalog, english in self.localized_catalogs():
             allowed = invariant_names | same_spelling.get(language, set())

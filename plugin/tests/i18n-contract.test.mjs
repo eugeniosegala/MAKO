@@ -184,6 +184,7 @@ test("uses localized restart markers only for process-start controls", async () 
     uk: "(перезапуск)",
     zh: "（重启）",
     "zh-TW": "（需重啟）",
+    tr: "(Yeniden başlat)",
   };
   const processStartKeys = [
     "CONFIG_ENABLE_HDR",
