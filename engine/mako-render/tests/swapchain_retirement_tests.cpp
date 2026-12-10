@@ -132,6 +132,49 @@ namespace {
         return VK_SUCCESS;
     }
 
+    // Wine forwards an uninitialised pResults array; a stale negative entry
+    // made VKD3D-Proton rebuild its swapchain after every present (#141).
+    void presentResultTests() {
+        constexpr auto stale = static_cast<VkResult>(-1945219888);
+        std::array<VkResult, 3> results{};
+        VkPresentInfoKHR present{
+            .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+            .swapchainCount = 1, .pResults = results.data(),
+        };
+        for (auto sentinel : {stale, VK_ERROR_UNKNOWN, VK_SUBOPTIMAL_KHR}) {
+            results.fill(sentinel);
+            writePresentResult(present, 0, VK_SUCCESS);
+            expect(results[0] == VK_SUCCESS && results[1] == sentinel,
+                "a successful present must overwrite its stale result entry");
+        }
+        for (auto result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR}) {
+            results.fill(stale);
+            writePresentResult(present, 0, result);
+            expect(results[0] == result, "a present result was not reported");
+        }
+        results.fill(stale);
+        writePresentResult(present, 1, VK_SUCCESS);
+        expect(results[1] == stale, "a result was written past swapchainCount");
+
+        present.swapchainCount = 3;
+        results.fill(stale);
+        writePresentResult(present, 0, VK_SUCCESS);
+        writeRemainingPresentResults(present, 1, VK_ERROR_INITIALIZATION_FAILED);
+        expect(results[0] == VK_SUCCESS &&
+            results[1] == VK_ERROR_INITIALIZATION_FAILED &&
+            results[2] == VK_ERROR_INITIALIZATION_FAILED,
+            "an interrupted batch must fill every remaining result");
+        results.fill(stale);
+        writeRemainingPresentResults(present, 3, VK_ERROR_UNKNOWN);
+        expect(std::all_of(results.begin(), results.end(),
+            [&](auto r) { return r == stale; }),
+            "filling from the end of the batch must write nothing");
+
+        present.pResults = nullptr;
+        writePresentResult(present, 0, VK_SUCCESS);
+        writeRemainingPresentResults(present, 0, VK_ERROR_UNKNOWN);
+    }
+
     void rejectedPresentTests() {
         const std::array waits{std::bit_cast<VkSemaphore>(uint64_t{11}),
             std::bit_cast<VkSemaphore>(uint64_t{12})};
@@ -272,6 +315,7 @@ int main() {
         "Shader-only HDR bridge contexts need protocol lifetime protection");
     expect(!presentationRetirementRequired(false, false, false),
         "An inactive Renderer must not provision presentation fences");
+    presentResultTests();
     rejectedPresentTests();
     expect(std::string_view(
             selectSwapchainMaintenance1Extension(true, true, true)

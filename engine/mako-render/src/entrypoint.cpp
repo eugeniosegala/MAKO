@@ -3376,11 +3376,7 @@ namespace {
                     info->swapchainCount, containsManagedMakoContext)) {
                 constexpr VkResult unsupported =
                     VK_ERROR_UNKNOWN;
-                if (info->pResults) {
-                    std::fill_n(
-                        info->pResults, info->swapchainCount, unsupported
-                    );
-                }
+                writeRemainingPresentResults(*info, 0, unsupported);
                 std::cerr << "MAKO Renderer: multi-swapchain managed present "
                              "rejected before semaphore consumption; batch "
                              "frame generation and scaling are not supported\n";
@@ -3397,8 +3393,11 @@ namespace {
                         metadata->second.surface, info->pSwapchains[i]);
                     if (prepared != VK_SUCCESS) {
                         const auto mapping = instance_info->swapchains.find(info->pSwapchains[i]);
-                        if (mapping == instance_info->swapchains.end())
+                        if (mapping == instance_info->swapchains.end()) {
+                            writeRemainingPresentResults(
+                                *info, 0, VK_ERROR_INITIALIZATION_FAILED);
                             return VK_ERROR_INITIALIZATION_FAILED;
+                        }
                         present_diagnostics::recordApplicationSwapchainResult(
                             info->pSwapchains[i],
                             present_diagnostics::ApplicationSwapchainCall::Present,
@@ -3422,6 +3421,8 @@ namespace {
 
             const auto mapping = instance_info->swapchains.find(swapchain);
             if (mapping == instance_info->swapchains.end()) {
+                writeRemainingPresentResults(
+                    *info, 0, VK_ERROR_INITIALIZATION_FAILED);
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
             const VkResult nativeResult =
@@ -3484,6 +3485,8 @@ namespace {
 
             const auto& it = instance_info->swapchains.find(swapchain);
             if (it == instance_info->swapchains.end()) {
+                writeRemainingPresentResults(
+                    *info, i, VK_ERROR_INITIALIZATION_FAILED);
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
 
@@ -3669,8 +3672,8 @@ namespace {
                 present_diagnostics::ApplicationSwapchainCall::Present, result,
                 signalOrigin, presentingContextId.value_or(0));
 
-            if (result != VK_SUCCESS && info->pResults)
-                info->pResults[i] = result;
+            // Write success too: the lower present never sees this array.
+            writePresentResult(*info, i, result);
 
             if (result == VK_ERROR_OUT_OF_DATE_KHR)
                 swapchainOutOfDate = true;
