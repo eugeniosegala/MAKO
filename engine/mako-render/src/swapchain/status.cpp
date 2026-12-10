@@ -129,7 +129,11 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
                 ? std::optional<std::string_view>{"offscreen-x11-window"}
                 : std::nullopt,
         .gpuHeadroomState = this->gpuHeadroomResult.state,
-        .displayRefreshHz = this->displayTargetRefreshHz(),
+        // Publish only a plausible rate; MAKO Decky reads anything else as unknown.
+        .displayRefreshHz = [&]() -> std::optional<uint32_t> {
+            const auto refreshHz = this->displayTargetRefreshHz();
+            return refreshHz && *refreshHz >= 1 && *refreshHz <= 1000 ? refreshHz : std::nullopt;
+        }(),
         .frameGenerationPrivatePending =
             this->frameGenerationTransition.pendingRequest(),
         .spatialPrivatePending = this->spatialTransition.pendingRequest(),

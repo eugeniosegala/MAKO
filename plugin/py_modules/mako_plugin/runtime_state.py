@@ -79,9 +79,12 @@ def _optional_refresh(value: object, field: str) -> Optional[int]:
     # Renderers before Partitioned's live split report no refresh: unknown.
     if value is None:
         return None
-    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 1000:
-        raise ValueError(f"{field} must be null or an integer refresh rate from 1 to 1000")
-    return value
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{field} must be null or an integer refresh rate")
+    # A compositor can report 0 or an implausible rate. That makes the refresh
+    # unknown, as it does for the Renderer, rather than the whole context
+    # unreadable, which would hide Live Status.
+    return value if 1 <= value <= 1000 else None
 
 
 def _string(value: object, field: str) -> str:

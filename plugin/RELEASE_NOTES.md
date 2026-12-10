@@ -22,7 +22,7 @@ Pandora brings **MAKO FG V1.32** and **Partitioned frame generation**, and makes
 - **Clearer panel:** Options that another setting reveals are tinted, with a blue bar at the edge, and a purple bar marks the options they reveal in turn. **Performance** now starts with Ultra Performance, Flow Scale, Anti-Lag, GPU Headroom and Disable Steam Overlay.
 - **Anti-Alias Before Scaling:** MAKO Scaler adds a live SMAA toggle for SDR. **Live Status** shows whether it’s active. Thanks to LaurensBosscher for the SMAA prototype. [PR #131](https://github.com/eugeniosegala/MAKO/pull/131)
 - **Live multipliers:** Higher Fixed and Adaptive limits can apply during play. **Live Status** names the multiplier if a restart is needed.
-- **Game FPS Limit:** Base FPS Cap has a new name and sits first under **Advanced**. With Partitioned, MAKO re-picks the multiplier when you change it.
+- **Game FPS Limit:** Base FPS Cap has a new name and sits first under **Advanced**. With Partitioned, MAKO re-picks the multiplier when you change it. Changing it now keeps an explicit **Real Frame Priority**, as Qt does, and a Game FPS Limit or Target FPS above 240 set in Qt no longer resets the profile to its defaults.
 - **Lossless Scaling:** LSFG and LS1 choices stay saved. Warnings beside each picker explain fallbacks and flag untested shaders. [Compatibility guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
 - **Copy launch options:** Decky verifies clipboard writes when possible and retries if needed.
 - **MAKO Overlay:** The detailed view says what to change when Gaming Mode can't scale a game.

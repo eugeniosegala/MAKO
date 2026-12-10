@@ -841,7 +841,11 @@ ApplicationWindow {
                         // A set Game FPS Limit caps real frames in every type, so the slider stops at its last step.
                         readonly property int maximumRealFps: Math.max(firstStop, Math.floor((backend.base_fps_cap > 0
                             ? Math.min(backend.base_fps_cap, refreshHz - 1) : refreshHz - 1) / realFpsStep) * realFpsStep)
+                        // A Real FPS saved at or above this screen's refresh rate, with no lower Game FPS Limit,
+                        // leaves nothing to generate, so it reads as the pause stop, not as a split one below it.
                         readonly property bool paused: !backend.frame_generation_enabled
+                            || (backend.base_fps_cap > 0 ? Math.min(backend.partitioned_real_fps, backend.base_fps_cap)
+                                : backend.partitioned_real_fps) >= refreshHz
                         readonly property int realFps: Math.min(backend.partitioned_real_fps, refreshHz - 1)
                         // The lower of Real FPS and a set Game FPS Limit applies, with no floor, as in the Renderer: a
                         // limit below what 5x fills leaves the rest of the refresh rate unfilled.

@@ -1052,6 +1052,27 @@ describe("Frame Generation controls", () => {
     });
   });
 
+  test("Partitioned reads a Real FPS at or above the refresh rate as paused", () => {
+    window.SP_REACT = React;
+    render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 2,
+          partitioned_real_fps: 115,
+          base_fps_cap: 0,
+        }}
+        displayRefreshHz={60}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    // A profile saved at 115 on a 120 Hz display generates nothing at 60 Hz.
+    expect(screen.getByText("Real FPS (Paused)")).toBeTruthy();
+    expect(screen.queryByText("Real FPS (59 · 2x)")).toBeNull();
+  });
+
   test("Partitioned shows a lower Game FPS Limit taking over its split", () => {
     window.SP_REACT = React;
     render(

@@ -262,6 +262,14 @@ int main(int argc, char** argv) {
                     .arg(refresh - 1).arg(refresh)
                     .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused")
                     .arg(slider->property("value").toDouble());
+            // A Real FPS saved at or above this screen's refresh rate, such as a profile from a faster display, leaves
+            // nothing to generate, so it reads as paused rather than as a split one below the refresh rate.
+            backend.setPartitionedSplit(entry->property("lastStop").toInt(), refresh);
+            backend.setProperty("partitioned_real_fps", refresh + 10);
+            QCoreApplication::processEvents();
+            if (!backend.property("frame_generation_enabled").toBool() || !entry->property("paused").toBool())
+                problems << QStringLiteral("A saved Real FPS of %1 on %2 Hz is not shown as paused")
+                    .arg(refresh + 10).arg(refresh);
             // A Game FPS Limit below what 5x fills applies as it is, as in the Renderer, and leaves the rest of the
             // refresh rate unfilled.
             const auto step = [&](double delta) {

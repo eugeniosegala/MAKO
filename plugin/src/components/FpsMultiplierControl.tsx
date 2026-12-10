@@ -47,6 +47,7 @@ import {
   frameGenerationType,
   frameGenerationTypeChanges,
   partitionedAppliedRealFps,
+  partitionedEffectiveRealFps,
   partitionedRatio,
   partitionedRefreshHz,
   partitionedSliderChanges,
@@ -174,6 +175,11 @@ export function FpsMultiplierControl({
     partitionedRefresh,
   );
   const partitionedLimitLower = partitionedRealFpsApplied < partitionedRealFps;
+  // A Real FPS saved at or above this display's refresh rate, with no lower Game FPS Limit, leaves nothing to
+  // generate, so it reads as the pause stop rather than as a split one below the refresh rate.
+  const partitionedPaused =
+    !frameGenerationEnabled ||
+    partitionedEffectiveRealFps(config) >= partitionedRefresh;
   const partitionedActiveSplit = partitionedSplit(
     partitionedRealFpsApplied,
     fixedMultiplier,
@@ -679,7 +685,7 @@ export function FpsMultiplierControl({
               <PanelSectionRow>
                 <SliderField
                   label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
-                    frameGenerationEnabled
+                    !partitionedPaused
                       ? `${partitionedRealFpsApplied} · ${partitionedRatio(partitionedActiveSplit)}x`
                       : t("PARTITIONED_PAUSED", "Paused")
                   })`}
@@ -693,7 +699,7 @@ export function FpsMultiplierControl({
                           )}
                         </div>
                       )}
-                      {!infoHidden && partitionedLimitLower && frameGenerationEnabled && (
+                      {!infoHidden && partitionedLimitLower && !partitionedPaused && (
                         <MakoSettingRelationship>
                           {t(
                             "PARTITIONED_LIMIT_RELATION",
@@ -707,14 +713,14 @@ export function FpsMultiplierControl({
                         generated={partitionedActiveSplit.generated}
                         multiplier={partitionedActiveSplit.multiplier}
                         refresh={partitionedRefresh}
-                        paused={!frameGenerationEnabled}
+                        paused={partitionedPaused}
                         belowText={!infoHidden}
                       />
                     </>
                   }
                   value={
                     partitionedSliderPosition(
-                      frameGenerationEnabled
+                      !partitionedPaused
                         ? partitionedRealFpsApplied
                         : partitionedRefresh,
                       partitionedRefresh,

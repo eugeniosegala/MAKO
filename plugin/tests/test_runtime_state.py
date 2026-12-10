@@ -155,7 +155,15 @@ class RuntimeStateTests(unittest.TestCase):
         record["display_refresh_hz"] = 90
         self._write("refresh.json", record)
         self.assertEqual(self.service._read_context(path)["display_refresh_hz"], 90)
-        for invalid in (0, True, "120", 5000):
+        # A compositor's 0 or an implausible rate leaves the refresh unknown
+        # without hiding the rest of the context.
+        for implausible in (0, 5000):
+            record["display_refresh_hz"] = implausible
+            self._write("refresh.json", record)
+            context = self.service._read_context(path)
+            self.assertIsNotNone(context, implausible)
+            self.assertIsNone(context["display_refresh_hz"], implausible)
+        for invalid in (True, "120"):
             record["display_refresh_hz"] = invalid
             self._write("refresh.json", record)
             self.assertIsNone(self.service._read_context(path), invalid)
