@@ -44,6 +44,10 @@ Follow the [update guide](../README.md#updating-mako-decky) to update MAKO Decky
 
 If you installed Renderer with pacman, Decky's **Install MAKO Renderer** creates a separate user-local copy. Pacman keeps ownership of its package; keep Renderer versions aligned when they share profiles.
 
+## MAKO FG
+
+MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Scaling model per game, then restart the game. See [MAKO FG setup](../engine/docs/MAKO-FG.md) for model details and limitations.
+
 ## Panel display
 
 MAKO Decky follows Steam's interface language and falls back to English for unsupported languages.
@@ -57,7 +61,3 @@ See the [configuration guide](docs/CONFIGURATION.md) for settings and profiles, 
 To build MAKO Decky from source or create a local test ZIP, follow the [packaging guide](docs/PACKAGING.md). Contributors should also follow the [testing guide](../TESTING.md).
 
 Find panel controls in the [frontend code map](docs/FRONTEND-ARCHITECTURE.md) and installation, wrappers, and runtime status in the [backend code map](docs/BACKEND-ARCHITECTURE.md).
-
-## MAKO FG
-
-MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Scaling model per game, then restart the game. See [MAKO FG setup](../engine/docs/MAKO-FG.md) for model details and limitations.

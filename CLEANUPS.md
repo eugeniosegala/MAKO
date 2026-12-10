@@ -2,6 +2,8 @@
 
 This document owns MAKO's transitional compatibility and cleanup policy. It is not a general backlog. Add an entry when a change temporarily accepts, imports, rewrites, or rejects an older persisted representation and remove the entry when the compatibility code is removed.
 
+## Setting and format changes
+
 GPU Headroom adds optional `gpu_headroom_percent` (default `0`) to version-2 profiles and schema-5 runtime profile snapshots, and `gpu_headroom_state` to schema-5 context records. Decky accepts older records with reserve `0` and state `unavailable`; it must not infer support from a saved toggle. Keep these absent-field defaults until supported older Renderer installations can no longer produce schema-5 records. Configuration round-trip, runtime-reader and RPC contract tests cover the compatibility boundary. No wrapper or persisted-value migration is needed.
 
 Partitioned adds optional `partitioned_real_fps` (default `0`, which is Fixed) to version-2 profiles and schema-5 runtime profile snapshots, and nullable `display_refresh_hz` to schema-5 context records. Decky reads records from older Renderers as `0` and unknown refresh, and then works out Partitioned's split for 120 Hz. Keep these absent-field defaults until supported older Renderer installations can no longer produce schema-5 records. Configuration round-trip and runtime-reader tests cover the boundary. No wrapper or persisted-value migration is needed.

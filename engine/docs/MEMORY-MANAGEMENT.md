@@ -14,7 +14,7 @@ This guide owns the allocation, ownership, and accounting overview. [Spatial sca
 | Internal model-image blocks | One `vk::ImageMemoryPool` per backend context, shared by the LSFG shader chains that explicitly request pooled images. Bound images also retain their block owner. |
 | LSFG Vulkan device and shader registry | The lazily constructed process-wide LSFG backend instance. The layer enables the device-retention exception described below. |
 | MAKO Overlay staging buffers, blend images, and copy objects | One `PerformanceOverlay` per enabled `Swapchain`; see [MAKO Overlay resources](#mako-overlay-resources). |
-| Host containers and setup data | Their C++ owners. These allocations are not counted by Vulkan device-memory accounting. Licensed model inputs and translated resources remain subject to the process-local boundary in the [Renderer README](../README.md). |
+| Host containers and setup data | Their C++ owners. These allocations are not counted by Vulkan device-memory accounting. Licensed model inputs and translated resources stay in process memory, as [Spatial scaling](SCALING.md#scaling-methods) describes. |
 
 The application-facing device and private backend device can differ. Export/import connects their exchange images; it does not create two independent copies of the same image payload. A source, format, or synchronization change must preserve that cross-device contract.
 

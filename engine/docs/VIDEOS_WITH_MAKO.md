@@ -21,7 +21,7 @@ The Flatpak examples below select mpv’s `waylandvk` context and require a Wayl
 
 ## Open videos normally
 
-For Flathub mpv, add `mpv-bin` under **Profile Matching > Matched Processes**. Add these settings to `~/.var/app/io.mpv.Mpv/config/mpv/mpv.conf`:
+For Flathub mpv, add `mpv` under **Profile Matching > Matched Processes**, or use **Detect Running Game…** while mpv plays a video. Add these settings to `~/.var/app/io.mpv.Mpv/config/mpv/mpv.conf`:
 
 ```ini
 vo=gpu-next

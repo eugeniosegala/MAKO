@@ -47,7 +47,7 @@ The report uses the latest diagnostics-enabled launch by default. Add `--session
 
 If the report shows `proton log:`, add `--log` before `--lines` and give it the named `steam-<game ID>.log`, or remove `PROTON_LOG` and reproduce the issue. Always collect from the original log for that run.
 
-For a refused rolling save, include the Decky notification. The `errors` preset includes recorder startup failures and out-of-memory stops. The `all` report can also show the memory budget and frame capacity. For settings comparisons, Zink, model startup, or a Vulkan loader trace, see [extra evidence for specific problems](../../engine/docs/COLLECT_DIAGNOSTICS.md#extra-evidence-for-specific-problems).
+For a refused rolling save, settings comparisons, Zink, model startup, or a Vulkan loader trace, see [extra evidence for specific problems](../../engine/docs/COLLECT_DIAGNOSTICS.md#extra-evidence-for-specific-problems).
 
 ## 4. Restore your settings
 

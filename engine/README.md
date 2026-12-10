@@ -111,6 +111,7 @@ The [build guide](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path) cove
 - [Renderer code map](docs/RENDERER-ARCHITECTURE.md): component owners and presentation file boundaries.
 - [Configuration](docs/CONFIGURATION.md): Qt controls, profiles, and game launch setup.
 - [Advanced configuration](docs/CONFIGURATION-REFERENCE.md): TOML fields, defaults, and environment variables.
+- [MAKO FG](docs/MAKO-FG.md): the bundled frame generation model, its modes, shader preparation, and limitations.
 - [Runtime transitions](docs/RUNTIME-TRANSITIONS.md): live, deferred, and restart-required changes.
 - [Scaling](docs/SCALING.md): spatial scaling setup, behavior, and limitations.
 - [Adaptive validation](docs/ADAPTIVE-VALIDATION.md): Adaptive scheduling and validation.
@@ -118,11 +119,7 @@ The [build guide](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path) cove
 - [Optional graphics integrations](docs/LAYER-CHAINING.md): bundled vkBasalt chaining and isolation.
 - [Flatpak guide](docs/FLATPAK-GUIDE.md): runtime extensions and application preparation.
 - [Videos with MAKO](docs/VIDEOS_WITH_MAKO.md): Frame Generation and scaling with mpv.
-- [Browser streaming with MAKO](docs/BROWSER_STREAMING_WITH_MAKO.md) covers Frame Generation for game streams and web video in Chromium and Google Chrome.
+- [Browser streaming with MAKO](docs/BROWSER_STREAMING_WITH_MAKO.md): Frame Generation for game streams and web video in Chromium and Google Chrome.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): activation, presentation, and diagnostics.
 - [Collect diagnostics](docs/COLLECT_DIAGNOSTICS.md): create a standalone support report.
 - [Building from source](docs/BUILDING-FROM-SOURCE.md): development and packaging requirements.
-
-## MAKO FG
-
-MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Scaling model per game, then restart the game. See [MAKO FG setup](docs/MAKO-FG.md) for model details and limitations.

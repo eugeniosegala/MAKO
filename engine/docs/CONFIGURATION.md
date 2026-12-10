@@ -96,6 +96,16 @@ WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK=0 ~/.local/bin/mako-launch %command%
 
 If Frame Generation remains unavailable or output looks unchanged despite a higher FPS counter, try another Proton version or window mode. Proton 7 lacks this switch, other versions can use different offscreen paths, and MAKO cannot detect every case. Direct Flatpak users must apply the [app environment setup](FLATPAK-GUIDE.md). See [Wine offscreen windows](WSI-ISOLATION.md#wine-offscreen-windows) for version and detection limits.
 
+### Frame Generation Model
+
+Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Generation group. MAKO FG is the default unless the profile saves an LSFG model. The choice is saved per game and per power mode. Switching between MAKO FG and LSFG requires a game restart; switching between LSFG Quality and LSFG Performance applies live.
+
+**MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](MAKO-FG.md#mako-fg-mode)
+
+The **MAKO FG Shaders** section after **Remote Play** shows the status of the cache that every profile shares: **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the status description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The section is hidden in the Flatpak build of the configuration app and when MAKO FG is missing. [Cache and command details](MAKO-FG.md#shader-preparation)
+
+LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path.
+
 ### Scaling
 
 Enable Scaling before launching. Set Steam's **Game Resolution** to the display maximum, then choose a lower in-game resolution. Gamescope is recommended; try different display modes if needed.
@@ -220,10 +230,6 @@ In **Advanced Settings**, **Enable HDR (Restart)**, **Enable Zink for OpenGL (Re
 
 **Count Real Frames Only (Restart)** asks MangoHud to count the game’s frames before generation. With the option off, MangoHud normally counts every output frame. MAKO also requests real-frame counting when it detects a MangoHud FPS limit. Copy the updated launch option after changing the setting. See [MangoHud frame counting](LAYER-CHAINING.md#mangohud-frame-counting) for configuration and loader limits.
 
-## Advanced configuration
-
-For manual TOML fields, defaults, and environment variables, see the [advanced reference](CONFIGURATION-REFERENCE.md). For problems, see [troubleshooting](TROUBLESHOOTING.md) or [collect diagnostics](COLLECT_DIAGNOSTICS.md).
-
 ## HDR
 
 **HDR is experimental and disabled by default.** It works with Scaling, Frame Generation and Shaders in Gaming Mode on Steam Deck OLED or an HDR-capable external display, with HDR allowed in Gamescope. The Steam Deck LCD’s built-in display is SDR.
@@ -232,12 +238,6 @@ In **Advanced Settings**, turn on **Enable HDR (Restart)**, restart the game, th
 
 **HDR Quality** defaults to **Performance**. **Quality** retains full-precision shader/scaling buffers; **Balanced** uses compact buffers. With LSFG, both retain linear-light generation and full motion analysis; **Performance** also uses approximate HDR10 generation and coarser motion analysis. MAKO FG uses its own HDR processing and applies the same resolution-based Flow Scale adjustment as in SDR. Output resolution stays unchanged. Changes apply live with a brief hitch; lower precision may add banding or motion artifacts. See the [HDR pipeline](HDR-PIPELINE.md) for details.
 
-## Frame Generation Model
+## Advanced configuration
 
-Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Generation group. MAKO FG is the default unless the profile saves an LSFG model. The choice is saved per game and per power mode. Switching between MAKO FG and LSFG requires a game restart; switching between LSFG Quality and LSFG Performance applies live.
-
-**MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](MAKO-FG.md#mako-fg-mode)
-
-The **MAKO FG Shaders** section after **Remote Play** shows the status of the cache that every profile shares: **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the status description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The section is hidden in the Flatpak build of the configuration app and when MAKO FG is missing. [Cache and command details](MAKO-FG.md#shader-preparation)
-
-LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path.
+For manual TOML fields, defaults, and environment variables, see the [advanced reference](CONFIGURATION-REFERENCE.md). For problems, see [troubleshooting](TROUBLESHOOTING.md) or [collect diagnostics](COLLECT_DIAGNOSTICS.md).

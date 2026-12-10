@@ -51,7 +51,7 @@ On an RX 7600 at 1280×800 → 1920×1200 the stage added 35–48 µs to MAKO Sc
 
 ## Arithmetic precision
 
-The [experimental forced-LSFG build](BUILDING-FROM-SOURCE.md#experimental-forced-lsfg-fp16) converts eligible feature arithmetic to FP16 while retaining precision-sensitive image stages, sampling, and bit-pattern dependencies at FP32. That guide owns the conversion rules and observed procedural failures; game image quality remains unqualified. Native FP16 selection and the FP16-off path are unchanged.
+The [experimental forced-LSFG build](BUILDING-FROM-SOURCE.md#experimental-forced-lsfg-fp16) converts eligible feature arithmetic to FP16 while retaining precision-sensitive image stages, sampling, and bit-pattern dependencies at FP32; that guide owns the conversion rules and observed procedural failures.
 
 The global `allow_fp16` setting is a restart-bound precision choice for Frame Generation and MAKO Scaler, including Ultra Performance, swapchain recreation, live scaler replacement, and fallback construction. MAKO FG uses half-precision storage and, on supported GPUs, half-precision motion-search comparisons. See [MAKO FG](MAKO-FG.md) for the model’s precision contract. MAKO Scaler has generated FP32 and FP16 colour variants for both RGBA8 and RGBA16F storage. Pixel coordinates and cubic sample locations remain FP32 to preserve subpixel accuracy at large extents; SDR storage stays RGBA8 rather than expanding merely because arithmetic is FP16. Native Resolution uses the driver's blit path without a configurable arithmetic precision.
 

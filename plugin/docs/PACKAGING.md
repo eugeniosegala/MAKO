@@ -6,7 +6,7 @@ Run plugin commands from `plugin/`; run the release-candidate check and publishe
 | --- | --- | --- |
 | Frontend/backend/Renderer iteration | `pnpm run dev:frontend`, `dev:backend`, `dev:engine`, or another `dev:*` scope | Mutates only the local development installation; no ZIP |
 | Decky-only tester ZIP | `scripts/package-local.sh --local-plugin` | Self-contained ZIP using the pinned released Renderer; no native rebuild |
-| Fast native tester ZIP | `pnpm run package:local-engine-fast` | Verified native 64-bit package without 32-bit or Flatpak payloads; never publish |
+| Fast native tester ZIP | `pnpm run package:local-engine-fast` | Verified native 64-bit package without 32-bit or Flatpak payloads; never publish, and it cannot become a release candidate |
 | Complete tester ZIP | `pnpm run package:local-engine` | Self-contained native 64/32-bit and Flatpak package |
 | Release candidate | `MAKO_PORTABLE_PACKAGE=1 pnpm run package:local-engine`, then `cd .. && ./scripts/check-release-candidate.sh PATH-TO-ZIP` | One complete portable ZIP from the clean pushed commit, checked without a second build |
 | Release | `cd .. && ./scripts/publish-release.sh X.Y.Z` | Renderer publication and checksum pin followed by Decky publication |
@@ -31,8 +31,6 @@ The [Renderer source-build guide](../../engine/docs/BUILDING-FROM-SOURCE.md#pack
 Every Renderer payload built from local source carries MAKO FG, the default frame generation model, as a separate program from the ignored `engine/models/mako-fg`; the source-build guide explains [how packages install and verify it](../../engine/docs/BUILDING-FROM-SOURCE.md#mako-fg). The active entry in `engine/models/mako-fg/versions.json` selects the model, with no version hardcoded in the workflow. Cached native and Flatpak archives require matching `.mako-fg.json` verification receipts; missing, altered or outdated receipts cause the owning builder to rebuild them. The ZIP assembler verifies each native Frame Generation layer against the active release's model files again. A Decky-only ZIP contains only what its pinned released Renderer contains.
 
 Native Remote Play is owned by [`engine/scripts/mako_remote_play/`](../../engine/scripts/mako_remote_play/), bundled byte-identically into Decky and checked by `check:generated-config`. Components have no runtime import between them. Changes to Qt controls or `mako-remote-play` require a matching Renderer build; a Decky-only ZIP uses the pinned release and cannot include newer Renderer changes.
-
-`pnpm run package:local-engine-fast` builds only a native 64-bit package and cannot become a release candidate.
 
 For a frontend, backend, or wrapper change that does not need a new Renderer build, use the pinned released payloads:
 

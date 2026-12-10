@@ -1,6 +1,6 @@
 # MAKO FG
 
-MAKO FG is MAKO's default frame generation model. Select it under **Frame Generation → Frame Generation Model** in MAKO Decky or the Qt configuration app. The choice belongs to the selected game profile and its AC/battery settings, and new profiles and profiles without a saved model use MAKO FG. Changing the model requires a game restart. Unrelated live settings continue to work while a model change is pending.
+MAKO FG is MAKO's default frame generation model. Select it under **Frame Generation → Frame Generation Model** in MAKO Decky or the Qt configuration app. The choice belongs to the selected game profile and its AC/battery settings, and new profiles and profiles without a saved model use MAKO FG. Changing to or from MAKO FG requires a game restart. Unrelated live settings continue to work while a model change is pending.
 
 Decky’s **Live Status** reports the running model. For model choices and warnings, see [MAKO Decky](../../plugin/docs/CONFIGURATION.md#frame-generation-model) or [MAKO Renderer Configuration](CONFIGURATION.md#frame-generation-model).
 
@@ -39,7 +39,7 @@ New operator shaders declare Flow Scale support in the package capability metada
 
 At 2× and 3×, Balanced, Performance and Extra Performance can carry motion up to two extra pairs when motion estimates agree and real-frame intervals stay within 1.5 times of each other. At 4× and above, a pair corrects motion instead of searching only when little of the scene changes. Quality searches every pair, except that from about 40 FPS a pair after an agreeing search can reuse it.
 
-Start with Balanced. Try Quality if fast reversals leave visible errors. Performance and Extra Performance free GPU time when the game struggles: about 4% to 5% and 20% to 27% less than Balanced on the bundled model card's 720p camera paths at 2× and 3×, with small quality losses. Every mode reconstructs each output from the current two real frames. [Ultra Performance](CONFIGURATION-REFERENCE.md#performance-and-device-selection) uses at least Performance and sets Flow Scale to 60% before the resolution adjustment. [Motion reuse, source timing and measured GPU costs](#motion-reuse-and-source-timing)
+Start with Balanced. Try Quality if fast reversals leave visible errors. Performance and Extra Performance free GPU time when the game struggles: about 3% to 7% and 19% to 30% less than Balanced on the bundled model card's 1280×800 camera paths at 2× and 3×, with small quality losses. Every mode reconstructs each output from the current two real frames. [Ultra Performance](CONFIGURATION-REFERENCE.md#performance-and-device-selection) uses at least Performance and sets Flow Scale to 60% before the resolution adjustment. [Motion reuse, source timing and measured GPU costs](#motion-reuse-and-source-timing)
 
 ## Record test frames
 
@@ -112,7 +112,7 @@ MAKO retains the disposable cache on uninstall. With all games and preparation c
 
 `frame_generation_model = "mako-fg"` selects MAKO FG in a native profile, and `MAKO_FRAME_GENERATION_MODEL` is its environment-only equivalent; the [configuration reference](CONFIGURATION-REFERENCE.md) lists every value. The [`MAKO_FG_PACKAGE` override](#installed-release) changes which package MAKO FG loads, not the saved model selection in the layer; CLI benchmarking and quality commands use it to select MAKO FG. A relative package path is rejected.
 
-`mako-backend/src/context.hpp` owns the common internal context interface; `mako_fg.cpp` starts `mako-fg-host` once per process and selects the application GPU through it. `mako_fg_protocol.hpp` owns the Renderer's declaration of the socket messages; the program keeps its own, and packaging compares their versions. Image and timeline descriptors transfer once, including failure paths. Each context has its own socket, and every request waits for its reply, so generated work reaches the GPU in the same order as a direct call and the frame path takes no lock.
+`mako-backend/src/context.hpp` owns the common internal context interface; `mako_fg.cpp` starts `mako-fg-host` once per process and selects the application GPU through it. `mako_fg_protocol.hpp` owns the Renderer's declaration of the socket messages; the program keeps its own. Native packaging runs `mako-fg-host --protocol` and rejects a different version, and the Renderer refuses a program whose protocol or request size differs when it connects. Image and timeline descriptors transfer once, including failure paths. Each context has its own socket, and every request waits for its reply, so generated work reaches the GPU in the same order as a direct call and the frame path takes no lock.
 
 A 32-bit layer uses the same 64-bit program, which keeps the model and its driver out of a 32-bit game's address space. Vulkan shares memory and semaphores only within one driver, and a 32-bit driver can be a different build, so the Renderer compares the program's driver and device UUIDs with the game's and refuses a mismatch; the game then runs without MAKO FG.
 
@@ -126,7 +126,7 @@ MAKO FG owns training and its native/PyTorch comparisons. MAKO Gym owns real-gam
 
 The Renderer measures the interval since the previous real frame accepted by the backend on the same cadence clock Adaptive uses. Generated and history-only batches both carry it; a new context resets the previous-frame timestamp. A first or non-increasing timestamp produces an unknown interval.
 
-Host protocol 3 carries the interval as seconds in `Request::interval`; zero means unknown, and the request remains 176 bytes. The protocol also keeps optional mapped-input fields that the Renderer leaves zero, which the host treats as no input, and a view value in each schedule reply that the Renderer ignores. Both native and Flatpak packaging require a matching `mako-fg-host`. The Renderer's declaration is [`mako_fg_protocol.hpp`](../mako-backend/src/mako_fg_protocol.hpp); MAKO FG owns the runtime policy.
+Host protocol 3 carries the interval as seconds in `Request::interval`; zero means unknown, and the request remains 176 bytes. The protocol also keeps optional mapped-input fields that the Renderer leaves zero, which the host treats as no input, and a view value in each schedule reply that the Renderer ignores. The Renderer's declaration is [`mako_fg_protocol.hpp`](../mako-backend/src/mako_fg_protocol.hpp); MAKO FG owns the runtime policy.
 
 The host classifies the last four known intervals as even when the longest is at most 1.1 times the shortest, uneven up to 1.5 times, and broken beyond that. A known current interval also needs a complete window without unknown entries; otherwise the pair solves fully. A current interval of zero retains the compatibility behavior of treating cadence as even. A hitch therefore forces full solves while it disrupts that window, rather than a fixed number of future pairs.
 

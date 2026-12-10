@@ -45,7 +45,7 @@ Saving a new game profile during gameplay keeps shader selections and adjustment
 
 Choose an editing profile while idle. Running games use their matching profile. **Create** copies the selected settings. You can **Rename** or **Delete** saved profiles while idle, except **Default**.
 
-**Reset** restores the selected profile’s defaults, including **Default** or a running game’s profile. It removes separate power settings, turns off Shaders, and clears sharpening, anti-aliasing, and effect selections. It keeps the profile name, **Matched Processes**, shared DLL and FP16 settings, custom shader registrations, and shader parameter adjustments. Restart-bound settings apply on the next launch.
+**Reset** restores the selected profile’s defaults, including **Default** or a running game’s profile. It removes separate power settings, turns off Shaders, restores the default sharpening and anti-aliasing, and unticks every effect. It keeps the profile name, **Matched Processes**, shared DLL and FP16 settings, custom shader registrations, and shader parameter adjustments. Restart-bound settings apply on the next launch.
 
 **Matched Processes** accepts comma-separated executable matches for unusual games or emulators. Edit shared profiles in one UI at a time. Duplicate game labels include the saved name in brackets, for example **Dolphin (game-3172004768)**. The Renderer app and MAKO Overlay use the same names.
 
@@ -67,7 +67,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. **Real FPS** counts gam
 | --- | --- |
 | **Frame Generation Type** | **Fixed** multiplies every real frame by **Fixed Multiplier**. **Adaptive** varies generation toward **Target FPS**: Steady by default, or **Fractional Adaptive** to keep more real frames; profiles saved with Adaptive Frame Generation open here. **Partitioned** keeps the **Real FPS** you choose and generates the rest up to the display refresh rate, with the smallest multiplier that fills it: 50 real FPS on a 120 Hz display gives 50 real + 70 generated FPS at 3x. Each type shows only its own controls. |
 | **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising the Fixed or **Maximum Adaptive Multiplier** can cause a brief pause while the game rebuilds its swapchain. If the change needs a restart, **Live Status** names the waiting multiplier. Set the highest multiplier you plan to use before launch to avoid the rebuild. |
-| **Real FPS** | Partitioned's one slider: left for more generated frames, right for more real ones. It moves in steps of 5 FPS so splits stay even, from the lowest step 5x still fills to the last step below the refresh rate, and stops at a set **Game FPS Limit** (a limit of 47 stops it at 45); the right end pauses generation. Choosing Partitioned starts near half the refresh rate, on a step of 5. MAKO saves the smallest multiplier that fills the display, using the refresh rate the running game's Renderer reports; with no game running, MAKO Decky works it out for 120 Hz and says so. A Real FPS saved off the steps keeps running until the slider moves. The row shows the real FPS that applies and the ratio it delivers, such as 50 · 2.4x. A coloured bar under the slider shows the real frames and each generated slot, with real FPS, the multiplier MAKO picked and generated FPS, and stays visible with **Hide info**. A lower **Game FPS Limit** applies instead, and the entry says so; changing the limit re-picks the multiplier for the real FPS that then applies. In Gaming Mode the Renderer reads the refresh rate from Gamescope; in Desktop Mode, from the game window's display (X11 games). The split does not yet count Steam's frame limit. |
+| **Real FPS** | Partitioned's one slider: left for more generated frames, right for more real ones; the right end pauses generation. It moves in steps of 5 FPS, starts near half the refresh rate, and stops at a set **Game FPS Limit** (a limit of 47 stops it at 45). MAKO picks the multiplier from the refresh rate the running game's Renderer reports: Gamescope's in Gaming Mode, or the game window's display for X11 games in Desktop Mode. With no game running, MAKO Decky uses 120 Hz and shows it. The row shows the real FPS that applies and its ratio, such as 50 · 2.4x, and a coloured bar under the slider shows the real frames and each generated slot, even with **Hide info**. A lower **Game FPS Limit** applies instead, and the entry says so; changing the limit re-picks the multiplier. The split does not yet count Steam's frame limit. |
 | **Target FPS** | Adaptive varies generation toward it (30–240), up to **Maximum Adaptive Multiplier** (2x–5x). |
 | **Match Display Refresh Rate** | Uses the display's refresh as the Adaptive target: Gamescope's in Gaming Mode, updated live. In Desktop Mode, X11 games use the game window's display rate, read when the game starts or rebuilds its output. **Fallback Target FPS** applies when neither is known. Turn matching off to edit the target. |
 | **Steady Base Cap** | Adaptive only, and the default there. Favours even, whole-number cadence by initially capping real FPS at half the target; may reduce responsiveness. Turning on **Fractional Adaptive** turns it off and keeps more real frames through a changing mix of real and generated frames; may feel less even. |
@@ -101,6 +101,16 @@ If this causes display problems, set `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HAC
 
 If **Live Status** reports unavailable presentation or output looks unchanged despite a higher FPS counter, try another Proton version or window mode. Proton 7 lacks this switch, other versions can use different offscreen paths, and MAKO cannot detect every case. See [Wine offscreen windows](../../engine/docs/WSI-ISOLATION.md#wine-offscreen-windows) for version and detection limits.
 
+## Frame Generation Model
+
+Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** under **Frame Generation Model (Restart)** on the **Frame-gen** tab. MAKO FG is the default unless the profile saves an LSFG model, including selections saved by older editors. The choice is saved per game and per power mode. Switching between MAKO FG and LSFG requires a game restart; switching between LSFG Quality and LSFG Performance applies live.
+
+**MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](../../engine/docs/MAKO-FG.md#mako-fg-mode)
+
+MAKO Decky starts shader preparation after installing the Renderer and when the plugin loads. Check the installation status card for **MAKO FG shaders ready** or preparation progress. Select **Prepare MAKO FG shaders** if the card says the cache is unprepared or shows a failure. While **Update MAKO Renderer** is offered, update instead: the update starts a preparation, and an older Renderer cannot prepare. A game launched before preparation finishes compiles any shaders it still needs. Each Flatpak app fills its own cache. [Shader preparation](../../engine/docs/MAKO-FG.md#shader-preparation)
+
+LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path. MAKO FG supports SDR, HDR, and Flow Scale; see [MAKO FG setup](../../engine/docs/MAKO-FG.md) for package requirements and limitations.
+
 ## GPU Headroom
 
 Under **Performance**, enable **GPU Headroom** and choose a 5%, 10%, 15% or 20% **Reserved GPU capacity**. It defaults to Off; enabling it selects 10%, targeting roughly 90% utilization of the game's GPU, including the compositor and other applications. The toggle and reserve apply live while Frame Generation is active. Off removes its additional cap and stops its utilization sampling. This is a smoothed target: brief spikes can still reach 100%, and a lower utilization percentage does not guarantee lower power consumption.
@@ -131,7 +141,7 @@ If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Statu
 
 Turn on **Enable shaders (Restart)** to use bundled vkBasalt; no separate installation is needed.
 
-- **Effects:** select effects in their displayed order. Uncheck and recheck to move one last; **Clear all** removes the chain.
+- **Effects:** effects run in the order you select them. Uncheck and recheck one to move it last; **Clear all** removes the chain.
 - **Sharpening:** Off, CAS, or DLS, with adjustable **Sharpness**. **DLS denoise** limits sharpening of grain and noise.
 - **Anti-aliasing:** Off, FXAA, or SMAA.
 - More effects increase GPU cost. **HDR Look (SDR)** changes appearance without enabling HDR.
@@ -202,7 +212,13 @@ Keep defaults unless a game needs a change. These controls are under **Tweaks**,
 
 For one MangoHud layout across profiles, create `~/.config/mako-render/mangohud.conf` and keep the normal `mako-run %command%` launch option. Profiles with MangoHud enabled select that file on the next supported host launch. See [shared MangoHud layouts](../../engine/docs/LAYER-CHAINING.md#shared-mangohud-layout) for an example, configuration precedence, and per-game exceptions.
 
-**Enable HDR (Restart)** is off by default because HDR is experimental. See [HDR setup](#hdr) to opt in.
+## HDR
+
+**HDR is experimental and disabled by default.** It works with Scaling, Frame Generation and Shaders in Gaming Mode on Steam Deck OLED or an HDR-capable external display, with HDR allowed in Gamescope. The Steam Deck LCD’s built-in display is SDR.
+
+For the game's profile, open **Tweaks**, keep **Gamescope WSI** off and turn on **Enable HDR (Restart)**, restart the game, then enable HDR in its settings. Restart after changing MAKO’s HDR toggle or switching between HDR and SDR displays.
+
+**HDR Quality** defaults to **Performance**. **Quality** retains full-precision shader/scaling buffers; **Balanced** uses compact buffers. With LSFG, both retain linear-light generation and full motion analysis; **Performance** also uses approximate HDR10 generation and coarser motion analysis. MAKO FG uses its own HDR processing and applies the same resolution-based Flow Scale adjustment as in SDR. Output resolution stays unchanged. Changes apply live with a brief hitch; lower precision may add banding or motion artifacts. See the [HDR pipeline](../../engine/docs/HDR-PIPELINE.md) for details.
 
 ## When changes apply
 
@@ -217,21 +233,3 @@ For one MangoHud layout across profiles, create `~/.config/mako-render/mangohud.
 MAKO Decky follows Steam's interface language. Press **R1** or **Hide info** to hide explanations and Experimental tags; repeat to show them. **Support MAKO** stays visible in both modes. Select it to show the QR code. Scan it with your device or choose **Or open Ko-fi manually**. **Advanced Details** shows installation information with copyable values.
 
 For help, see [troubleshooting](TROUBLESHOOTING.md) or [collect diagnostics](COLLECT_DIAGNOSTICS.md). The [Renderer configuration reference](../../engine/docs/CONFIGURATION-REFERENCE.md) covers advanced settings.
-
-## HDR
-
-**HDR is experimental and disabled by default.** It works with Scaling, Frame Generation and Shaders in Gaming Mode on Steam Deck OLED or an HDR-capable external display, with HDR allowed in Gamescope. The Steam Deck LCD’s built-in display is SDR.
-
-For the game's profile, open **Tweaks**, keep **Gamescope WSI** off and turn on **Enable HDR (Restart)**, restart the game, then enable HDR in its settings. Restart after changing MAKO’s HDR toggle or switching between HDR and SDR displays.
-
-**HDR Quality** defaults to **Performance**. **Quality** retains full-precision shader/scaling buffers; **Balanced** uses compact buffers. With LSFG, both retain linear-light generation and full motion analysis; **Performance** also uses approximate HDR10 generation and coarser motion analysis. MAKO FG uses its own HDR processing and applies the same resolution-based Flow Scale adjustment as in SDR. Output resolution stays unchanged. Changes apply live with a brief hitch; lower precision may add banding or motion artifacts. See the [HDR pipeline](../../engine/docs/HDR-PIPELINE.md) for details.
-
-## Frame Generation Model
-
-Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Generation group. MAKO FG is the default unless the profile saves an LSFG model, including selections saved by older editors. The choice is saved per game and per power mode. Switching between MAKO FG and LSFG requires a game restart; switching between LSFG Quality and LSFG Performance applies live.
-
-**MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](../../engine/docs/MAKO-FG.md#mako-fg-mode)
-
-MAKO Decky starts shader preparation after installing the Renderer and when the plugin loads. Check the installation status card for **MAKO FG shaders ready** or preparation progress. Select **Prepare MAKO FG shaders** if the card says the cache is unprepared or shows a failure. While **Update MAKO Renderer** is offered, update instead: the update starts a preparation, and an older Renderer cannot prepare. A game launched before preparation finishes compiles any shaders it still needs. Each Flatpak app fills its own cache. [Shader preparation](../../engine/docs/MAKO-FG.md#shader-preparation)
-
-LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path. MAKO FG supports SDR, HDR, and Flow Scale; see [MAKO FG setup](../../engine/docs/MAKO-FG.md) for package requirements and limitations.
