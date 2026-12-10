@@ -140,6 +140,7 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
         .pendingFrameGenerationMultiplier =
             policyPending ? std::optional{policyPending->multiplier} : std::nullopt,
         .pendingFrameGenerationAdaptive = policyPending && policyPending->adaptive,
+        .pendingFrameGenerationPartitionedRealFps = policyPending ? policyPending->partitionedRealFps : 0,
         .spatialScalingActive = this->spatialScaler.has_value(),
         .spatialScalingActivationSupported =
             this->info.spatialScalingActivationSupported,
@@ -293,6 +294,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .recreationPending = this->runtimeStatusState.swapchainRecreationPending,
         .pendingMultiplier = policyPending ? std::optional{policyPending->multiplier} : std::nullopt,
         .pendingAdaptive = policyPending && policyPending->adaptive,
+        .pendingPartitionedRealFps = policyPending ? policyPending->partitionedRealFps : 0,
         .scalingEnabled = this->profile.scaling_enabled,
         .scalingActive = this->spatialScaler.has_value(),
         .scalingMethod = this->spatialScaler

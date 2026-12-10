@@ -186,14 +186,35 @@ class RuntimeStateTests(unittest.TestCase):
         self.assertIsNotNone(context)
         self.assertIsNone(context["pending"]["frame_generation_policy"])
         record["pending"]["swapchain_recreation"] = True
+        # Renderers before the Partitioned notice omit its Real FPS: Fixed or Adaptive.
         record["pending"]["frame_generation_policy"] = {"adaptive": False, "multiplier": 5}
         self._write("waiting.json", record)
         context = self.service._read_context(path)
         self.assertEqual(
             context["pending"]["frame_generation_policy"],
-            {"adaptive": False, "multiplier": 5},
+            {"adaptive": False, "multiplier": 5, "partitioned_real_fps": 0},
         )
-        for invalid in ({"adaptive": False, "multiplier": 6}, {"adaptive": "no", "multiplier": 4}, 5):
+        for real_fps in (0, 1, 30, 1000):
+            with self.subTest(real_fps=real_fps):
+                record["pending"]["frame_generation_policy"] = {
+                    "adaptive": False, "multiplier": 4, "partitioned_real_fps": real_fps,
+                }
+                self._write("waiting.json", record)
+                context = self.service._read_context(path)
+                self.assertEqual(
+                    context["pending"]["frame_generation_policy"],
+                    {"adaptive": False, "multiplier": 4, "partitioned_real_fps": real_fps},
+                )
+        for invalid in (
+            {"adaptive": False, "multiplier": 6},
+            {"adaptive": "no", "multiplier": 4},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": 1001},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": -1},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": 30.5},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": True},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": None},
+            5,
+        ):
             with self.subTest(invalid=invalid):
                 record["pending"]["frame_generation_policy"] = invalid
                 self._write("waiting.json", record)

@@ -1012,12 +1012,14 @@ void test_fractional_adaptive_preset() {
     typed.dynamic_cadence_recovery = true;
     require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
         "Adaptive must open as Adaptive");
+    // The lower Game FPS Limit of 45 applies, so 3x fills the display.
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
-            !typed.adaptive && typed.partitioned_real_fps == 60 && typed.multiplier == 2 &&
+            !typed.adaptive && typed.partitioned_real_fps == 60 && typed.multiplier == 3 &&
             typed.base_fps_cap == 45 &&
             !typed.dynamic_cadence_recovery &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("partitioned"),
-        "Partitioned must start at half the refresh rate and leave the Game FPS Limit alone");
+        "Partitioned must start at half the refresh rate, fill the display at a lower Game FPS Limit and leave the "
+        "limit alone");
     ls::GameConf handheld;
     require(mako::ui::Backend::applyFrameGenerationType(handheld, QStringLiteral("partitioned"), 90) &&
             handheld.partitioned_real_fps == 45 && handheld.multiplier == 2,
@@ -1077,6 +1079,24 @@ void test_fractional_adaptive_preset() {
     mako::ui::Backend::applyPartitionedSplit(split, 60, 120);
     require(split.partitioned_real_fps == 45 && split.multiplier == 3,
         "The slider must stop at the last step of 5 under a Game FPS Limit");
+    ls::GameConf lowLimitSplit;
+    lowLimitSplit.base_fps_cap = 17;
+    mako::ui::Backend::applyPartitionedSplit(lowLimitSplit, 20, 80);
+    require(lowLimitSplit.partitioned_real_fps == 20 && lowLimitSplit.multiplier == 5,
+        "The slider must pick the multiplier for the real FPS that applies under a lower Game FPS Limit");
+    ls::GameConf switched;
+    switched.base_fps_cap = 30;
+    switched.partitioned_real_fps = 60;
+    switched.multiplier = 2;
+    switched.adaptive = true;
+    require(mako::ui::Backend::applyFrameGenerationType(switched, QStringLiteral("partitioned"), 120) &&
+            switched.partitioned_real_fps == 60 && switched.multiplier == 4,
+        "Switching to Partitioned must fill the display at a lower Game FPS Limit");
+    require(mako::ui::Backend::partitionedAppliedRealFps(switched, 120) == 30,
+        "Partitioned must apply the lower Game FPS Limit");
+    switched.base_fps_cap = 20;
+    require(mako::ui::Backend::partitionedAppliedRealFps(switched, 120) == 20,
+        "Partitioned must apply a Game FPS Limit below what 5x fills as it is, as the Renderer does");
     split.base_fps_cap = 90;
     // A Game FPS Limit change re-picks Partitioned's multiplier for the real FPS that then applies.
     ls::GameConf limited;

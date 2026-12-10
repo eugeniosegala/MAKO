@@ -1095,6 +1095,11 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             }
             warmup.end(vk);
             warmup.submit(vk);
+            // submit() waits for the fence, as the Renderer does before it
+            // stops carrying the SMAA lookup-table upload, so later passes
+            // time the steady state rather than the one-time upload.
+            if (scaler.lookupTableUploadPending())
+                scaler.lookupTablesUploaded();
             warmupIterations += opts.warmup_iterations;
         } while (std::chrono::steady_clock::now() - warmupStart < warmupTarget);
         const auto warmupElapsed = std::chrono::duration<double, std::milli>(

@@ -46,10 +46,9 @@ import {
   FRAME_GENERATION_TYPES,
   frameGenerationType,
   frameGenerationTypeChanges,
-  partitionedEffectiveRealFps,
+  partitionedAppliedRealFps,
   partitionedRatio,
   partitionedRefreshHz,
-  partitionedRealFpsMinimum,
   partitionedSliderChanges,
   partitionedSliderPosition,
   partitionedSliderStops,
@@ -164,12 +163,15 @@ export function FpsMultiplierControl({
   // Hide info removes descriptions, but Partitioned's split bar is live state and stays.
   const infoHidden = useContext(InfoHiddenContext);
   const partitionedRefresh = partitionedRefreshHz(displayRefreshHz);
-  const partitionedMinimum = partitionedRealFpsMinimum(partitionedRefresh);
-  const partitionedClamp = (fps: number) =>
-    Math.min(Math.max(fps, partitionedMinimum), partitionedRefresh - 1);
-  const partitionedRealFps = partitionedClamp(config.partitioned_real_fps ?? 0);
-  const partitionedRealFpsApplied = partitionedClamp(
-    partitionedEffectiveRealFps(config),
+  const partitionedLimit = config.base_fps_cap ?? 0;
+  // The real FPS the Renderer applies, with no floor: a Game FPS Limit below what 5x fills leaves the rest unfilled.
+  const partitionedRealFps = Math.min(
+    config.partitioned_real_fps ?? 0,
+    partitionedRefresh - 1,
+  );
+  const partitionedRealFpsApplied = partitionedAppliedRealFps(
+    config,
+    partitionedRefresh,
   );
   const partitionedLimitLower = partitionedRealFpsApplied < partitionedRealFps;
   const partitionedActiveSplit = partitionedSplit(
@@ -177,10 +179,13 @@ export function FpsMultiplierControl({
     fixedMultiplier,
     partitionedRefresh,
   );
-  // The slider moves between stops 5 FPS apart, so its positions number them from 1; the last pauses generation.
-  // No stop sits on 0, where a Steam slider instance that moves there stops taking D-pad steps (the multiplier
-  // sliders remount for it).
-  const partitionedStops = partitionedSliderStops(partitionedRefresh);
+  // The slider moves between stops 5 FPS apart, so its positions number them from 1; the last pauses generation, and
+  // follows a set Game FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
+  // instance that moves there stops taking D-pad steps (the multiplier sliders remount for it).
+  const partitionedStops = partitionedSliderStops(
+    partitionedRefresh,
+    partitionedLimit,
+  );
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
   const fractionalPriorityCap = fractionalRealFramePriorityCap(
@@ -713,6 +718,7 @@ export function FpsMultiplierControl({
                         ? partitionedRealFpsApplied
                         : partitionedRefresh,
                       partitionedRefresh,
+                      partitionedLimit,
                     ) + 1
                   }
                   min={1}
@@ -728,7 +734,7 @@ export function FpsMultiplierControl({
                           ) - 1
                         ],
                         partitionedRefresh,
-                        config.base_fps_cap ?? 0,
+                        partitionedLimit,
                       ),
                     )
                   }

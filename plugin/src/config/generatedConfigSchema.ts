@@ -36,6 +36,7 @@ export type FlatpakRuntimeI18nKey =
 export const BASE_FPS_CAP_MIN = 0 as const;
 export const BASE_FPS_CAP_MAX = 240 as const;
 export const BASE_FPS_CAP_UI_MAX = 120 as const;
+export const PARTITIONED_REAL_FPS_MAX = 1000 as const;
 export const GPU_HEADROOM_PERCENT_VALUES = [0, 5, 10, 15, 20] as const;
 export const TARGET_FPS_MIN = 30 as const;
 export const TARGET_FPS_MAX = 240 as const;

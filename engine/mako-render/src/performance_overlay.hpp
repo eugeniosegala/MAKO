@@ -94,10 +94,12 @@ namespace mako::layer {
         std::optional<ls::FrameGenerationModel> modelPending;
         bool restartPending{false};
         bool recreationPending{false};
-        // The Fixed multiplier or Adaptive ceiling that waits for a game
-        // swapchain with room for it, usually after a game restart.
+        // The Fixed or Partitioned multiplier, or Adaptive ceiling, that
+        // waits for a game swapchain with room for it, usually after a game
+        // restart; Partitioned also carries its requested Real FPS.
         std::optional<size_t> pendingMultiplier;
         bool pendingAdaptive{false};
+        uint32_t pendingPartitionedRealFps{0};
         bool scalingEnabled{false};
         bool scalingActive{false};
         ls::ScalingMethod scalingMethod{ls::ScalingMethod::Native};

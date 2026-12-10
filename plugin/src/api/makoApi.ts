@@ -264,6 +264,8 @@ export interface RuntimeProfileSnapshot {
 export interface RuntimePendingFrameGenerationPolicy {
   adaptive: boolean;
   multiplier: number;
+  // The requested Partitioned Real FPS, or 0 for Fixed, Adaptive or an older Renderer.
+  partitioned_real_fps: number;
 }
 
 export interface RuntimePendingState {

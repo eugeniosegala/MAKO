@@ -63,10 +63,12 @@ namespace mako::layer {
         bool spatialPrivatePending{false};
         bool swapchainRecreationPending{false};
         bool processRestartPending{false};
-        // The Fixed multiplier or Adaptive ceiling that waits for a game
-        // swapchain with room for it, so Live Status can name it.
+        // The Fixed or Partitioned multiplier, or Adaptive ceiling, that
+        // waits for a game swapchain with room for it, so Live Status can
+        // name it; Partitioned also carries its requested Real FPS.
         std::optional<size_t> pendingFrameGenerationMultiplier;
         bool pendingFrameGenerationAdaptive{false};
+        uint32_t pendingFrameGenerationPartitionedRealFps{0};
         // Private spatial work; publication also requires applied Scaling.
         bool spatialScalingActive{false};
         bool spatialScalingActivationSupported{true};

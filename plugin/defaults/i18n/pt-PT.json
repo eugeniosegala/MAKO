@@ -435,6 +435,7 @@
   "LIVE_STATUS_PENDING": "Uma alteração guardada ainda está a ser aplicada ou requer um reinício.",
   "LIVE_STATUS_FIXED_MULTIPLIER_WAITING": "Fixo {multiplier}× começa depois de reiniciar o jogo. Defina o maior multiplicador que pretende antes de iniciar para mudar em direto.",
   "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING": "Adaptativo até {multiplier}× começa depois de reiniciar o jogo. Defina o maior multiplicador que pretende antes de iniciar para mudar em direto.",
+  "LIVE_STATUS_PARTITIONED_MULTIPLIER_WAITING": "Particionado {real} FPS a {multiplier}× começa depois de reiniciar o jogo. Escolha os FPS reais mais baixos que pretende usar antes de iniciar para mudar em direto.",
   "LIVE_STATUS_OTHER_PROFILE": "Este jogo está a ser executado com o seu perfil \"{profile}\", não com o apresentado aqui, por isso as alterações aqui não o afetam.",
   "LIVE_STATUS_SUPERSAMPLING": "Superamostragem de qualidade ativa.",
   "LIVE_STATUS_ANTI_ALIASING": "Suavização de contornos SMAA ativa.",

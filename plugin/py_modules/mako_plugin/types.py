@@ -238,10 +238,15 @@ class RuntimeProfileSnapshot(TypedDict):
 
 
 class RuntimePendingFrameGenerationPolicy(TypedDict):
-    """A Fixed multiplier or Adaptive ceiling waiting for room in the game's swapchain."""
+    """A Fixed or Partitioned multiplier, or Adaptive ceiling, waiting for room in the game's swapchain.
+
+    ``partitioned_real_fps`` is the requested Partitioned Real FPS, or 0 when
+    the waiting policy is Fixed or Adaptive or the Renderer predates the field.
+    """
 
     adaptive: bool
     multiplier: int
+    partitioned_real_fps: int
 
 
 class RuntimePendingState(TypedDict):

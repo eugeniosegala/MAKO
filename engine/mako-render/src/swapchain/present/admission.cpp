@@ -204,7 +204,8 @@ Swapchain::PresentationFramePlan Swapchain::prepareFramePlan(
             this->configuredFixedGeneratedFrames,
             fixedSmoothCadenceFullMultiplier,
             outputQueueWait.value_or(DiagnosticsClock::duration::zero()),
-            static_cast<double>(realFrameLimit(this->profile))
+            static_cast<double>(realFrameLimit(this->profile)),
+            partitionedSplit
         );
     // Fixed is a user-selected workload. Only explicit menu/lifecycle
     // transitions and direct transport failures may interrupt it; ordinary

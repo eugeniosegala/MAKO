@@ -137,6 +137,12 @@ int main() {
         expect(plan.appliedProfile.multiplier == 3 &&
                 !pendingFrameGenerationPolicy(three, plan.appliedProfile, true),
             "A lower multiplier applies live and never waits");
+        auto partitioned = fixed;
+        partitioned.partitioned_real_fps = 35;
+        partitioned.multiplier = 5;
+        expect(pendingFrameGenerationPolicy(partitioned, fixed, true) ==
+                    PendingFrameGenerationPolicy{false, 5, 35},
+            "A waiting Partitioned multiplier must carry its Real FPS");
         five.frame_generation_provisioned = false;
         expect(!pendingFrameGenerationPolicy(five, fixed, true),
             "Without Frame Generation no multiplier waits");

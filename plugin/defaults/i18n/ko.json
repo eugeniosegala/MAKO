@@ -435,6 +435,7 @@
   "LIVE_STATUS_PENDING": "저장된 변경 사항을 적용 중이거나 재시작이 필요합니다.",
   "LIVE_STATUS_FIXED_MULTIPLIER_WAITING": "고정 {multiplier}×는 게임을 다시 시작한 후 적용됩니다. 실시간으로 전환하려면 실행 전에 원하는 최대 배율를 설정하세요.",
   "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING": "적응형 최대 {multiplier}×는 게임을 다시 시작한 후 적용됩니다. 실시간으로 전환하려면 실행 전에 원하는 최대 배율를 설정하세요.",
+  "LIVE_STATUS_PARTITIONED_MULTIPLIER_WAITING": "분할 {real} FPS, {multiplier}×는 게임을 다시 시작한 후 적용됩니다. 실시간으로 전환하려면 실행 전에 사용할 가장 낮은 실제 FPS를 선택하세요.",
   "LIVE_STATUS_OTHER_PROFILE": "이 게임은 여기 표시된 프로필이 아닌 \"{profile}\" 프로필로 실행 중이므로, 여기서 변경해도 게임에 적용되지 않습니다.",
   "LIVE_STATUS_SUPERSAMPLING": "고품질 슈퍼샘플링 활성 상태입니다.",
   "LIVE_STATUS_ANTI_ALIASING": "SMAA 안티앨리어싱 활성.",

@@ -347,7 +347,8 @@ std::string mako::layer::runtimeStatusJson(
            << ",\"frame_generation_policy\":";
     if (status.pendingFrameGenerationMultiplier)
         stream << "{\"adaptive\":" << status.pendingFrameGenerationAdaptive
-               << ",\"multiplier\":" << *status.pendingFrameGenerationMultiplier << '}';
+               << ",\"multiplier\":" << *status.pendingFrameGenerationMultiplier
+               << ",\"partitioned_real_fps\":" << status.pendingFrameGenerationPartitionedRealFps << '}';
     else
         stream << "null";
     stream << '}'

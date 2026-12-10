@@ -101,9 +101,14 @@ namespace {
         return model == ls::FrameGenerationModel::MakoFg ? "MAKO FG" : "LSFG";
     }
 
-    // The waiting policy in the policy row's own terms: "Fixed 5×" or "Adaptive ≤5×".
+    // The waiting policy in the policy row's own terms: "Fixed 5×", "Adaptive ≤5×" or "Partitioned 35 · 4×".
     std::string pendingPolicyLabel(const PerformanceOverlayStatus& status) {
-        return (status.pendingAdaptive ? "Adaptive ≤" : "Fixed ") + std::to_string(*status.pendingMultiplier) + "×";
+        if (status.pendingAdaptive)
+            return "Adaptive ≤" + std::to_string(*status.pendingMultiplier) + "×";
+        if (status.pendingPartitionedRealFps)
+            return "Partitioned " + std::to_string(status.pendingPartitionedRealFps) + " · " +
+                std::to_string(*status.pendingMultiplier) + "×";
+        return "Fixed " + std::to_string(*status.pendingMultiplier) + "×";
     }
 
     const char* priorityLabel(const ls::AdaptiveFractionalRealFramePriority priority) noexcept {

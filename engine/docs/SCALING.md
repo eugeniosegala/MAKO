@@ -47,7 +47,7 @@ The stage is a compute port of [SMAA](https://github.com/iryoku/smaa) at commit 
 - **Frame Generation:** in the pre-Frame Generation placement each real frame is anti-aliased once, so generated frames interpolate the anti-aliased frames. Above the placement threshold every delivered real or generated image is anti-aliased before reconstruction, so the cost grows with the multiplier.
 - **Transitions:** toggling it replaces only the private scaler, like sharpness.
 
-On an RX 7600 at 1280×800 → 1920×1200 the stage added 35–48 µs to MAKO Scaler's 125–180 µs, at either precision and with either transport. Measure the target GPU with `mako-cli spatial-profile --anti-aliasing`.
+On an RX 7600 at 1280×800 → 1920×1200 the stage adds 38–48 µs (median) to MAKO Scaler's 129–192 µs, at either precision and with either transport, once its lookup tables are resident. Measure the target GPU with `mako-cli spatial-profile --anti-aliasing`, which times that steady state.
 
 ## Arithmetic precision
 

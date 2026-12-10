@@ -262,6 +262,56 @@ int main(int argc, char** argv) {
                     .arg(refresh - 1).arg(refresh)
                     .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused")
                     .arg(slider->property("value").toDouble());
+            // A Game FPS Limit below what 5x fills applies as it is, as in the Renderer, and leaves the rest of the
+            // refresh rate unfilled.
+            const auto step = [&](double delta) {
+                slider->setProperty("value", slider->property("value").toDouble() + delta);
+                QMetaObject::invokeMethod(slider, "moved");
+                QCoreApplication::processEvents();
+            };
+            const int firstStop = entry->property("firstStop").toInt();
+            const int partitionedStep = entry->property("realFpsStep").toInt();
+            backend.setPartitionedSplit(entry->property("lastStop").toInt(), refresh);
+            const int lowLimit = entry->property("minimumRealFps").toInt() - 2;
+            backend.setGameFpsLimit(lowLimit, refresh);
+            QCoreApplication::processEvents();
+            if (entry->property("appliedRealFps").toInt() != lowLimit ||
+                    entry->property("ratioText").toString() != QStringLiteral("5") ||
+                    backend.property("multiplier").toInt() != 5 ||
+                    entry->property("generatedFps").toInt() != 4 * lowLimit ||
+                    !entry->property("notice").toString().contains(QString::number(lowLimit)))
+                problems << QStringLiteral("A Game FPS Limit of %1 on %2 Hz shows %3 real at %4x with %5 generated and "
+                    "notice '%6'")
+                    .arg(lowLimit).arg(refresh).arg(entry->property("appliedRealFps").toInt())
+                    .arg(entry->property("ratioText").toString()).arg(entry->property("generatedFps").toInt())
+                    .arg(entry->property("notice").toString());
+            // A key step right from the limit's stop pauses, and one back left resumes at that stop.
+            step(partitionedStep);
+            if (backend.property("frame_generation_enabled").toBool())
+                problems << QStringLiteral("A step right from a Game FPS Limit of %1 does not pause").arg(lowLimit);
+            step(-partitionedStep);
+            if (!backend.property("frame_generation_enabled").toBool() ||
+                    backend.property("partitioned_real_fps").toInt() != firstStop)
+                problems << QStringLiteral("A step left from the pause stop under a Game FPS Limit sets %1 real FPS")
+                    .arg(backend.property("partitioned_real_fps").toInt());
+            // Steps from below stop at a limit off the steps, a jump past it stops there too, and the next step pauses.
+            const int limitStop = firstStop + 2 * partitionedStep;
+            backend.setGameFpsLimit(limitStop + 2, refresh);
+            step(partitionedStep);
+            step(partitionedStep);
+            const int steppedTo = backend.property("partitioned_real_fps").toInt();
+            backend.setPartitionedSplit(firstStop, refresh);
+            slider->setProperty("value", static_cast<double>(entry->property("lastStop").toInt()));
+            QMetaObject::invokeMethod(slider, "moved");
+            QCoreApplication::processEvents();
+            const int jumpedTo = backend.property("partitioned_real_fps").toInt();
+            step(partitionedStep);
+            if (steppedTo != limitStop || jumpedTo != limitStop || backend.property("frame_generation_enabled").toBool())
+                problems << QStringLiteral("Under a Game FPS Limit of %1, steps reach %2, a jump reaches %3 and the "
+                    "next step leaves generation %4")
+                    .arg(limitStop + 2).arg(steppedTo).arg(jumpedTo)
+                    .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused");
+            backend.setGameFpsLimit(0, refresh);
             backend.setPartitionedSplit(50, 120);
         }
     }

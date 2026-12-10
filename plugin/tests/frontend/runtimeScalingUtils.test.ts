@@ -348,21 +348,63 @@ describe("runtime scaling availability", () => {
       pending: {
         ...context.pending,
         swapchain_recreation: true,
-        frame_generation_policy: { adaptive: false, multiplier: 5 },
+        frame_generation_policy: {
+          adaptive: false,
+          multiplier: 5,
+          partitioned_real_fps: 0,
+        },
       },
       applied: { ...context.applied, adaptive: false, multiplier: 4 },
     };
     expect(runtimeScalingUiState(status([waiting]), "game")).toMatchObject({
       frameGenerationMode: "fixed",
+      frameGenerationRealFps: null,
       frameGenerationMultiplier: 4,
       frameGenerationPending: false,
-      frameGenerationPolicyPending: { adaptive: false, multiplier: 5 },
+      frameGenerationPolicyPending: {
+        adaptive: false,
+        multiplier: 5,
+        partitioned_real_fps: 0,
+      },
     });
     // Renderers before 5.8.0 publish no waiting policy.
     expect(
       runtimeScalingUiState(status([context]), "game")
         .frameGenerationPolicyPending,
     ).toBeNull();
+  });
+
+  test("reports a running Partitioned split, not Fixed", () => {
+    const partitioned = {
+      ...context,
+      applied: {
+        ...context.applied,
+        adaptive: false,
+        frame_generation_enabled: true,
+        partitioned_real_fps: 50,
+        multiplier: 3,
+      },
+    };
+    expect(runtimeScalingUiState(status([partitioned]), "game")).toMatchObject({
+      frameGenerationMode: "partitioned",
+      frameGenerationRealFps: 50,
+      frameGenerationMultiplier: 3,
+    });
+    // Adaptive keeps any saved Real FPS but does not apply it.
+    expect(
+      runtimeScalingUiState(
+        status([
+          {
+            ...partitioned,
+            applied: { ...partitioned.applied, adaptive: true },
+          },
+        ]),
+        "game",
+      ),
+    ).toMatchObject({
+      frameGenerationMode: "adaptive",
+      frameGenerationRealFps: null,
+    });
   });
 
   test("reports Steady Adaptive from the applied automatic base cap", () => {

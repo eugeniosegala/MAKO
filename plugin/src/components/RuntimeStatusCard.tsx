@@ -347,11 +347,21 @@ export function RuntimeStatusCard({
             "Adaptive up to {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
             { multiplier: policyPending.multiplier },
           )
-        : t(
-            "LIVE_STATUS_FIXED_MULTIPLIER_WAITING",
-            "Fixed {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
-            { multiplier: policyPending.multiplier },
-          ),
+        : // A lower Real FPS needs a higher multiplier, so it is the Real FPS that needs room before launch.
+          policyPending.partitioned_real_fps > 0
+          ? t(
+              "LIVE_STATUS_PARTITIONED_MULTIPLIER_WAITING",
+              "Partitioned {real} FPS at {multiplier}× starts after a game restart. Choose the lowest Real FPS you plan to use before launch to switch live.",
+              {
+                real: policyPending.partitioned_real_fps,
+                multiplier: policyPending.multiplier,
+              },
+            )
+          : t(
+              "LIVE_STATUS_FIXED_MULTIPLIER_WAITING",
+              "Fixed {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+              { multiplier: policyPending.multiplier },
+            ),
     });
   }
   if (pendingNotice) {
@@ -449,7 +459,13 @@ export function RuntimeStatusCard({
                           value={
                             runtimeState.frameGenerationMode === "adaptive"
                               ? t("ADAPTIVE_VALUE", "Adaptive")
-                              : t("LIVE_STATUS_FIXED_VALUE", "Fixed")
+                              : runtimeState.frameGenerationMode ===
+                                  "partitioned"
+                                ? t(
+                                    "FRAME_GENERATION_TYPE_PARTITIONED",
+                                    "Partitioned",
+                                  )
+                                : t("LIVE_STATUS_FIXED_VALUE", "Fixed")
                           }
                         />
                         {runtimeState.frameGenerationMode === "adaptive" ? (
@@ -479,10 +495,19 @@ export function RuntimeStatusCard({
                             />
                           </>
                         ) : (
-                          <StatusDetail
-                            label={t("LIVE_STATUS_MULTIPLIER", "Factor")}
-                            value={`${runtimeState.frameGenerationMultiplier ?? "—"}×`}
-                          />
+                          <>
+                            {runtimeState.frameGenerationMode ===
+                              "partitioned" && (
+                              <StatusDetail
+                                label={t("PARTITIONED_REAL_FPS", "Real FPS")}
+                                value={`${runtimeState.frameGenerationRealFps ?? "—"} FPS`}
+                              />
+                            )}
+                            <StatusDetail
+                              label={t("LIVE_STATUS_MULTIPLIER", "Factor")}
+                              value={`${runtimeState.frameGenerationMultiplier ?? "—"}×`}
+                            />
+                          </>
                         )}
                       </>
                     ) : frameGenerationUnavailable ? (

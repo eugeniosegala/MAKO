@@ -299,6 +299,14 @@ namespace mako::ui {
             return static_cast<size_t>(std::clamp(needed, 2.0, 5.0));
         }
 
+        /// The real FPS Partitioned runs at on one display, as in MAKO Decky: the lower of its Real FPS and a set Game
+        /// FPS Limit, below the refresh rate. Like the Renderer, it applies no floor.
+        [[nodiscard]] static uint partitionedAppliedRealFps(const ls::GameConf& conf, const uint refreshHz) noexcept {
+            const uint applied = conf.base_fps_cap > 0
+                ? std::min(conf.partitioned_real_fps, conf.base_fps_cap) : conf.partitioned_real_fps;
+            return std::min(applied, refreshHz - 1);
+        }
+
         /// The Game FPS Limit. In Partitioned a change also re-picks the smallest multiplier that fills the display at
         /// the real FPS that then applies, so a lower limit still fills it and a higher one steps back down.
         static void applyGameFpsLimit(ls::GameConf& conf, const uint limit, const uint refreshHz) noexcept {
@@ -308,14 +316,12 @@ namespace mako::ui {
             if (conf.adaptive || conf.partitioned_real_fps == 0)
                 return;
             const uint refresh = refreshHz > 1 ? refreshHz : 120;
-            const uint applied = conf.base_fps_cap > 0
-                ? std::min(conf.partitioned_real_fps, conf.base_fps_cap) : conf.partitioned_real_fps;
-            conf.multiplier = partitionedMultiplier(
-                std::clamp(applied, (refresh + 4) / 5, refresh - 1), refresh);
+            conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
         }
 
         /// One slider sets Partitioned's split: its real FPS, on the nearest step of 5, with the smallest multiplier
-        /// that fills the display, or at the refresh rate it pauses generation live, as 0x does elsewhere.
+        /// that fills the display at the real FPS that applies, or at the refresh rate it pauses generation live, as 0x
+        /// does elsewhere.
         static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
                 const uint refreshHz) noexcept {
             const uint refresh = refreshHz > 1 ? refreshHz : 120;
@@ -331,7 +337,7 @@ namespace mako::ui {
                 * partitionedRealFpsStep;
             conf.frame_generation_enabled = true;
             conf.partitioned_real_fps = std::clamp(stepped, minimum, top);
-            conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, refresh);
+            conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
             conf.dynamic_cadence_recovery = false;
         }
 
@@ -348,7 +354,8 @@ namespace mako::ui {
                 conf.adaptive = false;
                 if (conf.partitioned_real_fps == 0)
                     conf.partitioned_real_fps = partitionedDefaultRealFps(refresh);
-                conf.multiplier = partitionedMultiplier(conf.partitioned_real_fps, refresh);
+                // At the real FPS that applies, so a lower Game FPS Limit still fills the display.
+                conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
                 conf.dynamic_cadence_recovery = false;
             } else {
                 return false;

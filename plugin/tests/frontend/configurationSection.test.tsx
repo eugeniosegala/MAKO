@@ -294,6 +294,7 @@ import {
   MANGOHUD_COUNT_REAL_FRAMES,
   MAILBOX_PRESENTATION_COMPATIBILITY,
   SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY,
+  VKBASALT_SHARPENING_CAS,
   VKBASALT_SHARPENING_DLS,
   ZINK_GAMESCOPE_COMPOSITION,
   getDefaults,
@@ -527,6 +528,27 @@ describe("Configuration controls", () => {
         "Advanced options can be edited in /home/deck/.config/mako-render/vkbasalt/abc.conf. MAKO merges only the controls above and preserves every other setting. Manual advanced changes apply on the next launch. This file belongs to the selected profile and is removed when that profile is deleted.",
       ),
     ).toBeTruthy();
+  });
+
+  test("offers DLS denoise only while DLS sharpening is selected, as Qt does", () => {
+    render(
+      <ShadersConfigurationGroup
+        config={{
+          ...getDefaults(),
+          external_vulkan_layer: EXTERNAL_VULKAN_LAYER_VKBASALT,
+          vkbasalt_sharpening: VKBASALT_SHARPENING_CAS,
+          vkbasalt_sharpness: 0.55,
+          vkbasalt_dls_denoise: 0.2,
+        }}
+        isDefaultProfile={false}
+        profileName="final-fantasy"
+        vkBasaltConfigPath="/home/deck/.config/mako-render/vkbasalt/abc.conf"
+        onConfigChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText("Sharpness (55%)")).toBeTruthy();
+    expect(screen.queryByText("DLS denoise (20%)")).toBeNull();
   });
 
   test("controller focus clears stale hover and ignores a previous effect's late blur", () => {

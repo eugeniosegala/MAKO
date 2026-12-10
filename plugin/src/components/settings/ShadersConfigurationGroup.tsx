@@ -551,26 +551,28 @@ export function ShadersConfigurationGroup({
                 />
               </PanelSectionRow>
 
-              <PanelSectionRow>
-                <SliderField
-                  label={t(
-                    "CONFIG_VKBASALT_DLS_DENOISE",
-                    "DLS denoise ({value}%)",
-                    { value: Math.round(config.vkbasalt_dls_denoise * 100) },
-                  )}
-                  description={t(
-                    "CONFIG_VKBASALT_DLS_DENOISE_DESC",
-                    "Limits how strongly DLS sharpens film grain and fine noise.",
-                  )}
-                  value={config.vkbasalt_dls_denoise}
-                  min={VKBASALT_STRENGTH_MIN}
-                  max={VKBASALT_STRENGTH_MAX}
-                  step={0.01}
-                  onChange={(value) =>
-                    onConfigChange(VKBASALT_DLS_DENOISE, value)
-                  }
-                />
-              </PanelSectionRow>
+              {config.vkbasalt_sharpening === VKBASALT_SHARPENING_DLS && (
+                <PanelSectionRow>
+                  <SliderField
+                    label={t(
+                      "CONFIG_VKBASALT_DLS_DENOISE",
+                      "DLS denoise ({value}%)",
+                      { value: Math.round(config.vkbasalt_dls_denoise * 100) },
+                    )}
+                    description={t(
+                      "CONFIG_VKBASALT_DLS_DENOISE_DESC",
+                      "Limits how strongly DLS sharpens film grain and fine noise.",
+                    )}
+                    value={config.vkbasalt_dls_denoise}
+                    min={VKBASALT_STRENGTH_MIN}
+                    max={VKBASALT_STRENGTH_MAX}
+                    step={0.01}
+                    onChange={(value) =>
+                      onConfigChange(VKBASALT_DLS_DENOISE, value)
+                    }
+                  />
+                </PanelSectionRow>
+              )}
             </MakoRevealed>
           )}
 

@@ -3741,6 +3741,60 @@ int main() {
             "a game too slow for its limit must keep following its real frame rate");
     }
 
+    // Partitioned fills the refresh at every split its sliders offer. Splits
+    // just above a whole number of outputs per frame, such as 115 real on
+    // 120 Hz, sat inside the stable ceiling's dead band and generated
+    // nothing; an exact split such as 60 on 120 Hz must still never add a
+    // third output for a late frame.
+    {
+        struct Split {
+            uint32_t refreshHz;
+            uint32_t realFps;
+            size_t multiplier;
+        };
+        const auto outputsPerSecond = [&](const Split split, const bool fill, size_t& mostOutputs) {
+            FixedRefreshBudget partitioned;
+            const double interval = 1.0 / static_cast<double>(split.realFps);
+            constexpr size_t frames = 1200;
+            size_t outputs = 0;
+            mostOutputs = 0;
+            for (size_t frame = 0; frame < frames; ++frame) {
+                // Alternate 0.2 ms early and late around the limit.
+                const double seconds = static_cast<double>(frame) * interval +
+                    (frame % 2 == 0 ? 0.0002 : -0.0002);
+                const size_t generated = partitioned.plan(start +
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(seconds)),
+                    split.refreshHz, split.multiplier - 1, false, {},
+                    static_cast<double>(split.realFps), fill);
+                if (frame >= 200) {
+                    outputs += generated + 1;
+                    mostOutputs = std::max(mostOutputs, generated + 1);
+                }
+            }
+            return static_cast<double>(outputs) / (static_cast<double>(frames - 200) * interval);
+        };
+        for (const Split split : {Split{120, 115, 2}, Split{120, 110, 2}, Split{120, 105, 2},
+                 Split{90, 85, 2}, Split{60, 55, 2}, Split{144, 140, 2}, Split{144, 130, 2},
+                 Split{144, 70, 3}, Split{144, 35, 5}, Split{165, 80, 3}, Split{165, 40, 5},
+                 Split{120, 50, 3}}) {
+            size_t mostOutputs = 0;
+            const double filled = outputsPerSecond(split, true, mostOutputs);
+            expect(std::abs(filled - static_cast<double>(split.refreshHz)) <
+                    0.02 * static_cast<double>(split.refreshHz),
+                "Partitioned " + std::to_string(split.realFps) + " on " +
+                    std::to_string(split.refreshHz) + " Hz must fill the refresh, got " +
+                    std::to_string(filled));
+        }
+        size_t mostOutputs = 0;
+        outputsPerSecond(Split{120, 60, 2}, true, mostOutputs);
+        expect(mostOutputs == 2, "Partitioned 60 on 120 Hz must keep exactly two outputs a frame");
+        // Fixed keeps its documented whole-number phases near refresh/k.
+        const double fixedNearRefresh = outputsPerSecond(Split{120, 115, 2}, false, mostOutputs);
+        expect(std::abs(fixedNearRefresh - 115.0) < 1.0,
+            "Fixed 2x at 115 FPS on 120 Hz must keep one output a frame");
+    }
+
     budget.reset();
     generated = 0;
     for (size_t frame = 0; frame < 600; ++frame) {

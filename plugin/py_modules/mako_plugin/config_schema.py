@@ -15,6 +15,7 @@ from shared_config import (
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_VALUES,
     BASE_FPS_CAP_MAX,
     BASE_FPS_CAP_MIN,
+    PARTITIONED_REAL_FPS_MAX,
     GPU_HEADROOM_PERCENT_VALUES,
     CONFIG_SCHEMA_DEF,
     DEFAULT_PROFILE_NAME,
@@ -206,10 +207,10 @@ class ConfigurationManager:
                 "base_fps_cap must be between "
                 f"{BASE_FPS_CAP_MIN} and {BASE_FPS_CAP_MAX}"
             )
-        if not BASE_FPS_CAP_MIN <= validated["partitioned_real_fps"] <= BASE_FPS_CAP_MAX:
+        if not 0 <= validated["partitioned_real_fps"] <= PARTITIONED_REAL_FPS_MAX:
             raise ValueError(
                 "partitioned_real_fps must be between "
-                f"{BASE_FPS_CAP_MIN} and {BASE_FPS_CAP_MAX}"
+                f"0 and {PARTITIONED_REAL_FPS_MAX}"
             )
         refresh_threshold = validated["frame_generation_refresh_threshold"]
         if refresh_threshold != FRAME_GENERATION_REFRESH_THRESHOLD_MIN and not (

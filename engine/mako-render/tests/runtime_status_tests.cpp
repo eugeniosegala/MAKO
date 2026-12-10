@@ -136,8 +136,16 @@ int main() {
     waitingRecord.pendingFrameGenerationMultiplier = 5;
     waitingRecord.pendingFrameGenerationAdaptive = true;
     expect(mako::layer::runtimeStatusJson(waitingRecord, 123, 321, 456, "frame-generation", 789)
-                .find("\"frame_generation_policy\":{\"adaptive\":true,\"multiplier\":5}}") != std::string::npos,
+                .find("\"frame_generation_policy\":{\"adaptive\":true,\"multiplier\":5,"
+                    "\"partitioned_real_fps\":0}}") != std::string::npos,
         "a multiplier waiting for the game's swapchain must be named in the pending block");
+    waitingRecord.pendingFrameGenerationAdaptive = false;
+    waitingRecord.pendingFrameGenerationMultiplier = 4;
+    waitingRecord.pendingFrameGenerationPartitionedRealFps = 35;
+    expect(mako::layer::runtimeStatusJson(waitingRecord, 123, 321, 456, "frame-generation", 789)
+                .find("\"frame_generation_policy\":{\"adaptive\":false,\"multiplier\":4,"
+                    "\"partitioned_real_fps\":35}}") != std::string::npos,
+        "a waiting Partitioned multiplier must carry its Real FPS");
     auto offscreenRecord = record;
     offscreenRecord.frameGenerationActive = false;
     offscreenRecord.frameGenerationUnavailableReason = "offscreen-x11-window";

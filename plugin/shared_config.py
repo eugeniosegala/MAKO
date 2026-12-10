@@ -43,6 +43,9 @@ GPU_HEADROOM_PERCENT_VALUES = (0, 5, 10, 15, 20)
 BASE_FPS_CAP_MIN = 0
 BASE_FPS_CAP_MAX = 240
 BASE_FPS_CAP_UI_MAX = 120
+# Partitioned's Real FPS follows the display refresh rate, so it accepts what the
+# Renderer and the configuration app accept rather than the Game FPS Limit range.
+PARTITIONED_REAL_FPS_MAX = 1000
 TARGET_FPS_MIN = 30
 TARGET_FPS_MAX = 240
 ADAPTIVE_MAX_MULTIPLIER_MIN = 2

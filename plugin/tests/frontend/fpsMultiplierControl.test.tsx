@@ -1179,28 +1179,83 @@ describe("Frame Generation controls", () => {
     const realFps = screen
       .getByText("Real FPS (90 · 1.3x)")
       .closest<HTMLElement>('[data-slider-field="true"]');
-    // D-pad right from the limit asks for 95; the slider keeps the limit.
+    // The steps end at the limit, 25 to 90, and the next stop pauses, so D-pad right from the limit pauses.
+    expect(realFps?.getAttribute("data-max")).toBe("15");
+    expect(realFps?.getAttribute("data-value")).toBe("14");
     fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({
-      frame_generation_enabled: true,
-      partitioned_real_fps: 90,
-      multiplier: 2,
-      dynamic_cadence_recovery: false,
+      frame_generation_enabled: false,
+    });
+  });
+
+  test("Partitioned shows a Game FPS Limit below what 5x fills as it applies, with the rest unfilled", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn(async () => undefined);
+    const { container } = render(
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(),
+          adaptive: false,
+          multiplier: 5,
+          partitioned_real_fps: 60,
+          base_fps_cap: 20,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    // The Renderer runs 20 real at 5x, 100 of 120 Hz, so the bar leaves 20 unfilled.
+    const realFps = screen
+      .getByText("Real FPS (20 · 5x)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    expect(
+      within(realFps as HTMLElement).getByText(
+        "Game FPS Limit (20 FPS) is lower and applies instead.",
+      ),
+    ).toBeTruthy();
+    expect(within(realFps as HTMLElement).getByText("20 real")).toBeTruthy();
+    expect(
+      within(realFps as HTMLElement).getByText("80 generated"),
+    ).toBeTruthy();
+    expect(
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          "[data-mako-partitioned-piece]",
+        ),
+      ].map((piece) => [
+        piece.getAttribute("data-mako-partitioned-piece"),
+        Number(piece.style.flexGrow),
+      ]),
+    ).toEqual([
+      ["real", 20],
+      ["slot-1", 20],
+      ["slot-2", 20],
+      ["slot-3", 20],
+      ["slot-4", 20],
+      ["unfilled", 20],
+    ]);
+    // The first stop is the limit's stop, so D-pad right pauses.
+    expect(realFps?.getAttribute("data-max")).toBe("2");
+    expect(realFps?.getAttribute("data-value")).toBe("1");
+    fireEvent.click(within(realFps as HTMLElement).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: false,
     });
   });
 
   test("Partitioned's slider stops at the step below a Game FPS Limit off the steps", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
-    render(
+    const config = {
+      ...getDefaults(),
+      adaptive: false,
+      multiplier: 3,
+      partitioned_real_fps: 40,
+      base_fps_cap: 47,
+    };
+    const { rerender } = render(
       <FpsMultiplierControl
-        config={{
-          ...getDefaults(),
-          adaptive: false,
-          multiplier: 3,
-          partitioned_real_fps: 40,
-          base_fps_cap: 47,
-        }}
+        config={config}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={onConfigUpdate}
       />,
@@ -1215,6 +1270,38 @@ describe("Frame Generation controls", () => {
       multiplier: 3,
       dynamic_cadence_recovery: false,
     });
+    // From the limit's stop the next step pauses, and one back resumes there.
+    rerender(
+      <FpsMultiplierControl
+        config={{ ...config, partitioned_real_fps: 45 }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    const atLimit = screen
+      .getByText("Real FPS (45 · 2.7x)")
+      .closest<HTMLElement>('[data-slider-field="true"]');
+    fireEvent.click(within(atLimit as HTMLElement).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({
+      frame_generation_enabled: false,
+    });
+    rerender(
+      <FpsMultiplierControl
+        config={{
+          ...config,
+          partitioned_real_fps: 45,
+          frame_generation_enabled: false,
+        }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+    expect(
+      screen
+        .getByText("Real FPS (Paused)")
+        .closest<HTMLElement>('[data-slider-field="true"]')
+        ?.getAttribute("data-value"),
+    ).toBe("6");
   });
 
   test("turning Steady Base Cap off explicitly keeps Recovery disabled", () => {

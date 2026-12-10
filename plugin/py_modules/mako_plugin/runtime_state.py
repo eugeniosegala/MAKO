@@ -9,6 +9,8 @@ from pathlib import Path
 import stat
 from typing import Any, Optional, cast
 
+from shared_config import PARTITIONED_REAL_FPS_MAX
+
 from .base_service import BaseService
 from .process_detection import process_belongs_to_steam_app
 from .types import (
@@ -215,11 +217,23 @@ def _pending_frame_generation_policy(
     )
     if not 2 <= multiplier <= 5:
         raise ValueError("pending.frame_generation_policy.multiplier must be 2 to 5")
+    # Renderers before the Partitioned notice omit the field: the waiting
+    # policy is then Fixed or Adaptive.
+    partitioned_real_fps = _integer(
+        value.get("partitioned_real_fps", 0),
+        "pending.frame_generation_policy.partitioned_real_fps",
+    )
+    if partitioned_real_fps > PARTITIONED_REAL_FPS_MAX:
+        raise ValueError(
+            "pending.frame_generation_policy.partitioned_real_fps must be 0 or "
+            f"1 to {PARTITIONED_REAL_FPS_MAX}"
+        )
     return {
         "adaptive": _boolean(
             value.get("adaptive"), "pending.frame_generation_policy.adaptive"
         ),
         "multiplier": multiplier,
+        "partitioned_real_fps": partitioned_real_fps,
     }
 
 

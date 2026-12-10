@@ -318,9 +318,11 @@ namespace {
             1, std::memory_order_acq_rel
         );
         if (!proven) {
+            // A sweep shares one budget across its candidates, so name
+            // what was left for this one rather than the sweep's total.
             std::cerr << "MAKO Renderer: swapchain retirement did not "
-                         "complete within "
-                      << timeoutNs / 1'000'000 << " ms; destroying the "
+                         "complete within its remaining "
+                      << timeoutNs / 1'000'000 << " ms budget; destroying the "
                          "retained swapchain for " << trigger
                       << "; pending present fences kept: "
                       << abandonedFences << '\n';

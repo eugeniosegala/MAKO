@@ -6,6 +6,7 @@ import {
   frameGenerationTypeChanges,
   partitionedDefaultRealFps,
   gameFpsLimitChanges,
+  partitionedAppliedRealFps,
   partitionedEffectiveRealFps,
   partitionedMultiplier,
   partitionedRatio,
@@ -57,6 +58,23 @@ describe("Frame Generation Type", () => {
         .partitioned_real_fps,
     ).toBe(50);
     expect(frameGenerationTypeChanges("adaptive", defaults)).toEqual({ adaptive: true });
+    // Switching to Partitioned fills the display at a lower Game FPS Limit, as a limit change does.
+    expect(
+      frameGenerationTypeChanges("partitioned", {
+        ...fixed,
+        partitioned_real_fps: 60,
+        base_fps_cap: 30,
+      }),
+    ).toEqual({
+      adaptive: false,
+      partitioned_real_fps: 60,
+      multiplier: 4,
+      dynamic_cadence_recovery: false,
+    });
+    expect(
+      frameGenerationTypeChanges("partitioned", { ...fixed, base_fps_cap: 20 })
+        .multiplier,
+    ).toBe(5);
     expect(partitionedSliderChanges(55, 120)).toEqual({
       frame_generation_enabled: true,
       partitioned_real_fps: 55,
@@ -86,6 +104,31 @@ describe("Frame Generation Type", () => {
     // A limit off the steps stops the slider at the step below it.
     expect(partitionedSliderChanges(60, 120, 47).partitioned_real_fps).toBe(45);
     expect(partitionedRealFpsMaximum(120, 47)).toBe(45);
+    // The multiplier fills the display at the real FPS that applies: 17 under a limit of 17, not the first stop.
+    expect(partitionedSliderChanges(20, 80, 17)).toEqual({
+      frame_generation_enabled: true,
+      partitioned_real_fps: 20,
+      multiplier: 5,
+      dynamic_cadence_recovery: false,
+    });
+  });
+
+  test("ends the steps at a Game FPS Limit's stop, so the next stop pauses", () => {
+    const steps = (from: number, to: number) =>
+      Array.from(
+        { length: (to - from) / 5 + 1 },
+        (_, index) => from + index * 5,
+      );
+    expect(partitionedSliderStops(120, 47)).toEqual([...steps(25, 45), 120]);
+    expect(partitionedSliderStops(120, 90)).toEqual([...steps(25, 90), 120]);
+    // A limit below the first stop leaves the first stop and the pause stop.
+    expect(partitionedSliderStops(120, 20)).toEqual([25, 120]);
+    expect(partitionedSliderStops(120, 200)).toEqual(
+      partitionedSliderStops(120),
+    );
+    expect(partitionedSliderPosition(47, 120, 47)).toBe(4);
+    expect(partitionedSliderPosition(20, 120, 20)).toBe(0);
+    expect(partitionedSliderPosition(120, 120, 47)).toBe(5);
   });
 
   test("offers stops 5 FPS apart, then the refresh rate that pauses", () => {
@@ -108,6 +151,25 @@ describe("Frame Generation Type", () => {
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 0 })).toBe(60);
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 45 })).toBe(45);
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 90 })).toBe(60);
+    // Like the Renderer, no floor: a limit below what 5x fills applies as it is.
+    expect(
+      partitionedAppliedRealFps(
+        { partitioned_real_fps: 60, base_fps_cap: 20 },
+        120,
+      ),
+    ).toBe(20);
+    expect(
+      partitionedAppliedRealFps(
+        { partitioned_real_fps: 25, base_fps_cap: 0 },
+        144,
+      ),
+    ).toBe(25);
+    expect(
+      partitionedAppliedRealFps(
+        { partitioned_real_fps: 115, base_fps_cap: 0 },
+        60,
+      ),
+    ).toBe(59);
   });
 
   test("shows the ratio a split delivers", () => {
@@ -127,6 +189,7 @@ describe("Frame Generation Type", () => {
     });
     expect(gameFpsLimitChanges(0, partitioned).multiplier).toBe(2);
     expect(gameFpsLimitChanges(40, partitioned, 90).multiplier).toBe(3);
+    expect(gameFpsLimitChanges(20, partitioned).multiplier).toBe(5);
     expect(gameFpsLimitChanges(45, { adaptive: false, partitioned_real_fps: 0 })).not.toHaveProperty(
       "multiplier",
     );

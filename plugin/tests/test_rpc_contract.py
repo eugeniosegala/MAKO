@@ -182,6 +182,26 @@ class RpcContractTests(unittest.TestCase):
             frontend,
         )
 
+    def test_waiting_policy_always_carries_partitioned_real_fps(self):
+        # The backend fills 0 for Renderers that omit it, so the frontend can
+        # read it as a required number rather than handle absence itself.
+        self.assertIn(
+            "partitioned_real_fps",
+            RuntimePendingFrameGenerationPolicy.__required_keys__,
+        )
+        self.assertIs(
+            get_type_hints(RuntimePendingFrameGenerationPolicy)["partitioned_real_fps"],
+            int,
+        )
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        contract = self._frontend_interface_contract(
+            frontend, "RuntimePendingFrameGenerationPolicy"
+        )
+        self.assertEqual(
+            contract["partitioned_real_fps"],
+            {"type": "number", "optional": False, "nullable": False},
+        )
+
     def test_shared_response_field_names_match_frontend_interfaces(self):
         frontend_source = (
             PLUGIN_ROOT / "src/api/makoApi.ts"

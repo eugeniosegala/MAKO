@@ -595,6 +595,9 @@ namespace mako::layer {
         RuntimeStatusPublisher runtimeStatusPublisher;
         RuntimeStatusState runtimeStatusState;
         LiveProfileResourceRecreation liveProfileResourceRecreation;
+        // A recreation signal reached the game and this swapchain has not
+        // presented since; the next present means the game ignored it.
+        bool liveRecreationSignalOutstanding{false};
         std::optional<std::chrono::steady_clock::time_point>
             spatialScalingAdmissionRetryAfter;
         bool spatialScalingAdmissionRetrySignaled{false};

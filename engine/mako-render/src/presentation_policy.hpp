@@ -2304,18 +2304,25 @@ namespace mako::layer {
 
         /// With a real-FPS limit, `ownQueueWait` is how long the previous
         /// present waited on MAKO's own queued outputs: that hold is not a
-        /// slower game, so it is taken out of the interval, which never
-        /// counts below the limit. Otherwise a frame that once took one
+        /// slower game, so it is taken out of the interval, whose average
+        /// never counts below the limit. Otherwise a frame that once took one
         /// output too many lengthens the next interval, earns another and
         /// settles the limit at refresh/multiplier, 40 + 80 for 50 FPS at
         /// 3x on 120 Hz. A game slower than its limit waits on no outputs,
         /// so its real interval is followed as before.
+        ///
+        /// `fillToRefresh` is Partitioned: the player asked for the rest of
+        /// the refresh to be generated at `realFpsLimit`, so the stable
+        /// ceiling never falls below the outputs that split needs. Without
+        /// it, 115 real FPS on 120 Hz (1.04 outputs a frame) sat inside the
+        /// ceiling's 0.15 dead band and generated nothing.
         [[nodiscard]] size_t plan(const TimePoint now,
                 const std::optional<uint32_t> refreshHz,
                 const size_t maximumGeneratedFrames,
                 const bool fullMultiplierCadence = false,
                 const std::chrono::steady_clock::duration ownQueueWait = {},
-                const double realFpsLimit = 0.0) {
+                const double realFpsLimit = 0.0,
+                const bool fillToRefresh = false) {
             if (!refreshHz || *refreshHz == 0 || maximumGeneratedFrames == 0) {
                 this->lastRealFrame = now;
                 return maximumGeneratedFrames;
@@ -2337,7 +2344,7 @@ namespace mako::layer {
             if (realFpsLimit > 0.0) {
                 const double held = std::max(
                     std::chrono::duration<double>(ownQueueWait).count(), 0.0);
-                rawInterval = std::max(rawInterval - held, 1.0 / realFpsLimit);
+                rawInterval = std::max(rawInterval - held, 0.0);
             }
             if (this->smoothedIntervalSeconds == 0.0)
                 this->smoothedIntervalSeconds = rawInterval;
@@ -2348,18 +2355,32 @@ namespace mako::layer {
             // Retain both sides of timestamp jitter. Clipping late intervals
             // at the multiplier while charging every early interval slowly
             // drains the budget even when the average source rate fits exactly.
+            // The limit floors the average for the same reason: raising each
+            // early interval to it while keeping every late one counted a game
+            // held at its limit as slower, about 2% too many outputs for
+            // 0.2 ms of jitter.
+            const double interval = realFpsLimit > 0.0
+                ? std::max(this->smoothedIntervalSeconds, 1.0 / realFpsLimit)
+                : this->smoothedIntervalSeconds;
             const double desiredOutputs = std::max(
-                this->smoothedIntervalSeconds * static_cast<double>(*refreshHz),
+                interval * static_cast<double>(*refreshHz),
                 1.0
             );
             this->outputCredit += desiredOutputs;
             const size_t requestedOutputs = std::max<size_t>(
                 1, static_cast<size_t>(std::floor(this->outputCredit + 1e-9))
             );
-            const size_t generated = std::min(
-                requestedOutputs - 1,
-                stableOutputCeiling(desiredOutputs, maximumGeneratedFrames + 1) - 1
-            );
+            size_t ceiling = stableOutputCeiling(desiredOutputs, maximumGeneratedFrames + 1);
+            if (fillToRefresh && realFpsLimit > 0.0) {
+                // The split's own outputs per frame, from the configured
+                // rate rather than the measured one, so jitter around an
+                // exact split such as 60 on 120 Hz still adds no thirds.
+                const auto splitOutputs = static_cast<size_t>(std::ceil(
+                    static_cast<double>(*refreshHz) / realFpsLimit - 1e-9));
+                ceiling = std::max(ceiling,
+                    std::clamp<size_t>(splitOutputs, 1, maximumGeneratedFrames + 1));
+            }
+            const size_t generated = std::min(requestedOutputs - 1, ceiling - 1);
             this->outputCredit -= static_cast<double>(generated + 1);
             if (this->outputCredit < 0.0)
                 this->outputCredit = 0.0;

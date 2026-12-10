@@ -1041,10 +1041,13 @@ namespace mako::layer {
         return std::max(profile.multiplier, profile.adaptive_max_multiplier) - 1;
     }
 
-    /// The Fixed multiplier or Adaptive ceiling a context is waiting for.
+    /// The Fixed or Partitioned multiplier, or Adaptive ceiling, a context
+    /// is waiting for. `partitionedRealFps` is the requested Partitioned
+    /// Real FPS, zero for Fixed and Adaptive.
     struct PendingFrameGenerationPolicy {
         bool adaptive{false};
         size_t multiplier{0};
+        uint32_t partitionedRealFps{0};
         bool operator==(const PendingFrameGenerationPolicy&) const = default;
     };
 
@@ -1064,7 +1067,8 @@ namespace mako::layer {
         if (requested.adaptive == applied.adaptive &&
                 activeMultiplier(requested) == activeMultiplier(applied))
             return std::nullopt;
-        return PendingFrameGenerationPolicy{requested.adaptive, activeMultiplier(requested)};
+        return PendingFrameGenerationPolicy{requested.adaptive, activeMultiplier(requested),
+            requested.adaptive ? 0 : requested.partitioned_real_fps};
     }
 
     [[nodiscard]] inline size_t fixedGeneratedFrameCount(

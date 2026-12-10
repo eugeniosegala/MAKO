@@ -37,9 +37,11 @@ export interface RuntimeScalingUiState {
   frameGenerationActive: boolean;
   frameGenerationEnabled: boolean;
   frameGenerationModel: FrameGenerationModelChoice | null;
-  frameGenerationMode: "off" | "fixed" | "adaptive";
+  frameGenerationMode: "off" | "fixed" | "partitioned" | "adaptive";
   frameGenerationAdaptiveStyle: "fractional" | "steady" | null;
   frameGenerationTargetFps: number | null;
+  /** Partitioned's Real FPS, as the MAKO Overlay shows it, or null in another mode. */
+  frameGenerationRealFps: number | null;
   frameGenerationMultiplier: number | null;
   frameGenerationPending: boolean;
   /** A multiplier that waits for room in the game's swapchain, usually until a restart. */
@@ -85,6 +87,7 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   frameGenerationMode: "off",
   frameGenerationAdaptiveStyle: null,
   frameGenerationTargetFps: null,
+  frameGenerationRealFps: null,
   frameGenerationMultiplier: null,
   frameGenerationPending: false,
   frameGenerationPolicyPending: null,
@@ -166,11 +169,14 @@ export function runtimeScalingUiState(
   const frameGenerationEnabled = Boolean(
     appliedFrameProfile?.frame_generation_enabled,
   );
+  // Outside Adaptive, a Partitioned Real FPS marks Partitioned, as the MAKO Overlay reads it.
   const frameGenerationMode = !frameGenerationEnabled
     ? "off"
     : appliedFrameProfile?.adaptive
       ? "adaptive"
-      : "fixed";
+      : (appliedFrameProfile?.partitioned_real_fps ?? 0) > 0
+        ? "partitioned"
+        : "fixed";
   return {
     hasContext: contexts.length > 0,
     runningProfileName:
@@ -203,6 +209,10 @@ export function runtimeScalingUiState(
     frameGenerationTargetFps: appliedFrameProfile?.adaptive
       ? appliedFrameProfile.target_fps
       : null,
+    frameGenerationRealFps:
+      frameGenerationMode === "partitioned"
+        ? (appliedFrameProfile?.partitioned_real_fps ?? null)
+        : null,
     frameGenerationMultiplier: frameGenerationEnabled
       ? appliedFrameProfile?.adaptive
         ? appliedFrameProfile.adaptive_max_multiplier

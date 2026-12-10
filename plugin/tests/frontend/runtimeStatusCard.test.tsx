@@ -201,7 +201,11 @@ describe("authoritative live status", () => {
       frameGenerationEnabled: true,
       frameGenerationMode: "fixed" as const,
       frameGenerationMultiplier: 4,
-      frameGenerationPolicyPending: { adaptive: false, multiplier: 5 },
+      frameGenerationPolicyPending: {
+        adaptive: false,
+        multiplier: 5,
+        partitioned_real_fps: 0,
+      },
     };
     const view = render(<RuntimeStatusCard runtimeState={waiting} />);
     expect(
@@ -216,13 +220,60 @@ describe("authoritative live status", () => {
       <RuntimeStatusCard
         runtimeState={{
           ...waiting,
-          frameGenerationPolicyPending: { adaptive: true, multiplier: 5 },
+          frameGenerationPolicyPending: {
+            adaptive: true,
+            multiplier: 5,
+            partitioned_real_fps: 0,
+          },
         }}
       />,
     );
     expect(
       screen.getByText(/^Adaptive up to 5× starts after a game restart\./),
     ).toBeTruthy();
+    // A waiting Partitioned split names its Real FPS: a lower one needs the higher multiplier.
+    view.rerender(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...waiting,
+          frameGenerationMode: "partitioned",
+          frameGenerationRealFps: 60,
+          frameGenerationPolicyPending: {
+            adaptive: false,
+            multiplier: 4,
+            partitioned_real_fps: 30,
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Partitioned 30 FPS at 4× starts after a game restart. Choose the lowest Real FPS you plan to use before launch to switch live.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Fixed 4×/)).toBeNull();
+  });
+
+  test("shows a running Partitioned split with its Real FPS, as the MAKO Overlay does", () => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          frameGenerationActive: true,
+          frameGenerationEnabled: true,
+          frameGenerationMode: "partitioned",
+          frameGenerationRealFps: 50,
+          frameGenerationMultiplier: 3,
+        }}
+      />,
+    );
+    expect(screen.getByText("Partitioned")).toBeTruthy();
+    expect(screen.queryByText("Fixed")).toBeNull();
+    expect(screen.getByText("Real FPS")).toBeTruthy();
+    expect(screen.getByText("50 FPS")).toBeTruthy();
+    expect(screen.getByText("3×")).toBeTruthy();
   });
 
   test("combines the fixed menu policy and restart notice in the shared footer", () => {

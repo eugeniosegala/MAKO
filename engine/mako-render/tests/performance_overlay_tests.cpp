@@ -766,6 +766,10 @@ void testLines() {
     expect(contains(lines, "|Fixed 4×") && contains(lines, "Note|Fixed 5× starts after a game restart") &&
             !contains(lines, "Changes wait for a resolution change"),
         "a waiting Fixed multiplier is named beside the one that runs");
+    status.pendingPartitionedRealFps = 35;
+    expect(contains(overlayLines(status, metrics), "Note|Partitioned 35 · 5× starts after a game restart"),
+        "a waiting Partitioned multiplier is named with its Real FPS, not as Fixed");
+    status.pendingPartitionedRealFps = 0;
     status.pendingAdaptive = true;
     expect(contains(overlayLines(status, metrics), "Note|Adaptive ≤5× starts after a game restart"),
         "a waiting Adaptive ceiling is named in the policy row's terms");

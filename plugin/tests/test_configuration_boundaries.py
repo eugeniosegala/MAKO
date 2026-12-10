@@ -199,6 +199,27 @@ performance_mode = true
         self.assertEqual(value["gpu_headroom_percent"], 0)
         self.assertEqual(ConfigurationManager.validate_config({})["gpu_headroom_percent"], 0)
 
+    def test_partitioned_real_fps_accepts_high_refresh_splits(self):
+        # Decky's slider and the configuration app offer Real FPS up to just
+        # below a 1000 Hz refresh, so a profile they save must stay readable.
+        for real_fps in (0, 240, 245, 495, 1000):
+            with self.subTest(real_fps=real_fps):
+                self.assertEqual(
+                    ConfigurationManager.validate_config(
+                        {"partitioned_real_fps": real_fps}
+                    )["partitioned_real_fps"],
+                    real_fps,
+                )
+        for invalid in (-1, 1001):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ConfigurationManager.validate_config({"partitioned_real_fps": invalid})
+        data = ConfigurationManager.parse_toml_content_multi_profile(
+            'version = 2\n[[profile]]\nname = "fast"\npartitioned_real_fps = 360\nmultiplier = 2\n'
+        )
+        self.assertEqual(data["profiles"]["fast"]["partitioned_real_fps"], 360)
+        saved = ConfigurationManager.generate_toml_content_multi_profile(data)
+        self.assertIn("partitioned_real_fps = 360", saved)
+
     def test_default_profile_name_comes_from_the_shared_contract(self):
         self.assertEqual(DEFAULT_PROFILE_NAME, SHARED_DEFAULT_PROFILE_NAME)
         self.assertEqual(DEFAULT_PROFILE_NAME, "mako")

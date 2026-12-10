@@ -11,6 +11,7 @@ from shared_config import (
     ADAPTIVE_MINIMUM_BASE_FPS,
     BASE_FPS_CAP_MAX,
     BASE_FPS_CAP_MIN,
+    PARTITIONED_REAL_FPS_MAX,
     CONFIG_SCHEMA_DEF,
     GPU_HEADROOM_PERCENT_VALUES,
     DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS_MAX,
@@ -257,6 +258,13 @@ class RendererConfigContractTests(unittest.TestCase):
             self.assertGreaterEqual(default, renderer_minimum)
             self.assertLessEqual(default, renderer_maximum)
 
+        # The Renderer and the configuration app accept Partitioned's Real FPS up to
+        # the Game FPS Limit's Renderer maximum, so Decky must read every value they save.
+        self.assertEqual(
+            PARTITIONED_REAL_FPS_MAX,
+            renderer_constant("maximumBaseFpsCap"),
+        )
+        self.assertEqual(0, CONFIG_SCHEMA_DEF["partitioned_real_fps"]["default"])
         self.assertGreaterEqual(
             FIXED_MULTIPLIER_UI_MIN,
             renderer_constant("minimumMultiplier"),

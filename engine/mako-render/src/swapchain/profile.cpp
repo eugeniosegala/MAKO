@@ -440,8 +440,14 @@ ProfileUpdateDecision Swapchain::updateProfile(
     const bool generationWasEnabled = effectiveFrameGenerationEnabled(
         this->profile, this->gamescopeRefreshHz
     );
+    // Outside Gamescope the guard's refresh depends on the profile's own
+    // threshold, so judge the new profile against the rate it will see: a
+    // threshold raised to the desktop's rate pauses generation and must run
+    // the disabling cleanup.
     const bool generationWillBeEnabled = effectiveFrameGenerationEnabled(
-        plan.appliedProfile, this->gamescopeRefreshHz
+        plan.appliedProfile, this->desktopRefreshHz
+            ? this->desktopGuardRefreshHz(plan.appliedProfile)
+            : this->gamescopeRefreshHz
     );
     const bool enabling = !generationWasEnabled && generationWillBeEnabled;
     const bool disabling = generationWasEnabled && !generationWillBeEnabled;
@@ -659,6 +665,14 @@ ProfileUpdateDecision Swapchain::updateProfile(
 
 bool Swapchain::requestLiveProfileResourceRecreationAfterPresent(
         const VkResult lowerPresentResult) {
+    if (this->liveRecreationSignalOutstanding) {
+        // Status hid the waiting multiplier while the request was armed. The
+        // game presented this swapchain again after the signal instead of
+        // recreating it, so the multiplier still waits: name it now rather
+        // than at some later unrelated status event.
+        this->liveRecreationSignalOutstanding = false;
+        this->publishRuntimeStatus("swapchain-recreation-ignored");
+    }
     if (lowerPresentResult != VK_SUCCESS &&
             lowerPresentResult != VK_SUBOPTIMAL_KHR) {
         return false;
@@ -683,6 +697,7 @@ bool Swapchain::requestLiveProfileResourceRecreationAfterPresent(
                   << " signal=VK_ERROR_OUT_OF_DATE_KHR"
                   << " delivery=one-shot-after-retirement-fence-attachment\n";
     }
+    this->liveRecreationSignalOutstanding = true;
     return true;
 }
 
