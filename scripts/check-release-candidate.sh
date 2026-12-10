@@ -45,11 +45,21 @@ if [[ -z "$branch" ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>
   echo "Release-candidate checks require a named branch." >&2
   exit 1
 fi
-git fetch --quiet origin "refs/heads/$branch:refs/remotes/origin/$branch"
+# A checkout with a mako-private remote pushes its working branches to that
+# remote's main (.githooks/pre-push lets only main reach other remotes), so a
+# working branch is pushed when it matches mako-private/main. main, and
+# checkouts without that remote, must match the same branch on origin.
+push_remote=origin
+push_branch="$branch"
+if [[ "$branch" != main ]] && git remote get-url mako-private >/dev/null 2>&1; then
+  push_remote=mako-private
+  push_branch=main
+fi
+git fetch --quiet "$push_remote" "refs/heads/$push_branch:refs/remotes/$push_remote/$push_branch"
 source_commit="$(git rev-parse HEAD)"
 engine_commit="$(git -C "$repo_root/engine" log -1 --format=%H -- .)"
-if [[ "$source_commit" != "$(git rev-parse "refs/remotes/origin/$branch")" ]]; then
-  echo "The candidate branch must match origin/$branch." >&2
+if [[ "$source_commit" != "$(git rev-parse "refs/remotes/$push_remote/$push_branch")" ]]; then
+  echo "The candidate branch must match $push_remote/$push_branch." >&2
   exit 1
 fi
 
