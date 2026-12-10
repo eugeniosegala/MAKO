@@ -77,6 +77,7 @@ from shared_config import (
     SCALING_SHARPNESS_MIN,
     SUPPORTED_FLATPAK_RUNTIME_VERSIONS,
     TARGET_FPS_MAX,
+    TARGET_FPS_UI_MAX,
     TARGET_FPS_MIN,
     ULTRA_PERFORMANCE_FLOW_SCALE,
     ULTRA_PERFORMANCE_MAKO_FG_FLOW_SCALE,
@@ -184,6 +185,7 @@ def generate_typescript_schema():
         f"export const GPU_HEADROOM_PERCENT_VALUES = {list(GPU_HEADROOM_PERCENT_VALUES)} as const;",
         f"export const TARGET_FPS_MIN = {TARGET_FPS_MIN} as const;",
         f"export const TARGET_FPS_MAX = {TARGET_FPS_MAX} as const;",
+        f"export const TARGET_FPS_UI_MAX = {TARGET_FPS_UI_MAX} as const;",
         "export const ADAPTIVE_MAX_MULTIPLIER_MIN = "
         f"{ADAPTIVE_MAX_MULTIPLIER_MIN} as const;",
         "export const ADAPTIVE_MAX_MULTIPLIER_MAX = "

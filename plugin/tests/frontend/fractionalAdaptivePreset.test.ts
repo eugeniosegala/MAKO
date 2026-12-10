@@ -174,14 +174,10 @@ describe("fractional Adaptive preset", () => {
     });
     expect(baseFpsCapChanges(30)).toEqual({
       base_fps_cap: 30,
-      adaptive_fractional_real_frame_priority:
-        ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
       dynamic_cadence_recovery: false,
     });
     expect(baseFpsCapChanges(0)).toEqual({
       base_fps_cap: 0,
-      adaptive_fractional_real_frame_priority:
-        ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
       dynamic_cadence_recovery: false,
     });
     expect(steadyBaseCapChanges(true)).toEqual({

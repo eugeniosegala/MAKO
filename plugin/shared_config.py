@@ -41,13 +41,16 @@ PER_GAME_WRAPPER_FLATPAK_APP_IDS = (
 # ceiling separate from the canonical profile validation range.
 GPU_HEADROOM_PERCENT_VALUES = (0, 5, 10, 15, 20)
 BASE_FPS_CAP_MIN = 0
-BASE_FPS_CAP_MAX = 240
+# Accept what the Renderer and the configuration app save; the panel's slider stops at BASE_FPS_CAP_UI_MAX.
+BASE_FPS_CAP_MAX = 1000
 BASE_FPS_CAP_UI_MAX = 120
 # Partitioned's Real FPS follows the display refresh rate, so it accepts what the
 # Renderer and the configuration app accept rather than the Game FPS Limit range.
 PARTITIONED_REAL_FPS_MAX = 1000
 TARGET_FPS_MIN = 30
-TARGET_FPS_MAX = 240
+# Accept what the Renderer and the configuration app save; the panel's slider stops at TARGET_FPS_UI_MAX.
+TARGET_FPS_MAX = 1000
+TARGET_FPS_UI_MAX = 240
 ADAPTIVE_MAX_MULTIPLIER_MIN = 2
 ADAPTIVE_MAX_MULTIPLIER_MAX = 5
 ADAPTIVE_MINIMUM_BASE_FPS = 10

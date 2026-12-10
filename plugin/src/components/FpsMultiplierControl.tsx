@@ -32,7 +32,7 @@ import {
   GAMESCOPE_VRR_MODE,
   getDefaults,
   TARGET_FPS,
-  TARGET_FPS_MAX,
+  TARGET_FPS_UI_MAX,
   TARGET_FPS_MIN,
 } from "../config/configSchema";
 import {
@@ -539,7 +539,7 @@ export function FpsMultiplierControl({
                   value={targetFps}
                   disabled={config.adaptive_target_refresh_rate ?? false}
                   min={TARGET_FPS_MIN}
-                  max={TARGET_FPS_MAX}
+                  max={TARGET_FPS_UI_MAX}
                   step={1}
                   onChange={(value) => onConfigChange(TARGET_FPS, value)}
                 />

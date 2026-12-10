@@ -17,11 +17,10 @@ export function adaptiveModeChanges(
   return { adaptive: enabled };
 }
 
+// An explicit Real Frame Priority keeps precedence over the limit, as in the configuration app.
 export function baseFpsCapChanges(value: number): Partial<ConfigurationData> {
   return {
     base_fps_cap: value,
-    adaptive_fractional_real_frame_priority:
-      ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
     dynamic_cadence_recovery: false,
   };
 }

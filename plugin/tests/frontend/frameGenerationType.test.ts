@@ -183,7 +183,6 @@ describe("Frame Generation Type", () => {
     const partitioned = { adaptive: false, partitioned_real_fps: 60 };
     expect(gameFpsLimitChanges(45, partitioned)).toEqual({
       base_fps_cap: 45,
-      adaptive_fractional_real_frame_priority: "auto",
       dynamic_cadence_recovery: false,
       multiplier: 3,
     });

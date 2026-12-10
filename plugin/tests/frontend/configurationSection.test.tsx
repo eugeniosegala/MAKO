@@ -1832,7 +1832,6 @@ describe("Configuration controls", () => {
 
     expect(onConfigUpdate).toHaveBeenCalledWith({
       base_fps_cap: 30,
-      adaptive_fractional_real_frame_priority: "auto",
       dynamic_cadence_recovery: false,
     });
   });

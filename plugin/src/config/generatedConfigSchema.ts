@@ -34,12 +34,13 @@ export type FlatpakRuntimeI18nKey =
 
 // Shared backend validation and Decky UI limits
 export const BASE_FPS_CAP_MIN = 0 as const;
-export const BASE_FPS_CAP_MAX = 240 as const;
+export const BASE_FPS_CAP_MAX = 1000 as const;
 export const BASE_FPS_CAP_UI_MAX = 120 as const;
 export const PARTITIONED_REAL_FPS_MAX = 1000 as const;
 export const GPU_HEADROOM_PERCENT_VALUES = [0, 5, 10, 15, 20] as const;
 export const TARGET_FPS_MIN = 30 as const;
-export const TARGET_FPS_MAX = 240 as const;
+export const TARGET_FPS_MAX = 1000 as const;
+export const TARGET_FPS_UI_MAX = 240 as const;
 export const ADAPTIVE_MAX_MULTIPLIER_MIN = 2 as const;
 export const ADAPTIVE_MAX_MULTIPLIER_MAX = 5 as const;
 export const ADAPTIVE_MINIMUM_BASE_FPS = 10 as const;
