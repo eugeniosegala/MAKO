@@ -3789,10 +3789,11 @@ int main() {
         size_t mostOutputs = 0;
         outputsPerSecond(Split{120, 60, 2}, true, mostOutputs);
         expect(mostOutputs == 2, "Partitioned 60 on 120 Hz must keep exactly two outputs a frame");
-        // Fixed keeps its documented whole-number phases near refresh/k.
+        // Fixed 2x is never capped below one generated frame a real frame, so
+        // 115 FPS on 120 Hz fills the refresh by credit, as Partitioned does.
         const double fixedNearRefresh = outputsPerSecond(Split{120, 115, 2}, false, mostOutputs);
-        expect(std::abs(fixedNearRefresh - 115.0) < 1.0,
-            "Fixed 2x at 115 FPS on 120 Hz must keep one output a frame");
+        expect(std::abs(fixedNearRefresh - 120.0) < 2.4,
+            "Fixed 2x at 115 FPS on 120 Hz must fill the refresh, got " + std::to_string(fixedNearRefresh));
     }
 
     budget.reset();
@@ -3896,6 +3897,28 @@ int main() {
     }
     expect(generated >= 715 && generated <= 725,
         "48 FPS Fixed 3x should still fill a 120 Hz display");
+
+    // A source that fills the refresh rate takes about one output a frame,
+    // but credit must still give it the occasional generated frame: that
+    // frame lets ordered FIFO pace an uncapped game into Fixed 2x, as
+    // MAKO 5.5.0 did. With a one-output ceiling, Fixed 2x of vkcube in
+    // Gamescope never generated (Gym fixed-2x-fp32).
+    {
+        budget.reset();
+        uint32_t noise = 7;
+        double seconds = 0.0;
+        generated = 0;
+        for (size_t frame = 0; frame < 1200; ++frame) {
+            noise = noise * 1103515245U + 12345U;
+            // 118 FPS with up to 0.4 ms of timing jitter either way.
+            seconds += 1.0 / 118.0 + 0.0004 * (static_cast<double>(noise >> 8) / 8388608.0 - 1.0);
+            const size_t count = budget.plan(start + std::chrono::duration_cast<
+                std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds)), 120, 1);
+            if (frame >= 200)
+                generated += count;
+        }
+        expect(generated > 0, "Fixed 2x of a source filling 120 Hz never generated");
+    }
 
     // A 100 FPS game at Fixed 2x on 120 Hz takes 1.2 outputs a frame, so a
     // generated frame fills every fifth refresh. That must hold whether the

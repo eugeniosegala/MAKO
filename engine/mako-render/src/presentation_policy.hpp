@@ -2414,10 +2414,18 @@ namespace mako::layer {
         /// as the rise, a 100 FPS game at 2x on 120 Hz (1.2 outputs a frame)
         /// that started a few frames faster kept one output a frame and
         /// never generated.
+        ///
+        /// The ceiling never falls below two outputs while the multiplier
+        /// allows them. A source that fills the refresh rate takes about one
+        /// output a frame, and credit alone gives it the occasional generated
+        /// frame that lets ordered FIFO pace Fixed into its multiplier, as
+        /// MAKO 5.5.0 did: with a one-output ceiling, Fixed 2x of an uncapped
+        /// game in Gamescope never generated at all.
         size_t stableOutputCeiling(const double desiredOutputs, const size_t maximumOutputs) {
+            const size_t minimumOutputs = std::min<size_t>(2, maximumOutputs);
             const auto fitted = [&](const double margin) {
                 return std::clamp<size_t>(static_cast<size_t>(
-                    std::ceil(std::max(1.0, desiredOutputs - margin) - 1e-9)), 1, maximumOutputs);
+                    std::ceil(std::max(1.0, desiredOutputs - margin) - 1e-9)), minimumOutputs, maximumOutputs);
             };
             if (this->outputCeiling == 0 || this->outputCeiling > maximumOutputs)
                 this->outputCeiling = fitted(0.15);
