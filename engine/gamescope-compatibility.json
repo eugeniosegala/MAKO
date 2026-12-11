@@ -40,18 +40,22 @@
         "runtime recovery (103 rows)",
         "Gamescope E2E (58 rows)",
         "Direct Desktop E2E",
-        "Vulkan feature matrix (68 rows)",
+        "Vulkan feature matrix (68 rows, twice)",
         "Proton E2E (12 rows)",
         "Proton compatibility",
         "Renderer delivery Fixed and Partitioned rows (23 rows, 2 repetitions)",
+        "Renderer delivery Steady, Fractional, native and scaled rows (125 rows, 2 repetitions)",
+        "external recovery (24 rows)",
+        "licensed-backend performance (22 rows)",
+        "runtime overhead (14 rows)",
         "render quality (74 rows)",
         "quality repeatability",
         "synchronization validation (9 rows)",
         "spatial performance (52 rows)",
         "resource constraints (12 rows)"
       ],
-      "result": "Passed on unchanged protocol v1 negotiation: Fixed, Adaptive, Partitioned, bridge and unbridged ordered FIFO transport, live transitions, recovery and lower-load retries, scaling, Proton and Flatpak paths. One Vulkan row (fixed-refresh-guard-allows-120) failed once on refresh-filling timing jitter, matched 5.5.0 on six reruns, and was made deterministic in MAKO Gym; MAKO FG's arena fault found by the first run was fixed before this run.",
-      "limitations": "The previous Gamescope 3.16.30.1 could not be compared because the system was already updated. External recovery, runtime overhead, sustained health, licensed-backend performance and the remaining Adaptive, Steady and native delivery rows were not run. No Steam Deck or RDNA2 hardware, NVIDIA or Intel driver, physical display, physical VRR, HDR output or Gamescope WSI layer path was tested.",
+      "result": "Passed on unchanged protocol v1 negotiation: Fixed, Adaptive, Partitioned, bridge and unbridged ordered FIFO transport, live transitions, recovery and lower-load retries, scaling, Proton and Flatpak paths. One Vulkan row (fixed-refresh-guard-allows-120) failed once on refresh-filling timing jitter, matched 5.5.0 on six reruns, and was made deterministic in MAKO Gym, after which the matrix passed again; MAKO FG's arena fault found by the first run was fixed before this run. In the remaining delivery rows, steady-60-at-120-work14, steady-both-60-at-120 and fractional-20-to-90-at-120 each failed one run on startup timing and passed every recheck on the candidate and on 5.5.0; the Fractional failure is a rare generated-batch stall that 5.5.0 with MAKO FG V1.30 shows at the same rate. Two native failures were controls with MAKO disabled.",
+      "limitations": "The previous Gamescope 3.16.30.1 could not be compared because the system was already updated. Sustained health was not run. No Steam Deck or RDNA2 hardware, NVIDIA or Intel driver, physical display, physical VRR, HDR output or Gamescope WSI layer path was tested.",
       "evidence_reference": "mako-gym:release-20261211-04f0fddb"
     }
   ]
