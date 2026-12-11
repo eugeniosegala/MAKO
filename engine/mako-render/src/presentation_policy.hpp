@@ -2406,10 +2406,14 @@ namespace mako::layer {
         /// refresh/k an occasional extra output: at Fixed 3x a 60 FPS game on
         /// a 120 Hz display then mixes one midpoint with rare thirds and rare
         /// real-only pairs, which looks like a frame popping out of place.
-        /// The ceiling rises only once at least a quarter output more fits
-        /// and falls once fewer than 0.15 of its last output fits, so timing
-        /// jitter around refresh/k never changes the phases. A fractional
-        /// fit still alternates, as before.
+        /// A fresh ceiling admits an output once more than 0.15 of it fits.
+        /// It then rises only once more than 0.18 fits and falls once 0.12 or
+        /// less does, so timing jitter around refresh/k never changes the
+        /// phases. A fractional fit still alternates, as before. The band is
+        /// narrow because a ceiling never re-fits inside it: with a quarter
+        /// as the rise, a 100 FPS game at 2x on 120 Hz (1.2 outputs a frame)
+        /// that started a few frames faster kept one output a frame and
+        /// never generated.
         size_t stableOutputCeiling(const double desiredOutputs, const size_t maximumOutputs) {
             const auto fitted = [&](const double margin) {
                 return std::clamp<size_t>(static_cast<size_t>(
@@ -2417,10 +2421,10 @@ namespace mako::layer {
             };
             if (this->outputCeiling == 0 || this->outputCeiling > maximumOutputs)
                 this->outputCeiling = fitted(0.15);
-            else if (fitted(0.25) > this->outputCeiling)
-                this->outputCeiling = fitted(0.25);
-            else if (fitted(0.15) < this->outputCeiling)
-                this->outputCeiling = fitted(0.15);
+            else if (fitted(0.18) > this->outputCeiling)
+                this->outputCeiling = fitted(0.18);
+            else if (fitted(0.12) < this->outputCeiling)
+                this->outputCeiling = fitted(0.12);
             return this->outputCeiling;
         }
 

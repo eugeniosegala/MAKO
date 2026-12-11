@@ -3897,6 +3897,36 @@ int main() {
     expect(generated >= 715 && generated <= 725,
         "48 FPS Fixed 3x should still fill a 120 Hz display");
 
+    // A 100 FPS game at Fixed 2x on 120 Hz takes 1.2 outputs a frame, so a
+    // generated frame fills every fifth refresh. That must hold whether the
+    // game starts there or settles there after a few faster frames or a
+    // slow drift down from 110 FPS; a ceiling fixed at one output by its
+    // first samples once never rose again (Gym fixed-high-base-display-budget).
+    for (const auto& [startFps, startFrames] : {std::pair{100.0, size_t{0}},
+             std::pair{125.0, size_t{5}}, std::pair{110.0, size_t{60}}}) {
+        budget.reset();
+        double seconds = 0.0;
+        const auto at = [&](const double time) {
+            return start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(time));
+        };
+        (void)budget.plan(at(seconds), 120, 1);
+        for (size_t frame = 0; frame < startFrames; ++frame) {
+            seconds += 1.0 / startFps;
+            (void)budget.plan(at(seconds), 120, 1);
+        }
+        generated = 0;
+        for (size_t frame = 0; frame < 1000; ++frame) {
+            seconds += 0.01;
+            const size_t count = budget.plan(at(seconds), 120, 1);
+            if (frame >= 200)
+                generated += count;
+        }
+        expect(generated >= 155 && generated <= 165,
+            "100 FPS Fixed 2x on 120 Hz must generate every fifth refresh after starting at " +
+                std::to_string(static_cast<int>(startFps)) + " FPS, got " + std::to_string(generated));
+    }
+
     // A slow period may leave one output of credit, not a multi-frame bank
     // capable of defeating the display ceiling after a source-rate increase.
     budget.reset();
