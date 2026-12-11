@@ -16,5 +16,43 @@
     "scope": "SteamOS jupiter-main repository package gamescope 3.17.0-1: its source recipe selects upstream tag 3.17.0 at this commit and adds the same system-sleep patch, which changes backend screen sleep but not the swapchain protocol, timing or consumed root properties. Reviewed the delta from tag 3.16.30.1 (d93118d95c786702e588973f7c4a400356897f1d, still the jupiter-3.9 stable package 3.16.30.1-2 reviewed on 2026-10-24): the v2 wire contract and server handlers against MAKO's declarations and v2 timing use, done-commit target holding, the FIFO and VRR limiters, vblank scheduling, consumed root properties, and the bundled WSI layer's Vulkan presentation-timing exposure. Repository metadata and source inspection do not identify a user's installed image.",
     "result": "Both swapchain interfaces advertise version 2 and the XML matches the recorded SHA-256 and every declared request/event name, opcode and wire signature, so MAKO negotiates v2 on this package. Server behavior matches MAKO's v2 assumptions: timing events only for create_swapchain_with_timing swapchains; one present_timing report per nonzero serial, with all-zero timestamps when dropped or replaced; queue completion at fence signal, then latch, then predicted pixel-out; legacy past_present_timing only for legacy-armed commits; and timing_properties with a limiter-inclusive duration, UINT64_MAX interval under VRR, resent after swapchain creation. An absolute target with no flags holds until predicted scanout reaches it, as version 1 did; VRR holds now schedule a wakeup. The release includes upstream commit 261b9be14c7f2078f49ede261b46544162502a7c's VRR limiter drift correction and counts display vblanks for fixed-refresh divisors. Consumed root properties remain present with unchanged writers. The bundled WSI layer now advertises VK_EXT_present_timing on v2 when the driver exposes VK_KHR_present_id2 and calibrated timestamps, which can enable MAKO's non-bridge Renderer-owned timing and application timing pass-through under full WSI; its stages and time domains are within MAKO's accepted set. No identified MAKO API adaptation requirement. Physical v2 bridge presentation, full WSI with VK_EXT_present_timing, gamescope_control, the complete downstream package, Steam client behavior and physical presentation were not qualified by this source review."
   },
-  "hardware_validations": []
+  "hardware_validations": [
+    {
+      "date": "2026-12-11",
+      "mako_commit": "04f0fddb971ed913940a3909b7e3fdadf743ffc3",
+      "renderer_sha256": "31b7a972fd3e8d0da03591d403b0485ed79554fd50fdfeeac7791feecdbd1abc",
+      "gamescope_version": "3.16.30.2 (SteamOS package 3.16.30.2-2)",
+      "gamescope_sha256": "7641336a1dab0da6831ef2692ea10c9f956104d55bafec27fabf6afd3d62a427",
+      "gamescope_commit": null,
+      "steam_os_build": "3.9.8 (20261208.2)",
+      "steam_client_build": "1792618285",
+      "gpu": "AMD Steam Machine (RADV NAVI33)",
+      "driver": "Mesa 26.2.0-devel (SteamOS vulkan-radeon 26.2.0_devel.222162)",
+      "architecture": "x86_64 host; 64-bit and 32-bit Renderer layers",
+      "session": "MAKO Gym headless nested Gamescope plus Desktop Mode direct runs",
+      "display": "Headless Gamescope outputs at 60, 120 and 144 Hz; no physical display",
+      "vrr": "Not tested on a physical VRR display; controlled headless VRR-lease rows only",
+      "protocol_version": 1,
+      "proton_version": "Proton 11.0",
+      "flatpak_runtime": "org.freedesktop.Platform 25.08 (Gamescope E2E Flatpak row)",
+      "scenarios": [
+        "pacing",
+        "runtime recovery (103 rows)",
+        "Gamescope E2E (58 rows)",
+        "Direct Desktop E2E",
+        "Vulkan feature matrix (68 rows)",
+        "Proton E2E (12 rows)",
+        "Proton compatibility",
+        "Renderer delivery Fixed and Partitioned rows (23 rows, 2 repetitions)",
+        "render quality (74 rows)",
+        "quality repeatability",
+        "synchronization validation (9 rows)",
+        "spatial performance (52 rows)",
+        "resource constraints (12 rows)"
+      ],
+      "result": "Passed on unchanged protocol v1 negotiation: Fixed, Adaptive, Partitioned, bridge and unbridged ordered FIFO transport, live transitions, recovery and lower-load retries, scaling, Proton and Flatpak paths. One Vulkan row (fixed-refresh-guard-allows-120) failed once on refresh-filling timing jitter, matched 5.5.0 on six reruns, and was made deterministic in MAKO Gym; MAKO FG's arena fault found by the first run was fixed before this run.",
+      "limitations": "The previous Gamescope 3.16.30.1 could not be compared because the system was already updated. External recovery, runtime overhead, sustained health, licensed-backend performance and the remaining Adaptive, Steady and native delivery rows were not run. No Steam Deck or RDNA2 hardware, NVIDIA or Intel driver, physical display, physical VRR, HDR output or Gamescope WSI layer path was tested.",
+      "evidence_reference": "mako-gym:release-20261211-04f0fddb"
+    }
+  ]
 }
