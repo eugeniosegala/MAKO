@@ -1494,6 +1494,11 @@ void test_compact_restart_markers() {
         "GroupEntry does not expose the compact restart-marker contract");
     require(entry_qml.contains(QStringLiteral("font-size: 72%")),
         "Restart marker is not rendered at the compact size");
+    require(ui_qml.count(QStringLiteral("compactOptionalMarker: true")) == 2,
+        "Movement Control and Camera Control must show the compact optional marker");
+    require(entry_qml.contains(QStringLiteral(
+            "property bool compactOptionalMarker: false")),
+        "GroupEntry does not expose the compact optional-marker contract");
 }
 
 void test_save_lifetime() {

@@ -7,6 +7,8 @@ Item {
     property string description
     property string experimentalLabel: ""
     property bool compactRestartMarker: false
+    // An optional setting's "(Optional)" qualifier, drawn small like the restart marker.
+    property bool compactOptionalMarker: false
     // A notice about this setting's current choice, shown beside its control.
     property string notice: ""
     property bool noticeIsWarning: true
@@ -88,10 +90,10 @@ Item {
 
             Label {
                 Layout.fillWidth: true
-                text: root.compactRestartMarker
+                text: root.compactRestartMarker || root.compactOptionalMarker
                     ? root.formattedTitle(root.title)
                     : root.title
-                textFormat: root.compactRestartMarker ? Text.RichText : Text.PlainText
+                textFormat: root.compactRestartMarker || root.compactOptionalMarker ? Text.RichText : Text.PlainText
                 font.bold: true
                 wrapMode: Text.Wrap
             }

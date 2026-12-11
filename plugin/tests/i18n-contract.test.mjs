@@ -238,6 +238,31 @@ test("uses localized restart markers only for process-start controls", async () 
   }
 });
 
+test("marks the mapped MAKO FG controls with a localized optional tag", async () => {
+  const { translations } = await auditI18n(pluginDirectory);
+  const optionalMarkers = {
+    template: "(Optional)",
+    de: "(Optional)",
+    es: "(Opcional)",
+    ja: "（任意）",
+    ko: "(선택 사항)",
+    ru: "(необязательно)",
+    "pt-BR": "(Opcional)",
+    "pt-PT": "(Opcional)",
+    uk: "(необов’язково)",
+    zh: "（可选）",
+    "zh-TW": "（選用）",
+  };
+  for (const [language, marker] of Object.entries(optionalMarkers)) {
+    for (const key of ["CONFIG_FG_CAMERA_INPUT", "CONFIG_FG_MOVEMENT_INPUT"]) {
+      assert.ok(
+        translations[language][key].endsWith(marker),
+        `${language}.${key} is missing ${marker}`,
+      );
+    }
+  }
+});
+
 test("keeps MAKO Scaler as an untranslated product name", async () => {
   const { translations } = await auditI18n(pluginDirectory);
   for (const [language, catalog] of Object.entries(translations)) {

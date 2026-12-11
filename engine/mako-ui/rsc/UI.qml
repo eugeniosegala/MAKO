@@ -674,6 +674,7 @@ ApplicationWindow {
                         objectName: "fg_movement_input"
                         title: t.fgMovementInput
                         description: t.fgMovementInputDesc
+                        compactOptionalMarker: true
                         revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
                         // The Renderer reads input devices as the game's user, which may not read keyboards.
@@ -701,6 +702,7 @@ ApplicationWindow {
                         objectName: "fg_camera_input"
                         title: t.fgCameraInput
                         description: t.fgCameraInputDesc
+                        compactOptionalMarker: true
                         revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
                         // The Renderer reads input devices as the game's user, which may not read mice.

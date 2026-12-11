@@ -421,10 +421,14 @@ export function FpsMultiplierControl({
 
               <PanelSectionRow>
                 <Field
-                  label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control")}
+                  label={
+                    <MakoRestartLabel
+                      label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control (Optional)")}
+                    />
+                  }
                   description={t(
                     "CONFIG_FG_MOVEMENT_INPUT_DESC",
-                    "Optional. Lets Spectral Edge v2 react the moment your character starts, stops or changes direction, for 2 to 6% more GPU time: less ghosting and smearing after sudden moves. Pick the stick or keys that move your character. The game still gets every input.",
+                    "Lets Spectral Edge v2 react the moment your character starts, stops or changes direction, for 2 to 6% more GPU time: less ghosting and smearing after sudden moves. Pick the stick or keys that move your character. The game still gets every input.",
                   )}
                   childrenLayout="below"
                   childrenContainerWidth="max"
@@ -446,10 +450,14 @@ export function FpsMultiplierControl({
 
               <PanelSectionRow>
                 <Field
-                  label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
+                  label={
+                    <MakoRestartLabel
+                      label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control (Optional)")}
+                    />
+                  }
                   description={t(
                     "CONFIG_FG_CAMERA_INPUT_DESC",
-                    "Optional. Lets Spectral Edge v2 react the moment you start, stop or turn the camera, for 2 to 6% more GPU time: up to 30% less ghosting on characters when the camera reverses, and cleaner screen edges. Pick the stick or mouse that turns the camera. The game still gets every input.",
+                    "Lets Spectral Edge v2 react the moment you start, stop or turn the camera, for 2 to 6% more GPU time: up to 30% less ghosting on characters when the camera reverses, and cleaner screen edges. Pick the stick or mouse that turns the camera. The game still gets every input.",
                   )}
                   childrenLayout="below"
                   childrenContainerWidth="max"
