@@ -2,7 +2,7 @@
 
 # MAKO FG V1.32
 
-**Model card · Version V1.32 (1.32) · Released 2026-12-10**
+**Model card · Version V1.32 (1.32) · Released 2026-12-11**
 
 **Free, non-commercial research release.** You can use MAKO FG in other applications, including open-source projects, for non-commercial research and educational use under the [licence terms below](#licence-and-terms).
 
