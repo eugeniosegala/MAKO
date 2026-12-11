@@ -424,7 +424,7 @@ export function FpsMultiplierControl({
                   label={t("CONFIG_FG_MOVEMENT_INPUT", "Movement Control")}
                   description={t(
                     "CONFIG_FG_MOVEMENT_INPUT_DESC",
-                    "Optional. Reduces smearing and jerky motion just after your character starts, stops or changes direction. Pick the stick or keys that move the character, and MAKO FG works out motion afresh at those moments instead of reusing old motion. The game still gets every input.",
+                    "Optional. Lets Spectral Edge v2 react the moment your character starts, stops or changes direction, for 2 to 6% more GPU time: less ghosting and smearing after sudden moves. Pick the stick or keys that move your character. The game still gets every input.",
                   )}
                   childrenLayout="below"
                   childrenContainerWidth="max"
@@ -449,7 +449,7 @@ export function FpsMultiplierControl({
                   label={t("CONFIG_FG_CAMERA_INPUT", "Camera Control")}
                   description={t(
                     "CONFIG_FG_CAMERA_INPUT_DESC",
-                    "Optional. Reduces smearing and jerky motion just after the camera starts, stops or changes direction. Pick the stick or mouse that turns the camera, and MAKO FG works out motion afresh at those moments instead of reusing old motion. The game still gets every input.",
+                    "Optional. Lets Spectral Edge v2 react the moment you start, stop or turn the camera, for 2 to 6% more GPU time: up to 30% less ghosting on characters when the camera reverses, and cleaner screen edges. Pick the stick or mouse that turns the camera. The game still gets every input.",
                   )}
                   childrenLayout="below"
                   childrenContainerWidth="max"
