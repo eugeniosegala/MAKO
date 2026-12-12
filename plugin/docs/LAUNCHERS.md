@@ -12,16 +12,26 @@ For standalone MAKO Renderer, native launchers use `mako-launch`; Flatpak apps f
 
 ## Heroic
 
-1. For Flatpak Heroic, prepare **Heroic** in **Flatpak Setup** and install the matching extension. Native Heroic skips this step.
-2. Open the game's **Settings > Advanced** and set the first **Wrapper** field to:
+If you’re installing Heroic on Steam Deck, open **Discover** in Desktop Mode and choose the [recommended Heroic Games Launcher Flatpak](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Steam-Deck).
+
+**Flatpak setup** (skip for native Heroic or the AppImage)
+
+1. In Game Mode, open **MAKO Decky**, scroll down and select **Flatpak Setup** just above **Advanced Details**.
+2. Scroll down past the runtime versions to **Flatpak Applications** and turn on **Heroic**.
+3. If an error under Heroic names a missing **MAKO runtime extension**, scroll back up to **Runtime Extension Installer**. Select **Install** for the version in the error, then scroll down and turn on **Heroic** again.
+4. Check that Heroic shows **Prepared** and **extension installed**. If Heroic is running, quit it completely.
+
+**Per-game setup for all Heroic installs**
+
+1. In Desktop Mode, open Heroic and go to the game's **Settings > Advanced**. Enter this path in the first **Wrapper** field.
 
     ```text
     /home/deck/.local/bin/mako-run
     ```
 
-    Leave **Arguments** empty; do not add `%command%`.
+    Leave **Arguments** empty and omit `%command%`.
 
-3. Launch from Heroic or its Steam shortcut.
+2. Launch the game from Heroic or its Steam shortcut.
 
 Remove the game's Wrapper to disable MAKO for that game.
 

@@ -27,7 +27,7 @@ For quoted or repeated `%command%`, shell expressions, or arguments that Steam w
 
 The dialog flags games that request MangoHud or vkBasalt in their launch options. Use **Enable MangoHud** or **Shaders** in the MAKO profile to enable them. If the shortcut already runs MAKO from its **Target**, edit **Steam Properties > Shortcut**.
 
-For Heroic and Lutris, set the wrapper in each game’s launcher settings. Other Flatpak apps need **Flatpak Setup**, including when a script starts the app. Follow the [launcher guide](LAUNCHERS.md) for these shortcuts. Without an installed MAKO Renderer, the dialog can only turn games off.
+For [Heroic](LAUNCHERS.md#heroic) and [Lutris](LAUNCHERS.md#lutris), set the wrapper in each game’s launcher settings. If you installed the launcher as a Flatpak, use **Flatpak Setup** first. [Other Flatpak apps](LAUNCHERS.md) also need this step, even when launched by a script. Without an installed MAKO Renderer, the dialog can only turn games off.
 
 ## Lossless Scaling availability
 
