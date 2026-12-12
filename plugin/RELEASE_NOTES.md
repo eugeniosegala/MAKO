@@ -1,6 +1,6 @@
 ## What's new in MAKO Decky v5.8.0
 
-<img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora.png" alt="Pandora release artwork: a blue-and-white mako swims toward a lantern beside an open golden amphora in a submerged shrine" width="100%">
+<img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora.png" alt="Pixel art of the blue-and-white MAKO shark chasing a golden star from Pandora’s box across a fiery eclipse" width="100%">
 
 <p align="center">
   <a href="https://ko-fi.com/F0Q429XXET"><img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/kofi-button.svg" align="middle" hspace="4" alt="Support MAKO on Ko-fi" /></a>
@@ -9,19 +9,21 @@
 
 ### Release codename: Pandora
 
-> _“We marked the shrine by its lantern. On the return voyage, the lantern marked us.”_
+> _“‘Put the charts away,’ said the navigator. ‘The stars are still choosing their places.’”_
 >
 > **Sela Marrow, _Soundings of the Lower Tide_**
 
 ---
 
-Pandora brings **Spectral Edge v2** with MAKO FG V1.33, a new **Partitioned** Frame Generation Type and a clearer panel.
+Swing the camera around your character and watch the rooftops behind them. With **Spectral Edge v2**, the tiles shimmer less and your character’s outline stays steady. Pandora bundles **MAKO FG V1.33**, which used **10.8% less GPU time** than V1.32 for 3× frame generation in **Balanced**, the default mode.
 
-- **Spectral Edge v2 (MAKO FG V1.33):** Games don't share their motion vectors, so MAKO FG now builds **virtual motion vectors** from the real frames, following the camera and the real frame pacing. Edges near the screen borders break up less, roof tiles and other repeating textures stop flickering, characters stay steady on fast camera turns, and fading subtitles crossfade cleanly. Compared with V1.32, Balanced at 1280x800 used 8.0% less GPU time at 2x, 10.8% less at 3x and 7.0% less at 4x on the test GPU. All 13,892 frames in the sequence test matched pixel for pixel. [Model card and benchmarks](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md)
-- **Partitioned frame generation:** A new **Frame Generation Type** beside **Fixed** and **Adaptive**. Set your real FPS and MAKO generates the rest up to the game's refresh rate, with a coloured bar showing the real and generated frames. Profiles saved with **Adaptive Frame Generation** open as **Adaptive**. [Configuration guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#frame-generation)
-- **Mapped controls:** Under **MAKO FG Mode**, map **Camera Control** and **Movement Control** to the stick, mouse or keys you play with, and Spectral Edge v2 reacts the moment you start, stop or turn: up to 30% less ghosting on characters when the camera reverses, for 2 to 6% more GPU time. Both are **Off** by default, and the game still gets every input. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
+- **Cleaner motion at 2×:** Spectral Edge v2 builds **virtual motion vectors** from the game’s real frames. Road markings hold together near the screen edges and subtitles fade out in place. Compared with V1.30 from MAKO 5.5, V1.32 cut average image error by **7% to 13%** in five Balanced tests going from 30 to 60 FPS. In aiming tests, the scenery around the crosshair had **26% fewer visibly wrong pixels**.
+- **From 30 to 120 FPS:** At 4×, V1.32 used **37% less GPU time** for frame generation than V1.30 in Extra Performance. Performance saved 29%, Quality 19% and Balanced 10% on the same rendered camera paths at 1280×800 on an AMD Steam Machine.
+- **Savings across modes:** In separate 1280×800 tests on that machine, V1.33 cut frame-generation GPU time by **up to 11.4%** over V1.32 in Performance at 3×. Balanced also saved 8.0% at 2× and 7.0% at 4×. All 13,892 generated frames in the sequence comparison matched V1.32 pixel for pixel. [V1.33 benchmarks](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md#evaluation)
+- **Mapped controls:** Under **MAKO FG Mode**, set **Camera Control** to the stick or mouse that turns the camera. In tests, reversing the camera left **up to 30% less ghosting** on characters. Set **Movement Control** to your movement stick or keys to reduce smearing when you stop or turn. Both default to **Off**. Mapping controls costs 2% to 6% more GPU time, and the game still receives every input. [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
+- **Partitioned frame generation:** Choose **Partitioned** beside **Fixed** and **Adaptive**, then set **Real FPS**. The coloured bar shows how MAKO fills the display, such as 50 real and 70 generated frames per second at 120 Hz. Existing Adaptive profiles open as **Adaptive**. [Configuration guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#frame-generation)
 - **Clearer panel:** Options that another setting reveals are tinted, and **Performance** starts with the settings you change most. Base FPS Cap is now **Game FPS Limit**, first under **Advanced**.
-- MAKO Decky now follows Steam when you set its interface language to **Türkçe**. Thanks to MAKHMUDuz for the Turkish translation. [PR #143](https://github.com/eugeniosegala/MAKO/pull/143)
+- **Turkish support:** Set Steam’s interface language to **Türkçe** and MAKO Decky follows automatically. Thanks to MAKHMUDuz for the Turkish translation. [PR #143](https://github.com/eugeniosegala/MAKO/pull/143)
 - **Anti-Alias Before Scaling:** MAKO Scaler adds a live SMAA toggle for SDR, shown in **Live Status**. Thanks to LaurensBosscher for the prototype. [PR #131](https://github.com/eugeniosegala/MAKO/pull/131)
 - **Live multipliers:** Higher Fixed and Adaptive limits apply during play.
 - **Lossless Scaling:** LSFG and LS1 choices stay saved, and warnings explain fallbacks and flag untested shaders. [Compatibility guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
