@@ -38,6 +38,7 @@ zh|验证失败：找不到配置文件
 zh-TW|驗證失敗：找不到設定檔
 de|Validierung fehlgeschlagen: Konfigurationsdatei nicht gefunden
 ru|Ошибка проверки: файл конфигурации не найден
+tr|Doğrulama başarısız: yapılandırma dosyası bulunamadı
 MESSAGES
 
 run_failure "$cli" --lang=zh-TW benchmark --flow 0.1
@@ -47,6 +48,14 @@ run_failure "$cli" --lang=zh-TW benchmark --flow 0.1
 run_failure "$cli" --lang zh-TW debug --multiplier 1 .
 [[ $command_output == '錯誤：倍率至少為 2' ]] ||
     fail "Traditional Chinese debug message changed: $command_output"
+
+run_failure "$cli" --lang=tr benchmark --flow 0.1
+[[ $command_output == 'Hata: Akış ölçeği 0.25 ile 1.0 arasında olmalıdır' ]] ||
+    fail "Turkish benchmark message changed: $command_output"
+
+run_failure "$cli" --lang tr debug --multiplier 1 .
+[[ $command_output == 'Hata: Çarpan en az 2 olmalıdır' ]] ||
+    fail "Turkish debug message changed: $command_output"
 
 # The Decky contract checks the same Qt metadata against Steam's language list.
 qt_catalog="$(dirname "${BASH_SOURCE[0]}")/../../mako-ui/rsc/i18n/translations.json"

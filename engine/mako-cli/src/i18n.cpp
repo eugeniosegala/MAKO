@@ -271,6 +271,30 @@ namespace {
         .debug_image_read_failed = "Не удалось прочитать изображение для отладки",
     };
 
+    constexpr Strings turkish{
+        .validation_success = "Doğrulama başarılı",
+        .validation_missing_file = "Doğrulama başarısız: yapılandırma dosyası bulunamadı",
+        .validation_failed = "Doğrulama başarısız: ",
+        .benchmark_results = "Performans testi sonuçları (süre: ",
+        .benchmark_iterations = "  Yineleme sayısı:     ",
+        .benchmark_generated_frames = "  Oluşturulan kareler: ",
+        .benchmark_total_frames = "  Toplam kare sayısı:  ",
+        .benchmark_generated_fps = "  Oluşturulan FPS:     ",
+        .benchmark_total_fps = "  Toplam FPS:          ",
+        .benchmark_seconds = " saniye):\n",
+        .error = "Hata: ",
+        .flow_scale_range = "Akış ölçeği 0.25 ile 1.0 arasında olmalıdır",
+        .multiplier_minimum = "Çarpan en az 2 olmalıdır",
+        .dimensions_positive = "Genişlik ve yükseklik pozitif tam sayılar olmalıdır",
+        .duration_positive = "Süre pozitif bir tam sayı olmalıdır",
+        .gpu_not_found = "Belirtilen GPU bulunamadı: ",
+        .debug_path_missing = "Hata ayıklama yolu bulunamadı: ",
+        .debug_filename_invalid = "Geçersiz hata ayıklama dosyası adı: ",
+        .frame_wait_failed = "Kare beklenirken hata oluştu",
+        .debug_image_open_failed = "Hata ayıklama görüntüsü açılamadı",
+        .debug_image_read_failed = "Hata ayıklama görüntüsü okunamadı",
+    };
+
     constexpr std::array catalogs{
         Catalog{Language::English, "en", english},
         Catalog{Language::PortugueseBrazil, "pt-BR", portuguese_brazil},
@@ -283,6 +307,7 @@ namespace {
         Catalog{Language::ChineseTaiwan, "zh-TW", chinese_taiwan},
         Catalog{Language::German, "de", german},
         Catalog{Language::Russian, "ru", russian},
+        Catalog{Language::Turkish, "tr", turkish},
     };
 }
 

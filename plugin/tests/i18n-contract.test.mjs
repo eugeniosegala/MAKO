@@ -184,6 +184,7 @@ test("uses localized restart markers only for process-start controls", async () 
     uk: "(перезапуск)",
     zh: "（重启）",
     "zh-TW": "（需重啟）",
+    tr: "(Yeniden başlat)",
   };
   const processStartKeys = [
     "CONFIG_ENABLE_HDR",
@@ -252,6 +253,7 @@ test("marks the mapped MAKO FG controls with a localized optional tag", async ()
     uk: "(необов’язково)",
     zh: "（可选）",
     "zh-TW": "（選用）",
+    tr: "(İsteğe bağlı)",
   };
   for (const [language, marker] of Object.entries(optionalMarkers)) {
     for (const key of ["CONFIG_FG_CAMERA_INPUT", "CONFIG_FG_MOVEMENT_INPUT"]) {

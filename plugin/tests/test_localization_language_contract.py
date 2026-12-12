@@ -101,6 +101,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "pt-PT": {"Experimental", "Nostalgia", "LSFG Q"},
             "es": {"Error", "Error:", "Experimental", "Factor", "Nostalgia", "Sepia"},
             "de": {"Details", "Installation", "Name", "Sepia", "Vignette", "Alpha", "Lossless Scaling (optional)", "LSFG Q"},
+            "tr": {"Bleach Bypass", "LSFG P", "LSFG Q", "Model", "Noir"},
         }
         for component, language, catalog, english in self.localized_catalogs():
             allowed = invariant_names | same_spelling.get(language, set())
@@ -112,7 +113,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_localized_catalogs_do_not_mix_scripts_or_english_feature_names(self):
         cyrillic = r"[\u0400-\u04ff]"
         east_asian = r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]"
-        latin_locales = {"pt-BR", "pt-PT", "es", "de"}
+        latin_locales = {"pt-BR", "pt-PT", "es", "de", "tr"}
         untranslated_features = (
             "LS1 Quality", "LS1 Performance", "HDR Look", "Ultra Performance",
             "Frame-gen", "Frame-Gen",
@@ -146,6 +147,14 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "CONFIG_MAKO_FG_MODE_BALANCED": "makoFgModeBalanced",
             "CONFIG_MAKO_FG_MODE_PERFORMANCE": "makoFgModePerformance",
             "CONFIG_MAKO_FG_MODE_EXTRA_PERFORMANCE": "makoFgModeExtraPerformance",
+            "CONFIG_FG_CAMERA_INPUT": "fgCameraInput",
+            "CONFIG_FG_MOVEMENT_INPUT": "fgMovementInput",
+            "CONFIG_FG_INPUT_OFF": "fgInputOff",
+            "CONFIG_FG_INPUT_RIGHT_STICK": "fgInputRightStick",
+            "CONFIG_FG_INPUT_LEFT_STICK": "fgInputLeftStick",
+            "CONFIG_FG_INPUT_MOUSE": "fgInputMouse",
+            "CONFIG_FG_INPUT_WASD": "fgInputWasd",
+            "CONFIG_FG_INPUT_ARROWS": "fgInputArrows",
             "CONFIG_ULTRA_PERFORMANCE": "ultraPerformance",
             "SUPPORT_TITLE": "supportTitle",
             "ADAPTIVE_TARGET_REFRESH_RATE": "adaptiveTargetRefreshRate",
@@ -167,6 +176,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "REMOTE_PLAY_ATTENTION": "remotePlayAttention",
             "SCALING_METHOD_LS1": "scalingMethodLs1",
             "SCALING_METHOD_LS1_PERFORMANCE": "scalingMethodLs1Performance",
+            "SCALING_ANTI_ALIASING": "scalingAntiAliasing",
         }
         for component, language, decky, _ in self.localized_catalogs():
             if component != "Decky":
@@ -229,6 +239,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
         self.assertEqual(steam_aliases["portuguese"], "pt-PT")
         self.assertEqual(steam_aliases["german"], "de")
         self.assertEqual(steam_aliases["russian"], "ru")
+        self.assertEqual(steam_aliases["turkish"], "tr")
 
     def test_shared_mangohud_guidance_matches_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
@@ -268,7 +279,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "SCALING_SUPERSAMPLING": "scalingSupersampling",
         }
 
-        for language in ("ja", "de", "ru", "zh-TW"):
+        for language in ("ja", "de", "ru", "zh-TW", "tr"):
             decky = json.loads(
                 (DECKY_I18N_ROOT / f"{language}.json").read_text(encoding="utf-8")
             )

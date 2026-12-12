@@ -359,6 +359,9 @@ int main(int argc, char** argv) {
     localization.set_language(QStringLiteral("zh-TW"));
     if (selected(1, 2, 1) && style->property("currentText").toString() != QStringLiteral("水平列"))
         problems << QStringLiteral("Traditional Chinese overlay style did not reach the picker");
+    localization.set_language(QStringLiteral("tr"));
+    if (selected(1, 2, 1) && style->property("currentText").toString() != QStringLiteral("Yatay Çubuk"))
+        problems << QStringLiteral("Turkish overlay style did not reach the picker");
     localization.set_language(language);
     if (!activate(style, 0) || !selected(0, 7, 6) || !activate(style, 1) || !selected(1, 2, 1) ||
             !activate(position, 0) || !selected(1, 2, 0) ||

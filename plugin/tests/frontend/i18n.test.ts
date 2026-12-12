@@ -67,6 +67,7 @@ describe("i18n runtime", () => {
     expect(getLanguageName("ukrainian")).toBe("Українська");
     expect(getLanguageName("german")).toBe("Deutsch");
     expect(getLanguageName("russian")).toBe("Русский");
+    expect(getLanguageName("turkish")).toBe("Türkçe");
   });
 
   it("uses the selected dictionary and replaces named placeholders", () => {
@@ -158,6 +159,35 @@ describe("i18n runtime", () => {
         ),
       ).toBe(
         "Запрошено 2×; ограничено до 1.5× из соображений безопасности памяти GPU.",
+      );
+      expect(t("NOT_A_REAL_KEY", "Safe fallback")).toBe("Safe fallback");
+    },
+  );
+
+  it.each([" Turkish ", "tr", "tr_TR", "tr-TR", "tr-CY"])(
+    "uses Turkish translations and placeholders for %s",
+    (locale) => {
+      setSteamLanguage(locale);
+      expect(getCurrentLanguage()).toBe("tr");
+      expect(t("CONTENT_FPS_MULTIPLIER", "Frame Generation")).toBe(
+        "Kare Oluşturma",
+      );
+      expect(t("SCALING_ENABLED", "Enable Scaling (Restart)")).toBe(
+        "Ölçeklemeyi Etkinleştir (Yeniden başlat)",
+      );
+      expect(
+        t("PROFILE_SAVE_RUNNING", "Save profile for {game}", {
+          game: "Portal 2",
+        }),
+      ).toBe("Portal 2 için profil kaydet");
+      expect(
+        t(
+          "LIVE_STATUS_SCALING_MEMORY_CONSTRAINED",
+          "Requested {requested}×; limited to {effective}× by this GPU's memory safety limit.",
+          { requested: 2, effective: 1.5 },
+        ),
+      ).toBe(
+        "2× istendi. Bu GPU'nun güvenli bellek sınırı nedeniyle 1.5× uygulanıyor.",
       );
       expect(t("NOT_A_REAL_KEY", "Safe fallback")).toBe("Safe fallback");
     },

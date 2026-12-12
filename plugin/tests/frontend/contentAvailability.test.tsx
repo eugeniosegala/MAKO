@@ -226,9 +226,6 @@ vi.mock("@decky/api", () => ({
   FileSelectionType: { FILE: 0 },
   openFilePicker: vi.fn(),
 }));
-vi.mock("../../src/i18n/i18n", () => ({
-  default: (_key: string, fallback: string) => fallback,
-}));
 vi.mock("virtual:mako-release-info", () => ({
   currentRelease: { version: "test", codename: "test" },
 }));
@@ -240,12 +237,30 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   state.installed = true;
   state.updateRequired = false;
   state.liveLs1Fallback = false;
   state.ls1WithoutDll = false;
   state.save.mockClear();
   state.saveChanges.mockClear();
+});
+
+test("Turkish model warnings and choices preserve the backend profile values", () => {
+  vi.stubGlobal("LocalizationManager", { m_rgLocalesToUse: ["turkish"] });
+  render(<Content />);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Lossless Scaling bulunamadığı için MAKO FG kullanılıyor.",
+  );
+  const performance = screen.getByRole<HTMLOptionElement>("option", {
+    name: "LSFG Performans",
+  });
+  expect(performance.value).toBe("lsfg-performance");
+  fireEvent.change(performance.parentElement!, { target: { value: performance.value } });
+  expect(state.saveChanges).toHaveBeenCalledWith({
+    frame_generation_model: "lossless-scaling",
+    performance_mode: true,
+  });
 });
 
 test("missing Lossless Scaling warns at the model picker and keeps LSFG selectable", () => {
