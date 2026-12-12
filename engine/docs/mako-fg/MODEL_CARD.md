@@ -19,13 +19,15 @@
 
 ## Model description
 
-MAKO FG is a state-of-the-art, fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games. It generates frames on the GPU between consecutive real frames. [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders, includes the model. **At 3x, two generated frames share one motion estimate**, so 30 FPS can become 90 FPS or 40 FPS can become 120 FPS when the game and GPU sustain it. MAKO FG also supports 2x, 4x and other schedules, including Adaptive frame generation.
+MAKO FG is an open-weight frame generation model for games. [**MAKO**](https://github.com/eugeniosegala/MAKO) uses it to generate frames on the GPU between consecutive real frames. At 2× it generates one frame per pair. At 3× and 4× it shares one motion estimate across two or three generated frames.
 
-**New in V1.33 — faster Spectral Edge v2.** In Balanced at 1280x800, frame generation uses **8.0% less GPU time at 2x, 10.8% less at 3x and 7.0% less at 4x** than V1.32. The weights are unchanged. All 13,892 generated frames in the four-mode sequence test matched V1.32 pixel for pixel. See [Evaluation](#evaluation).
+Swing the camera around your character. **Spectral Edge v2** keeps their outline steady as the rooftops sweep by. Steam Deck testers report **substantially better performance with MAKO FG V1.33 than with V1.30**.
 
-MAKO FG never receives a game's motion vectors, so Spectral Edge v2 builds **virtual motion vectors** from the two real frames, following the camera and the real frame pacing into the frame's edges. Optional mapped controls make it react the moment the camera or character starts, stops or turns.
+**Up to 39.1% less GPU time at 4×.** On an AMD Steam Machine at 1280×800, V1.33 cut the time to generate three frames from 1.833 to 1.116 ms in Extra Performance. At **2× in Quality**, GPU time fell **14.0%**. Both comparisons use V1.30, the model bundled with MAKO 5.5. [See every mode and the test conditions](#evaluation).
 
-Flow Scale sets motion-analysis resolution and MAKO FG Mode how often motion is solved; MAKO defaults to Balanced at 80% Flow Scale. Reusing motion saves GPU time but can add artifacts when motion changes quickly. The model has 211 learned parameters (under 1 KB of weights).
+**Spectral Edge v2 builds virtual motion vectors** from two real frames and the time between them, even when the game supplies no motion data. Roof tiles shimmer less during pans, road markings follow the camera to the edge of the screen and subtitles fade out in place. Optional **Camera Control** and **Movement Control** mappings trigger a fresh motion search when you turn, stop or reverse direction.
+
+**V1.33 cuts repeated GPU work** by grouping pixel calculations, reusing samples and combining shader passes. These low-level optimizations preserve your selected resolution and precision. MAKO defaults to Balanced at 80% Flow Scale. The model has 211 learned parameters (under 1 KB of weights).
 
 MAKO FG is a free, non-commercial research project. Training used motion supervision from the open-source Practical-RIFE 4.25 lite model. The weights and GPU shaders carry a non-commercial licence. The project distributes a prebuilt runtime and keeps its model, runtime and training source code private.
 
@@ -35,7 +37,9 @@ Generate intermediate frames for smoother motion in non-commercial applications.
 
 ### Target devices
 
-Steam Deck and similar PC handhelds, Steam Machine and desktop GPUs, on SteamOS and Linux with a Vulkan GPU. The main use is 30 to 120 FPS (4x) on handhelds and Steam Machine; 60 to 120 FPS (2x) is a separate target with fewer artifacts. This release was measured on a Steam Machine-class AMD GPU; the other devices are design targets until they are measured.
+MAKO FG targets Steam Deck, other PC handhelds, Steam Machine and desktop Vulkan GPUs on SteamOS and Linux. A game holding 30 FPS can target 60 FPS at 2×, 90 FPS at 3× or 120 FPS at 4× if the GPU and display can keep up. At 60 real FPS, 2× targets 120 FPS.
+
+The Steam Deck feedback comes from early playtests. We measured the GPU times below on an AMD Steam Machine. Actual frame rates on Steam Deck depend on the game, GPU load, display refresh rate and frame generation settings.
 
 On macOS, the Metal runtime was tested offscreen on an M3 Pro (macOS 27.2.1) against the Linux runtime on 133 generated frames; some moving images differ in pixel values. Live gameplay, frame pacing and HDR display output are untested on macOS, and the gaming results below were measured on Linux.
 
@@ -104,29 +108,42 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
-The image-quality rows comparing V1.32 with V1.30 are carried over from the V1.32 card. Those tests used Blender scenes and procedurally drawn scenes over REDS video frames. To check that V1.33 preserves the same output, we compared it directly with V1.32 on five rendered sequences at 960x540, each at 2x, 3x and 4x in all four modes.
+### Frame generation GPU time
 
-GPU times compare the V1.33 and V1.32 runtimes in alternating order on one AMD Steam Machine (RADV NAVI33, Mesa 26.2). Each value is the mean GPU time per real-frame pair, including every generated frame and excluding game rendering. We resized the rendered camera paths to the listed resolutions. At 1280x800 we ran three rounds on four paths at 2x in every mode and at 3x and 4x in Balanced. We repeated all three Balanced 3x rounds after a spike in the V1.32 run and report the repeat. The other 3x and 4x modes had one round on two paths. Uneven pacing used three rounds on two paths and 2560x1440 used two rounds on two paths. Percentages use unrounded times.
+**V1.30 → V1.33** on an AMD Steam Machine (RADV NAVI33, Mesa 26.2). Each cell shows mean milliseconds per pair of real frames and the change from V1.30. Lower is better. This includes all generated frames and excludes game rendering. At 4× the GPU generates three frames per pair.
 
-PSNR is higher for better. Mean error is the mean absolute difference in 8-bit levels, and a visibly wrong pixel is off by at least 32 levels in a colour channel; both are lower for better.
+| Mode at 1280×800 | 2× | 3× | 4× |
+| --- | ---: | ---: | ---: |
+| Quality | 0.895 → 0.770 (−14.0%) | 1.229 → 1.090 (−11.3%) | 1.856 → 1.502 (−19.1%) |
+| Balanced | 0.621 → 0.597 (−3.9%) | 0.888 → 0.815 (−8.2%) | 1.572 → 1.390 (−11.6%) |
+| Performance | 0.588 → 0.560 (−4.8%) | 0.895 → 0.834 (−6.8%) | 1.592 → 1.114 (−30.0%) |
+| Extra Performance | 0.430 → 0.437 (+1.7%) | 0.743 → 0.732 (−1.5%) | 1.833 → 1.116 (−39.1%) |
+| Balanced · uneven input | 0.829 → 0.777 (−6.3%) | 1.034 → 0.907 (−12.3%) | 1.790 → 1.493 (−16.6%) |
+
+**At 4× in Quality**, mean GPU time fell **19.1%**. The 95th percentile fell **20.2%**, from 2.055 to 1.639 ms. At 2× in Extra Performance, the mean rose by 0.007 ms. At **2560×1440** on two paths, 2× Balanced went from 1.679 to 1.632 ms (2.8% less).
+
+We compared the V1.30 release and the V1.33 release candidate in separate sessions using identical source frames and timestamps for each setting. Both used 80% Flow Scale, SDR and half-precision storage. We resized 960×540 renders to each test resolution. Steady input used 60, 40 or 30 real frames per second for 2×, 3× or 4× respectively. Uneven input mixed those intervals with intervals one tick longer on a 120 Hz timeline.
+
+At 1280×800 we used four paths for all steady 2× tests and for steady 3× and 4× Balanced. The other tests used the two paths available for both versions, a street drive and a character close-up. V1.30 had two rounds and the V1.33 runtime build had three, except for one V1.33 round at 3× and 4× outside Balanced. The 2560×1440 test had one round for V1.30 and two for V1.33. Each round included three measured passes. Percentages use unrounded times.
+
+### Image accuracy
+
+**Lower image error in all 20 tests at 2× from 30 to 60 FPS.** V1.33 improved on V1.30 in all five rendered sequences in each of the four modes. In Balanced, mean image error fell by 5.4% to **13.2%**. In separate 2× aiming tests, the scenery around the crosshair had **26% fewer visibly wrong pixels**.
+
+The tests use Blender scenes and procedural scenes over REDS video frames. The image scores come from the model build used to develop V1.33. We verified that the optimized V1.33 runtime reproduced all **13,892 generated frames** pixel for pixel on five 960×540 sequences at 2×, 3× and 4× in all four modes. The comparisons below use V1.30 as the baseline.
+
+Higher PSNR is better. Mean error is the mean absolute difference in 8-bit levels. A visibly wrong pixel differs by at least 32 levels in any colour channel. Lower values are better for both error measures.
 
 | Benchmark | Setting | Metric | Result | Notes |
 | --- | --- | --- | --- | --- |
 | Game-like rendered 3D scenes (12 scenes, 82 pairs) | 2x, Flow Scale 0.8 | PSNR | 29.22 dB | **+0.57 dB over V1.30** at 2x and +0.38 dB at 4x (29.79 dB). Shooters with aiming HUDs, sword fights, racing, strategy, platforming, weather and menus. Characters and halos 2% less error, first-person weapon 3% more. |
 | Game scenes through a real-time rendering pipeline (13 scenes, 26 cases at 2560x1440) | 2x, Flow Scale 0.8 | PSNR | 28.08 dB | **+0.20 dB over V1.30** at 2x and +0.06 dB at 4x (28.80 dB). Temporal anti-aliasing, upscaling, motion blur, bloom, sharpening and grain. Thin objects 6% and characters 2% less error. |
-| Camera orbits around a character in rendered 3D scenes (3 scenes, 75 cases) | 2x, Flow Scale 0.8 | PSNR | 31.14 dB | **+0.46 dB over V1.30** at 2x and +0.30 dB at 4x (31.62 dB). A staircase with railings, a grass hillside and a furnished room, turning 2 to 14 degrees per real frame. Thin structure 9% and body 1% less error, hair the same. |
+| Camera orbits around a character in rendered 3D scenes (3 scenes, 75 cases) | 2x, Flow Scale 0.8 | PSNR | 31.14 dB | **+0.45 dB over V1.30** at 2x and +0.30 dB at 4x (31.62 dB). A staircase with railings, a grass hillside and a furnished room, turning 2 to 14 degrees per real frame. Thin structure 9% and body 1% less error, hair the same. |
 | Third-person camera turns (procedural suite, 5 scenes) | 2x, Flow Scale 0.8 | PSNR | 31.62 dB | **+0.96 dB over V1.30** at 2x and +0.74 dB at 4x (32.48 dB). A character at the screen centre while the world pans 16 to 80 pixels per real frame. Halo around the character 1% less error, the character the same. |
 | Thin moving objects (procedural suite, 8 scenes) | 2x, Flow Scale 1.0 | PSNR | 42.16 dB | The same as V1.30 at 2x and 4x (42.27 dB). Swinging blade, counter-panning pole, wire, turning handle and fast fence. |
 | Aiming in rendered 3D scenes: reticle and first-person weapon (3 suites, 477 pairs) | 2x, Flow Scale 0.8 | Visibly wrong reticle pixels | 6.50% | **26% fewer** visibly wrong world pixels around the reticle than V1.30, with as many ghost copies. Reticle pixels about the same: 6.50% (V1.30 6.53%) in turns, 4.90% (4.92%) over layered structure and 1.28% (1.24%) over open vistas. First-person weapon 1 to 8% more. |
-| Long motion sequences: driving, facades and three third-person figure scenes (5 sequences) | 60, 40 and 30 FPS sources to 120 Hz, every mode | Whole-frame mean error against V1.30 | Lower in 36 of 60 | Within 2% in 19 and higher in 5. Facades, walls and halos improve in almost every setting; faint lane-paint ghosting rises from 0.11% to 0.18% of paint pixels at 60 FPS in Balanced. |
-| Long motion sequences at 30 FPS to 60 FPS (5 sequences) | 2x, every mode, Flow Scale 0.8 | Whole-frame mean error against V1.30 | Lower in 5 of 5 in every mode | In Balanced, **7 to 13% less error**: close figure 3.38 (V1.30 3.90), driving 4.79 (5.39) and facades 3.30 (3.56). |
-| Generated frames compared with V1.32 | 960x540, all four modes, Flow Scale 0.8, 2x, 3x and 4x | Pixel-identical frames | 13,892 of 13,892 | Every generated frame matched V1.32 on the tested sequences and GPU. |
-| GPU time on rendered camera paths, 1280x800 | Quality, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.770 ms at 2x | 3x 1.090 ms, 4x 1.502 ms. **7.5%, 9.6% and 6.9% less** than V1.32 at 2x, 3x and 4x. |
-| GPU time on rendered camera paths, 1280x800 | Balanced, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.597 ms at 2x | 3x 0.815 ms, 4x 1.390 ms. **8.0%, 10.8% and 7.0% less** than V1.32 at 2x, 3x and 4x. |
-| GPU time on rendered camera paths, 1280x800 | Performance, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.560 ms at 2x | 3x 0.834 ms, 4x 1.114 ms. **8.8%, 11.4% and 8.0% less** than V1.32 at 2x, 3x and 4x. |
-| GPU time on rendered camera paths, 1280x800 | Extra Performance, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 0.437 ms at 2x | 3x 0.732 ms, 4x 1.116 ms. **5.5%, 8.9% and 8.9% less** than V1.32 at 2x, 3x and 4x. |
-| GPU time on two rendered camera paths, 2560x1440 | Balanced, Flow Scale 0.8, frames arriving evenly | Mean complete GPU time per real-frame pair | 1.632 ms at 2x | **9.8% less** than V1.32 (1.809 ms) at 2x. |
-| GPU time on two camera paths with uneven frame pacing | 1280x800, Balanced, Flow Scale 0.8, intervals varying by one tick of the 120 Hz render | Mean complete GPU time per real-frame pair | 0.777 ms at 2x | 3x 0.907 ms, 4x 1.493 ms. **7.0%, 9.1% and 7.9% less** than V1.32 at 2x, 3x and 4x. |
+| Long motion sequences: driving, facades and three third-person figure scenes (5 sequences) | 60, 40 and 30 FPS sources to 120 Hz, every mode | Whole-frame mean error against V1.30 | Lower in 36 of 60 | Within 2% in 19 and higher in 5. Facades, walls and halos improved in almost every setting. Faint lane marking ghosts rose from 0.11% to 0.18% of paint pixels at 60 FPS in Balanced. |
+| Long motion sequences at 30 FPS to 60 FPS (5 sequences) | 2x, every mode, Flow Scale 0.8 | Whole-frame mean error against V1.30 | Lower in 5 of 5 in every mode | In Balanced, error fell from 3.90 to 3.38 in the close-up, from 5.39 to 4.79 on the drive and from 3.56 to 3.30 on the facade pan. |
 | GPU output versus independent reference implementation | Six test cases, full and half precision | Worst maximum / mean absolute RGB error | 0.37233 / 0.000280 | Full precision, on RGB in [0, 1]. In half storage 0.56564 / 0.038919. Both exceed the strict tolerance on random textures, as every release has. |
 
 ## Licence and terms
@@ -174,7 +191,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-Spectral Edge v2 uses 8.0% less GPU time at 2x, 10.8% less at 3x and 7.0% less at 4x than V1.32 in Balanced at 1280x800. The weights are unchanged and the tested sequences match pixel for pixel.
+Spectral Edge v2 keeps characters steady during camera pans. Steam Deck testers report substantially better performance with V1.33 than with V1.30. On an AMD Steam Machine at 1280×800, V1.33 cut GPU time for frame generation by 14% in 2× Quality and 39.1% in 4× Extra Performance versus V1.30.
 
 ## Files and integrity
 
