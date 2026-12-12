@@ -92,6 +92,34 @@
       "result": "Passed on unchanged protocol v1 negotiation after the cap output-clock changes in this commit (late Fractional batches and the Steady cap probe). The first full run found that ending a late batch on its deadline moved a 24 to 60 FPS clock a refresh (fractional-24-to-60-at-120, one run in four); keeping the running clock fixed it, and that row then passed 16 of 16. On the final build every delivery, pacing, E2E, Vulkan Fixed, constraints, recovery and Proton row passed. Reruns covered three failures outside the changed path: native-60-at-240 with MAKO disabled (headless latch edge, 40 of 40 on rerun), one steady-60-at-120-work14 run with a dense cluster of the known work-bound edge (13 of 479 intervals; 16 of 16 on rerun, tracked in FOLLOW-UPS.md) and one 15 ms live-transition present late in sustained-deck-resource-soak with flat memory and descriptors (4 of 4 on rerun). MAKO Gym's edge-slip allowance passed one fixed-workload-60-at-120 run with eight isolated slips.",
       "limitations": "Builds on the 2026-12-11 entry: external recovery, Proton compatibility, licensed-backend performance, runtime overhead, render quality, repeatability, synchronization, spatial performance and the full Vulkan matrix were not rerun for this pacing-only change, and Gamescope E2E's x86 rows loaded the installed 32-bit spatial-scaling layer from the parent commit, so no 32-bit build of this commit was tested. Under one CPU spinner per core, a stress check outside the release gate passed five of eight runs; the failures were game and Gamescope timer starvation, not the changed path. No Steam Deck or RDNA2 hardware, NVIDIA or Intel driver, physical display, physical VRR, HDR output or Gamescope WSI layer path was tested.",
       "evidence_reference": "mako-gym:release-20261212-15d44301"
+    },
+    {
+      "date": "2026-12-12",
+      "mako_commit": "15d44301512631d23d6207676e2183a615772c80",
+      "renderer_sha256": "0d79ef0bf3fab8df3fbe708394148383adf236974e15aa9bc0b3c10b570e7b12",
+      "gamescope_version": "3.17.1 (local source build of the upstream tag in the Freedesktop 26.08 SDK, linked to SteamOS host libraries)",
+      "gamescope_sha256": "d9781a9e3a7100a76e899724675be46ea02a1a44ea0cbb87472d53be3eae71ae",
+      "gamescope_commit": "1058731efb46f634d3cec0b354aa2d40ad85b5df",
+      "steam_os_build": "3.9.8 (20261208.2)",
+      "steam_client_build": null,
+      "gpu": "AMD Steam Machine (RADV NAVI33)",
+      "driver": "Mesa 26.2.0-devel (SteamOS vulkan-radeon 26.2.0_devel.222162)",
+      "architecture": "x86_64 host; 64-bit Renderer layer",
+      "session": "MAKO Gym headless nested Gamescope",
+      "display": "Headless Gamescope outputs at 120 and 240 Hz; no physical display",
+      "vrr": "Not tested",
+      "protocol_version": 2,
+      "proton_version": null,
+      "flatpak_runtime": null,
+      "scenarios": [
+        "Renderer delivery Gamescope 30 and 60 FPS limiter rows, alone and under a MAKO cap, for Fixed, Steady, Fractional, native and scaled output",
+        "Renderer delivery cap rows steady-60-at-120-work14, fixed-workload-60-at-120 and steady-both-60-at-120",
+        "Renderer delivery late-batch rows fractional-24-to-60-at-120 and fractional-20-to-90-at-120",
+        "Renderer delivery native-60-at-120 and native-60-at-240 with MAKO disabled, and scaled-native-60-at-120"
+      ],
+      "result": "All 47 samples of the 36 selected rows passed with unchanged MAKO. Every bridge sample negotiated timing protocol 2, and every limiter check passed, including Gamescope's vblank-paced limiter alone, under a MAKO cap and through the bridge. No sample used MAKO Gym's latch-edge retry, its edge-slip allowance or a discard. One steady-60-at-120-work14 sample had 1 of 479 intervals outside, the known work-bound edge also seen on 3.16.30.2. Both late batches in fractional-24-to-60-at-120 kept the running output clock, and source-interval spacing engaged on stable source cadence in both cap rows as on 3.16.30.2.",
+      "limitations": "A targeted run of the rows most exposed to 3.17's vblank scheduling and limiter changes, not a full qualification. A concurrent GPU job stopped the first pass, so 25 of the 36 rows ran once and 11 ran twice; that is too few repetitions to decide whether MAKO Gym's latch-edge and edge-slip allowances can go, and the Gamescope 3.17 items in FOLLOW-UPS.md still need the stable SteamOS package. The Gamescope binary was a local source build without its WSI layer, run nested and headless only. No pacing, E2E, recovery, Proton, Flatpak, sustained-health or Vulkan matrix suite, Steam client or Game Mode session, physical display, VRR, HDR output, Steam Deck or RDNA2 hardware, or NVIDIA or Intel driver was tested.",
+      "evidence_reference": "mako-gym:gamescope-3.17.1-20261212-15d44301"
     }
   ]
 }
