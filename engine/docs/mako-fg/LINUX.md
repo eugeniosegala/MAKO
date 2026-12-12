@@ -41,6 +41,6 @@ Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried mot
 
 **Other calls**
 
-`external.hpp` also declares `input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()`. With V1.32's model, `input()` passes mapped camera and movement controls (flags 1, 2 and 4): when a mapped control starts, stops, reverses or changes speed sharply, motion is searched afresh for that pair and the next two, at a small GPU cost. Without mapped controls the frames are unchanged. The view flags (8, 16 and 32) have no effect, and `view()` returns `0`.
+`external.hpp` also declares `input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()`. With V1.33's model, `input()` passes mapped camera and movement controls (flags 1, 2 and 4): when a mapped control starts, stops, reverses or changes speed sharply, motion is searched afresh for that pair and the next two, at a small GPU cost. Without mapped controls the frames are unchanged. The view flags (8, 16 and 32) have no effect, and `view()` returns `0`.
 
 `external.hpp` documents each call. Use outside MAKO must follow the [licence and terms](MODEL_CARD.md#licence-and-terms).

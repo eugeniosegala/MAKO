@@ -39,7 +39,7 @@ New operator shaders declare Flow Scale support in the package capability metada
 
 At 2× and 3×, Balanced and Performance can carry motion up to two extra pairs when motion estimates agree and real-frame intervals stay within 1.5 times of each other. At 4× and above, Balanced corrects a pair instead of searching only when little of the scene changes, while Performance and Extra Performance correct every carried pair. Quality searches every pair, except that from about 40 FPS a pair after an agreeing search can reuse it. In every mode, a [mapped control](#mapped-controls) that starts, stops, reverses or changes speed sharply makes MAKO FG search afresh for a few pairs.
 
-Start with Balanced. Try Quality if fast reversals leave visible errors. Performance and Extra Performance free GPU time when the game struggles: about 3% to 7% and 19% to 30% less than Balanced on the bundled model card's 1280×800 camera paths at 2× and 3×, and about a quarter less at 4×, with small quality losses. Every mode reconstructs each output from the current two real frames. [Ultra Performance](CONFIGURATION-REFERENCE.md#performance-and-device-selection) uses at least Performance and sets Flow Scale to 60% before the resolution adjustment. [Motion reuse, source timing and measured GPU costs](#motion-reuse-and-source-timing)
+Start with Balanced. Try Quality if fast reversals leave visible errors. At 2× on the bundled model card’s 1280×800 camera paths, Performance used about 6% less GPU time than Balanced and Extra Performance used about 27% less. Both can reduce image quality. Every mode reconstructs each output from the current two real frames. [Ultra Performance](CONFIGURATION-REFERENCE.md#performance-and-device-selection) uses at least Performance and sets Flow Scale to 60% before the resolution adjustment. [Motion reuse, source timing and measured GPU costs](#motion-reuse-and-source-timing)
 
 ## Record test frames
 
@@ -134,7 +134,7 @@ Between full searches, the host carries the previous motion field forward and ke
 
 When a context starts, the host times equivalent ways to run its motion search and frame building on the GPU for its first 600 generated batches (about ten seconds at 60 real frames per second) and keeps the faster; every frame is the same either way. `MAKO_FG_TUNE=0` keeps the defaults, and a profiled context keeps them unless `MAKO_FG_TUNE=1`.
 
-The [bundled model card](mako-fg/MODEL_CARD.md#evaluation) compares V1.32 with V1.30 on one NAVI33 GPU: complete GPU cost for all four modes on rendered camera paths at 1280x800 and 2560x1440 with even frame pacing, and for Balanced at 1280x800 with uneven pacing, at 80% Flow Scale, and image quality on rendered scenes and long motion sequences. Game frame delivery needs its own comparison.
+The [bundled model card](mako-fg/MODEL_CARD.md#evaluation) compares V1.33 with V1.32 on one NAVI33 GPU at 80% Flow Scale. It covers all four modes at 1280×800, uneven pacing in Balanced, and Balanced at 2× at 2560×1440. All 13,892 frames in the sequence test matched V1.32 pixel for pixel. Game frame delivery needs its own comparison.
 
 ### Mapped controls
 
