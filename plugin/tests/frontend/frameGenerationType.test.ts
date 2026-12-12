@@ -9,6 +9,7 @@ import {
   partitionedAppliedRealFps,
   partitionedEffectiveRealFps,
   partitionedMultiplier,
+  partitionedOutputFps,
   partitionedRatio,
   partitionedRealFpsMinimum,
   partitionedRefreshHz,
@@ -207,6 +208,33 @@ describe("Frame Generation Type", () => {
     expect([120, 90, 60, 144, 47, 165].map(partitionedDefaultRealFps)).toEqual([
       60, 45, 30, 72, 24, 83,
     ]);
+  });
+
+  test("uses the total Steam budget for a new split and keeps the display ceiling for uncapping", () => {
+    const fromFixed = { ...getDefaults(), adaptive: false, partitioned_real_fps: 0 };
+    const output = partitionedOutputFps(120, 90);
+    expect(output).toBe(90);
+    expect(frameGenerationTypeChanges("partitioned", fromFixed, 120, output)).toMatchObject({
+      partitioned_real_fps: 45,
+      multiplier: 3,
+    });
+    expect(frameGenerationTypeChanges("partitioned", { ...fromFixed, base_fps_cap: 90 }, 120))
+      .toMatchObject({ partitioned_real_fps: 60, multiplier: 2 });
+    expect(frameGenerationTypeChanges("partitioned", { ...fromFixed, partitioned_real_fps: 60 }, 120, output))
+      .toMatchObject({ partitioned_real_fps: 60, multiplier: 2 });
+    expect(partitionedSliderChanges(18, 120, 0, output))
+      .toMatchObject({ partitioned_real_fps: 18, multiplier: 5 });
+    expect(partitionedSliderChanges(90, 120, 0, output)).toEqual({ frame_generation_enabled: false });
+    for (const ignored of [undefined, null, Number.NaN, -1, 0, 45.5, 120, 144]) {
+      expect(partitionedOutputFps(120, ignored)).toBe(120);
+    }
+  });
+
+  test("distinguishes an exact double from nearby whole-FPS slider positions", () => {
+    expect([44, 45, 46].map((fps) => partitionedRatio(partitionedSplit(fps, 3, 90))))
+      .toEqual(["2.05", "2", "1.96"]);
+    expect(partitionedRatio(partitionedSplit(48, 3, 95))).toBe("1.98");
+    expect(partitionedRatio(partitionedSplit(50, 3, 90))).toBe("1.8");
   });
 
   test("uses the detected display rate, or 120 Hz when both sources are unavailable", () => {

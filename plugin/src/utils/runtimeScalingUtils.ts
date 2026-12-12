@@ -7,7 +7,7 @@ import type {
   RuntimeStatusResult,
 } from "../api/makoApi";
 import type { FrameGenerationModelChoice } from "../config/frameGenerationModelChoice";
-import { detectedRefreshHz } from "../config/frameGenerationType";
+import { detectedRefreshHz, partitionedEffectiveRealFps } from "../config/frameGenerationType";
 import t from "../i18n/i18n";
 
 export function scalingInactiveReason(
@@ -41,7 +41,7 @@ export interface RuntimeScalingUiState {
   frameGenerationMode: "off" | "fixed" | "partitioned" | "adaptive";
   frameGenerationAdaptiveStyle: "fractional" | "steady" | null;
   frameGenerationTargetFps: number | null;
-  /** Partitioned's Real FPS, as the MAKO Overlay shows it, or null in another mode. */
+  /** Partitioned's real-frame cap after the applied limits, or null in another mode. */
   frameGenerationRealFps: number | null;
   frameGenerationMultiplier: number | null;
   frameGenerationPending: boolean;
@@ -220,8 +220,11 @@ export function runtimeScalingUiState(
       ? appliedFrameProfile.target_fps
       : null,
     frameGenerationRealFps:
-      frameGenerationMode === "partitioned"
-        ? (appliedFrameProfile?.partitioned_real_fps ?? null)
+      frameGenerationMode === "partitioned" && appliedFrameProfile
+        ? Math.min(
+            partitionedEffectiveRealFps(appliedFrameProfile),
+            frameContext?.partitioned_output_limit_fps ?? Infinity,
+          )
         : null,
     frameGenerationMultiplier: frameGenerationEnabled
       ? appliedFrameProfile?.adaptive

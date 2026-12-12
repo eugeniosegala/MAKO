@@ -26,6 +26,18 @@ export function partitionedRefreshHz(displayRefreshHz?: number | null): number {
   return detectedRefreshHz(displayRefreshHz) ?? PARTITIONED_REFRESH_HZ;
 }
 
+// Steam caps the combined output. MAKO's base_fps_cap only limits the real
+// part of the split and must never turn a 120 Hz display into a 90 FPS target.
+export function partitionedOutputFps(
+  refreshHz: number,
+  steamLimitFps?: number | null,
+): number {
+  return steamLimitFps != null && Number.isInteger(steamLimitFps) &&
+    steamLimitFps > 0 && steamLimitFps < refreshHz
+    ? steamLimitFps
+    : refreshHz;
+}
+
 export function frameGenerationType(
   config: Pick<ConfigurationData, "adaptive" | "partitioned_real_fps">,
 ): FrameGenerationType {
@@ -36,9 +48,9 @@ export function frameGenerationType(
 // Partitioned's slider moves Real FPS one FPS at a time.
 export const PARTITIONED_REAL_FPS_STEP = 1;
 
-// Partitioned starts at half the refresh rate, the even 2x split, and the player moves it from there.
-export function partitionedDefaultRealFps(refresh: number): number {
-  return Math.round(refresh / (2 * PARTITIONED_REAL_FPS_STEP)) * PARTITIONED_REAL_FPS_STEP;
+// A new split starts at half the available output, rounded to a whole real frame.
+export function partitionedDefaultRealFps(outputFps: number): number {
+  return Math.round(outputFps / (2 * PARTITIONED_REAL_FPS_STEP)) * PARTITIONED_REAL_FPS_STEP;
 }
 
 // The smallest multiplier that fills the display at this real FPS. The Renderer generates only what fits, so it is
@@ -64,31 +76,31 @@ export function partitionedSliderMinimum(refresh: number): number {
   return stepped < refresh ? stepped : minimum;
 }
 
-// The slider's stops in order: every real FPS from the first stop to the last below the refresh rate, then the refresh
-// rate itself, which pauses generation: 24 to 119, then 120. A set Game FPS Limit ends the steps at the limit, so the
-// next stop pauses: 24 to 47, then 120 for a limit of 47.
-export function partitionedSliderStops(refresh: number, limit = 0): number[] {
+// The output target is the pause stop. A lower Game FPS Limit ends the
+// real-frame steps earlier, immediately before that stop.
+export function partitionedSliderStops(outputFps: number, limit = 0): number[] {
   const stops: number[] = [];
-  const last = partitionedRealFpsMaximum(refresh, limit);
+  const last = partitionedRealFpsMaximum(outputFps, limit);
   for (
-    let fps = partitionedSliderMinimum(refresh);
+    let fps = partitionedSliderMinimum(outputFps);
     fps <= last;
     fps += PARTITIONED_REAL_FPS_STEP
   ) {
     stops.push(fps);
   }
-  stops.push(refresh);
+  stops.push(outputFps);
   return stops;
 }
 
-// Where the handle sits for a real FPS: the nearest stop below the pause stop, or the pause stop at the refresh rate.
+// A saved real rate can exceed the current Steam limit. One step left from
+// the end of the slider must immediately make room for a generated frame.
 export function partitionedSliderPosition(
   fps: number,
-  refresh: number,
+  outputFps: number,
   limit = 0,
 ): number {
-  const stops = partitionedSliderStops(refresh, limit);
-  if (fps >= refresh) return stops.length - 1;
+  const stops = partitionedSliderStops(outputFps, limit);
+  if (fps >= outputFps) return stops.length - 1;
   let nearest = 0;
   for (let index = 1; index < stops.length - 1; index += 1) {
     if (Math.abs(stops[index] - fps) < Math.abs(stops[nearest] - fps)) {
@@ -98,8 +110,8 @@ export function partitionedSliderPosition(
   return nearest;
 }
 
-// Switching to Partitioned picks the smallest multiplier that fills the display at the real FPS that then applies,
-// so a lower Game FPS Limit still fills it.
+// The starting split follows Steam's output limit. Reserve enough generation
+// for the display so lifting a temporary limit needs no profile rewrite.
 export function frameGenerationTypeChanges(
   type: FrameGenerationType,
   config: Pick<
@@ -107,6 +119,7 @@ export function frameGenerationTypeChanges(
     "partitioned_real_fps" | "multiplier" | "base_fps_cap"
   >,
   refresh: number = PARTITIONED_REFRESH_HZ,
+  outputFps: number = refresh,
 ): Partial<ConfigurationData> {
   switch (type) {
     case "fixed":
@@ -115,7 +128,7 @@ export function frameGenerationTypeChanges(
       const realFps =
         (config.partitioned_real_fps ?? 0) > 0
           ? config.partitioned_real_fps
-          : partitionedDefaultRealFps(refresh);
+          : partitionedDefaultRealFps(outputFps);
       const applied = partitionedAppliedRealFps(
         { partitioned_real_fps: realFps, base_fps_cap: config.base_fps_cap },
         refresh,
@@ -143,20 +156,21 @@ export function partitionedRealFpsMaximum(refresh: number, limit = 0): number {
   );
 }
 
-// One slider sets the split: its real FPS, a whole number, and the smallest multiplier that fills the
-// display at the real FPS that applies, or at the refresh rate pauses generation live, as 0x does elsewhere.
+// The slider edits the limited split but keeps the same display-sized
+// multiplier ceiling as a Game FPS Limit edit. The last stop is live pause.
 export function partitionedSliderChanges(
   value: number,
   refresh: number,
   limit = 0,
+  outputFps = refresh,
 ): Partial<ConfigurationData> {
-  if (value >= refresh) return { frame_generation_enabled: false };
+  if (value >= outputFps) return { frame_generation_enabled: false };
   const realFps = Math.min(
     Math.max(
       Math.round(value / PARTITIONED_REAL_FPS_STEP) * PARTITIONED_REAL_FPS_STEP,
-      partitionedSliderMinimum(refresh),
+      partitionedSliderMinimum(outputFps),
     ),
-    partitionedRealFpsMaximum(refresh, limit),
+    partitionedRealFpsMaximum(outputFps, limit),
   );
   return {
     frame_generation_enabled: true,
@@ -196,17 +210,16 @@ export interface PartitionedSplit {
   multiplier: number;
 }
 
-// What a Partitioned profile delivers at one refresh rate: the real FPS, and generated frames up to the refresh rate
-// but never more than the multiplier allows.
+// The output cap applies to the sum. Real frames take priority.
 export function partitionedSplit(
   realFps: number,
   multiplier: number,
-  refresh: number,
+  outputFps: number,
 ): PartitionedSplit {
-  const real = Math.min(realFps, refresh);
+  const real = Math.min(realFps, outputFps);
   return {
     real,
-    generated: Math.max(0, Math.min(real * multiplier, refresh) - real),
+    generated: Math.max(0, Math.min(real * multiplier, outputFps) - real),
     multiplier,
   };
 }
@@ -227,7 +240,10 @@ export function partitionedSlots(split: PartitionedSplit): number[] {
 // The output ratio a split delivers, real plus generated over real, such as 2.4 for 50 real at 120 Hz.
 export function partitionedRatio(split: PartitionedSplit): string {
   const ratio = split.real > 0 ? (split.real + split.generated) / split.real : 0;
-  return Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1);
+  if (Number.isInteger(ratio)) return ratio.toFixed(0);
+  // Keep the exact 2x stop distinguishable from the whole FPS on either side.
+  const rounded = ratio.toFixed(1);
+  return rounded.endsWith(".0") ? ratio.toFixed(2) : rounded;
 }
 
 // A Game FPS Limit change in Partitioned re-picks the smallest multiplier that fills the display at the real FPS

@@ -17,7 +17,9 @@ const navigation = vi.hoisted(() => ({
   takeFocus: vi.fn(),
 }));
 
+const findModuleExport = vi.hoisted(() => vi.fn());
 vi.mock("@decky/ui", () => ({
+  findModuleExport,
   GamepadButton: { DIR_UP: 9, DIR_DOWN: 10, DIR_LEFT: 11, DIR_RIGHT: 12 },
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
@@ -120,8 +122,11 @@ vi.mock("../../src/components/MakoUi", () => ({
   makoDialogButtonStyle: () => ({}),
 }));
 vi.mock("../../src/components/FpsMultiplierControl", () => ({
-  FpsMultiplierControl: ({ displayRefreshHz }: { displayRefreshHz: number | null }) => (
-    <div data-hz={displayRefreshHz}>Frame Generation controls</div>
+  FpsMultiplierControl: ({ displayRefreshHz, partitionedOutputLimitFps }: {
+    displayRefreshHz: number | null;
+    partitionedOutputLimitFps: number | null;
+  }) => (
+    <div data-hz={displayRefreshHz} data-limit={partitionedOutputLimitFps}>Frame Generation controls</div>
   ),
 }));
 vi.mock("../../src/components/ScalingControl", () => ({
@@ -195,6 +200,43 @@ test("Partitioned and Game FPS Limit share Steam's active mode until the Rendere
   fireEvent.click(screen.getByRole("tab", { name: "Frame-gen" }));
   expect(screen.getByText("Frame Generation controls").dataset.hz).toBe("60");
   expect(getState).toHaveBeenCalledOnce();
+  expect(onConfigUpdate).not.toHaveBeenCalled();
+});
+
+test("the frame editor receives Steam's limit even with a known Renderer refresh", async () => {
+  vi.stubGlobal("settingsStore", { clientSettings: {
+    gamescope_enable_app_target_framerate: true,
+    gamescope_disable_framelimit: false,
+    gamescope_app_target_framerate: 90,
+  } });
+  const unregister = vi.fn();
+  vi.stubGlobal("SteamClient", { Settings: { RegisterForSettingsArrayChanges: () => ({ unregister }) } });
+  findModuleExport.mockReturnValueOnce({
+    GetState: async () => ({
+      BSuccess: () => true,
+      Body: () => ({ toObject: () => ({ state: {
+        is_service_available: true, is_app_refresh_rate_supported: true,
+      } }) }),
+    }),
+  });
+  const onConfigUpdate = vi.fn();
+  render(
+    <FeatureSettings
+      config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 60 }}
+      runtimeState={{ ...EMPTY_RUNTIME_SCALING_UI_STATE, displayRefreshHz: 120 }}
+      profileName="game"
+      vkBasaltConfigPath=""
+      onConfigChange={vi.fn()}
+      onConfigUpdate={onConfigUpdate}
+    />,
+  );
+  await act(async () => {});
+  const editor = screen.getByText("Frame Generation controls");
+  expect(editor.dataset.hz).toBe("120");
+  expect(editor.dataset.limit).toBe("90");
+  fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
+  expect(screen.getByText("FG advanced controls").dataset.hz).toBe("120");
+  expect(unregister).toHaveBeenCalledOnce();
   expect(onConfigUpdate).not.toHaveBeenCalled();
 });
 

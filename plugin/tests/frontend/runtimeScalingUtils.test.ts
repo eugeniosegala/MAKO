@@ -71,8 +71,12 @@ describe("runtime scaling availability", () => {
     };
     const spatial = { ...fg, role: "spatial-scaling" as const, partitioned_output_limit_fps: 20 };
     expect(runtimeScalingUiState(status([fg, spatial]), "game")).toMatchObject({
-      partitionedOutputLimitFps: 45, displayRefreshHz: 90,
+      partitionedOutputLimitFps: 45, displayRefreshHz: 90, frameGenerationRealFps: 30,
     });
+    const capped = { ...fg, applied: { ...fg.applied, partitioned_real_fps: 60, base_fps_cap: 50 } };
+    expect(runtimeScalingUiState(status([capped]), "game").frameGenerationRealFps).toBe(45);
+    expect(runtimeScalingUiState(status([{ ...capped, partitioned_output_limit_fps: null }]), "game")
+      .frameGenerationRealFps).toBe(50);
     expect(runtimeScalingUiState(status([context, spatial]), "game").partitionedOutputLimitFps).toBeNull();
   });
 

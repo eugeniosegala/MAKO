@@ -957,6 +957,8 @@ void test_fractional_adaptive_preset() {
     require_property("fractional_adaptive", "bool", true, false);
     require_property("frame_generation_type", "QString", true, false);
     require_property("partitioned_real_fps", "uint", true, false);
+    require_property("display_refresh_hz", "uint", false, false);
+    require_property("partitioned_output_limit_fps", "uint", false, false);
     require_property(
         "adaptive_fractional_real_frame_priority", "QString", true, false
     );
@@ -1026,6 +1028,16 @@ void test_fractional_adaptive_preset() {
     require(mako::ui::Backend::applyFrameGenerationType(handheld, QStringLiteral("partitioned"), 90) &&
             handheld.partitioned_real_fps == 45 && handheld.multiplier == 2,
         "Partitioned must start at half the screen's own refresh rate");
+    ls::GameConf steamLimited;
+    require(mako::ui::Backend::applyFrameGenerationType(steamLimited, QStringLiteral("partitioned"), 120, 90) &&
+            steamLimited.partitioned_real_fps == 45 && steamLimited.multiplier == 3,
+        "Partitioned must start at half the Steam limit and reserve enough capacity for the full display");
+    mako::ui::Backend::applyPartitionedSplit(steamLimited, 18, 120, 90);
+    require(steamLimited.partitioned_real_fps == 18 && steamLimited.multiplier == 5,
+        "The lowest split must fill the Steam limit at 5x");
+    mako::ui::Backend::applyPartitionedSplit(steamLimited, 90, 120, 90);
+    require(!steamLimited.frame_generation_enabled && steamLimited.partitioned_real_fps == 18,
+        "The Steam limit is the last stop and must pause without replacing the saved split");
     ls::GameConf odd;
     require(mako::ui::Backend::applyFrameGenerationType(odd, QStringLiteral("partitioned"), 144) &&
             odd.partitioned_real_fps == 72 && odd.multiplier == 2,
@@ -1133,8 +1145,8 @@ void test_fractional_adaptive_preset() {
             !qml.contains(QStringLiteral("title: t.adaptiveFrameGen")),
         "Frame Generation Type must replace the Adaptive switch and keep Fractional Adaptive inside Adaptive");
     require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
-            qml.contains(QStringLiteral(
-                "readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
+            qml.contains(QStringLiteral("Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
+            qml.contains(QStringLiteral("to: partitionedEntry.outputFps")) &&
             qml.contains(QStringLiteral("backend.setPartitionedSplit(target, partitionedEntry.refreshHz)")) &&
             qml.contains(QStringLiteral("color: partitionedEntry.realColor")) &&
             qml.contains(QStringLiteral("visible: backend.frame_generation_provisioned\n"

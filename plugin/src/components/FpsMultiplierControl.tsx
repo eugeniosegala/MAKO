@@ -48,8 +48,8 @@ import {
   FRAME_GENERATION_TYPES,
   frameGenerationType,
   frameGenerationTypeChanges,
-  partitionedAppliedRealFps,
   partitionedEffectiveRealFps,
+  partitionedOutputFps,
   partitionedRatio,
   partitionedRefreshHz,
   partitionedSliderChanges,
@@ -175,38 +175,20 @@ export function FpsMultiplierControl({
   // Hide info removes descriptions, but Partitioned's split bar is live state and stays.
   const infoHidden = useContext(InfoHiddenContext);
   const partitionedRefresh = partitionedRefreshHz(displayRefreshHz);
+  const outputFps = partitionedOutputFps(partitionedRefresh, partitionedOutputLimitFps);
   const partitionedLimit = config.base_fps_cap ?? 0;
-  // The real FPS the Renderer applies, with no floor: a Game FPS Limit below what 5x fills leaves the rest unfilled.
-  const partitionedRealFps = Math.min(
-    config.partitioned_real_fps ?? 0,
-    partitionedRefresh - 1,
-  );
-  const partitionedRealFpsApplied = partitionedAppliedRealFps(
-    config,
-    partitionedRefresh,
-  );
-  const partitionedLimitLower = partitionedRealFpsApplied < partitionedRealFps;
-  // A Real FPS saved at or above this display's refresh rate, with no lower Game FPS Limit, leaves nothing to
-  // generate, so it reads as the pause stop rather than as a split one below the refresh rate.
+  const realFps = partitionedEffectiveRealFps(config);
+  const partitionedLimitLower =
+    realFps < (config.partitioned_real_fps ?? 0) && realFps < outputFps;
+  // A temporary output cap can leave zero generated frames without the
+  // user having paused generation. Show the resulting real-only split.
   const partitionedPaused =
-    !frameGenerationEnabled ||
-    partitionedEffectiveRealFps(config) >= partitionedRefresh;
-  // Only constrain the live preview. Keep slider stops and the saved
-  // multiplier tied to the display so removing a Steam limit restores the split.
-  const outputLimit = partitionedOutputLimitFps && partitionedOutputLimitFps > 0 &&
-    partitionedOutputLimitFps < partitionedRefresh ? partitionedOutputLimitFps : null;
-  const partitionedActiveSplit = partitionedSplit(
-    partitionedRealFpsApplied,
-    fixedMultiplier,
-    outputLimit ?? partitionedRefresh,
-  );
+    !frameGenerationEnabled || realFps >= partitionedRefresh;
+  const partitionedActiveSplit = partitionedSplit(realFps, fixedMultiplier, outputFps);
   // The slider moves between stops 1 FPS apart, so its positions number them from 1; the last pauses generation, and
   // follows a set Game FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
   // instance that moves there stops taking D-pad steps (the multiplier sliders remount for it).
-  const partitionedStops = partitionedSliderStops(
-    partitionedRefresh,
-    partitionedLimit,
-  );
+  const partitionedStops = partitionedSliderStops(outputFps, partitionedLimit);
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
   const fractionalPriorityCap = fractionalRealFramePriorityCap(
@@ -505,6 +487,7 @@ export function FpsMultiplierControl({
                       option.data as FrameGenerationType,
                       config,
                       partitionedRefresh,
+                      outputFps,
                     ),
                   )
                 }
@@ -757,7 +740,7 @@ export function FpsMultiplierControl({
                 <SliderField
                   label={`${t("PARTITIONED_REAL_FPS", "Real FPS")} (${
                     !partitionedPaused
-                      ? `${partitionedRealFpsApplied} · ${partitionedRatio(partitionedActiveSplit)}x`
+                      ? `${partitionedActiveSplit.real} · ${partitionedRatio(partitionedActiveSplit)}x`
                       : t("PARTITIONED_PAUSED", "Paused")
                   })`}
                   description={
@@ -766,7 +749,7 @@ export function FpsMultiplierControl({
                         <div>
                           {t(
                             "PARTITIONED_REAL_FPS_DESC",
-                            "Slide left for more generated frames, right for more real ones. MAKO picks the smallest multiplier that fills the display; the right end pauses generation. Game FPS Limit still applies when it is lower.",
+                            "Slide left for more generated frames or right for more real frames. The right end pauses generation. Game FPS Limit caps real frames only. Steam’s limit counts both.",
                           )}
                         </div>
                       )}
@@ -775,7 +758,7 @@ export function FpsMultiplierControl({
                           {t(
                             "PARTITIONED_LIMIT_RELATION",
                             "Game FPS Limit ({fps} FPS) is lower and applies instead.",
-                            { fps: partitionedRealFpsApplied },
+                            { fps: realFps },
                           )}
                         </MakoSettingRelationship>
                       )}
@@ -783,8 +766,8 @@ export function FpsMultiplierControl({
                         real={partitionedActiveSplit.real}
                         generated={partitionedActiveSplit.generated}
                         multiplier={partitionedActiveSplit.multiplier}
-                        refresh={partitionedRefresh}
-                        outputLimit={outputLimit}
+                        outputFps={outputFps}
+                        steamLimited={outputFps < partitionedRefresh}
                         assumedRefresh={displayRefreshHz === null}
                         paused={partitionedPaused}
                         belowText={!infoHidden}
@@ -793,10 +776,8 @@ export function FpsMultiplierControl({
                   }
                   value={
                     partitionedSliderPosition(
-                      !partitionedPaused
-                        ? partitionedRealFpsApplied
-                        : partitionedRefresh,
-                      partitionedRefresh,
+                      partitionedPaused ? outputFps : partitionedActiveSplit.real,
+                      outputFps,
                       partitionedLimit,
                     ) + 1
                   }
@@ -814,6 +795,7 @@ export function FpsMultiplierControl({
                         ],
                         partitionedRefresh,
                         partitionedLimit,
+                        outputFps,
                       ),
                     )
                   }

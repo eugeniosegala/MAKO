@@ -2,8 +2,10 @@
 #include <QColor>
 #include <QDir>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointF>
@@ -13,12 +15,14 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QResizeEvent>
+#include <QSaveFile>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QWheelEvent>
 #include <algorithm>
 #include <iostream>
+#include <sys/file.h>
 #include <utility>
 
 #include "backend.hpp"
@@ -327,6 +331,66 @@ int main(int argc, char** argv) {
                     .arg(limitStop).arg(steppedTo).arg(jumpedTo)
                     .arg(backend.property("frame_generation_enabled").toBool() ? "on" : "paused");
             backend.setGameFpsLimit(0, refresh);
+            backend.setPartitionedSplit(50, 120);
+
+            // A separate game window reports its own 120 Hz display and a changing Steam limit. Exercise the
+            // directory watcher, including the first publication after the settings window is already open.
+            const auto folder = profileDirectory.filePath("runtime-state");
+            const auto path = folder + "/1-1-frame-generation-1.json";
+            QFile lock(path + ".lock");
+            if (!QDir().mkpath(folder) || !lock.open(QIODevice::ReadWrite) ||
+                    ::flock(lock.handle(), LOCK_EX | LOCK_NB) != 0) return 1;
+            const auto publish = [&](const QString& name, QJsonValue limit) {
+                const QJsonObject record{{"schema_version", 5}, {"role", "frame-generation"},
+                    {"applied", QJsonObject{{"name", name}}}, {"display_refresh_hz", 120},
+                    {"partitioned_output_limit_fps", limit}};
+                QSaveFile file(path);
+                if (!file.open(QIODevice::WriteOnly) ||
+                        file.write(QJsonDocument(record).toJson()) <= 0 || !file.commit())
+                    problems << QStringLiteral("Could not publish the Partitioned fixture");
+            };
+            const auto waitForOutput = [&](int hz, int fps) {
+                QEventLoop loop;
+                QObject::connect(&backend, &mako::ui::Backend::partitionedOutputChanged, &loop, &QEventLoop::quit);
+                QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+                loop.exec();
+                QCoreApplication::processEvents();
+                if (entry->property("refreshHz").toInt() != hz || entry->property("outputFps").toInt() != fps ||
+                        slider->property("to").toInt() != fps)
+                    problems << QStringLiteral("Expected the game display at %1 Hz and a %2 FPS split").arg(hz).arg(fps);
+            };
+            const auto profile = backend.getProfileName();
+            publish(profile, 90);
+            waitForOutput(120, 90);
+            auto* label = window->findChild<QQuickItem*>(QStringLiteral("partitionedSplitMultiplier"));
+            if (!label || !label->property("text").toString().contains(QStringLiteral("90")) ||
+                    entry->property("ratioText").toString() != QStringLiteral("1.8") ||
+                    entry->property("generatedFps").toInt() != 40 || backend.getPartitionedRealFps() != 50)
+                problems << QStringLiteral("Steam's limit must update both the label and the split without saving");
+            drag(45);
+            if (entry->property("ratioText").toString() != QStringLiteral("2") ||
+                    entry->property("generatedFps").toInt() != 45 || backend.property("multiplier").toInt() != 3 ||
+                    track->property("filledEnd").toDouble() < track->width() - 1)
+                problems << QStringLiteral("45 real + 45 generated must fill the 90 FPS track at 2x");
+            publish(profile, 30);
+            waitForOutput(120, 30);
+            if (entry->property("generatedFps").toInt() != 0 || entry->property("appliedRealFps").toInt() != 30 ||
+                    entry->property("paused").toBool())
+                problems << QStringLiteral("A lower Steam cap should leave a live real-only split");
+            publish(profile, QJsonValue::Null);
+            waitForOutput(120, 120);
+            if (entry->property("generatedFps").toInt() != 75 || backend.getPartitionedRealFps() != 45)
+                problems << QStringLiteral("Lifting Steam's limit must restore the display budget at 45 real FPS");
+            publish(profile + "-other", 40);
+            waitForOutput(refresh, refresh);
+            if (backend.displayRefreshHz() || backend.partitionedOutputLimitFps())
+                problems << QStringLiteral("A different profile changed the editor's split");
+            publish(profile, 90);
+            waitForOutput(120, 90);
+            lock.close();
+            backend.refreshPartitionedOutput();
+            if (backend.displayRefreshHz() || backend.partitionedOutputLimitFps())
+                problems << QStringLiteral("An abandoned record changed the editor's split");
             backend.setPartitionedSplit(50, 120);
         }
     }

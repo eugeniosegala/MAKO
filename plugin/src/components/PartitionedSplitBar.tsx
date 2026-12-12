@@ -17,23 +17,22 @@ interface PartitionedSplitBarProps {
   real: number;
   generated: number;
   multiplier: number;
-  refresh: number;
-  outputLimit?: number | null;
+  outputFps: number;
+  steamLimited: boolean;
   assumedRefresh: boolean;
   paused: boolean;
   // Below description text the bar needs more room than directly under the slider.
   belowText: boolean;
 }
 
-// Partitioned's split at one refresh rate: a bar sized by real and generated FPS against the refresh rate, with the
-// generated part in one piece per slot after a real frame, each count at its end and the active multiplier between
-// them. It is live state, so it stays when info is hidden.
+// Only output slots the player can use belong on the bar. Grey means the
+// multiplier cannot fill the target, even after accounting for Steam's cap.
 export function PartitionedSplitBar({
   real,
   generated,
   multiplier,
-  refresh,
-  outputLimit,
+  outputFps,
+  steamLimited,
   assumedRefresh,
   paused,
   belowText,
@@ -66,11 +65,11 @@ export function PartitionedSplitBar({
             }}
           />
         ))}
-        {!paused && real + generated < refresh && (
+        {!paused && real + generated < outputFps && (
           <div
             data-mako-partitioned-piece="unfilled"
             style={{
-              flex: refresh - real - generated,
+              flex: outputFps - real - generated,
               borderRadius: "4px",
               background: PARTITIONED_UNFILLED_COLOR,
             }}
@@ -103,19 +102,18 @@ export function PartitionedSplitBar({
                 textAlign: "center",
               }}
             >
-              {outputLimit
-                ? t("PARTITIONED_SPLIT_LIMIT", "{refresh} Hz · {limit} FPS limit", {
-                    refresh,
-                    limit: outputLimit,
+              {steamLimited
+                ? t("PARTITIONED_SPLIT_LIMIT", "Steam limit {limit} FPS", {
+                    limit: outputFps,
                   })
                 : assumedRefresh
                 ? t("PARTITIONED_SPLIT_FALLBACK", "up to {multiplier}x assuming {refresh} Hz", {
                     multiplier,
-                    refresh,
+                    refresh: outputFps,
                   })
                 : t("PARTITIONED_SPLIT_MULTIPLIER", "up to {multiplier}x at {refresh} Hz", {
                     multiplier,
-                    refresh,
+                    refresh: outputFps,
                   })}
             </span>
             <span

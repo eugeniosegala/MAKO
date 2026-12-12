@@ -504,7 +504,9 @@ export function RuntimeStatusCard({
                               />
                             )}
                             <StatusDetail
-                              label={t("LIVE_STATUS_MULTIPLIER", "Factor")}
+                              label={runtimeState.frameGenerationMode === "partitioned"
+                                ? t("LIVE_STATUS_MAX_MULTIPLIER", "Max factor")
+                                : t("LIVE_STATUS_MULTIPLIER", "Factor")}
                               value={`${runtimeState.frameGenerationMultiplier ?? "—"}×`}
                             />
                           </>

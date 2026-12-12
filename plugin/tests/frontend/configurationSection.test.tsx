@@ -1940,6 +1940,7 @@ describe("Configuration controls", () => {
       />,
     );
     expect(screen.getByText("Game FPS Limit (40 FPS)")).toBeTruthy();
+    expect(screen.getByText(/Only real frames count toward this limit.*Steam’s frame limit counts both/)).toBeTruthy();
   });
 
   test("lists Game FPS Limit first in Advanced, above the MAKO Overlay", () => {

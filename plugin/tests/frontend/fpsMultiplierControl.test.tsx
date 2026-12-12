@@ -1149,7 +1149,7 @@ describe("Frame Generation controls", () => {
     }));
   });
 
-  test("a live Steam limit changes the split without moving the slider or saving a new ceiling", () => {
+  test("a Steam limit changes the slider range, counts and ratio without changing the profile", () => {
     window.SP_REACT = React;
     const props = {
       config: { ...getDefaults(), adaptive: false, multiplier: 3, partitioned_real_fps: 30 },
@@ -1158,14 +1158,16 @@ describe("Frame Generation controls", () => {
       displayRefreshHz: 90,
     };
     const view = render(<FpsMultiplierControl {...props} partitionedOutputLimitFps={45} />);
-    expect(screen.getByText("90 Hz · 45 FPS limit")).toBeTruthy();
+    expect(screen.getByText("Steam limit 45 FPS")).toBeTruthy();
+    expect(view.container.querySelector('[data-mako-partitioned-piece="unfilled"]')).toBeNull();
     expect(screen.getByText("30 real")).toBeTruthy();
     expect(screen.getByText("15 generated")).toBeTruthy();
     expect(screen.getByText("Real FPS (30 · 1.5x)")).toBeTruthy();
     view.rerender(<FpsMultiplierControl {...props} partitionedOutputLimitFps={20} />);
     expect(screen.getByText("20 real")).toBeTruthy();
     expect(screen.getByText("0 generated")).toBeTruthy();
-    expect(screen.getByText("Real FPS (30 · 1x)")).toBeTruthy();
+    const limited = screen.getByText("Real FPS (20 · 1x)").closest<HTMLElement>('[role="slider"]')!;
+    expect(limited.dataset.value).toBe(limited.dataset.max);
     for (const limit of [90, null]) {
       view.rerender(<FpsMultiplierControl {...props} partitionedOutputLimitFps={limit} />);
       expect(screen.getByText("Real FPS (30 · 3x)")).toBeTruthy();
@@ -1175,6 +1177,53 @@ describe("Frame Generation controls", () => {
     }
     expect(props.onConfigUpdate).not.toHaveBeenCalled();
     expect(props.onConfigChange).not.toHaveBeenCalled();
+  });
+
+  test("a 90 FPS Steam cap on 120 Hz puts 2x at 45 while MAKO's 90 real FPS cap alone leaves 2x at 60", () => {
+    window.SP_REACT = React;
+    const onConfigUpdate = vi.fn();
+    const editor = (real: number, steam: number | null, game = 90) => (
+      <FpsMultiplierControl
+        config={{
+          ...getDefaults(), adaptive: false, multiplier: 3,
+          partitioned_real_fps: real, base_fps_cap: game,
+        }}
+        displayRefreshHz={120}
+        partitionedOutputLimitFps={steam}
+        onConfigChange={vi.fn()}
+        onConfigUpdate={onConfigUpdate}
+      />
+    );
+    const view = render(editor(60, null));
+    expect(screen.getByText("Real FPS (60 · 2x)")).toBeTruthy();
+    expect(screen.getByText("60 generated")).toBeTruthy();
+    view.rerender(editor(60, 90));
+    expect(screen.getByText("Real FPS (60 · 1.5x)")).toBeTruthy();
+    expect(screen.getByText("30 generated")).toBeTruthy();
+    view.rerender(editor(45, 90));
+    const slider = screen.getByText("Real FPS (45 · 2x)").closest<HTMLElement>('[role="slider"]')!;
+    expect(slider.dataset.max).toBe("73");
+    expect(slider.dataset.value).toBe("28");
+    expect(screen.getByText("45 real")).toBeTruthy();
+    expect(screen.getByText("45 generated")).toBeTruthy();
+    expect(screen.getByText("Steam limit 90 FPS")).toBeTruthy();
+    expect(screen.queryByText(/120 Hz/)).toBeNull();
+    expect(view.container.querySelector('[data-mako-partitioned-piece="unfilled"]')).toBeNull();
+    expect(onConfigUpdate).not.toHaveBeenCalled();
+    fireEvent.click(within(slider).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      partitioned_real_fps: 46, multiplier: 3,
+    }));
+    view.rerender(editor(50, 90, 40));
+    expect(screen.getByText("40 real")).toBeTruthy();
+    expect(screen.getByText("50 generated")).toBeTruthy();
+    expect(screen.getByText("Game FPS Limit (40 FPS) is lower and applies instead.")).toBeTruthy();
+    view.rerender(editor(89, 90));
+    fireEvent.click(within(slider).getByText("D-pad right"));
+    expect(onConfigUpdate).toHaveBeenLastCalledWith({ frame_generation_enabled: false });
+    view.rerender(editor(50, null));
+    expect(screen.getByText("Real FPS (50 · 2.4x)")).toBeTruthy();
+    expect(screen.getByText("70 generated")).toBeTruthy();
   });
 
   test("Partitioned reads a Real FPS at or above the refresh rate as paused", () => {

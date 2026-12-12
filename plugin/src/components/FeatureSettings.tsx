@@ -12,7 +12,7 @@ import { ConfigurationSection } from "./ConfigurationSection";
 import { MakoInlineTip, MakoSectionHeader } from "./MakoUi";
 import { DEFAULT_PROFILE_NAME } from "../config/configSchema";
 import type { ModelWarnings } from "../hooks/useModelWarnings";
-import { usePartitionedRefresh } from "../hooks/usePartitionedRefresh";
+import { usePartitionedOutputLimit, usePartitionedRefresh } from "../hooks/usePartitionedRefresh";
 import { ModalityTabs, type ModalityId } from "./ModalityTabs";
 
 const ACTIVE_MODALITY_STORAGE_KEY = "mako-active-modality";
@@ -71,6 +71,10 @@ export function FeatureSettings({
     config.frame_generation_provisioned !== false &&
       (activeModality === "frame-generation" || activeModality === "advanced"),
   );
+  const outputLimitFps = usePartitionedOutputLimit(
+    runtimeState.partitionedOutputLimitFps,
+    config.frame_generation_provisioned !== false && activeModality === "frame-generation",
+  );
 
   const selectModality = (modality: ModalityId) => {
     setActiveModality(modality);
@@ -116,7 +120,7 @@ export function FeatureSettings({
           <FpsMultiplierControl
             config={config}
             displayRefreshHz={displayRefreshHz}
-            partitionedOutputLimitFps={runtimeState.partitionedOutputLimitFps}
+            partitionedOutputLimitFps={outputLimitFps}
             modelWarning={modelWarnings?.frameGeneration}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}

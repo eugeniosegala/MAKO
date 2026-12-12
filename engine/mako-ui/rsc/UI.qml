@@ -31,7 +31,10 @@ ApplicationWindow {
     minimumWidth: 700
     minimumHeight: 400
     visible: true
-    onActiveChanged: if (active) backend.refreshLosslessScaling()
+    onActiveChanged: if (active) {
+        backend.refreshLosslessScaling()
+        backend.refreshPartitionedOutput()
+    }
     Component.onCompleted: backend.refreshRemotePlay()
     onClosing: function(close) { if (backend.remote_play_busy) close.accepted = false }
 
@@ -737,8 +740,7 @@ ApplicationWindow {
                             model: [t.frameGenerationTypeFixed, t.frameGenerationTypeAdaptive,
                                 t.frameGenerationTypePartitioned]
                             currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)
-                            onActivated: index => backend.selectFrameGenerationType(values[index],
-                                Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120)
+                            onActivated: index => backend.selectFrameGenerationType(values[index], partitionedEntry.refreshHz)
                         }
                     }
 
@@ -878,42 +880,40 @@ ApplicationWindow {
                         revealDepth: 1
                         visible: backend.frame_generation_provisioned
                             && backend.frame_generation_type === "partitioned"
-                        // The screen this window is on, or 120 Hz when Qt reports no rate, as MAKO Decky assumes.
-                        readonly property int refreshHz: Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
+                        // The game may be on a different screen. Use Qt's screen only without Renderer feedback.
+                        readonly property int refreshHz: backend.display_refresh_hz > 1 ? backend.display_refresh_hz
+                            : Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
+                        readonly property int outputFps: backend.partitioned_output_limit_fps > 0
+                            ? Math.min(backend.partitioned_output_limit_fps, refreshHz) : refreshHz
                         // The lowest real FPS 5x fills.
-                        readonly property int minimumRealFps: Math.ceil(refreshHz / 5)
+                        readonly property int minimumRealFps: Math.ceil(outputFps / 5)
                         // The slider moves one FPS at a time, as in MAKO Decky.
                         readonly property int realFpsStep: 1
-                        // Its first stop is the lowest real FPS that 5x still fills; its last before the pause is one
-                        // below the refresh rate.
+                        // The final step before pause leaves room for one generated frame.
                         readonly property int firstStop: {
                             const stepped = Math.ceil(minimumRealFps / realFpsStep) * realFpsStep
-                            return stepped < refreshHz ? stepped : minimumRealFps
+                            return stepped < outputFps ? stepped : minimumRealFps
                         }
                         readonly property int lastStop: Math.max(firstStop,
-                            Math.floor((refreshHz - 1) / realFpsStep) * realFpsStep)
+                            Math.floor((outputFps - 1) / realFpsStep) * realFpsStep)
                         // A set Game FPS Limit caps real frames in every type, so the slider stops at the limit.
                         readonly property int maximumRealFps: Math.max(firstStop, Math.floor((backend.base_fps_cap > 0
-                            ? Math.min(backend.base_fps_cap, refreshHz - 1) : refreshHz - 1) / realFpsStep) * realFpsStep)
-                        // A Real FPS saved at or above this screen's refresh rate, with no lower Game FPS Limit,
-                        // leaves nothing to generate, so it reads as the pause stop, not as a split one below it.
-                        readonly property bool paused: !backend.frame_generation_enabled
-                            || (backend.base_fps_cap > 0 ? Math.min(backend.partitioned_real_fps, backend.base_fps_cap)
-                                : backend.partitioned_real_fps) >= refreshHz
-                        readonly property int realFps: Math.min(backend.partitioned_real_fps, refreshHz - 1)
-                        // The lower of Real FPS and a set Game FPS Limit applies, with no floor, as in the Renderer: a
-                        // limit below what 5x fills leaves the rest of the refresh rate unfilled.
-                        readonly property int appliedRealFps: backend.base_fps_cap > 0
-                            ? Math.min(realFps, backend.base_fps_cap) : realFps
+                            ? Math.min(backend.base_fps_cap, outputFps - 1) : outputFps - 1) / realFpsStep) * realFpsStep)
+                        // A temporary limit can consume the entire split without pausing generation in the profile.
+                        readonly property int realFps: backend.base_fps_cap > 0
+                            ? Math.min(backend.partitioned_real_fps, backend.base_fps_cap) : backend.partitioned_real_fps
+                        readonly property bool paused: !backend.frame_generation_enabled || realFps >= refreshHz
+                        readonly property int appliedRealFps: Math.min(realFps, outputFps)
                         // The stop the handle stands on for the real FPS that applies.
                         readonly property int appliedStop: Math.min(Math.max(
                             Math.round(appliedRealFps / realFpsStep) * realFpsStep, firstStop), lastStop)
-                        // The Renderer outputs the refresh rate or real FPS times the multiplier, whichever is lower.
                         readonly property int generatedFps: Math.max(0,
-                            Math.min(appliedRealFps * backend.multiplier, refreshHz) - appliedRealFps)
+                            Math.min(appliedRealFps * backend.multiplier, outputFps) - appliedRealFps)
                         readonly property string ratioText: {
                             const ratio = appliedRealFps > 0 ? (appliedRealFps + generatedFps) / appliedRealFps : 0
-                            return Number.isInteger(ratio) ? ratio.toFixed(0) : ratio.toFixed(1)
+                            if (Number.isInteger(ratio)) return ratio.toFixed(0)
+                            const rounded = ratio.toFixed(1)
+                            return rounded.endsWith(".0") ? ratio.toFixed(2) : rounded
                         }
                         // How the generated frames fall after each real frame: one count per slot, the first right
                         // after a real frame, such as 50 and 20 for 50 real at 3x on 120 Hz.
@@ -933,7 +933,7 @@ ApplicationWindow {
                         readonly property color realColor: "#83bff0"
                         readonly property color generatedColor: "#a98bd8"
                         readonly property var slotColors: [generatedColor, "#c590dd", "#dd94c8", "#e899a9"]
-                        notice: !paused && appliedRealFps < realFps
+                        notice: !paused && realFps < backend.partitioned_real_fps && realFps < outputFps
                             ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) : ""
                         noticeIsWarning: false
                         // The split and its three labels get up to half the row.
@@ -947,10 +947,9 @@ ApplicationWindow {
                                 id: partitionedSlider
                                 objectName: "partitionedSplit"
                                 Layout.fillWidth: true
-                                // The track runs from no real frames to the refresh rate, so its two colours are the
-                                // split; the right end pauses generation.
+                                // Both the track and its handle span the combined output.
                                 from: 0
-                                to: partitionedEntry.refreshHz
+                                to: partitionedEntry.outputFps
                                 // Arrow keys move one FPS. The handle snaps below to the stop that applies.
                                 stepSize: partitionedEntry.realFpsStep
                                 snapMode: Slider.NoSnap
@@ -966,18 +965,17 @@ ApplicationWindow {
                                         && value > partitionedEntry.appliedRealFps
                                         && partitionedEntry.appliedStop >= partitionedEntry.maximumRealFps
                                     const target = pastLimit
-                                            || value >= (partitionedEntry.lastStop + partitionedEntry.refreshHz) / 2
-                                        ? partitionedEntry.refreshHz
+                                            || value >= (partitionedEntry.lastStop + to) / 2
+                                        ? to
                                         : Math.min(Math.max(Math.round(value / step) * step, partitionedEntry.firstStop),
                                             partitionedEntry.maximumRealFps)
-                                    if (target !== (partitionedEntry.paused ? partitionedEntry.refreshHz
-                                            : partitionedEntry.appliedRealFps))
+                                    if (target !== (partitionedEntry.paused ? to : partitionedEntry.appliedRealFps))
                                         backend.setPartitionedSplit(target, partitionedEntry.refreshHz)
                                     value = Qt.binding(() => partitionedEntry.paused ? to : partitionedEntry.appliedRealFps)
                                 }
 
                                 // The real piece covers the real FPS that applies, and each generated slot follows as its
-                                // own piece, all sized by their counts against the refresh rate, with a small gap between.
+                                // own piece, all sized against the output target, with a small gap between.
                                 background: Item {
                                     id: partitionedTrack
                                     x: partitionedSlider.leftPadding
@@ -989,7 +987,7 @@ ApplicationWindow {
                                         ? width : span(partitionedEntry.appliedRealFps)
                                     // The track width a count of frames covers.
                                     function span(count) {
-                                        return count / partitionedEntry.refreshHz * width
+                                        return count / partitionedEntry.outputFps * width
                                     }
                                     function slotStart(index) {
                                         let before = 0
@@ -1084,9 +1082,10 @@ ApplicationWindow {
                                         : (parent.width - width) / 2
                                     y: partitionedLabels.oneLine ? 0 : partitionedReal.implicitHeight
                                     font.pixelSize: 12
-                                    text: t.partitionedSplitMultiplier
-                                        .replace("{multiplier}", backend.multiplier)
-                                        .replace("{refresh}", partitionedEntry.refreshHz)
+                                    text: partitionedEntry.outputFps < partitionedEntry.refreshHz
+                                        ? t.partitionedSplitLimit.replace("{limit}", partitionedEntry.outputFps)
+                                        : t.partitionedSplitMultiplier.replace("{multiplier}", backend.multiplier)
+                                            .replace("{refresh}", partitionedEntry.refreshHz)
                                 }
                                 Label {
                                     id: partitionedGenerated
@@ -1770,8 +1769,7 @@ ApplicationWindow {
                                         Math.min(backend.maximum_base_fps_cap, parsed)
                                     );
                             }
-                            onValueModified: backend.setGameFpsLimit(value,
-                                Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120)
+                            onValueModified: backend.setGameFpsLimit(value, partitionedEntry.refreshHz)
                         }
                     }
 

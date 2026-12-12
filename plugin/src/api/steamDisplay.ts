@@ -12,9 +12,33 @@ interface DisplayStore {
   GetState(): Promise<{ displays?: SteamDisplay[] } | null>;
 }
 
+interface GamescopeState {
+  is_service_available?: boolean;
+  is_app_refresh_rate_supported?: boolean;
+}
+
+interface GamescopeService {
+  GetState(request: object): Promise<{
+    BSuccess(): boolean;
+    Body(): { toObject(): { state?: GamescopeState } };
+  }>;
+}
+
 interface SteamDisplayWindow {
   SystemDisplayManagerStore?: DisplayStore;
+  settingsStore?: {
+    clientSettings?: {
+      gamescope_enable_app_target_framerate?: boolean;
+      gamescope_disable_framelimit?: boolean;
+      gamescope_app_target_framerate?: number;
+    };
+  };
   SteamClient?: {
+    Settings?: {
+      RegisterForSettingsArrayChanges?: (changed: () => void) => {
+        unregister(): void;
+      };
+    };
     System?: {
       DisplayManager?: {
         GetState?: () => unknown;
@@ -23,6 +47,60 @@ interface SteamDisplayWindow {
         };
       };
     };
+  };
+}
+
+// Steam retains the slider value when the limiter is disabled, and can
+// retain the Gamescope settings in Desktop Mode. Only use the same target
+// as the active Steam frame-limit control. Zero is an explicit "off".
+export function watchSteamFrameLimit(onChange: (fps: number | null) => void) {
+  const steam = globalThis as SteamDisplayWindow;
+  let active = true;
+  let registration: { unregister(): void } | undefined;
+
+  const read = () => {
+    if (!active) return;
+    const settings = steam.settingsStore?.clientSettings;
+    const fps = settings?.gamescope_app_target_framerate;
+    if (settings?.gamescope_enable_app_target_framerate !== true) {
+      onChange(null);
+    } else if (settings.gamescope_disable_framelimit === true) {
+      onChange(0);
+    } else {
+      onChange(
+        fps != null && Number.isInteger(fps) && fps > 0 && fps <= 1000
+          ? fps
+          : null,
+      );
+    }
+  };
+
+  const subscribe = async () => {
+    if (!steam.settingsStore?.clientSettings) return;
+    const service = findModuleExport(
+      (value) =>
+        value?.GetStateHandler?.name === "Gamescope.GetState#1" &&
+        typeof value.GetState === "function",
+    ) as GamescopeService | undefined;
+    const reply = await service?.GetState({});
+    if (!active || !reply?.BSuccess()) return;
+    const state = reply.Body().toObject().state;
+    if (!state?.is_service_available || !state.is_app_refresh_rate_supported)
+      return;
+    read();
+    // Let Steam finish applying the settings delta to its own store first.
+    registration =
+      steam.SteamClient?.Settings?.RegisterForSettingsArrayChanges?.(() =>
+        queueMicrotask(read),
+      );
+  };
+  void subscribe().catch(() => {
+    // Keep Renderer feedback if Gamescope is unavailable, or the initial
+    // Steam reading if only the notification registration failed.
+  });
+  return () => {
+    active = false;
+    registration?.unregister?.();
   };
 }
 

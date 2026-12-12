@@ -155,7 +155,7 @@ export function AdvancedRenderingConfigurationGroup({
                     <div>
                       {t(
                         "CONFIG_BASE_FPS_CAP_DESC",
-                        "Limits the game's real FPS. Fixed multiplies it; Fractional Adaptive fills the rest of Target FPS with generated frames, e.g. 70 real + 30 generated at a 100 target. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                        "Only real frames count toward this limit. Generated frames can raise total FPS above it. Steam’s frame limit counts both. Works with DirectX, OpenGL through Zink, and Vulkan.",
                       )}
                     </div>
                     {config.adaptive && config.adaptive_auto_base_fps_cap ? (

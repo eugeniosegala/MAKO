@@ -269,6 +269,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "PARTITIONED_SPLIT_REAL": "partitionedSplitReal",
             "PARTITIONED_SPLIT_GENERATED": "partitionedSplitGenerated",
             "PARTITIONED_SPLIT_MULTIPLIER": "partitionedSplitMultiplier",
+            "PARTITIONED_SPLIT_LIMIT": "partitionedSplitLimit",
             "PARTITIONED_SPLIT_PAUSED": "partitionedSplitPaused",
             "PARTITIONED_PAUSED": "partitionedPaused",
             "PARTITIONED_LIMIT_RELATION": "partitionedLimitRelation",

@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QThread>
 #include <QJsonObject>
+#include <QFileSystemWatcher>
 #include <QProcess>
 
 #include "process_detection.hpp"
@@ -138,6 +139,8 @@ namespace mako::ui {
         Q_PROPERTY(QVariantList gpu_headroom_presets READ getGpuHeadroomPresets CONSTANT)
         Q_PROPERTY(uint base_fps_cap READ getBaseFPSCap WRITE baseFPSCapUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint partitioned_real_fps READ getPartitionedRealFps WRITE partitionedRealFpsUpdated NOTIFY refreshUI)
+        Q_PROPERTY(uint display_refresh_hz READ displayRefreshHz NOTIFY partitionedOutputChanged)
+        Q_PROPERTY(uint partitioned_output_limit_fps READ partitionedOutputLimitFps NOTIFY partitionedOutputChanged)
         Q_PROPERTY(bool adaptive READ getAdaptive WRITE adaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool fractional_adaptive READ getFractionalAdaptive WRITE fractionalAdaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_type READ getFrameGenerationType WRITE frameGenerationTypeUpdated NOTIFY refreshUI)
@@ -288,10 +291,13 @@ namespace mako::ui {
         /// Partitioned's slider moves Real FPS one FPS at a time, as in MAKO Decky.
         static constexpr uint partitionedRealFpsStep = 1;
 
-        /// Partitioned starts at half the refresh rate, the even 2x split, rounded up, and the player moves it from
-        /// there.
-        [[nodiscard]] static uint partitionedDefaultRealFps(const uint refreshHz) noexcept {
-            return (refreshHz + partitionedRealFpsStep) / (2 * partitionedRealFpsStep) * partitionedRealFpsStep;
+        [[nodiscard]] uint displayRefreshHz() const { return m_display_refresh_hz; }
+        [[nodiscard]] uint partitionedOutputLimitFps() const { return m_partitioned_output_limit_fps; }
+        Q_INVOKABLE void refreshPartitionedOutput();
+
+        /// Start at half the available output, rounded up to a whole real frame.
+        [[nodiscard]] static uint partitionedDefaultRealFps(const uint outputFps) noexcept {
+            return (outputFps + partitionedRealFpsStep) / (2 * partitionedRealFpsStep) * partitionedRealFpsStep;
         }
 
         /// The slider's first stop: the lowest real FPS that 5x still fills.
@@ -331,19 +337,19 @@ namespace mako::ui {
             conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
         }
 
-        /// One slider sets Partitioned's split: its real FPS, a whole number, with the smallest multiplier
-        /// that fills the display at the real FPS that applies, or at the refresh rate it pauses generation live, as 0x
-        /// does elsewhere.
+        /// The slider spans the available output. Reserve the multiplier for the full display so lifting a
+        /// temporary Steam limit never requires editing the profile.
         static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
-                const uint refreshHz) noexcept {
+                const uint refreshHz, const uint limitFps = 0) noexcept {
             const uint refresh = refreshHz > 1 ? refreshHz : 120;
-            if (realFps >= refresh) {
+            const uint output = limitFps ? std::min(limitFps, refresh) : refresh;
+            if (realFps >= output) {
                 conf.frame_generation_enabled = false;
                 return;
             }
-            const uint minimum = partitionedSliderMinimum(refresh);
+            const uint minimum = partitionedSliderMinimum(output);
             // A set Game FPS Limit caps real frames in every type, so the slider stops at the limit.
-            const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, refresh - 1) : refresh - 1;
+            const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, output - 1) : output - 1;
             const uint top = std::max(minimum, cap / partitionedRealFpsStep * partitionedRealFpsStep);
             const uint stepped = (realFps + partitionedRealFpsStep / 2) / partitionedRealFpsStep
                 * partitionedRealFpsStep;
@@ -354,7 +360,7 @@ namespace mako::ui {
         }
 
         static bool applyFrameGenerationType(
-                ls::GameConf& conf, const QString& type, const uint refreshHz = 120) noexcept {
+                ls::GameConf& conf, const QString& type, const uint refreshHz = 120, const uint limitFps = 0) noexcept {
             const uint refresh = refreshHz > 1 ? refreshHz : 120;
             if (type == QStringLiteral("adaptive")) {
                 // As the Adaptive switch did: its saved Steady or Fractional choice stays.
@@ -365,7 +371,7 @@ namespace mako::ui {
             } else if (type == QStringLiteral("partitioned")) {
                 conf.adaptive = false;
                 if (conf.partitioned_real_fps == 0)
-                    conf.partitioned_real_fps = partitionedDefaultRealFps(refresh);
+                    conf.partitioned_real_fps = partitionedDefaultRealFps(limitFps ? std::min(limitFps, refresh) : refresh);
                 // At the real FPS that applies, so a lower Game FPS Limit still fills the display.
                 conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
                 conf.dynamic_cadence_recovery = false;
@@ -1225,16 +1231,15 @@ namespace mako::ui {
             applyFractionalAdaptivePreset(conf, fractional_adaptive);
             MARK_DIRTY()
         }
-        /// Set Partitioned's split from its slider: the real FPS and the multiplier that fills `refresh_hz` together.
-        /// Choose a Frame Generation Type from the picker, which knows its screen's refresh for Partitioned's start.
+        /// The picker and the slider use the same live limit. Only direct edits save a split.
         Q_INVOKABLE void selectFrameGenerationType(const QString& type, uint refresh_hz) {
             VALIDATE_AND_GET_PROFILE()
-            if (!applyFrameGenerationType(conf, type, refresh_hz)) return;
+            if (!applyFrameGenerationType(conf, type, refresh_hz, partitionedOutputLimitFps())) return;
             MARK_DIRTY()
         }
         Q_INVOKABLE void setPartitionedSplit(uint real_fps, uint refresh_hz) {
             VALIDATE_AND_GET_PROFILE()
-            applyPartitionedSplit(conf, real_fps, refresh_hz);
+            applyPartitionedSplit(conf, real_fps, refresh_hz, partitionedOutputLimitFps());
             MARK_DIRTY()
         }
         void frameGenerationTypeUpdated(const QString& type) {
@@ -1396,9 +1401,16 @@ namespace mako::ui {
         void shaderParametersChanged();
         void refreshUI();
         void runningGamesChanged();
+        void partitionedOutputChanged();
         void makoFgShaderStatusChanged();
 
     private:
+        void initializePartitionedOutput();
+        QFileSystemWatcher m_runtime_watcher{this};
+        QString m_runtime_profile;
+        uint m_display_refresh_hz{0};
+        uint m_partitioned_output_limit_fps{0};
+
         std::filesystem::path m_proc_root;
         std::vector<RunningGame> m_running_games;
         std::unique_ptr<QThread> m_detection_thread;

@@ -196,6 +196,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("partitionedSplitReal"),
         QStringLiteral("partitionedSplitGenerated"),
         QStringLiteral("partitionedSplitMultiplier"),
+        QStringLiteral("partitionedSplitLimit"),
         QStringLiteral("partitionedSplitPaused"),
     };
 
@@ -322,6 +323,8 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         "English Frame Generation Type labels do not match Decky");
     require(english.value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
             QStringLiteral("up to {multiplier}x at {refresh} Hz") &&
+            english.value(QStringLiteral("partitionedSplitLimit")).toString() ==
+                QStringLiteral("Steam limit {limit} FPS") &&
             english.value(QStringLiteral("partitionedSplitReal")).toString() == QStringLiteral("{real} real") &&
             english.value(QStringLiteral("partitionedSplitGenerated")).toString() ==
                 QStringLiteral("{generated} generated"),

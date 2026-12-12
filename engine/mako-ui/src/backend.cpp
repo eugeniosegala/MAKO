@@ -308,6 +308,7 @@ Backend::Backend(std::filesystem::path procRoot, QString remotePlayHelper, QStri
     refreshLosslessScaling();
     initializeModelInspection();
     initializeMakoFgShaders();
+    initializePartitionedOutput();
 }
 
 void Backend::refreshLosslessScaling() {

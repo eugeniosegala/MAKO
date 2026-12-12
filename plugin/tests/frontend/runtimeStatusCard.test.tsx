@@ -273,6 +273,8 @@ describe("authoritative live status", () => {
     expect(screen.queryByText("Fixed")).toBeNull();
     expect(screen.getByText("Real FPS")).toBeTruthy();
     expect(screen.getByText("50 FPS")).toBeTruthy();
+    expect(screen.getByText("Max factor")).toBeTruthy();
+    expect(screen.queryByText("Factor")).toBeNull();
     expect(screen.getByText("3×")).toBeTruthy();
   });
 

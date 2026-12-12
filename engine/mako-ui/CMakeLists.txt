@@ -34,6 +34,7 @@ set(UI_SOURCES
     "src/mako_cli.cpp"
     "src/mako_fg_shaders.cpp"
     "src/model_inspection.cpp"
+    "src/partitioned_output.cpp"
     "src/main.cpp"
     "src/process_detection.cpp"
     "src/remote_play.cpp"
@@ -101,6 +102,7 @@ if(BUILD_TESTING)
         "src/mako_cli.cpp"
         "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
+        "src/partitioned_output.cpp"
         "src/backend.hpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp")
@@ -115,6 +117,7 @@ if(BUILD_TESTING)
         "src/mako_cli.cpp"
         "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
+        "src/partitioned_output.cpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp"
         "src/backend.hpp")
@@ -178,6 +181,7 @@ if(BUILD_TESTING)
         "src/mako_cli.cpp"
         "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
+        "src/partitioned_output.cpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp"
         "src/utils.cpp"
