@@ -57,6 +57,41 @@
       "result": "Passed on unchanged protocol v1 negotiation: Fixed, Adaptive, Partitioned, bridge and unbridged ordered FIFO transport, live transitions, recovery and lower-load retries, scaling, Proton and Flatpak paths. One Vulkan row (fixed-refresh-guard-allows-120) failed once on refresh-filling timing jitter, matched 5.5.0 on six reruns, and was made deterministic in MAKO Gym, after which the matrix passed again; MAKO FG's arena fault found by the first run was fixed before this run. In the remaining delivery rows, steady-60-at-120-work14, steady-both-60-at-120 and fractional-20-to-90-at-120 each failed one run on startup timing and passed every recheck on the candidate and on 5.5.0; the Fractional failure is a rare generated-batch stall that 5.5.0 with MAKO FG V1.30 shows at the same rate. Two native failures were controls with MAKO disabled.",
       "limitations": "The previous Gamescope 3.16.30.1 could not be compared because the system was already updated. Sustained health was not run. No Steam Deck or RDNA2 hardware, NVIDIA or Intel driver, physical display, physical VRR, HDR output or Gamescope WSI layer path was tested.",
       "evidence_reference": "mako-gym:release-20261211-04f0fddb"
+    },
+    {
+      "date": "2026-12-12",
+      "mako_commit": "15d44301512631d23d6207676e2183a615772c80",
+      "renderer_sha256": "0d79ef0bf3fab8df3fbe708394148383adf236974e15aa9bc0b3c10b570e7b12",
+      "gamescope_version": "3.16.30.2 (SteamOS package 3.16.30.2-2)",
+      "gamescope_sha256": "7641336a1dab0da6831ef2692ea10c9f956104d55bafec27fabf6afd3d62a427",
+      "gamescope_commit": null,
+      "steam_os_build": "3.9.8 (20261208.2)",
+      "steam_client_build": "1792618285",
+      "gpu": "AMD Steam Machine (RADV NAVI33)",
+      "driver": "Mesa 26.2.0-devel (SteamOS vulkan-radeon 26.2.0_devel.222162)",
+      "architecture": "x86_64 host; 64-bit Renderer layer",
+      "session": "MAKO Gym headless nested Gamescope plus Desktop Mode direct runs",
+      "display": "Headless Gamescope outputs at 60, 90, 120, 144 and 240 Hz; no physical display",
+      "vrr": "Not tested on a physical VRR display; controlled headless VRR-lease rows only",
+      "protocol_version": 1,
+      "proton_version": "Proton 11.0",
+      "flatpak_runtime": "org.freedesktop.Platform 25.08 (Gamescope E2E Flatpak row)",
+      "scenarios": [
+        "Renderer delivery Steady, Fractional, Fixed, Partitioned, native and scaled rows (143 rows, 2 repetitions)",
+        "Renderer delivery hard rows (6 rows, 16 repetitions) and fractional-24-to-60-at-120 (16 repetitions)",
+        "Renderer delivery scaled rows with the licensed backend (5 rows, 2 repetitions)",
+        "pacing",
+        "Direct Desktop E2E",
+        "Gamescope E2E (58 rows)",
+        "Vulkan Fixed rows (11 rows)",
+        "resource constraints",
+        "runtime recovery (103 rows)",
+        "Proton E2E (12 rows)",
+        "sustained health (4 rows)"
+      ],
+      "result": "Passed on unchanged protocol v1 negotiation after the cap output-clock changes in this commit (late Fractional batches and the Steady cap probe). The first full run found that ending a late batch on its deadline moved a 24 to 60 FPS clock a refresh (fractional-24-to-60-at-120, one run in four); keeping the running clock fixed it, and that row then passed 16 of 16. On the final build every delivery, pacing, E2E, Vulkan Fixed, constraints, recovery and Proton row passed. Reruns covered three failures outside the changed path: native-60-at-240 with MAKO disabled (headless latch edge, 40 of 40 on rerun), one steady-60-at-120-work14 run with a dense cluster of the known work-bound edge (13 of 479 intervals; 16 of 16 on rerun, tracked in FOLLOW-UPS.md) and one 15 ms live-transition present late in sustained-deck-resource-soak with flat memory and descriptors (4 of 4 on rerun). MAKO Gym's edge-slip allowance passed one fixed-workload-60-at-120 run with eight isolated slips.",
+      "limitations": "Builds on the 2026-12-11 entry: external recovery, Proton compatibility, licensed-backend performance, runtime overhead, render quality, repeatability, synchronization, spatial performance and the full Vulkan matrix were not rerun for this pacing-only change, and Gamescope E2E's x86 rows loaded the installed 32-bit spatial-scaling layer from the parent commit, so no 32-bit build of this commit was tested. Under one CPU spinner per core, a stress check outside the release gate passed five of eight runs; the failures were game and Gamescope timer starvation, not the changed path. No Steam Deck or RDNA2 hardware, NVIDIA or Intel driver, physical display, physical VRR, HDR output or Gamescope WSI layer path was tested.",
+      "evidence_reference": "mako-gym:release-20261212-15d44301"
     }
   ]
 }
