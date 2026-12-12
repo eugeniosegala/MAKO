@@ -134,7 +134,7 @@ Between full searches, the host carries the previous motion field forward and ke
 
 When a context starts, the host times equivalent ways to run its motion search and frame building on the GPU for its first 600 generated batches (about ten seconds at 60 real frames per second) and keeps the faster; every frame is the same either way. `MAKO_FG_TUNE=0` keeps the defaults, and a profiled context keeps them unless `MAKO_FG_TUNE=1`.
 
-Spectral Edge v2 builds virtual motion vectors from two real frames and the time between them. V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work on the GPU. Steam Deck testers report substantially better performance with V1.33 than with V1.30.
+Spectral Edge v2 derives synthetic motion vectors from consecutive rendered frames and the time between them, without requiring motion data from the game engine. V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work on the GPU. Steam Deck testers report substantially better performance with V1.33 than with V1.30.
 
 The [bundled model card](mako-fg/MODEL_CARD.md#evaluation) compares V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. At 1280×800, frame generation used 14% less GPU time in 2× Quality across four rendered paths and 39.1% less in 4× Extra Performance across two. The card also covers uneven input in Balanced and 2× Balanced at 2560×1440. In-game FPS on Steam Deck depends on the game, settings and available GPU time.
 

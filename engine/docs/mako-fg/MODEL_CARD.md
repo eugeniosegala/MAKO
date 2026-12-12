@@ -19,15 +19,15 @@
 
 ## Model description
 
-MAKO FG is an open-weight frame generation model for games. [**MAKO**](https://github.com/eugeniosegala/MAKO) uses it to generate frames on the GPU between consecutive real frames. At 2× it generates one frame per pair. At 3× and 4× it shares one motion estimate across two or three generated frames.
+MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https://github.com/eugeniosegala/MAKO).
 
-Swing the camera around your character. **Spectral Edge v2** keeps their outline steady as the rooftops sweep by. Steam Deck testers report **substantially better performance with MAKO FG V1.33 than with V1.30**.
+**MAKO FG V1.33 introduces Spectral Edge v2 and low-level GPU optimizations for Steam Deck and Linux PCs.** The model uses **synthetic motion vectors** to reduce ghosting during fast camera turns without requiring integration with the game engine. Steam Deck testers report **substantially better performance than with V1.30**.
 
-**Up to 39.1% less GPU time at 4×.** On an AMD Steam Machine at 1280×800, V1.33 cut the time to generate three frames from 1.833 to 1.116 ms in Extra Performance. At **2× in Quality**, GPU time fell **14.0%**. Both comparisons use V1.30, the model bundled with MAKO 5.5. [See every mode and the test conditions](#evaluation).
+**GPU time fell by 14% in 2× Quality and 39.1% in 4× Extra Performance** compared with V1.30, the model bundled with MAKO 5.5. On an AMD Steam Machine at 1280×800, generating all three frames at 4× in Extra Performance took 1.116 ms per pair, down from 1.833 ms. [Results by mode and test conditions](#evaluation)
 
-**Spectral Edge v2 builds virtual motion vectors** from two real frames and the time between them, even when the game supplies no motion data. Roof tiles shimmer less during pans, road markings follow the camera to the edge of the screen and subtitles fade out in place. Optional **Camera Control** and **Movement Control** mappings trigger a fresh motion search when you turn, stop or reverse direction.
+**Motion estimation.** Spectral Edge v2 estimates camera and object movement from consecutive rendered frames and the time between them. This helps stabilize character outlines and repeating details such as roof tiles and road markings. Optional **Camera Control** and **Movement Control** mappings trigger a fresh motion search when the player starts, stops or changes direction.
 
-**V1.33 cuts repeated GPU work** by grouping pixel calculations, reusing samples and combining shader passes. These low-level optimizations preserve your selected resolution and precision. MAKO defaults to Balanced at 80% Flow Scale. The model has 211 learned parameters (under 1 KB of weights).
+**GPU execution.** V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work at the selected resolution and precision. The GPU generates one frame per pair at 2× and shares a single motion estimate across two frames at 3× or three at 4×. MAKO defaults to Balanced at 80% Flow Scale. The model has 211 learned parameters (under 1 KB of weights).
 
 MAKO FG is a free, non-commercial research project. Training used motion supervision from the open-source Practical-RIFE 4.25 lite model. The weights and GPU shaders carry a non-commercial licence. The project distributes a prebuilt runtime and keeps its model, runtime and training source code private.
 
@@ -74,7 +74,7 @@ Both runtimes take two real frames and an ordered list of intermediate times. A 
 
 A compact model: one small learned stage surrounded by fixed, non-learned algorithms.
 
-- **Motion: virtual motion vectors.** A coarse-to-fine search finds how each part of the picture moved, starting at very low resolution to catch fast turns. It continues from the previous pair's motion, scaled to the real time between frames, lets the camera's own motion settle near-ties so repeating stairs, railings and road markings do not tear, carries motion smoothly into the frame's edges and starts afresh when a mapped control changes.
+- **Synthetic motion vectors.** A coarse-to-fine search estimates how each region moved. It scales the previous motion estimate to the measured frame interval and uses camera motion to resolve ambiguous matches on repeating features such as stairs and railings. The search extends to the frame edges and restarts when a mapped control signals a change in motion.
 - **Blending.** A small learned stage blends motion-compensated pixels from the two real frames, and Spectral Edge v2 reduces ghosting around moving edges, including background colour bleeding into a character's silhouette. Repeating textures, such as roof tiles and grilles, follow the motion instead of being held in place, except in the centre of the screen, where the character usually stands. At a cut or fade to or from black, generated frames crossfade the two real frames instead.
 - **HUD.** A fixed stage keeps static overlays such as text, crosshairs, health bars, subtitles and translucent reticles in place while the scenery moves behind them, and remembers them for the next pair of real frames, so a line that fades out or disappears crossfades in place.
 - **Thin objects.** At 4x and above, a fixed stage places thin moving objects such as blades, poles and wires at each generated time; it can skip this search for a few stable pairs when the last one found no thin detail.
@@ -191,7 +191,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-Spectral Edge v2 keeps characters steady during camera pans. Steam Deck testers report substantially better performance with V1.33 than with V1.30. On an AMD Steam Machine at 1280×800, V1.33 cut GPU time for frame generation by 14% in 2× Quality and 39.1% in 4× Extra Performance versus V1.30.
+MAKO FG V1.33 introduces Spectral Edge v2 with synthetic motion vectors and low-level GPU optimizations for Steam Deck and Linux PCs. Steam Deck testers report substantially better performance than with V1.30. On an AMD Steam Machine at 1280×800, V1.33 reduced GPU time for frame generation by 14% in 2× Quality and 39.1% in 4× Extra Performance compared with V1.30.
 
 ## Files and integrity
 
