@@ -321,6 +321,9 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
             english.value(QStringLiteral("fractionalAdaptive")).toString() ==
                 QStringLiteral("Fractional Adaptive"),
         "English Frame Generation Type labels do not match Decky");
+    require(english.value(QStringLiteral("baseFpsCap")).toString() == QStringLiteral("Real FPS Limit") &&
+            english.value(QStringLiteral("partitionedRealFps")).toString() == QStringLiteral("Real FPS"),
+        "The manual Real FPS Limit must be distinct from Partitioned's Real FPS slider");
     require(english.value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
             QStringLiteral("up to {multiplier}x at {refresh} Hz") &&
             english.value(QStringLiteral("partitionedSplitLimit")).toString() ==

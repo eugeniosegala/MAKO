@@ -51,7 +51,7 @@ namespace {
 
 int main() {
     {
-        // Partitioned's Real FPS and the Game FPS Limit both cap real frames: the lower one applies, outside Adaptive.
+        // Partitioned's Real FPS and the Real FPS Limit both cap real frames: the lower one applies, outside Adaptive.
         ls::GameConf partitioned;
         partitioned.frame_generation_provisioned = true;
         partitioned.frame_generation_enabled = true;
@@ -61,10 +61,10 @@ int main() {
             "Partitioned's Real FPS must cap real frames on its own");
         partitioned.base_fps_cap = 45;
         expect(realFrameLimit(partitioned) == 45 && effectiveBaseFpsCap(partitioned, 120) == 45.0,
-            "A lower Game FPS Limit must apply instead of Partitioned's Real FPS");
+            "A lower Real FPS Limit must apply instead of Partitioned's Real FPS");
         partitioned.base_fps_cap = 90;
         expect(realFrameLimit(partitioned) == 60,
-            "A higher Game FPS Limit must leave Partitioned's Real FPS in place");
+            "A higher Real FPS Limit must leave Partitioned's Real FPS in place");
         partitioned.adaptive_stable_cadence = true;
         expect(!fixedSmoothCadenceFifoEligible(partitioned, true, false, 120),
             "Partitioned must keep its refresh budget instead of Smooth Cadence's full multiplier");
@@ -2028,7 +2028,7 @@ int main() {
     disabled.frame_generation_enabled = false;
     disabled.base_fps_cap = 30;
     expect(effectiveBaseFpsCap(disabled) == 0.0,
-        "Frame Generation Off must make the saved Game FPS Limit dormant");
+        "Frame Generation Off must make the saved Real FPS Limit dormant");
     auto enabledWithSavedCap = disabled;
     enabledWithSavedCap.frame_generation_enabled = true;
     decision = classifyProfileUpdate(disabled, enabledWithSavedCap, 3, true);
@@ -2910,7 +2910,7 @@ int main() {
         auto capped = zink;
         capped.base_fps_cap = 50;
         expect(zinkRefreshLimitedBaseFpsCap(capped, 120) == 0.0,
-            "An explicit Game FPS Limit must stay authoritative");
+            "An explicit Real FPS Limit must stay authoritative");
         auto adaptive = zink;
         adaptive.adaptive = true;
         expect(zinkRefreshLimitedBaseFpsCap(adaptive, 120) == 0.0,

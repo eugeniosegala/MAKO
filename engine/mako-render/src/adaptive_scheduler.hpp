@@ -56,7 +56,7 @@ namespace mako::layer {
         // except that Fractional may probe native cadence from a held 2x
         // without Dynamic Cadence Recovery.
         bool fifoHeldSourceRecovery{false};
-        // Fractional's explicit Real Frame Priority or manual Game FPS Limit;
+        // Fractional's explicit Real Frame Priority or manual Real FPS Limit;
         // 0 without one. Derived by the presentation owner.
         double fractionalSourceCapFps{0.0};
         bool dynamicCadenceRecovery{

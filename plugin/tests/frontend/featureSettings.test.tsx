@@ -170,7 +170,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("Partitioned and Game FPS Limit share Steam's active mode until the Renderer takes over", async () => {
+test("Partitioned and Real FPS Limit share Steam's active mode until the Renderer takes over", async () => {
   const getState = vi.fn().mockResolvedValue({
     displays: [{
       is_primary: true,

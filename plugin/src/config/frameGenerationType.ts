@@ -3,7 +3,7 @@ import { baseFpsCapChanges } from "./fractionalAdaptivePreset";
 
 // Frame Generation Type: Fixed multiplies every real frame. Partitioned keeps its own Real FPS and generates the rest
 // up to the display refresh rate, at most the multiplier. Adaptive targets an output FPS, Steady by default, with
-// Fractional Adaptive inside it. The Game FPS Limit is separate and applies in every type; with Partitioned, the lower
+// Fractional Adaptive inside it. The Real FPS Limit is separate and applies in every type; with Partitioned, the lower
 // of the two applies.
 export type FrameGenerationType = "fixed" | "partitioned" | "adaptive";
 // Dropdown order: Fixed, Adaptive, then Partitioned.
@@ -62,7 +62,7 @@ export function partitionedMultiplier(realFps: number, refresh: number): number 
   );
 }
 
-// The lowest real FPS 5x fills. The Renderer applies no floor: a lower Game FPS Limit runs below it at 5x and leaves
+// The lowest real FPS 5x fills. The Renderer applies no floor: a lower Real FPS Limit runs below it at 5x and leaves
 // part of the refresh rate unfilled.
 export function partitionedRealFpsMinimum(refresh: number): number {
   return Math.ceil(refresh / 5);
@@ -76,7 +76,7 @@ export function partitionedSliderMinimum(refresh: number): number {
   return stepped < refresh ? stepped : minimum;
 }
 
-// The output target is the pause stop. A lower Game FPS Limit ends the
+// The output target is the pause stop. A lower Real FPS Limit ends the
 // real-frame steps earlier, immediately before that stop.
 export function partitionedSliderStops(outputFps: number, limit = 0): number[] {
   const stops: number[] = [];
@@ -146,7 +146,7 @@ export function frameGenerationTypeChanges(
   }
 }
 
-// The highest real FPS the slider sets: one below the refresh rate, and no higher than a set Game FPS Limit, which caps
+// The highest real FPS the slider sets: one below the refresh rate, and no higher than a set Real FPS Limit, which caps
 // real frames in every type. A limit of 47 stops the slider at 47.
 export function partitionedRealFpsMaximum(refresh: number, limit = 0): number {
   const top = limit > 0 ? Math.min(limit, refresh - 1) : refresh - 1;
@@ -157,7 +157,7 @@ export function partitionedRealFpsMaximum(refresh: number, limit = 0): number {
 }
 
 // The slider edits the limited split but keeps the same display-sized
-// multiplier ceiling as a Game FPS Limit edit. The last stop is live pause.
+// multiplier ceiling as a Real FPS Limit edit. The last stop is live pause.
 export function partitionedSliderChanges(
   value: number,
   refresh: number,
@@ -186,7 +186,7 @@ export function partitionedSliderChanges(
   };
 }
 
-// The real FPS a Partitioned profile runs at most: the lower of its Real FPS and a set Game FPS Limit.
+// The real FPS a Partitioned profile runs at most: the lower of its Real FPS and a set Real FPS Limit.
 export function partitionedEffectiveRealFps(
   config: Pick<ConfigurationData, "partitioned_real_fps" | "base_fps_cap">,
 ): number {
@@ -195,7 +195,7 @@ export function partitionedEffectiveRealFps(
   return limit > 0 && limit < partitioned ? limit : partitioned;
 }
 
-// The real FPS a Partitioned profile runs at on one display: the lower of its Real FPS and a set Game FPS Limit,
+// The real FPS a Partitioned profile runs at on one display: the lower of its Real FPS and a set Real FPS Limit,
 // below the refresh rate. Like the Renderer, it applies no floor.
 export function partitionedAppliedRealFps(
   config: Pick<ConfigurationData, "partitioned_real_fps" | "base_fps_cap">,
@@ -246,7 +246,7 @@ export function partitionedRatio(split: PartitionedSplit): string {
   return rounded.endsWith(".0") ? ratio.toFixed(2) : rounded;
 }
 
-// A Game FPS Limit change in Partitioned re-picks the smallest multiplier that fills the display at the real FPS
+// A Real FPS Limit change in Partitioned re-picks the smallest multiplier that fills the display at the real FPS
 // that then applies, so a lower limit still fills it and a higher one steps back down.
 export function gameFpsLimitChanges(
   value: number,

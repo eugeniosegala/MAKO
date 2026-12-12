@@ -1007,7 +1007,7 @@ void test_fractional_adaptive_preset() {
         "Fractional Adaptive state remained enabled after disabling it");
 
     // Frame Generation Type: Partitioned keeps its own Real FPS beside the Fixed multiplier, Fractional is the
-    // Fractional Adaptive preset, and no type changes the Game FPS Limit.
+    // Fractional Adaptive preset, and no type changes the Real FPS Limit.
     ls::GameConf typed;
     typed.adaptive = true;
     typed.adaptive_auto_base_fps_cap = true;
@@ -1016,13 +1016,13 @@ void test_fractional_adaptive_preset() {
     typed.dynamic_cadence_recovery = true;
     require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
         "Adaptive must open as Adaptive");
-    // The lower Game FPS Limit of 45 applies, so 3x fills the display.
+    // The lower Real FPS Limit of 45 applies, so 3x fills the display.
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
             !typed.adaptive && typed.partitioned_real_fps == 60 && typed.multiplier == 3 &&
             typed.base_fps_cap == 45 &&
             !typed.dynamic_cadence_recovery &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("partitioned"),
-        "Partitioned must start at half the refresh rate, fill the display at a lower Game FPS Limit and leave the "
+        "Partitioned must start at half the refresh rate, fill the display at a lower Real FPS Limit and leave the "
         "limit alone");
     ls::GameConf handheld;
     require(mako::ui::Backend::applyFrameGenerationType(handheld, QStringLiteral("partitioned"), 90) &&
@@ -1050,11 +1050,11 @@ void test_fractional_adaptive_preset() {
             typed.adaptive && typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 45 &&
             !mako::ui::Backend::isFractionalAdaptivePresetEnabled(typed) &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
-        "Adaptive must keep its saved Steady or Fractional choice and the Game FPS Limit");
+        "Adaptive must keep its saved Steady or Fractional choice and the Real FPS Limit");
     require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fixed")) &&
             !typed.adaptive && typed.partitioned_real_fps == 0 && typed.base_fps_cap == 45 &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
-        "Fixed must clear Partitioned's Real FPS and keep the Game FPS Limit");
+        "Fixed must clear Partitioned's Real FPS and keep the Real FPS Limit");
     // One slider sets the split: the real FPS with the smallest multiplier that fills the display, or pauses at the
     // refresh rate.
     ls::GameConf split;
@@ -1088,16 +1088,16 @@ void test_fractional_adaptive_preset() {
     split.base_fps_cap = 90;
     mako::ui::Backend::applyPartitionedSplit(split, 110, 120);
     require(split.frame_generation_enabled && split.partitioned_real_fps == 90 && split.multiplier == 2,
-        "The slider must stop at a set Game FPS Limit");
+        "The slider must stop at a set Real FPS Limit");
     split.base_fps_cap = 47;
     mako::ui::Backend::applyPartitionedSplit(split, 60, 120);
     require(split.partitioned_real_fps == 47 && split.multiplier == 3,
-        "The slider must stop at a Game FPS Limit");
+        "The slider must stop at a Real FPS Limit");
     ls::GameConf lowLimitSplit;
     lowLimitSplit.base_fps_cap = 17;
     mako::ui::Backend::applyPartitionedSplit(lowLimitSplit, 20, 80);
     require(lowLimitSplit.partitioned_real_fps == 17 && lowLimitSplit.multiplier == 5,
-        "The slider must pick the multiplier for the real FPS that applies under a lower Game FPS Limit");
+        "The slider must pick the multiplier for the real FPS that applies under a lower Real FPS Limit");
     ls::GameConf switched;
     switched.base_fps_cap = 30;
     switched.partitioned_real_fps = 60;
@@ -1105,28 +1105,28 @@ void test_fractional_adaptive_preset() {
     switched.adaptive = true;
     require(mako::ui::Backend::applyFrameGenerationType(switched, QStringLiteral("partitioned"), 120) &&
             switched.partitioned_real_fps == 60 && switched.multiplier == 4,
-        "Switching to Partitioned must fill the display at a lower Game FPS Limit");
+        "Switching to Partitioned must fill the display at a lower Real FPS Limit");
     require(mako::ui::Backend::partitionedAppliedRealFps(switched, 120) == 30,
-        "Partitioned must apply the lower Game FPS Limit");
+        "Partitioned must apply the lower Real FPS Limit");
     switched.base_fps_cap = 20;
     require(mako::ui::Backend::partitionedAppliedRealFps(switched, 120) == 20,
-        "Partitioned must apply a Game FPS Limit below what 5x fills as it is, as the Renderer does");
+        "Partitioned must apply a Real FPS Limit below what 5x fills as it is, as the Renderer does");
     split.base_fps_cap = 90;
-    // A Game FPS Limit change re-picks Partitioned's multiplier for the real FPS that then applies.
+    // A Real FPS Limit change re-picks Partitioned's multiplier for the real FPS that then applies.
     ls::GameConf limited;
     limited.partitioned_real_fps = 60;
     limited.multiplier = 2;
     mako::ui::Backend::applyGameFpsLimit(limited, 45, 120);
     require(limited.base_fps_cap == 45 && limited.partitioned_real_fps == 60 && limited.multiplier == 3,
-        "A lower Game FPS Limit must still fill the display");
+        "A lower Real FPS Limit must still fill the display");
     mako::ui::Backend::applyGameFpsLimit(limited, 0, 120);
     require(limited.base_fps_cap == 0 && limited.multiplier == 2,
-        "Removing the Game FPS Limit must step the multiplier back down");
+        "Removing the Real FPS Limit must step the multiplier back down");
     ls::GameConf fixedLimit;
     fixedLimit.multiplier = 4;
     mako::ui::Backend::applyGameFpsLimit(fixedLimit, 30, 120);
     require(fixedLimit.base_fps_cap == 30 && fixedLimit.multiplier == 4,
-        "Fixed must keep its own multiplier when the Game FPS Limit changes");
+        "Fixed must keep its own multiplier when the Real FPS Limit changes");
     require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
             mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
         "An unknown Frame Generation Type must change nothing");
@@ -1154,7 +1154,7 @@ void test_fractional_adaptive_preset() {
             qml.contains(QStringLiteral(
                 "description: t.baseFpsCapDesc\n"
                 "                        visible: backend.frame_generation_provisioned\n")),
-        "Partitioned must set its own Real FPS beside the multiplier, and Game FPS Limit stays in every type");
+        "Partitioned must set its own Real FPS beside the multiplier, and Real FPS Limit stays in every type");
     require(qml.contains(QStringLiteral(
             "visible: backend.frame_generation_provisioned\n"
             "                            && backend.fractional_adaptive")) &&
@@ -1227,17 +1227,17 @@ void test_feature_group_order_and_ownership() {
             frame_generation_group.indexOf(QStringLiteral("backend.fg_camera_input_unreadable"), camera_entry) > camera_entry &&
             frame_generation_group.indexOf(QStringLiteral("t.fgInputMouseUnreadable"), camera_entry) > camera_entry,
         "Movement Control and Camera Control must warn when their devices are unreadable");
-    // Game FPS Limit is the first Advanced Settings entry, above HDR and the MAKO Overlay.
+    // Real FPS Limit is the first Advanced Settings entry, above HDR and the MAKO Overlay.
     require(!frame_generation_group.contains(QStringLiteral("title: t.baseFpsCap")),
-        "Game FPS Limit must live in Advanced Settings, not Frame Generation");
+        "Real FPS Limit must live in Advanced Settings, not Frame Generation");
     const qsizetype advanced_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
     const qsizetype first_advanced_entry = qml.indexOf(QStringLiteral("GroupEntry {"), advanced_group_start);
     require(advanced_group_start >= 0 &&
             qml.indexOf(QStringLiteral("title: t.baseFpsCap"), first_advanced_entry) ==
                 qml.indexOf(QStringLiteral("title:"), first_advanced_entry) &&
             qml.indexOf(QStringLiteral("title: t.baseFpsCap")) < qml.indexOf(QStringLiteral("title: t.makoOverlay")),
-        "Game FPS Limit must be the first Advanced Settings entry, above the MAKO Overlay");
-    // As in MAKO Decky, Game FPS Limit locks at a 0x factor and names the setting that owns it.
+        "Real FPS Limit must be the first Advanced Settings entry, above the MAKO Overlay");
+    // As in MAKO Decky, Real FPS Limit locks at a 0x factor and names the setting that owns it.
     const qsizetype limit_entry = qml.indexOf(QStringLiteral("objectName: \"base_fps_cap\""));
     const QString limit_text = qml.mid(limit_entry, qml.indexOf(QStringLiteral("SpinBox {"), limit_entry) - limit_entry);
     require(limit_entry > advanced_group_start &&
@@ -1246,7 +1246,7 @@ void test_feature_group_order_and_ownership() {
             limit_text.contains(QStringLiteral("t.baseFpsCapPriorityRelation")) &&
             limit_text.contains(QStringLiteral("t.baseFpsCapRecoveryRelation")) &&
             limit_text.contains(QStringLiteral("noticeIsWarning: false")),
-        "Game FPS Limit must lock at a 0x factor and say which setting owns it, as MAKO Decky does");
+        "Real FPS Limit must lock at a 0x factor and say which setting owns it, as MAKO Decky does");
     // The shared shader cache has its own section after Remote Play. It does not follow the selected profile and
     // hides where MAKO FG is unavailable.
     const qsizetype remote_play_group = qml.indexOf(QStringLiteral("objectName: \"remotePlayGroup\""));

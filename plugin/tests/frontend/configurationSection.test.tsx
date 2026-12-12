@@ -1345,7 +1345,7 @@ describe("Configuration controls", () => {
 
     expect(
       screen.getByText(
-        "Recovery disables Steady Base Cap and Game FPS Limit and resets Real Frame Priority to Automatic. Changing either limit or priority turns Recovery off.",
+        "Recovery disables Steady Base Cap and Real FPS Limit and resets Real Frame Priority to Automatic. Changing either limit or priority turns Recovery off.",
       ),
     ).toBeTruthy();
     expect(
@@ -1354,7 +1354,7 @@ describe("Configuration controls", () => {
     ).toBe(2);
   });
 
-  test("locks Game FPS Limit while the Frame Generation factor is 0x", () => {
+  test("locks Real FPS Limit while the Frame Generation factor is 0x", () => {
     render(
       <ConfigurationSection
         config={{
@@ -1371,7 +1371,7 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Game FPS Limit (Off)",
+          name: "Real FPS Limit (Off)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1812,7 +1812,7 @@ describe("Configuration controls", () => {
     );
   });
 
-  test("enabling the Game FPS Limit turns cadence recovery off", () => {
+  test("enabling the Real FPS Limit turns cadence recovery off", () => {
     const onConfigUpdate = vi.fn(async () => undefined);
     render(
       <ConfigurationSection
@@ -1828,7 +1828,7 @@ describe("Configuration controls", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Game FPS Limit (Off)"));
+    fireEvent.click(screen.getByText("Real FPS Limit (Off)"));
 
     expect(onConfigUpdate).toHaveBeenCalledWith({
       base_fps_cap: 30,
@@ -1860,7 +1860,7 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Game FPS Limit (35 FPS)",
+          name: "Real FPS Limit (35 FPS)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1883,14 +1883,14 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Game FPS Limit (35 FPS)",
+          name: "Real FPS Limit (35 FPS)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
     expect(screen.queryByText(/Controlled by Real Frame Priority/)).toBeNull();
   });
 
-  test("offers manual Game FPS Limits through 120 FPS", () => {
+  test("offers manual Real FPS Limits through 120 FPS", () => {
     render(
       <ConfigurationSection
         config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
@@ -1900,11 +1900,11 @@ describe("Configuration controls", () => {
     );
 
     expect(
-      screen.getByText("Game FPS Limit (Off)").getAttribute("data-maximum"),
+      screen.getByText("Real FPS Limit (Off)").getAttribute("data-maximum"),
     ).toBe("120");
   });
 
-  test("hides Game FPS Limit while Frame Generation is not loaded, as Qt does", () => {
+  test("hides Real FPS Limit while Frame Generation is not loaded, as Qt does", () => {
     render(
       <ConfigurationSection
         groups={["advanced"]}
@@ -1915,11 +1915,11 @@ describe("Configuration controls", () => {
       />,
     );
 
-    expect(screen.queryByText("Game FPS Limit (Off)")).toBeNull();
+    expect(screen.queryByText("Real FPS Limit (Off)")).toBeNull();
     expect(screen.getByText("MAKO Overlay")).toBeTruthy();
   });
 
-  test("shows Game FPS Limit in every Frame Generation Type", () => {
+  test("shows Real FPS Limit in every Frame Generation Type", () => {
     const { rerender } = render(
       <ConfigurationSection
         groups={["advanced"]}
@@ -1929,7 +1929,7 @@ describe("Configuration controls", () => {
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    expect(screen.getByText("Game FPS Limit (Off)")).toBeTruthy();
+    expect(screen.getByText("Real FPS Limit (Off)")).toBeTruthy();
     rerender(
       <ConfigurationSection
         groups={["advanced"]}
@@ -1939,11 +1939,11 @@ describe("Configuration controls", () => {
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
-    expect(screen.getByText("Game FPS Limit (40 FPS)")).toBeTruthy();
+    expect(screen.getByText("Real FPS Limit (40 FPS)")).toBeTruthy();
     expect(screen.getByText(/Only real frames count toward this limit.*Steam’s frame limit counts both/)).toBeTruthy();
   });
 
-  test("lists Game FPS Limit first in Advanced, above the MAKO Overlay", () => {
+  test("lists Real FPS Limit first in Advanced, above the MAKO Overlay", () => {
     render(
       <ConfigurationSection
         groups={["advanced"]}
@@ -1954,7 +1954,7 @@ describe("Configuration controls", () => {
       />,
     );
 
-    const limit = screen.getByText("Game FPS Limit (Off)");
+    const limit = screen.getByText("Real FPS Limit (Off)");
     const overlay = screen.getByText("MAKO Overlay");
     expect(
       limit.compareDocumentPosition(overlay) &

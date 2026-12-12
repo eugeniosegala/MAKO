@@ -186,7 +186,7 @@ export function FpsMultiplierControl({
     !frameGenerationEnabled || realFps >= partitionedRefresh;
   const partitionedActiveSplit = partitionedSplit(realFps, fixedMultiplier, outputFps);
   // The slider moves between stops 1 FPS apart, so its positions number them from 1; the last pauses generation, and
-  // follows a set Game FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
+  // follows a set Real FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
   // instance that moves there stops taking D-pad steps (the multiplier sliders remount for it).
   const partitionedStops = partitionedSliderStops(outputFps, partitionedLimit);
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
@@ -544,7 +544,7 @@ export function FpsMultiplierControl({
                             fractionalGeneratedFpsLabel !== undefined
                               ? t(
                                   "ADAPTIVE_REAL_FRAME_PRIORITY_ACTIVE_RELATION",
-                                  "At a {target} FPS target: about {cap} real / {generated_fps} generated FPS ({real}:{generated}) if reached. Actual rates vary; this overrides Game FPS Limit.",
+                                  "At {target} FPS, expect about {cap} real and {generated_fps} generated FPS ({real}:{generated}). Actual rates vary. This overrides Real FPS Limit.",
                                   {
                                     real: fractionalPriorityRatio.real,
                                     generated: fractionalPriorityRatio.generated,
@@ -555,7 +555,7 @@ export function FpsMultiplierControl({
                                 )
                               : t(
                                   "ADAPTIVE_REAL_FRAME_PRIORITY_AUTO_RELATION",
-                                  "Automatic keeps Fractional Adaptive's current behavior. Game FPS Limit remains available.",
+                                  "Automatic keeps Fractional Adaptive's current behavior. Real FPS Limit remains available.",
                                 )}
                           </MakoSettingRelationship>
                         </>
@@ -634,7 +634,7 @@ export function FpsMultiplierControl({
                       <MakoSettingRelationship>
                         {t(
                           "ADAPTIVE_AUTO_BASE_FPS_CAP_RELATION",
-                          "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
+                          "Overrides Real FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
                         )}
                       </MakoSettingRelationship>
                     </>
@@ -749,7 +749,7 @@ export function FpsMultiplierControl({
                         <div>
                           {t(
                             "PARTITIONED_REAL_FPS_DESC",
-                            "Slide left for more generated frames or right for more real frames. The right end pauses generation. Game FPS Limit caps real frames only. Steam’s limit counts both.",
+                            "Slide left for more generated frames or right for more real frames. The right end pauses generation. Real FPS Limit excludes generated frames. Steam’s limit counts both.",
                           )}
                         </div>
                       )}
@@ -757,7 +757,7 @@ export function FpsMultiplierControl({
                         <MakoSettingRelationship>
                           {t(
                             "PARTITIONED_LIMIT_RELATION",
-                            "Game FPS Limit ({fps} FPS) is lower and applies instead.",
+                            "Real FPS Limit ({fps} FPS) is lower and applies instead.",
                             { fps: realFps },
                           )}
                         </MakoSettingRelationship>

@@ -45,7 +45,7 @@ BASE_FPS_CAP_MIN = 0
 BASE_FPS_CAP_MAX = 1000
 BASE_FPS_CAP_UI_MAX = 120
 # Partitioned's Real FPS follows the display refresh rate, so it accepts what the
-# Renderer and the configuration app accept rather than the Game FPS Limit range.
+# Renderer and the configuration app accept rather than the Real FPS Limit range.
 PARTITIONED_REAL_FPS_MAX = 1000
 TARGET_FPS_MIN = 30
 # Accept what the Renderer and the configuration app save; the panel's slider stops at TARGET_FPS_UI_MAX.

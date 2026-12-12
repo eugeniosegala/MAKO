@@ -562,8 +562,8 @@ void testLines() {
         "Partitioned names its Real FPS and multiplier once, and its cap without repeating it");
     partitioned.liveCapFps = 45;
     partitioned.liveCapSource = OverlayCapSource::BaseFpsCap;
-    expect(contains(overlayLines(partitioned, metrics), "Real cap|45 FPS · Game FPS Limit"),
-        "a lower Game FPS Limit is still named on Partitioned's cap");
+    expect(contains(overlayLines(partitioned, metrics), "Real cap|45 FPS · Real FPS Limit"),
+        "a lower Real FPS Limit is still named on Partitioned's cap");
     expect(contains(lines, "Delivery|2.0× now") && !contains(lines, "skipped"),
         "Fixed delivery reports the live ratio without a shortfall");
     expect(contains(lines, "Shaders|CAS · HDR Look (SDR)"), "active shaders use Decky's names in order");
@@ -659,7 +659,7 @@ void testLines() {
             !mako::layer::antiLagApplied("0", true) &&
             !mako::layer::antiLagApplied(nullptr, true),
         "Anti-Lag counts as applied only when the launch set it for DXVK or VKD3D-Proton");
-    expect(contains(lines, "Real cap|60 FPS · Game FPS Limit"), "the live cap names its owner");
+    expect(contains(lines, "Real cap|60 FPS · Real FPS Limit"), "the live cap names its owner");
 
     // Fractional Adaptive with every option, Ultra and GPU Headroom limiting.
     metrics.outputFps = 120;

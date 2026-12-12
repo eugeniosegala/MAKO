@@ -457,7 +457,7 @@ namespace mako::layer {
                 ls::AdaptiveFractionalRealFramePriority::Auto;
     }
 
-    /// The saved real-frame limit: the Game FPS Limit and, outside Adaptive,
+    /// The saved real-frame limit: the Real FPS Limit and, outside Adaptive,
     /// Partitioned's Real FPS both cap real frames, and the lower one applies.
     /// Zero means neither is set.
     [[nodiscard]] inline uint32_t realFrameLimit(const ls::GameConf& profile) noexcept {
@@ -914,7 +914,7 @@ namespace mako::layer {
         // automatic integer cap holds the source, and Fractional may probe
         // native cadence from a held 2x. Fixed keeps its workload.
         bool fifoHeldSourceRecovery{false};
-        // Fractional's explicit Real Frame Priority or manual Game FPS Limit;
+        // Fractional's explicit Real Frame Priority or manual Real FPS Limit;
         // 0 without one and for Steady. A held-source probe needs room
         // below it for the rise it must confirm.
         double fractionalSourceCapFps{0.0};

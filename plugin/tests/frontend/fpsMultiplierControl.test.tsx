@@ -492,7 +492,7 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText(/Fixed Multiplier/)).toBeNull();
     expect(
       screen.getByText(
-        "Overrides Game FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
+        "Overrides Real FPS Limit. Cannot be combined with Fractional Adaptive or Dynamic Cadence Recovery.",
       ),
     ).toBeTruthy();
     expect(
@@ -655,7 +655,7 @@ describe("Frame Generation controls", () => {
     expect(onConfigChange).toHaveBeenCalledWith("gamescope_vrr_mode", "off");
     expect(
       screen.getByText(
-        "Automatic keeps Fractional Adaptive's current behavior. Game FPS Limit remains available.",
+        "Automatic keeps Fractional Adaptive's current behavior. Real FPS Limit remains available.",
       ),
     ).toBeTruthy();
     const realFramePriority = screen.getByTestId(
@@ -758,7 +758,7 @@ describe("Frame Generation controls", () => {
     );
     expect(
       screen.getByText(
-        "At a 120 FPS target: about 80 real / 40 generated FPS (2:1) if reached. Actual rates vary; this overrides Game FPS Limit.",
+        "At 120 FPS, expect about 80 real and 40 generated FPS (2:1). Actual rates vary. This overrides Real FPS Limit.",
       ),
     ).toBeTruthy();
   });
@@ -1217,7 +1217,7 @@ describe("Frame Generation controls", () => {
     view.rerender(editor(50, 90, 40));
     expect(screen.getByText("40 real")).toBeTruthy();
     expect(screen.getByText("50 generated")).toBeTruthy();
-    expect(screen.getByText("Game FPS Limit (40 FPS) is lower and applies instead.")).toBeTruthy();
+    expect(screen.getByText("Real FPS Limit (40 FPS) is lower and applies instead.")).toBeTruthy();
     view.rerender(editor(89, 90));
     fireEvent.click(within(slider).getByText("D-pad right"));
     expect(onConfigUpdate).toHaveBeenLastCalledWith({ frame_generation_enabled: false });
@@ -1247,7 +1247,7 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText("Real FPS (59 · 2x)")).toBeNull();
   });
 
-  test("Partitioned shows a lower Game FPS Limit taking over its split", () => {
+  test("Partitioned shows a lower Real FPS Limit taking over its split", () => {
     window.SP_REACT = React;
     render(
       <FpsMultiplierControl
@@ -1269,7 +1269,7 @@ describe("Frame Generation controls", () => {
     expect(realFps?.getAttribute("data-value")).toBe("22");
     expect(
       within(realFps as HTMLElement).getByText(
-        "Game FPS Limit (45 FPS) is lower and applies instead.",
+        "Real FPS Limit (45 FPS) is lower and applies instead.",
       ),
     ).toBeTruthy();
     expect(within(realFps as HTMLElement).getByText("45 real")).toBeTruthy();
@@ -1355,7 +1355,7 @@ describe("Frame Generation controls", () => {
     });
   });
 
-  test("Partitioned's slider stops at a set Game FPS Limit", () => {
+  test("Partitioned's slider stops at a set Real FPS Limit", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
     render(
@@ -1383,7 +1383,7 @@ describe("Frame Generation controls", () => {
     });
   });
 
-  test("Partitioned shows a Game FPS Limit below what 5x fills as it applies, with the rest unfilled", () => {
+  test("Partitioned shows a Real FPS Limit below what 5x fills as it applies, with the rest unfilled", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
     const { container } = render(
@@ -1405,7 +1405,7 @@ describe("Frame Generation controls", () => {
       .closest<HTMLElement>('[data-slider-field="true"]');
     expect(
       within(realFps as HTMLElement).getByText(
-        "Game FPS Limit (20 FPS) is lower and applies instead.",
+        "Real FPS Limit (20 FPS) is lower and applies instead.",
       ),
     ).toBeTruthy();
     expect(within(realFps as HTMLElement).getByText("20 real")).toBeTruthy();
@@ -1438,7 +1438,7 @@ describe("Frame Generation controls", () => {
     });
   });
 
-  test("Partitioned's slider steps one FPS up to a Game FPS Limit, and the next step pauses", () => {
+  test("Partitioned's slider steps one FPS up to a Real FPS Limit, and the next step pauses", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
     const config = {

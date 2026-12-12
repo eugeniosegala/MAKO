@@ -896,7 +896,7 @@ ApplicationWindow {
                         }
                         readonly property int lastStop: Math.max(firstStop,
                             Math.floor((outputFps - 1) / realFpsStep) * realFpsStep)
-                        // A set Game FPS Limit caps real frames in every type, so the slider stops at the limit.
+                        // A set Real FPS Limit caps real frames in every type, so the slider stops at the limit.
                         readonly property int maximumRealFps: Math.max(firstStop, Math.floor((backend.base_fps_cap > 0
                             ? Math.min(backend.base_fps_cap, outputFps - 1) : outputFps - 1) / realFpsStep) * realFpsStep)
                         // A temporary limit can consume the entire split without pausing generation in the profile.

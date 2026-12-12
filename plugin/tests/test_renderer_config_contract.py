@@ -261,7 +261,7 @@ class RendererConfigContractTests(unittest.TestCase):
             self.assertLessEqual(default, renderer_maximum)
 
         # The Renderer and the configuration app accept Partitioned's Real FPS up to
-        # the Game FPS Limit's Renderer maximum, so Decky must read every value they save.
+        # the Real FPS Limit's Renderer maximum, so Decky must read every value they save.
         self.assertEqual(
             PARTITIONED_REAL_FPS_MAX,
             renderer_constant("maximumBaseFpsCap"),

@@ -142,7 +142,7 @@ namespace {
 
     std::string capSourceLabel(const OverlayCapSource source, const uint32_t headroomPercent) {
         switch (source) {
-            case OverlayCapSource::BaseFpsCap: return "Game FPS Limit";
+            case OverlayCapSource::BaseFpsCap: return "Real FPS Limit";
             case OverlayCapSource::Partitioned: return "Partitioned";
             case OverlayCapSource::Steady: return "Steady";
             case OverlayCapSource::RealFramePriority: return "Real Frame Priority";

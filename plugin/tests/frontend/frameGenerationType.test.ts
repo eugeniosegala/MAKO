@@ -23,7 +23,7 @@ import {
 } from "../../src/config/frameGenerationType";
 
 describe("Frame Generation Type", () => {
-  test("reads the type without the Game FPS Limit", () => {
+  test("reads the type without the Real FPS Limit", () => {
     const defaults = getDefaults();
     const fixedWithLimit = { ...defaults, adaptive: false, base_fps_cap: 50 };
     expect(frameGenerationType(fixedWithLimit)).toBe("fixed");
@@ -36,7 +36,7 @@ describe("Frame Generation Type", () => {
     expect(frameGenerationType(steady)).toBe("adaptive");
   });
 
-  test("leaves the Game FPS Limit alone when the type changes", () => {
+  test("leaves the Real FPS Limit alone when the type changes", () => {
     const defaults = getDefaults();
     const partitioned = { ...defaults, partitioned_real_fps: 50, base_fps_cap: 45 };
     expect(frameGenerationTypeChanges("fixed", partitioned)).toEqual({
@@ -59,7 +59,7 @@ describe("Frame Generation Type", () => {
         .partitioned_real_fps,
     ).toBe(50);
     expect(frameGenerationTypeChanges("adaptive", defaults)).toEqual({ adaptive: true });
-    // Switching to Partitioned fills the display at a lower Game FPS Limit, as a limit change does.
+    // Switching to Partitioned fills the display at a lower Real FPS Limit, as a limit change does.
     expect(
       frameGenerationTypeChanges("partitioned", {
         ...fixed,
@@ -96,7 +96,7 @@ describe("Frame Generation Type", () => {
     expect(partitionedSliderChanges(120, 120)).toEqual({
       frame_generation_enabled: false,
     });
-    // A set Game FPS Limit caps the slider's real FPS.
+    // A set Real FPS Limit caps the slider's real FPS.
     expect(partitionedSliderChanges(110, 120, 90).partitioned_real_fps).toBe(90);
     expect(partitionedSliderChanges(119, 120, 90).multiplier).toBe(2);
     expect(partitionedSliderChanges(120, 120, 90)).toEqual({
@@ -114,7 +114,7 @@ describe("Frame Generation Type", () => {
     });
   });
 
-  test("ends the steps at a Game FPS Limit, so the next stop pauses", () => {
+  test("ends the steps at a Real FPS Limit, so the next stop pauses", () => {
     const steps = (from: number, to: number) =>
       Array.from({ length: to - from + 1 }, (_, index) => from + index);
     expect(partitionedSliderStops(120, 47)).toEqual([...steps(24, 47), 120]);
@@ -145,7 +145,7 @@ describe("Frame Generation Type", () => {
     expect(partitionedSliderPosition(120, 120)).toBe(96);
   });
 
-  test("applies the lower of Real FPS and the Game FPS Limit", () => {
+  test("applies the lower of Real FPS and the Real FPS Limit", () => {
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 0 })).toBe(60);
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 45 })).toBe(45);
     expect(partitionedEffectiveRealFps({ partitioned_real_fps: 60, base_fps_cap: 90 })).toBe(60);
@@ -177,7 +177,7 @@ describe("Frame Generation Type", () => {
     expect(partitionedRatio(partitionedSplit(45, 3, 120))).toBe("2.7");
   });
 
-  test("re-picks Partitioned's multiplier when the Game FPS Limit changes", () => {
+  test("re-picks Partitioned's multiplier when the Real FPS Limit changes", () => {
     const partitioned = { adaptive: false, partitioned_real_fps: 60 };
     expect(gameFpsLimitChanges(45, partitioned)).toEqual({
       base_fps_cap: 45,

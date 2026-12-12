@@ -149,7 +149,7 @@ export function AdvancedRenderingConfigurationGroup({
           {config.frame_generation_provisioned !== false && (
             <PanelSectionRow>
               <SliderField
-                label={`${t("CONFIG_BASE_FPS_CAP", "Game FPS Limit")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
+                label={`${t("CONFIG_BASE_FPS_CAP", "Real FPS Limit")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
                 description={
                   <>
                     <div>

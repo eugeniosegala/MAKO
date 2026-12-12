@@ -278,7 +278,7 @@ namespace mako::ui {
 
         /// Frame Generation Type, as in MAKO Decky. Fixed multiplies every real frame; Partitioned keeps its own Real
         /// FPS and the Renderer generates the rest up to the display refresh rate, at most the multiplier; Adaptive
-        /// targets an output FPS, Steady by default, with Fractional Adaptive inside it. The Game FPS Limit is separate
+        /// targets an output FPS, Steady by default, with Fractional Adaptive inside it. The Real FPS Limit is separate
         /// and applies in every type; with Partitioned the lower of the two applies.
         [[nodiscard]] static QString frameGenerationType(
                 const ls::GameConf& conf) {
@@ -325,7 +325,7 @@ namespace mako::ui {
             return std::min(applied, refreshHz - 1);
         }
 
-        /// The Game FPS Limit. In Partitioned a change also re-picks the smallest multiplier that fills the display at
+        /// The Real FPS Limit. In Partitioned a change also re-picks the smallest multiplier that fills the display at
         /// the real FPS that then applies, so a lower limit still fills it and a higher one steps back down.
         static void applyGameFpsLimit(ls::GameConf& conf, const uint limit, const uint refreshHz) noexcept {
             conf.base_fps_cap = std::min(limit, static_cast<uint>(ls::GameConfLimits::maximumBaseFpsCap));
@@ -348,7 +348,7 @@ namespace mako::ui {
                 return;
             }
             const uint minimum = partitionedSliderMinimum(output);
-            // A set Game FPS Limit caps real frames in every type, so the slider stops at the limit.
+            // A set Real FPS Limit caps real frames in every type, so the slider stops at the limit.
             const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, output - 1) : output - 1;
             const uint top = std::max(minimum, cap / partitionedRealFpsStep * partitionedRealFpsStep);
             const uint stepped = (realFps + partitionedRealFpsStep / 2) / partitionedRealFpsStep
@@ -372,7 +372,7 @@ namespace mako::ui {
                 conf.adaptive = false;
                 if (conf.partitioned_real_fps == 0)
                     conf.partitioned_real_fps = partitionedDefaultRealFps(limitFps ? std::min(limitFps, refresh) : refresh);
-                // At the real FPS that applies, so a lower Game FPS Limit still fills the display.
+                // At the real FPS that applies, so a lower Real FPS Limit still fills the display.
                 conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
                 conf.dynamic_cadence_recovery = false;
             } else {
@@ -1205,7 +1205,7 @@ namespace mako::ui {
             applyGameFpsLimit(conf, base_fps_cap, 120);
             MARK_DIRTY()
         }
-        /// Set the Game FPS Limit from its entry, which knows its screen's refresh for Partitioned's multiplier.
+        /// Set the Real FPS Limit from its entry, which knows its screen's refresh for Partitioned's multiplier.
         Q_INVOKABLE void setGameFpsLimit(uint base_fps_cap, uint refresh_hz) {
             VALIDATE_AND_GET_PROFILE()
             applyGameFpsLimit(conf, base_fps_cap, refresh_hz);

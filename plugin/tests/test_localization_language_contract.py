@@ -142,6 +142,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_new_shared_control_names_agree_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         controls = {
+            "CONFIG_BASE_FPS_CAP": "baseFpsCap",
             "CONFIG_FLOW_SCALE": "flowScale",
             "CONFIG_MAKO_FG_MODE_QUALITY": "makoFgModeQuality",
             "CONFIG_MAKO_FG_MODE_BALANCED": "makoFgModeBalanced",
@@ -275,7 +276,6 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "PARTITIONED_LIMIT_RELATION": "partitionedLimitRelation",
             "ADAPTIVE_MAX_MULTIPLIER": "maxAdaptiveMultiplier",
             "FIXED_MULTIPLIER": "multiplier",
-            "CONFIG_BASE_FPS_CAP": "baseFpsCap",
             "SCALING_FACTOR": "scalingFactor",
             "SCALING_SUPERSAMPLING": "scalingSupersampling",
         }

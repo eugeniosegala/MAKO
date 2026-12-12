@@ -205,7 +205,7 @@ Device destruction waits up to 250 ms across deferred retirements and then force
 
 Fixed 2x–5x requests one to four generated frames between real frames. Confirmed refresh limits outputs the display cannot consume; absent feedback preserves the requested multiplier. Outside Gamescope, a real-FPS limit budgets against the desktop display refresh read at swapchain creation, while Fixed without a limit keeps its full multiplier. The refresh threshold fails open when feedback is missing. Gameplay cadence cannot change the selected multiplier or authorize recovery.
 
-Partitioned is Fixed with its own Real FPS (`partitioned_real_fps`), another real-frame limit: the lower of it and the Game FPS Limit applies. The same refresh budget then fills the display with at most the saved multiplier, and outputs it leaves out are its split, not skipped frames. The [configuration reference](CONFIGURATION-REFERENCE.md#frame-generation) owns the field.
+Partitioned is Fixed with its own Real FPS (`partitioned_real_fps`), another real-frame limit: the lower of it and the Real FPS Limit applies. The same refresh budget then fills the display with at most the saved multiplier, and outputs it leaves out are its split, not skipped frames. The [configuration reference](CONFIGURATION-REFERENCE.md#frame-generation) owns the field.
 
 ### Adaptive
 

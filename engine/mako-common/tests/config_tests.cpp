@@ -1021,7 +1021,7 @@ partitioned_real_fps = 50
             partitionedConfiguration.profiles().front().base_fps_cap == 40 &&
             savedPartitioned.profiles().front().partitioned_real_fps == 50 &&
             savedPartitioned.profiles().front().base_fps_cap == 40,
-        "Partitioned's real FPS must load and save beside the Game FPS Limit");
+        "Partitioned's real FPS must load and save beside the Real FPS Limit");
     const auto invalidPartitionedPath = directory / "invalid-partitioned.toml";
     writeText(invalidPartitionedPath, R"(version = 2
 [[profile]]
