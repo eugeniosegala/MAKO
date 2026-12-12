@@ -2582,6 +2582,9 @@ namespace mako::layer {
         Observation observe(const TimePoint arrival, const bool eligible) {
             const auto previous = std::exchange(this->lastArrival, arrival);
             const bool held = std::exchange(this->heldPrevious, false);
+            // Every real present passes here, including cap-clock batches
+            // that skip the source-interval fallback and its probe.
+            this->previousCapProbeCandidate = std::exchange(this->capProbeCandidate, false);
             if (!eligible)
                 return this->release(Transition::Ineligible);
             if (!previous)
@@ -2768,19 +2771,15 @@ namespace mako::layer {
         /// control returns later; every output is already presented.
         static constexpr Clock::duration capProbeHold = std::chrono::milliseconds(3);
         static constexpr std::chrono::seconds capProbeInterval{30};
-        /// A single late source frame leaves one batch unspaced; probing on it
-        /// would only move the next outputs too. Probes wait until the slack
-        /// bound has declined this many consecutive batches.
-        static constexpr size_t capProbeUnspacedBatches = 2;
 
-        /// The return offset for a capped frame that stayed unspaced, when a
-        /// probe is due: positive returns that much before its deadline,
-        /// negative after it. `available` is the time left before the deadline.
+        /// Only probe if this and the immediately preceding present both
+        /// reached this point without spacing. Positive offsets return early,
+        /// negative ones late. `available` is the time left before the deadline.
         [[nodiscard]] std::optional<Clock::duration> capProbe(const TimePoint arrival,
                 const Clock::duration slack, const Clock::duration available) {
-            if (!this->baseline || this->capHiddenIdle || this->capProbeSlack ||
-                    arrival < this->nextCapProbeAt ||
-                    this->capUnspacedBatches < capProbeUnspacedBatches)
+            this->capProbeCandidate = true;
+            if (!this->previousCapProbeCandidate || !this->baseline || this->capHiddenIdle ||
+                    this->capProbeSlack || arrival < this->nextCapProbeAt)
                 return std::nullopt;
             const auto early = std::min(capProbeLead, available / 2);
             const auto lead = early >= std::chrono::milliseconds(1) ? early : -capProbeHold;
@@ -2815,7 +2814,6 @@ namespace mako::layer {
         /// refreshes. A slowed source disproves it (release). Returns true
         /// when this frame proved it.
         bool observeCapSpacing(const Clock::duration slack, const bool spaced) {
-            this->capUnspacedBatches = spaced ? 0 : this->capUnspacedBatches + 1;
             if (this->capHiddenIdle)
                 return false;
             this->capSelfLimitedSpaced = spaced && slack <= selfPacedCapSlack
@@ -3014,7 +3012,8 @@ namespace mako::layer {
         TimePoint nextCapProbeAt{};
         bool capHiddenIdle{false};
         size_t capSelfLimitedSpaced{0};
-        size_t capUnspacedBatches{0};
+        bool capProbeCandidate{false};
+        bool previousCapProbeCandidate{false};
         bool firstOutputLate{false};
     };
 

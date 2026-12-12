@@ -2036,16 +2036,32 @@ void testSourceIntervalSpacing() {
         Spacing spacing;
         for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
             spacing.observe(start + 33333us * frame, true);
-        const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
-        expect(!spacing.capProbe(arrival, 6ms, 4ms),
-            "a cap probe started before any batch went unspaced");
-        (void)spacing.observeCapSpacing(6ms, false);
-        expect(!spacing.capProbe(arrival, 6ms, 4ms),
+        auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        const auto advance = [&] {
+            arrival += 33333us;
+            spacing.observe(arrival, true);
+        };
+        (void)spacing.observeCapSpacing(2ms, false);
+        expect(!spacing.capProbe(arrival, 2ms, 1500us),
             "a single unspaced batch started a cap probe");
+        // A batch paced by the cap clock skips observeCapSpacing and capProbe.
+        // Even one such present must break the run of misses.
+        for (const int gap : {1, 30}) {
+            for (int frame = 0; frame < gap; ++frame)
+                advance();
+            advance();
+            (void)spacing.observeCapSpacing(2ms, false);
+            expect(!spacing.capProbe(arrival, 2ms, 1500us),
+                "a cap-clock batch between misses allowed a 3 ms hold");
+        }
+        advance();
         (void)spacing.observeCapSpacing(6ms, true);
+        advance();
         (void)spacing.observeCapSpacing(6ms, false);
         expect(!spacing.capProbe(arrival, 6ms, 4ms),
             "unspaced batches separated by a spaced one started a cap probe");
+        advance();
+        const auto afterOneMiss = spacing;
         (void)spacing.observeCapSpacing(6ms, false);
         expect(spacing.capProbe(arrival, 6ms, 4ms) == 2ms,
             "a cap probe was not due or used more than half the time left");
@@ -2062,10 +2078,7 @@ void testSourceIntervalSpacing() {
         expect(!spacing.observeCapSlack(std::nullopt).has_value() &&
                 !spacing.capProbe(arrival + 120s, 6ms, 8ms),
             "a resolved or proven game probed again");
-        Spacing missing;
-        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
-            missing.observe(start + 33333us * frame, true);
-        (void)missing.observeCapSpacing(6ms, false);
+        auto missing = afterOneMiss;
         (void)missing.observeCapSpacing(6ms, false);
         (void)missing.capProbe(arrival, 6ms, 8ms);
         expect(missing.observeCapSlack(std::nullopt) == false,
@@ -2077,10 +2090,7 @@ void testSourceIntervalSpacing() {
         // keeps its slack; a work-bound one arrives later, with less slack
         // or none (after the deadline), and stays bounded.
         const auto heldProbe = [&](const Clock::duration available) {
-            Spacing held;
-            for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
-                held.observe(start + 33333us * frame, true);
-            (void)held.observeCapSpacing(2ms, false);
+            auto held = afterOneMiss;
             (void)held.observeCapSpacing(2ms, false);
             const auto lead = held.capProbe(arrival, 2ms, available);
             return std::pair{std::move(held), lead};
