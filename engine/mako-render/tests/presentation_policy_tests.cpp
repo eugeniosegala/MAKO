@@ -2029,12 +2029,24 @@ void testSourceIntervalSpacing() {
     // A game limiting itself at the cap rate hides its idle time in its own
     // limiter. One early return tells: a work-bound game arrives that much
     // earlier, a self-limited one at its own time, which unbounds spacing
-    // until a slowdown disproves it. Probes wait 30 s and never stack.
+    // until a slowdown disproves it. Probes wait 30 s and never stack, and
+    // only follow two consecutive unspaced batches: one late source frame
+    // leaves a single batch unspaced and must not move the next outputs.
     {
         Spacing spacing;
         for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
             spacing.observe(start + 33333us * frame, true);
         const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        expect(!spacing.capProbe(arrival, 6ms, 4ms),
+            "a cap probe started before any batch went unspaced");
+        (void)spacing.observeCapSpacing(6ms, false);
+        expect(!spacing.capProbe(arrival, 6ms, 4ms),
+            "a single unspaced batch started a cap probe");
+        (void)spacing.observeCapSpacing(6ms, true);
+        (void)spacing.observeCapSpacing(6ms, false);
+        expect(!spacing.capProbe(arrival, 6ms, 4ms),
+            "unspaced batches separated by a spaced one started a cap probe");
+        (void)spacing.observeCapSpacing(6ms, false);
         expect(spacing.capProbe(arrival, 6ms, 4ms) == 2ms,
             "a cap probe was not due or used more than half the time left");
         expect(!spacing.capProbe(arrival, 6ms, 4ms),
@@ -2053,9 +2065,48 @@ void testSourceIntervalSpacing() {
         Spacing missing;
         for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
             missing.observe(start + 33333us * frame, true);
+        (void)missing.observeCapSpacing(6ms, false);
+        (void)missing.observeCapSpacing(6ms, false);
         (void)missing.capProbe(arrival, 6ms, 8ms);
         expect(missing.observeCapSlack(std::nullopt) == false,
             "a probe whose next frame was not capped proved idle time");
+
+        // A game arriving 1 to 3 ms before its deadline leaves no time for
+        // an early return once its batch is prepared, so its probe returns
+        // control late instead. A self-limited game absorbs the hold and
+        // keeps its slack; a work-bound one arrives later, with less slack
+        // or none (after the deadline), and stays bounded.
+        const auto heldProbe = [&](const Clock::duration available) {
+            Spacing held;
+            for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+                held.observe(start + 33333us * frame, true);
+            (void)held.observeCapSpacing(2ms, false);
+            (void)held.observeCapSpacing(2ms, false);
+            const auto lead = held.capProbe(arrival, 2ms, available);
+            return std::pair{std::move(held), lead};
+        };
+        {
+            auto [held, lead] = heldProbe(1500us);
+            expect(lead == -Spacing::capProbeHold,
+                "a capped frame with no time left before its deadline did not hold its probe");
+            expect(held.observeCapSlack(2ms - 200us) == true && held.capIdleProven() &&
+                    !held.capSpacingDeadline(arrival, 2ms).has_value(),
+                "a self-limited game that absorbed a held probe stayed bounded");
+        }
+        {
+            auto [held, lead] = heldProbe(-500us);
+            expect(lead == -Spacing::capProbeHold,
+                "a frame prepared past its deadline did not hold its probe");
+            expect(held.observeCapSlack(std::nullopt) == false && !held.capIdleProven(),
+                "a work-bound game arriving after its deadline was taken for idle");
+        }
+        {
+            auto [held, lead] = heldProbe(1500us);
+            (void)lead;
+            expect(held.observeCapSlack(2ms - Spacing::capProbeHold + 500us) == false &&
+                    !held.capIdleProven(),
+                "a work-bound game arriving a hold later was taken for idle");
+        }
 
         // Eight capped frames spaced within 1 ms of the deadline prove the
         // game limits itself: an arrival 1.3 ms early, which the visible-
@@ -2392,6 +2443,113 @@ void testFractionalUsesExistingSourceDeadline() {
         expect(!pacer.scheduleOutputs(start, start + 17ms, invalid, 2, true),
             "Fractional output pacing accepted an invalid target");
     }
+}
+
+void testLateFractionalBatchSharesRemainingInterval() {
+    using Clock = RealFramePacer::Clock;
+    // 20 -> 90 FPS: a game a few ms slower than usual is ready after the
+    // first slot of a five-output batch. Its outputs end on the unchanged
+    // real-frame deadline instead of waiting for it.
+    const auto start = Clock::time_point{10s};
+    const auto outputInterval = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / 90.));
+    RealFramePacer pacer;
+    static_cast<void>(pacer.schedule(start, 20.));
+    const auto first = pacer.schedule(start + 1ms, 20.);
+    const auto opening = pacer.scheduleOutputs(start + 2ms, first, 90., 4, true);
+    expect(opening.has_value(), "the opening Fractional batch lost its output clock");
+    const auto real = pacer.schedule(first + 7ms, 20.);
+    // The batch's latest first slot leaves exactly four output intervals.
+    const auto readyAt = real - outputInterval * 4 + 2ms;
+    expect(!pacer.scheduleOutputs(readyAt, real, 90., 5, true),
+        "an output slot that already passed was scheduled");
+    const auto late = pacer.scheduleLateOutputs(readyAt, real, 90., 5);
+    expect(late && late->count == 5 && late->first >= readyAt &&
+            late->first - readyAt < 4ns && late->at(4) == real &&
+            late->interval < outputInterval &&
+            late->interval == (real - readyAt) / 4,
+        "a slightly late batch did not share the rest of its source interval");
+    // The next batch continues the output clock from the real frame.
+    const auto nextReal = pacer.schedule(real + 1ms, 20.);
+    const auto next = pacer.scheduleOutputs(real + 2ms, nextReal, 90., 4, true);
+    expect(next && next->first == real + outputInterval,
+        "the batch after a late one lost the target-output clock");
+    // A passed clock slot with the whole interval still left (the previous
+    // batch's last wait overslept) keeps the interval and ends on the
+    // deadline; a game 16.5 ms late shares the 38 ms left.
+    const auto roomy = pacer.scheduleLateOutputs(real - outputInterval * 4 - 3ms, real, 90., 5);
+    expect(roomy && roomy->interval == outputInterval && roomy->at(4) == real,
+        "a late batch with a whole interval left was compressed");
+    const auto slower = pacer.scheduleLateOutputs(real - 38ms, real, 90., 5);
+    expect(slower && slower->interval == Clock::duration{38ms} / 4 && slower->at(4) == real,
+        "a batch 16.5 ms late still waited for its deadline");
+    // Closer than a refresh at 240 Hz the outputs keep the deadline, as do a
+    // deadline already reached, one output, a batch that cannot fit the
+    // source interval and an unconfigured cap.
+    expect(!pacer.scheduleLateOutputs(real - 16ms, real, 90., 5) &&
+            !pacer.scheduleLateOutputs(real, real, 90., 5) &&
+            !pacer.scheduleLateOutputs(readyAt, real, 90., 1) &&
+            !pacer.scheduleLateOutputs(real - 45ms, real, 20., 3),
+        "a late batch was compressed into catch-up submissions");
+    RealFramePacer unconfigured;
+    expect(!unconfigured.scheduleLateOutputs(readyAt, real, 90., 5),
+        "late spacing invented an unconfigured source cap");
+}
+
+void testLateBatchKeepsRunningOutputClock() {
+    using Clock = RealFramePacer::Clock;
+    // 24 -> 60 FPS at 120 Hz: display anchoring keeps the output clock a few
+    // ms before the cap deadlines. A two-output batch ready 2 ms after its
+    // first slot shows that output when ready and keeps the second slot, so
+    // the clock never moves to the deadline and back (25 ms, then 8 ms).
+    const auto outputInterval = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / 60.));
+    const auto start = Clock::time_point{10s};
+    struct Running {
+        RealFramePacer pacer;
+        Clock::time_point real;
+        Clock::time_point slot;
+    };
+    const auto running = [&] {
+        Running state;
+        static_cast<void>(state.pacer.schedule(start, 24.));
+        const auto opening = state.pacer.schedule(start + 1ms, 24.);
+        expect(state.pacer.scheduleOutputs(start + 2ms, opening, 60., 2, true).has_value(),
+            "the opening Fractional batch lost its output clock");
+        state.pacer.retimeOutputClock(opening - 6ms);
+        state.real = state.pacer.schedule(opening + 1ms, 24.);
+        state.slot = opening - 6ms + outputInterval;
+        return state;
+    };
+    auto kept = running();
+    const auto readyAt = kept.slot + 2ms;
+    expect(!kept.pacer.scheduleOutputs(readyAt, kept.real, 60., 2, true),
+        "an output slot that already passed was scheduled");
+    const auto late = kept.pacer.scheduleLateOutputs(readyAt, kept.real, 60., 2);
+    expect(late && late->first == kept.slot && late->interval == outputInterval &&
+            late->at(1) == kept.slot + outputInterval && late->at(1) < kept.real,
+        "a batch late for its first slot alone moved the running output clock");
+    const auto nextReal = kept.pacer.schedule(kept.real + 1ms, 24.);
+    const auto next = kept.pacer.scheduleOutputs(kept.real + 2ms, nextReal, 60., 3, true);
+    expect(next && next->first == late->at(1) + outputInterval,
+        "the batch after a kept clock lost its phase");
+    // The passed slot serves one late batch only.
+    auto once = running();
+    expect(!once.pacer.scheduleOutputs(readyAt, once.real, 60., 2, true) &&
+            once.pacer.scheduleLateOutputs(readyAt, once.real, 60., 2).has_value(),
+        "a batch late for its first slot alone was not scheduled");
+    const auto again = once.pacer.scheduleLateOutputs(readyAt, once.real, 60., 2);
+    expect(again && again->at(1) == once.real,
+        "a passed clock slot was reused");
+    // Too late to keep a refresh at 240 Hz before the next slot, the batch
+    // ends on the deadline as before.
+    auto later = running();
+    const auto slowReady = later.slot + outputInterval - 4ms;
+    expect(!later.pacer.scheduleOutputs(slowReady, later.real, 60., 2, true),
+        "an output slot that already passed was scheduled");
+    const auto shared = later.pacer.scheduleLateOutputs(slowReady, later.real, 60., 2);
+    expect(shared && shared->first >= slowReady && shared->at(1) == later.real,
+        "a batch late past its clock's next slot kept that clock");
 }
 
 void testBridgeSourceDeadlinePreservesDisplayClock() {
@@ -2890,6 +3048,8 @@ int main() {
 
     testLongSessionDeadlineBounds();
     testFractionalUsesExistingSourceDeadline();
+    testLateFractionalBatchSharesRemainingInterval();
+    testLateBatchKeepsRunningOutputClock();
     testFixedUsesExistingSourceDeadline();
     testSourceIntervalSpacing();
     testSmoothCadenceCapFollowsActivePlan();

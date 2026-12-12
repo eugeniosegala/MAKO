@@ -646,6 +646,8 @@ namespace mako::layer {
         uint64_t displayAnchors{0};
         uint64_t displayAnchorMisses{0};
         uint32_t displayAnchorConsecutiveMisses{0};
+        // Capped batches ready after their first output slot (scheduleLateOutputs).
+        uint64_t lateOutputBatches{0};
         uint32_t wsiTimingPresentsSinceDrain{0};
         bool wsiPresentTimingLogged{false};
         SmoothCadenceBaseCap smoothCadenceBaseCap;

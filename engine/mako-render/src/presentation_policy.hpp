@@ -1555,6 +1555,7 @@ namespace mako::layer {
         [[nodiscard]] std::optional<OutputBatch> scheduleOutputs(
                 const TimePoint readyAt, const TimePoint realFrameAt, const double outputFps,
                 const size_t count, const bool targetClockActive) {
+            this->missedOutputAt.reset();
             if (!OrderedPresentTimeline::validRate(outputFps) ||
                     this->activeFramesPerSecond <= 0.0 || count == 0 ||
                     count > GeneratedFramePlan::capacity + 1 ||
@@ -1578,16 +1579,23 @@ namespace mako::layer {
             }
             const auto latestFirst = realFrameAt - span;
             auto first = latestFirst;
+            bool clockSlot = false;
             if (this->outputFramesPerSecond == outputFps && this->lastOutputAt) {
                 const auto next = *this->lastOutputAt + interval;
-                if (next > realFrameAt - sourceInterval)
+                if (next > realFrameAt - sourceInterval) {
                     first = std::min(next, latestFirst);
+                    clockSlot = next <= latestFirst;
+                }
             }
             // Never borrow time from the next real frame or compress an
             // overdue output batch into catch-up submissions. A late source
             // or slow preparation retains the ordinary source-cap deadline.
             if (first < readyAt || (this->lastOutputAt && first <= *this->lastOutputAt)) {
+                const bool missed = clockSlot && first < readyAt && first > *this->lastOutputAt;
                 this->resetOutputs();
+                // scheduleLateOutputs may still keep this running clock.
+                if (missed)
+                    this->missedOutputAt = first;
                 return std::nullopt;
             }
             this->outputFramesPerSecond = outputFps;
@@ -1595,9 +1603,60 @@ namespace mako::layer {
             return OutputBatch{first, interval, count};
         }
 
+        /// Closer outputs share a refresh even on a 240 Hz display, so spacing
+        /// them gains nothing (SourceIntervalOutputSpacing's own bound).
+        static constexpr Clock::duration lateOutputMinimumInterval = std::chrono::microseconds(4167);
+
+        /// A batch whose output-clock slot passed while it was prepared, as
+        /// when the game took a few ms longer than usual or the previous
+        /// batch's last wait overslept, gets no deadlines from
+        /// scheduleOutputs. Without any, every output waits for the real
+        /// frame's deadline and all are shown together: a source interval
+        /// without a new image, then a burst. When only the first slot of
+        /// the running clock passed, that output shows when ready and the
+        /// rest keep their slots, so the clock keeps its display phase.
+        /// Ending such a batch on the deadline instead moved a 24 -> 60 FPS
+        /// clock a refresh later until display anchoring moved it back: a
+        /// 25 ms and later an 8 ms frame. A later batch ends on that
+        /// deadline, which the real frame keeps, so control returns when it
+        /// would have and nothing borrows time from the next frame. Its
+        /// outputs keep their interval when the time left allows and
+        /// otherwise share it; closer than a refresh at 240 Hz they keep the
+        /// deadline, as before.
+        [[nodiscard]] std::optional<OutputBatch> scheduleLateOutputs(
+                const TimePoint readyAt, const TimePoint realFrameAt, const double outputFps,
+                const size_t count) {
+            const auto missed = std::exchange(this->missedOutputAt, std::nullopt);
+            if (!OrderedPresentTimeline::validRate(outputFps) ||
+                    this->activeFramesPerSecond <= 0.0 || count < 2 ||
+                    count > GeneratedFramePlan::capacity + 1 || readyAt >= realFrameAt)
+                return std::nullopt;
+            const auto interval = std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(1.0 / outputFps));
+            const auto sourceInterval = std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(1.0 / this->activeFramesPerSecond));
+            const auto steps = static_cast<int64_t>(count - 1);
+            if (interval * steps >= sourceInterval)
+                return std::nullopt;
+            if (missed && readyAt > *missed &&
+                    readyAt + lateOutputMinimumInterval <= *missed + interval &&
+                    *missed + interval * steps <= realFrameAt) {
+                this->outputFramesPerSecond = outputFps;
+                this->lastOutputAt = *missed + interval * steps;
+                return OutputBatch{*missed, interval, count};
+            }
+            const auto spaced = std::min(interval, (realFrameAt - readyAt) / steps);
+            if (spaced < lateOutputMinimumInterval)
+                return std::nullopt;
+            this->outputFramesPerSecond = outputFps;
+            this->lastOutputAt = realFrameAt;
+            return OutputBatch{realFrameAt - spaced * steps, spaced, count};
+        }
+
         void resetOutputs() {
             this->lastOutputAt.reset();
             this->outputFramesPerSecond = 0.0;
+            this->missedOutputAt.reset();
         }
 
         /// Moves a running output clock to where the last output of the
@@ -1674,6 +1733,9 @@ namespace mako::layer {
         std::optional<TimePoint> nextFrameAt;
         double outputFramesPerSecond{0.0};
         std::optional<TimePoint> lastOutputAt;
+        // The running clock's first slot that scheduleOutputs just found
+        // passed, for scheduleLateOutputs only.
+        std::optional<TimePoint> missedOutputAt;
     };
 
     /// When Steady Adaptive has already proven that it needs at least 3x, a
@@ -2697,16 +2759,31 @@ namespace mako::layer {
         /// work-bound game then arrives that much earlier and one limiting
         /// itself at its own time. Nothing is held, so the probe is safe.
         static constexpr Clock::duration capProbeLead = std::chrono::milliseconds(4);
+        /// A game arriving only 1 to 3 ms before its deadline leaves no time
+        /// for an early return once its batch is prepared, so it would pair
+        /// every batch for as long as its phase holds. Its probe returns this
+        /// much after the deadline instead: a game limiting itself absorbs
+        /// that in its own limiter and arrives at its own time, and a
+        /// work-bound one arrives that much later, after the deadline. Only
+        /// control returns later; every output is already presented.
+        static constexpr Clock::duration capProbeHold = std::chrono::milliseconds(3);
         static constexpr std::chrono::seconds capProbeInterval{30};
+        /// A single late source frame leaves one batch unspaced; probing on it
+        /// would only move the next outputs too. Probes wait until the slack
+        /// bound has declined this many consecutive batches.
+        static constexpr size_t capProbeUnspacedBatches = 2;
 
-        /// The early return for a capped frame that stayed unspaced, when a
-        /// probe is due; `available` is the time left before its deadline.
+        /// The return offset for a capped frame that stayed unspaced, when a
+        /// probe is due: positive returns that much before its deadline,
+        /// negative after it. `available` is the time left before the deadline.
         [[nodiscard]] std::optional<Clock::duration> capProbe(const TimePoint arrival,
                 const Clock::duration slack, const Clock::duration available) {
-            const auto lead = std::min(capProbeLead, available / 2);
             if (!this->baseline || this->capHiddenIdle || this->capProbeSlack ||
-                    arrival < this->nextCapProbeAt || lead < std::chrono::milliseconds(1))
+                    arrival < this->nextCapProbeAt ||
+                    this->capUnspacedBatches < capProbeUnspacedBatches)
                 return std::nullopt;
+            const auto early = std::min(capProbeLead, available / 2);
+            const auto lead = early >= std::chrono::milliseconds(1) ? early : -capProbeHold;
             this->capProbeSlack = slack;
             this->capProbeLeadUsed = lead;
             this->nextCapProbeAt = arrival + capProbeInterval;
@@ -2715,12 +2792,15 @@ namespace mako::layer {
 
         /// Resolves a pending cap probe from the next frame's cap slack,
         /// empty when that frame was not held by the cap. Returns whether
-        /// the probe found idle time, when one was pending.
+        /// the probe found idle time, when one was pending: the slack stayed
+        /// nearer its probed value than the shift a work-bound game shows.
         std::optional<bool> observeCapSlack(const std::optional<Clock::duration> slack) {
             const auto probed = std::exchange(this->capProbeSlack, std::nullopt);
             if (!probed)
                 return std::nullopt;
-            this->capHiddenIdle = slack && *slack < *probed + this->capProbeLeadUsed / 2;
+            const auto lead = this->capProbeLeadUsed;
+            this->capHiddenIdle = slack && (lead > Clock::duration::zero()
+                ? *slack < *probed + lead / 2 : *slack > *probed + lead / 2);
             return this->capHiddenIdle;
         }
 
@@ -2735,6 +2815,7 @@ namespace mako::layer {
         /// refreshes. A slowed source disproves it (release). Returns true
         /// when this frame proved it.
         bool observeCapSpacing(const Clock::duration slack, const bool spaced) {
+            this->capUnspacedBatches = spaced ? 0 : this->capUnspacedBatches + 1;
             if (this->capHiddenIdle)
                 return false;
             this->capSelfLimitedSpaced = spaced && slack <= selfPacedCapSlack
@@ -2933,6 +3014,7 @@ namespace mako::layer {
         TimePoint nextCapProbeAt{};
         bool capHiddenIdle{false};
         size_t capSelfLimitedSpaced{0};
+        size_t capUnspacedBatches{0};
         bool firstOutputLate{false};
     };
 
