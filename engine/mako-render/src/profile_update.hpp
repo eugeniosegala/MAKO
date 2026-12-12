@@ -481,6 +481,18 @@ namespace mako::layer {
             *gamescopeRefreshHz > profile.frame_generation_refresh_threshold;
     }
 
+    /// A compositor cap limits total output. Keep it separate from the
+    /// panel rate used for display matching and the refresh guard.
+    [[nodiscard]] inline std::optional<uint32_t> partitionedOutputLimit(
+            const ls::GameConf& profile, const std::optional<uint32_t> refreshHz,
+            const std::optional<uint32_t> limiterFps) noexcept {
+        if (profile.adaptive || !profile.partitioned_real_fps || !limiterFps ||
+                !*limiterFps || !refreshHz || *limiterFps >= *refreshHz ||
+                !effectiveFrameGenerationEnabled(profile, refreshHz))
+            return std::nullopt;
+        return limiterFps;
+    }
+
     /// Outside Gamescope, the refresh the Gamescope-fed rules see: RandR's
     /// rate only while the refresh guard pauses generation at or below its
     /// threshold, so while generation runs every other desktop policy keeps

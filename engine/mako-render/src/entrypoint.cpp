@@ -2003,22 +2003,6 @@ namespace {
             ? X11PresentationTarget{} : found->second;
     }
 
-    /// Wine can move a surface's window offscreen after creating the surface,
-    /// so read its nesting when each swapchain is created.
-    [[nodiscard]] std::optional<X11WindowNesting> offscreenX11Window(
-            const VkSurfaceKHR surface) {
-        if (!frameGenerationLayer || !instance_info)
-            return std::nullopt;
-        const auto target = recordedX11PresentationTarget(surface);
-        if (!target.connection)
-            return std::nullopt;
-        const auto nesting = queryX11WindowNesting(target);
-        if (!nesting || !x11WindowPresentsOffscreen(nesting->width,
-                nesting->height, nesting->topLevelWidth, nesting->topLevelHeight))
-            return std::nullopt;
-        return nesting;
-    }
-
     void logUnprovenSplitSurfaceOnce(const VkSurfaceKHR surface, const SpatialSurfaceOrigin origin) {
         if (!instance_info || !spatialScalingLayer)
             return;
@@ -2089,7 +2073,9 @@ namespace {
             }
             const auto selection =
                 layer_info->root.modifySurfaceCapabilities(candidate);
-            if (!selection) {
+            // Wine copies the native window. Advertising a smaller source
+            // here would leave an unusable extent when scaling is bypassed.
+            if (!selection || offscreenX11Window(recordedX11PresentationTarget(surface))) {
                 clearFixedSurfaceScalingContract(physicalDevice, surface);
                 return VK_SUCCESS;
             }
@@ -2674,9 +2660,10 @@ namespace {
             // SDR policy. EGL paces that source with wl_surface.frame.
             const bool frameCallbackPacedSource =
                 provenance.zinkWaylandSdr != ZinkWaylandSdr::Unidentified;
-            bool spatialScalingActivationSupported =
+            const auto offscreenWindow = offscreenX11Window(
+                recordedX11PresentationTarget(info->surface));
+            bool spatialScalingActivationSupported = !offscreenWindow &&
                 spatialSplitSurfaceScalingSupported(spatialScalingLayer, provenance.origin);
-            const auto offscreenWindow = offscreenX11Window(info->surface);
             if (offscreenWindow) {
                 const auto& nesting = *offscreenWindow;
                 std::cerr << "MAKO Renderer: offscreen X11 presentation window: "
@@ -2727,7 +2714,9 @@ namespace {
                                 it->second.physdev(), driverInfo,
                                 instance_info->funcs.GetPhysicalDeviceSurfaceFormatsKHR);
                             if (prepared != VK_SUCCESS)
-                                throw ls::vulkan_error(prepared, "HDR surface format is unavailable");
+                                throw ls::vulkan_error(prepared, prepared == VK_ERROR_SURFACE_LOST_KHR
+                                    ? "X11 window moved offscreen; recreate the surface"
+                                    : "HDR surface format is unavailable");
                         }
 #if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
                         // The bridge already owns protocol timing. Native and
@@ -2904,11 +2893,12 @@ namespace {
                 modification.variableSurface =
                     lowerCreateRelay->contract.variableSurface;
                 modification.spatialScalingMemoryConstrained = false;
-                modification.spatialScalingInactiveReason =
-                    lowerCreateRelay->contract.inactiveReason;
+                if (!offscreenWindow)
+                    modification.spatialScalingInactiveReason =
+                        lowerCreateRelay->contract.inactiveReason;
                 newInfo.imageExtent = info->imageExtent;
-                spatialScalingActivationSupported = lowerCreateRelay->contract
-                    .spatialSurfaceScalingSupported;
+                spatialScalingActivationSupported = !offscreenWindow &&
+                    lowerCreateRelay->contract.spatialSurfaceScalingSupported;
                 std::cerr << "MAKO Renderer: spatial scaling create relay applied: "
                           << "role=" << layerRoleName
                           << "; source=" << info->imageExtent.width << 'x'

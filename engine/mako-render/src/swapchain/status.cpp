@@ -134,6 +134,7 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
             const auto refreshHz = this->displayTargetRefreshHz();
             return refreshHz && *refreshHz >= 1 && *refreshHz <= 1000 ? refreshHz : std::nullopt;
         }(),
+        .partitionedOutputLimitFps = this->partitionedOutputLimitFps,
         .frameGenerationPrivatePending =
             this->frameGenerationTransition.pendingRequest(),
         .spatialPrivatePending = this->spatialTransition.pendingRequest(),

@@ -345,6 +345,8 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
 
     const auto limiterArrival = DiagnosticsClock::now();
     this->applyGamescopeFocus(limiterArrival);
+    if (this->info.gamescopeSession)
+        this->updatePartitionedOutputLimit(limiterArrival);
     const bool ownedTimingControlsOutput = this->presentTiming.controlsOutput(
         this->gamescopeRefreshHz.value_or(0));
     const bool compositorOutputTiming = this->info.gamescopeScalingSurface ||
@@ -1063,7 +1065,7 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     // whole refreshes from a displayed time. VRR shows them when submitted:
     // the source-clock deadlines are already exact there.
     const auto displayStepHz = this->gamescopePresentationFeedback.variableRefreshRequested()
-        ? std::optional<uint32_t>{} : this->gamescopeRefreshHz;
+        ? std::optional<uint32_t>{} : this->gamescopeOutputRate();
     const auto displayStepPeriod = displayStepHz.value_or(0) > 0
         ? std::optional{std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>(1.0 / static_cast<double>(*displayStepHz)))}
@@ -1078,21 +1080,27 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
             return std::nullopt;
         return shown;
     }();
+    // A compositor-limited split can alternate one and two outputs. Keep
+    // one clock across both turns, including the real-only turns.
+    const bool limitedSplit = this->partitionedOutputLimitFps &&
+        *this->partitionedOutputLimitFps > baseFpsCap;
     const bool capOutputClock = sourceDeadlinePacing && !plan.historyWarmupActive &&
-            (this->profile.adaptive || plan.scheduledGeneratedFrames.size() ==
+            (limitedSplit || this->profile.adaptive || plan.scheduledGeneratedFrames.size() ==
                 this->configuredFixedGeneratedFrames) &&
             plan.scheduledGeneratedFrames.size() ==
                 plan.requestedGeneratedFrames.size();
-    const double capOutputFps = this->profile.adaptive
+    double capOutputFps = this->profile.adaptive
         ? std::min<double>(this->profile.target_fps,
             this->gamescopeRefreshHz.value_or(this->profile.target_fps))
         : baseFpsCap * this->profile.multiplier;
+    if (this->partitionedOutputLimitFps)
+        capOutputFps = std::min<double>(capOutputFps, *this->partitionedOutputLimitFps);
     if (capOutputClock) {
         invocation.pacedOutputs = this->realFramePacer.scheduleOutputs(
             DiagnosticsClock::now(), limiterDeadline, capOutputFps,
             plan.scheduledGeneratedFrames.size() + 1,
-            this->adaptiveScheduler &&
-                this->adaptiveScheduler->snapshot().targetOutputClockActive);
+            limitedSplit || (this->adaptiveScheduler &&
+                this->adaptiveScheduler->snapshot().targetOutputClockActive));
         // A cap output clock on whole refreshes keeps one vblank phase, which
         // can sit on a latch whenever the cap deadline rebases. Every capped
         // batch, real-only ones included, therefore moves a first output near

@@ -312,6 +312,7 @@ class RuntimeContextState(TypedDict):
     frame_generation_unavailable: Optional[RuntimeFrameGenerationUnavailable]
     gpu_headroom_state: str
     display_refresh_hz: Optional[int]
+    partitioned_output_limit_fps: Optional[int]
     spatial_scaling: RuntimeSpatialScalingState
     requested: RuntimeProfileSnapshot
     applied: RuntimeProfileSnapshot

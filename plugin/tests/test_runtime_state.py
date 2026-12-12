@@ -168,6 +168,19 @@ class RuntimeStateTests(unittest.TestCase):
             self._write("refresh.json", record)
             self.assertIsNone(self.service._read_context(path), invalid)
 
+    def test_partitioned_output_limit_is_optional_and_validated_separately(self):
+        record = self._record()
+        record["display_refresh_hz"] = 90
+        path = self._write("limit.json", record)
+        self.assertIsNone(self.service._read_context(path)["partitioned_output_limit_fps"])
+        for value, expected in ((45, 45), (0, None), (None, None), (1001, None)):
+            record["partitioned_output_limit_fps"] = value
+            context = self.service._read_context(self._write("limit.json", record))
+            self.assertEqual(context["display_refresh_hz"], 90)
+            self.assertEqual(context["partitioned_output_limit_fps"], expected)
+        record["partitioned_output_limit_fps"] = True
+        self.assertIsNone(self.service._read_context(self._write("limit.json", record)))
+
     def test_frame_generation_unavailable_is_nullable_and_validated(self):
         record = self._record()
         path = self._write("offscreen.json", record)

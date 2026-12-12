@@ -1149,6 +1149,34 @@ describe("Frame Generation controls", () => {
     }));
   });
 
+  test("a live Steam limit changes the split without moving the slider or saving a new ceiling", () => {
+    window.SP_REACT = React;
+    const props = {
+      config: { ...getDefaults(), adaptive: false, multiplier: 3, partitioned_real_fps: 30 },
+      onConfigChange: vi.fn(),
+      onConfigUpdate: vi.fn(),
+      displayRefreshHz: 90,
+    };
+    const view = render(<FpsMultiplierControl {...props} partitionedOutputLimitFps={45} />);
+    expect(screen.getByText("90 Hz · 45 FPS limit")).toBeTruthy();
+    expect(screen.getByText("30 real")).toBeTruthy();
+    expect(screen.getByText("15 generated")).toBeTruthy();
+    expect(screen.getByText("Real FPS (30 · 1.5x)")).toBeTruthy();
+    view.rerender(<FpsMultiplierControl {...props} partitionedOutputLimitFps={20} />);
+    expect(screen.getByText("20 real")).toBeTruthy();
+    expect(screen.getByText("0 generated")).toBeTruthy();
+    expect(screen.getByText("Real FPS (30 · 1x)")).toBeTruthy();
+    for (const limit of [90, null]) {
+      view.rerender(<FpsMultiplierControl {...props} partitionedOutputLimitFps={limit} />);
+      expect(screen.getByText("Real FPS (30 · 3x)")).toBeTruthy();
+      expect(screen.getByText("30 real")).toBeTruthy();
+      expect(screen.getByText("60 generated")).toBeTruthy();
+      expect(screen.getByText("up to 3x at 90 Hz")).toBeTruthy();
+    }
+    expect(props.onConfigUpdate).not.toHaveBeenCalled();
+    expect(props.onConfigChange).not.toHaveBeenCalled();
+  });
+
   test("Partitioned reads a Real FPS at or above the refresh rate as paused", () => {
     window.SP_REACT = React;
     render(

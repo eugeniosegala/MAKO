@@ -328,6 +328,7 @@ namespace mako::layer {
         SwapchainFormatUnsupported,
         QueuePresentationUnsupported,
         QueueCommandsUnsupported,
+        OffscreenX11Window,
     };
 
     /// Exact fixed-surface contract observed by the application. Swapchain
@@ -374,7 +375,7 @@ namespace mako::layer {
             FixedSurfaceScalingContract& contract,
             const FixedSurfaceScalingContractRelayMetadata& metadata) noexcept {
         if (metadata.inactiveReason > static_cast<uint32_t>(
-                SpatialScalingInactiveReason::QueueCommandsUnsupported
+                SpatialScalingInactiveReason::OffscreenX11Window
             )) {
             return false;
         }
@@ -482,6 +483,8 @@ namespace mako::layer {
                 return "queue-presentation-unsupported";
             case SpatialScalingInactiveReason::QueueCommandsUnsupported:
                 return "queue-commands-unsupported";
+            case SpatialScalingInactiveReason::OffscreenX11Window:
+                return "offscreen-x11-window";
         }
         return "unknown";
     }
@@ -493,7 +496,7 @@ namespace mako::layer {
             const SpatialScalingInactiveReason reason) noexcept {
         if (active || !scalingRequested)
             return nullptr;
-        if (requestedFactor <= 1.0F) {
+        if (requestedFactor <= 1.0F && reason != SpatialScalingInactiveReason::OffscreenX11Window) {
             return spatialScalingInactiveReasonName(
                 SpatialScalingInactiveReason::FactorNotUpscaling
             );

@@ -3950,7 +3950,7 @@ int main() {
                  Split{120, 115, 2}, Split{120, 110, 2}, Split{120, 105, 2},
                  Split{90, 85, 2}, Split{60, 55, 2}, Split{144, 140, 2}, Split{144, 130, 2},
                  Split{144, 70, 3}, Split{144, 35, 5}, Split{165, 80, 3}, Split{165, 40, 5},
-                 Split{120, 50, 3}}) {
+                 Split{120, 50, 3}, Split{45, 30, 3}}) {
             size_t mostOutputs = 0;
             const double filled = outputsPerSecond(split, true, mostOutputs);
             expect(std::abs(filled - static_cast<double>(split.refreshHz)) <

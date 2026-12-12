@@ -59,6 +59,7 @@ namespace mako::layer {
         // The display refresh Partitioned fills: Gamescope's, or RandR's on the
         // desktop. MAKO Decky sizes Partitioned's split by it.
         std::optional<uint32_t> displayRefreshHz;
+        std::optional<uint32_t> partitionedOutputLimitFps;
         bool frameGenerationPrivatePending{false};
         bool spatialPrivatePending{false};
         bool swapchainRecreationPending{false};

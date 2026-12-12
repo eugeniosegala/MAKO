@@ -36,7 +36,8 @@ int main() {
                 });
                 auto sample = reader.diagnosticSample();
                 expect(sample.gamescopeDetected && sample.refreshHz == 90 &&
-                    sample.outputWidth == 1920 && sample.presentation.vrrActive == true,
+                    sample.outputWidth == 1920 && sample.presentation.vrrActive == true &&
+                    sample.presentation.limiterEnabled,
                     "HDR policy must preserve presentation feedback");
                 const bool legacyHdr = !isolated && !disabled;
                 expect(sample.active == legacyHdr, "HDR activation source does not match transport policy");
@@ -88,10 +89,10 @@ int main() {
             }, true);
             auto sample = reader.diagnosticSample();
             expect(!sample.gamescopeDetected && sample.rootGamescopeProperties ==
-                "10:GAMESCOPE_ALLOW_TEARING,GAMESCOPE_COLOR_APP_HDR_METADATA_FEEDBACK,"
+                "11:GAMESCOPE_ALLOW_TEARING,GAMESCOPE_COLOR_APP_HDR_METADATA_FEEDBACK,"
                 "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK,GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK,"
                 "GAMESCOPE_FOCUSED_APP,GAMESCOPE_FOCUSED_APP_GFX,GAMESCOPE_HDR_OUTPUT_FEEDBACK,"
-                "GAMESCOPE_VRR_CAPABLE,GAMESCOPE_VRR_ENABLED,GAMESCOPE_VRR_FEEDBACK",
+                "GAMESCOPE_LIMITER_FEEDBACK,GAMESCOPE_VRR_CAPABLE,GAMESCOPE_VRR_ENABLED,GAMESCOPE_VRR_FEEDBACK",
                 "an unidentified display must report its GAMESCOPE_* root properties");
             expect(mako_test_feedback_hdr_reads() == 0,
                 "listing property names must not read HDR values");

@@ -52,6 +52,7 @@ export interface RuntimeScalingUiState {
   gpuHeadroomPercent: number;
   /** The display refresh the running game's Renderer fills, or null when none reports one. */
   displayRefreshHz: number | null;
+  partitionedOutputLimitFps: number | null;
   scalingActive: boolean;
   scalingEnabled: boolean;
   scalingActivationSupported: boolean | null;
@@ -95,6 +96,7 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   gpuHeadroomState: "off",
   gpuHeadroomPercent: 0,
   displayRefreshHz: null,
+  partitionedOutputLimitFps: null,
   scalingActive: false,
   scalingEnabled: false,
   scalingActivationSupported: null,
@@ -197,6 +199,10 @@ export function runtimeScalingUiState(
       detectedRefreshHz(frameContext?.display_refresh_hz) ??
       newestContext(contexts, (c) => detectedRefreshHz(c.display_refresh_hz) !== null)
         ?.display_refresh_hz ?? null,
+    // The compositor limit belongs to this swapchain, unlike the display mode.
+    partitionedOutputLimitFps: frameGenerationMode === "partitioned"
+      ? frameContext?.partitioned_output_limit_fps ?? null
+      : null,
     frameGenerationModel: appliedFrameProfile
       ? appliedFrameProfile.frame_generation_model === "mako-fg"
         ? "mako-fg"

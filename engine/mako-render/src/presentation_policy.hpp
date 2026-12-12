@@ -27,6 +27,7 @@ namespace mako::layer {
         std::optional<bool> vrrCapable;
         std::optional<bool> vrrActive;
         std::optional<bool> allowTearing;
+        bool limiterEnabled{false};
 
         friend bool operator==(
             const GamescopePresentationFeedback&,
@@ -60,6 +61,8 @@ namespace mako::layer {
             current.vrrActive = sampled.vrrActive;
         if (sampled.allowTearing)
             current.allowTearing = sampled.allowTearing;
+        // An estimated limiter requires positive evidence at every poll.
+        current.limiterEnabled = sampled.limiterEnabled;
         return current;
     }
 

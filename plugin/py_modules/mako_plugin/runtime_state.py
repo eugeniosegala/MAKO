@@ -412,6 +412,9 @@ def _context(value: object) -> RuntimeContextState:
         "spatial_scaling": _spatial_scaling(value.get("spatial_scaling")),
         "gpu_headroom_state": _string(value.get("gpu_headroom_state", "unavailable"), "gpu_headroom_state"),
         "display_refresh_hz": _optional_refresh(value.get("display_refresh_hz"), "display_refresh_hz"),
+        "partitioned_output_limit_fps": _optional_refresh(
+            value.get("partitioned_output_limit_fps"), "partitioned_output_limit_fps"
+        ),
         "requested": _profile(value.get("requested"), "requested"),
         "applied": _profile(value.get("applied"), "applied"),
         "error": error_value,

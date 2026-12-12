@@ -518,6 +518,20 @@ describe("Scaling controls", () => {
     expect((method as HTMLButtonElement).disabled).toBe(true);
   });
 
+  test("explains that an offscreen window blocks both scaling and generation", () => {
+    window.SP_REACT = React;
+    render(
+      <ScalingControl
+        config={{ ...getDefaults(), scaling_enabled: true, scaling_method: SCALING_METHOD_MAKO }}
+        runtimeActivationSupported={false}
+        runtimeInactiveReason="offscreen-x11-window"
+        onConfigChange={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/The game is rendering offscreen/)).toBeTruthy();
+    expect(screen.queryByText(/Frame Generation remains available/)).toBeNull();
+  });
+
   test("replaces scaling guidance with the running-surface warning", () => {
     window.SP_REACT = React;
 

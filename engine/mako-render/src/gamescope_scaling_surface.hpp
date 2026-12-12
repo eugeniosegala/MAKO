@@ -116,6 +116,8 @@ namespace mako::layer {
         /// which follows Gamescope's limiter-inclusive refresh cycle on
         /// either timing protocol; Adaptive generated output keeps refresh
         /// spacing, and native output follows protocol two's cycle.
+        /// limiterFps returns the validated compositor ceiling for the next
+        /// source batch, independently of the requested output rate.
         [[nodiscard]] VkResult preparePresent(
             VkSurfaceKHR surface, VkSwapchainKHR swapchain,
             double outputFps = 0.0, uint32_t refreshHz = 0,
@@ -124,7 +126,8 @@ namespace mako::layer {
             std::optional<std::chrono::steady_clock::time_point>* scheduledDeadline = nullptr,
             std::optional<std::chrono::steady_clock::time_point> sourceDeadline = std::nullopt,
             std::optional<bool>* generatedLeadReady = nullptr,
-            bool followLimiterCycle = false);
+            bool followLimiterCycle = false,
+            std::optional<uint32_t>* limiterFps = nullptr);
         [[nodiscard]] bool owns(VkSurfaceKHR surface) const;
         [[nodiscard]] bool hdrEnabled() const;
 

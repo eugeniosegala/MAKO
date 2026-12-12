@@ -413,6 +413,7 @@ if(BUILD_TESTING)
                 "$<TARGET_FILE_DIR:mako-surface-client-fixture>/libX11-xcb.so.1")
         add_executable(mako-gamescope-scaling-surface-tests
             "tests/gamescope_scaling_surface_tests.cpp"
+            "src/x11_presentation_target.cpp"
             "src/present_diagnostics.cpp"
             "src/gamescope_scaling_surface.cpp")
         target_include_directories(mako-gamescope-scaling-surface-tests

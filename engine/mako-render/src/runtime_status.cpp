@@ -370,6 +370,11 @@ std::string mako::layer::runtimeStatusJson(
         stream << *status.displayRefreshHz;
     else
         stream << "null";
+    stream << ",\"partitioned_output_limit_fps\":";
+    if (status.partitionedOutputLimitFps)
+        stream << *status.partitionedOutputLimitFps;
+    else
+        stream << "null";
     stream
            << ",\"spatial_scaling\":{"
            << "\"active\":" << scalingActive

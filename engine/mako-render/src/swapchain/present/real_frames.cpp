@@ -70,7 +70,7 @@ void Swapchain::recordPresentCadence(const DiagnosticsClock::time_point presentN
                     << this->profile.target_fps
                     << " target_applies=0"
                     << " display_budget_hz="
-                    << this->gamescopeRefreshHz.value_or(0)
+                    << this->gamescopeOutputRate().value_or(0)
                     << " display_budget_applies="
                     << (this->gamescopeRefreshHz.value_or(0) > 0 ? 1 : 0)
                     << '\n';

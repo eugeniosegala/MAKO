@@ -116,6 +116,7 @@ export function FeatureSettings({
           <FpsMultiplierControl
             config={config}
             displayRefreshHz={displayRefreshHz}
+            partitionedOutputLimitFps={runtimeState.partitionedOutputLimitFps}
             modelWarning={modelWarnings?.frameGeneration}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}

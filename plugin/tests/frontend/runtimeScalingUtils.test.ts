@@ -62,6 +62,20 @@ const status = (contexts: RuntimeContextState[]): RuntimeStatusResult => ({
 });
 
 describe("runtime scaling availability", () => {
+  test("only takes the Partitioned limit from the running frame-generation context", () => {
+    const fg = {
+      ...context,
+      display_refresh_hz: 90,
+      partitioned_output_limit_fps: 45,
+      applied: { ...context.applied, adaptive: false, partitioned_real_fps: 30 },
+    };
+    const spatial = { ...fg, role: "spatial-scaling" as const, partitioned_output_limit_fps: 20 };
+    expect(runtimeScalingUiState(status([fg, spatial]), "game")).toMatchObject({
+      partitionedOutputLimitFps: 45, displayRefreshHz: 90,
+    });
+    expect(runtimeScalingUiState(status([context, spatial]), "game").partitionedOutputLimitFps).toBeNull();
+  });
+
   test("uses the game's other refresh reading when frame generation has none", () => {
     const spatial = { ...context, role: "spatial-scaling" as const, display_refresh_hz: 90 };
     for (const display_refresh_hz of [null, 0, 1, 1001]) {

@@ -135,6 +135,7 @@ function frameGenerationTypeLabel(type: FrameGenerationType): string {
 export function FpsMultiplierControl({
   modelWarning = null,
   displayRefreshHz = null,
+  partitionedOutputLimitFps = null,
   config,
   onConfigChange,
   onConfigUpdate,
@@ -142,6 +143,7 @@ export function FpsMultiplierControl({
   modelWarning?: ModelFamilyWarning | null;
   /** The game's refresh, or Steam's active display mode before the Renderer reports one. */
   displayRefreshHz?: number | null;
+  partitionedOutputLimitFps?: number | null;
 }) {
   const pendingMultiplierFocus = useRef<{
     mode: "adaptive" | "fixed";
@@ -189,10 +191,14 @@ export function FpsMultiplierControl({
   const partitionedPaused =
     !frameGenerationEnabled ||
     partitionedEffectiveRealFps(config) >= partitionedRefresh;
+  // Only constrain the live preview. Keep slider stops and the saved
+  // multiplier tied to the display so removing a Steam limit restores the split.
+  const outputLimit = partitionedOutputLimitFps && partitionedOutputLimitFps > 0 &&
+    partitionedOutputLimitFps < partitionedRefresh ? partitionedOutputLimitFps : null;
   const partitionedActiveSplit = partitionedSplit(
     partitionedRealFpsApplied,
     fixedMultiplier,
-    partitionedRefresh,
+    outputLimit ?? partitionedRefresh,
   );
   // The slider moves between stops 1 FPS apart, so its positions number them from 1; the last pauses generation, and
   // follows a set Game FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
@@ -778,6 +784,7 @@ export function FpsMultiplierControl({
                         generated={partitionedActiveSplit.generated}
                         multiplier={partitionedActiveSplit.multiplier}
                         refresh={partitionedRefresh}
+                        outputLimit={outputLimit}
                         assumedRefresh={displayRefreshHz === null}
                         paused={partitionedPaused}
                         belowText={!infoHidden}

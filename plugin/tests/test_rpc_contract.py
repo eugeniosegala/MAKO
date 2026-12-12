@@ -202,6 +202,17 @@ class RpcContractTests(unittest.TestCase):
             {"type": "number", "optional": False, "nullable": False},
         )
 
+    def test_partitioned_output_limit_is_separate_from_display_refresh(self):
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        contract = self._frontend_interface_contract(frontend, "RuntimeContextState")
+        for field in ("display_refresh_hz", "partitioned_output_limit_fps"):
+            self.assertIn(field, RuntimeContextState.__required_keys__)
+            self.assertEqual(get_type_hints(RuntimeContextState)[field], int | None)
+            self.assertEqual(
+                contract[field],
+                {"type": "Nullable<number>", "optional": False, "nullable": True},
+            )
+
     def test_shared_response_field_names_match_frontend_interfaces(self):
         frontend_source = (
             PLUGIN_ROOT / "src/api/makoApi.ts"

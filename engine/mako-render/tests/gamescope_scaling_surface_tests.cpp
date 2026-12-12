@@ -25,6 +25,7 @@
 
 extern "C" {
     void mako_test_surface_mode(int);
+    void mako_test_surface_parent(uint16_t);
     void mako_test_surface_protocol(uint32_t);
     uint64_t mako_test_surface_present_serial();
     void mako_test_surface_staged_timing(uint64_t, uint64_t, uint64_t, uint64_t);
@@ -891,6 +892,35 @@ int main() {
         .sType = VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
         .connection = reinterpret_cast<xcb_connection_t*>(1), .window = 71,
     };
+    {
+        GamescopeScalingSurface bridge;
+        expect(bridge.connect(), "offscreen fixture connection");
+        mako_test_surface_resize(2560, 1440);
+        VkSurfaceKHR surface{};
+        const VkXlibSurfaceCreateInfoKHR xlib{
+            .sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
+            .dpy = reinterpret_cast<Display*>(1), .window = info.window,
+        };
+        mako_test_surface_parent(1);
+        expect(!bridge.create({}, next, info, nullptr, &surface) &&
+            !bridge.create({}, next, xlib, nullptr, &surface) && !surface,
+            "Wine's hidden XCB and Xlib windows must keep native X11 dispatch");
+        mako_test_surface_parent(720);
+        expect(bridge.create({}, next, info, nullptr, &surface) == VK_SUCCESS,
+            "a smaller fullscreen transition parent must permit bridging");
+        auto create = swapchainInfo(surface);
+        mako_test_surface_parent(1);
+        expect(bridge.prepareSwapchain({}, create, surfaceFormats) == VK_ERROR_SURFACE_LOST_KHR,
+            "a detached bridge needs a new surface even in SDR");
+        bridge.destroy(surface);
+        mako_test_surface_parent(0);
+        expect(bridge.create({}, next, xlib, nullptr, &surface) == VK_SUCCESS,
+            "a visible replacement must be eligible again");
+        create = swapchainInfo(surface);
+        expect(bridge.prepareSwapchain({}, create, surfaceFormats) == VK_SUCCESS,
+            "the previous window must not disable the replacement");
+        bridge.destroy(surface);
+    }
     // The OLED panel and an external HDR monitor share the same capability
     // contract. A Deck-sized SDR panel must not gain HDR from its resolution.
     const struct DisplayCase {
@@ -1665,23 +1695,24 @@ int main() {
         expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 1,
                 nullptr, std::nullopt, nullptr, true) == VK_SUCCESS,
             "legacy limiter first output");
+        std::optional<uint32_t> limiter;
         const auto spacing = [&](const std::optional<uint64_t> cycle, const bool followCycle = true) {
             if (cycle)
                 mako_test_surface_refresh_cycle(*cycle);
             const auto previous = mako_test_surface_present_time();
             expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 1,
-                    nullptr, std::nullopt, nullptr, followCycle) == VK_SUCCESS,
+                    nullptr, std::nullopt, nullptr, followCycle, &limiter) == VK_SUCCESS,
                 "legacy limiter output");
             return mako_test_surface_present_time() - previous;
         };
         expect(spacing(std::nullopt) == 8333333, "legacy bridge lost refresh spacing");
-        expect(spacing(16666666) == 16666666,
+        expect(spacing(16666666) == 16666666 && limiter == 60,
             "legacy limiter cycle did not constrain the output ceiling");
-        expect(spacing(0) == 8333333, "an invalid legacy cycle became a numeric rate");
-        expect(spacing(4166666) == 8333333,
+        expect(spacing(0) == 8333333 && !limiter, "an invalid legacy cycle became a numeric rate");
+        expect(spacing(4166666) == 8333333 && !limiter,
             "a legacy cycle shorter than the refresh raised the output ceiling");
-        expect(spacing(33333332) == 33333332, "legacy limiter change was not applied");
-        expect(spacing(8333333) == 8333333, "removing the legacy limiter kept its spacing");
+        expect(spacing(33333332) == 33333332 && limiter == 30, "legacy limiter change was not applied");
+        expect(spacing(8333333) == 8333333 && !limiter, "removing the legacy limiter kept its spacing");
         expect(spacing(16666666, false) == 8333333,
             "an Adaptive plan followed the legacy limiter cycle");
         expect(spacing(std::nullopt, true) == 16666666,
@@ -1746,9 +1777,10 @@ int main() {
             // refresh spacing. The variable-refresh sentinel is never
             // treated as a duration.
             mako_test_surface_timing_properties(16666666, UINT64_MAX);
+            std::optional<uint32_t> limiter;
             const auto previous = mako_test_surface_present_time();
             expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
-                    nullptr, std::nullopt, nullptr, true) == VK_SUCCESS &&
+                    nullptr, std::nullopt, nullptr, true, &limiter) == VK_SUCCESS && limiter == 60 &&
                 mako_test_surface_present_time() - previous == 16666666,
                 "V2 compositor duration did not constrain a Fixed plan's output ceiling");
             const auto beforeAdaptive = mako_test_surface_present_time();
@@ -1761,9 +1793,14 @@ int main() {
                 "V2 compositor duration did not constrain native output");
             mako_test_surface_timing_properties(UINT64_MAX, 0);
             const auto limited = mako_test_surface_present_time();
-            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2) == VK_SUCCESS &&
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
+                    nullptr, std::nullopt, nullptr, true, &limiter) == VK_SUCCESS && !limiter &&
                 mako_test_surface_present_time() - limited == 8333333,
                 "unknown V2 timing properties poisoned the refresh clock");
+            mako_test_surface_timing_properties(16666666, 33333333);
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
+                    nullptr, std::nullopt, nullptr, true, &limiter) == VK_SUCCESS && !limiter,
+                "a V2 duration shorter than the refresh interval became a limiter");
             const int delivered = mako_test_surface_delivered_events();
             const int reads = mako_test_surface_reads();
             mako_test_surface_wire_event(false);

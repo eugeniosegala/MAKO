@@ -83,6 +83,31 @@ bool Swapchain::resetGenerationScheduler(
     return true;
 }
 
+void Swapchain::updatePartitionedOutputLimit(const DiagnosticsClock::time_point now) {
+    // The bridge supplies its last dispatched cycle. For ordinary X11 FIFO
+    // require the verified Gamescope limiter bit before measuring completions.
+    auto observed = this->bridgeLimiterFps;
+    if (this->displayCompletionClock) {
+        const bool measuring = !this->profile.adaptive && this->profile.partitioned_real_fps &&
+            this->gamescopePresentationFeedback.limiterEnabled &&
+            this->gamescopePresentationFeedback.vrrActive != true;
+        observed = this->displayCompletionClock->limiterFps(
+            measuring && !this->steamMenuSuspended ? this->gamescopeRefreshHz.value_or(0) : 0, now);
+        // Keep the last gameplay split visible while Decky has focus. The
+        // return to gameplay starts a fresh measurement.
+        if (measuring && this->steamMenuSuspended)
+            observed = this->partitionedOutputLimitFps;
+    }
+    const auto limit = partitionedOutputLimit(this->profile, this->gamescopeRefreshHz, observed);
+    if (limit == this->partitionedOutputLimitFps)
+        return;
+    this->partitionedOutputLimitFps = limit;
+    this->fixedRefreshBudget.reset();
+    this->realFramePacer.resetOutputs();
+    this->sourceIntervalSpacing.reset();
+    this->publishRuntimeStatus("partitioned-output-limit");
+}
+
 void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
     const auto focused = this->gamescopeFocus.fresh(now)
         ? this->gamescopeFocus.gameFocused : std::nullopt;

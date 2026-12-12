@@ -328,6 +328,10 @@ namespace mako::layer {
             void* next_chain, uint32_t imageIdx,
             std::span<const VkSemaphore> semaphores);
         void applyGamescopeFocus(std::chrono::steady_clock::time_point now);
+        void updatePartitionedOutputLimit(std::chrono::steady_clock::time_point now);
+        [[nodiscard]] std::optional<uint32_t> gamescopeOutputRate() const noexcept {
+            return this->partitionedOutputLimitFps ? this->partitionedOutputLimitFps : this->gamescopeRefreshHz;
+        }
         GamescopeFocusFeedback gamescopeFocus;
         GenerationPolicyResetGate generationPolicyResetGate;
         bool steamMenuSuspended{false};
@@ -618,6 +622,8 @@ namespace mako::layer {
         std::optional<uint32_t> desktopRefreshHz;
         GamescopePresentationFeedback gamescopePresentationFeedback;
         FixedRefreshBudget fixedRefreshBudget;
+        std::optional<uint32_t> bridgeLimiterFps;
+        std::optional<uint32_t> partitionedOutputLimitFps;
         RealFramePacer realFramePacer;
         SourceIntervalOutputSpacing sourceIntervalSpacing;
         std::shared_ptr<present_diagnostics::GpuLoadMonitor> gpuLoadMonitor;

@@ -18,6 +18,7 @@ interface PartitionedSplitBarProps {
   generated: number;
   multiplier: number;
   refresh: number;
+  outputLimit?: number | null;
   assumedRefresh: boolean;
   paused: boolean;
   // Below description text the bar needs more room than directly under the slider.
@@ -32,6 +33,7 @@ export function PartitionedSplitBar({
   generated,
   multiplier,
   refresh,
+  outputLimit,
   assumedRefresh,
   paused,
   belowText,
@@ -101,7 +103,12 @@ export function PartitionedSplitBar({
                 textAlign: "center",
               }}
             >
-              {assumedRefresh
+              {outputLimit
+                ? t("PARTITIONED_SPLIT_LIMIT", "{refresh} Hz · {limit} FPS limit", {
+                    refresh,
+                    limit: outputLimit,
+                  })
+                : assumedRefresh
                 ? t("PARTITIONED_SPLIT_FALLBACK", "up to {multiplier}x assuming {refresh} Hz", {
                     multiplier,
                     refresh,

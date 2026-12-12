@@ -44,6 +44,7 @@ namespace {
     constexpr char gamescopeVrrActiveProperty[] = "GAMESCOPE_VRR_FEEDBACK";
     constexpr char gamescopeAllowTearingProperty[] =
         "GAMESCOPE_ALLOW_TEARING";
+    constexpr char gamescopeLimiterProperty[] = "GAMESCOPE_LIMITER_FEEDBACK";
 
 }
 
@@ -556,6 +557,8 @@ struct GamescopeHdrFeedbackReader::Impl {
                     gamescopeAllowTearingProperty
                 )
             );
+            sample.presentation.limiterEnabled = this->readCardinal(
+                this->display, this->root, gamescopeLimiterProperty) == 1;
         }
         if (sample.gamescopeDetected && sample.xwaylandServerId == 0 &&
                 this->applicationId) {

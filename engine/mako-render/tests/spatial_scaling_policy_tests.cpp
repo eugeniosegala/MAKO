@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <string_view>
 
 using namespace mako::layer;
 
@@ -1963,6 +1964,11 @@ int main() {
         "Mailbox Presentation must not change scaling-only presentation");
     expect(x11WindowPresentsOffscreen(2560, 1440, 1, 1),
         "A Wine client window inside a 1x1 top-level must be recognized as offscreen");
+    for (const auto factor : {1.0F, 1.5F}) {
+        expect(std::string_view(spatialScalingRuntimeInactiveReason(false, true, factor,
+                SpatialScalingInactiveReason::OffscreenX11Window)) == "offscreen-x11-window",
+            "An offscreen Wine window must report the surface restriction at every scaling factor");
+    }
     expect(!x11WindowPresentsOffscreen(3840, 2160, 1920, 1080) &&
             !x11WindowPresentsOffscreen(2560, 1440, 1280, 720) &&
             !x11WindowPresentsOffscreen(2560, 1440, 2560, 2),

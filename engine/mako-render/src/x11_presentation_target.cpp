@@ -388,8 +388,10 @@ std::optional<X11PresentCompletionClock::TimePoint> X11PresentCompletionClock::p
         this->clockDomainValid = false;
         return TimePoint{};
     }
-    if (!this->latest || shown > *this->latest)
+    if (!this->latest || shown > *this->latest) {
+        this->limiter.observe(shown);
         this->latest = shown;
+    }
     return shown;
 }
 

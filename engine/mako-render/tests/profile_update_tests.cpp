@@ -79,6 +79,24 @@ int main() {
         fixed.base_fps_cap = 0;
         expect(realFrameLimit(fixed) == 0 && fixedSmoothCadenceFifoEligible(fixed, true, false, 120),
             "Fixed without a limit must keep Smooth Cadence's full multiplier");
+        expect(partitionedOutputLimit(partitioned, 90, 45) == 45 &&
+                realFrameLimit(partitioned) == 60,
+            "A lower compositor limit must constrain total output without changing Real FPS");
+        expect(!partitionedOutputLimit(partitioned, 90, std::nullopt) &&
+                !partitionedOutputLimit(partitioned, std::nullopt, 45) &&
+                !partitionedOutputLimit(partitioned, 90, 0) &&
+                !partitionedOutputLimit(partitioned, 90, 90) &&
+                !partitionedOutputLimit(partitioned, 90, 120) &&
+                !partitionedOutputLimit(fixed, 90, 45) &&
+                !partitionedOutputLimit(adaptive, 90, 45),
+            "Only Partitioned with a verified lower rate should replace its output budget");
+        partitioned.frame_generation_refresh_threshold = 60;
+        expect(partitionedOutputLimit(partitioned, 90, 45) == 45 &&
+                !partitionedOutputLimit(partitioned, 60, 45),
+            "The refresh guard must use the panel rate even with a lower output limit");
+        partitioned.frame_generation_enabled = false;
+        expect(!partitionedOutputLimit(partitioned, 90, 45),
+            "Disabled generation must clear the Partitioned output limit");
         // Outside Gamescope the refresh guard pauses on RandR's rate, and only
         // that paused state reaches the Gamescope-fed rules.
         auto guarded = fixed;
@@ -103,6 +121,36 @@ int main() {
                 std::abs(mako::layer::x11ModeRefreshHz(25175000, 800, 525, 32) - 29.97) < 0.01 &&
                 mako::layer::x11ModeRefreshHz(0, 800, 525, 0) == 0.0,
             "RandR mode timing must give the display's refresh rate");
+    }
+    {
+        using namespace std::chrono_literals;
+        X11LimiterCadence cadence;
+        auto shown = X11LimiterCadence::TimePoint{} + 10s;
+        const auto sample = [&](const auto step, const unsigned count = 12) {
+            for (unsigned i = 0; i < count; ++i)
+                cadence.observe(shown += step);
+            return cadence.fps(shown);
+        };
+        expect(!sample(22222us), "X11 must not infer a limiter without Gamescope feedback");
+        cadence.monitor(90);
+        cadence.observe(shown);
+        expect(!sample(22222us, 11) && sample(44444us, 1) == 45,
+            "A missed vblank must not reduce a confirmed 45 FPS limit on 90 Hz");
+        expect(sample(33333us) == 30 && !cadence.fps(shown + 3s),
+            "A live move to 30 FPS must expire without fresh evidence");
+        expect(!sample(11111us), "Returning to 90 FPS must clear the lower cap");
+        expect(!sample(16667us), "Fractional vblank steps must not establish a limit");
+        expect(sample(22222us) == 45 && !sample(300ms, 1),
+            "A long gap must discard pre-suspension cadence");
+        expect(sample(22222us) == 45, "A resumed clock must measure the limit afresh");
+        cadence.monitor(120);
+        expect(!cadence.fps(shown), "A display change must invalidate the previous estimate");
+        cadence.observe(shown);
+        expect(sample(16667us) == 60, "Two vblanks at 120 Hz must give 60 FPS");
+        cadence.monitor(0);
+        expect(!cadence.fps(shown), "Disabling feedback must immediately clear the estimate");
+        expect(!mergeGamescopePresentationFeedback({.limiterEnabled = true}, {}).limiterEnabled,
+            "Missing Gamescope limiter feedback must stop cadence measurement");
     }
     {
         // GTA V reached Fixed 4x live, then asked for 5x on a game swapchain with room for 3 generated frames.

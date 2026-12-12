@@ -164,7 +164,8 @@ VkResult Swapchain::queuePresentWithRetirementFence(
                     this->frameState.realFrameIndex,
                     &this->orderedPresentationDeadline, this->outputSourceDeadline,
                     &this->generatedLeadReady,
-                    !this->profile.adaptive && !this->profile.dynamic_cadence_recovery);
+                    !this->profile.adaptive && !this->profile.dynamic_cadence_recovery,
+                    this->profile.partitioned_real_fps ? &this->bridgeLimiterFps : nullptr);
             if (prepared != VK_SUCCESS)
                 return completeRejectedPresent(vk.df().QueueSubmit,
                     queue, presentInfo, prepared);

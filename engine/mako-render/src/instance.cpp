@@ -1152,7 +1152,7 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
     const auto displayResizePolicyForSource = [&](const VkExtent2D source) {
         return bridgeDisplayResizePolicy(
             contextProfile,
-            gamescopeScalingSurface && modification.variableSurface &&
+            !offscreenX11Surface && gamescopeScalingSurface && modification.variableSurface &&
                 spatialScalingOwnedByLayer() && spatialScalingCapabilityOwnedByLayer(),
             !this->presentationEnvironment.hdrExposureDisabled,
             frameGenerationAvailable,
@@ -1245,8 +1245,9 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
             variableSurfaceRollbackExtents
         )
         : SpatialScalingCreateDecision{
-            .inactiveReason = SpatialScalingInactiveReason::
-                GamescopeWsiSurfaceUnproven,
+            .inactiveReason = offscreenX11Surface
+                ? SpatialScalingInactiveReason::OffscreenX11Window
+                : SpatialScalingInactiveReason::GamescopeWsiSurfaceUnproven,
         };
     if (displayResizePolicy && scalingDecision.extents && !sameExtent(
             scalingDecision.extents->presentation, *this->gamescopePresentationTarget)) {
@@ -1264,10 +1265,13 @@ SwapchainCreateModification Root::modifySwapchainCreateInfo(const vk::Vulkan& vk
     const bool fixedVirtualSourceRequest =
         fixedSurfaceExtent(caps.currentExtent) &&
         !sameExtent(createInfo.imageExtent, caps.currentExtent);
+    if (offscreenX11Surface && fixedVirtualSourceRequest && fixedSurfaceContract)
+        throw ls::vulkan_error(VK_ERROR_OUT_OF_DATE_KHR,
+            "X11 window moved offscreen after the scaling capability query");
     // Gamescope can rewrite the colour space before the lower extent owner
     // sees it. Both roles must support the encoding before it enlarges the image.
     const bool supportedScalingEncoding = resolveScalingColor(
-        spatialScalingColorSupported(colorPipeline) &&
+        !offscreenX11Surface && spatialScalingColorSupported(colorPipeline) &&
         !(colorPipeline.hdr && this->presentationEnvironment.hdrExposureDisabled));
     VkBool32 queueFamilySupportsPresentation = VK_FALSE;
     const bool queueSurfaceSupportChecked =

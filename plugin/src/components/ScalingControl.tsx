@@ -133,10 +133,15 @@ export function ScalingControl({
                   </div>
                   {runningSurfaceUnsupported ? (
                     <MakoInlineTip tone="warning">
-                      {t(
-                        "SCALING_RUNTIME_SURFACE_UNSUPPORTED",
-                        "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, Sharpness, and anti-aliasing are locked until a supported surface is detected. Frame Generation remains available.",
-                      )}
+                      {runtimeInactiveReason === "offscreen-x11-window"
+                        ? t(
+                            "SCALING_RUNTIME_OFFSCREEN",
+                            "The game is rendering offscreen. Scaling and Frame Generation are unavailable. Try another window mode or Proton version.",
+                          )
+                        : t(
+                            "SCALING_RUNTIME_SURFACE_UNSUPPORTED",
+                            "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, Sharpness, and anti-aliasing are locked until a supported surface is detected. Frame Generation remains available.",
+                          )}
                     </MakoInlineTip>
                   ) : (
                     <MakoInlineTip tone="info">
