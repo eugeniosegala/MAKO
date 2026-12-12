@@ -7,6 +7,7 @@ import type {
   RuntimeStatusResult,
 } from "../api/makoApi";
 import type { FrameGenerationModelChoice } from "../config/frameGenerationModelChoice";
+import { detectedRefreshHz } from "../config/frameGenerationType";
 import t from "../i18n/i18n";
 
 export function scalingInactiveReason(
@@ -190,9 +191,12 @@ export function runtimeScalingUiState(
       frameContext?.frame_generation_unavailable?.reason ?? null,
     gpuHeadroomState: frameContext?.gpu_headroom_state ?? "unavailable",
     gpuHeadroomPercent: appliedFrameProfile?.gpu_headroom_percent ?? 0,
-    // Every running game shares the display, so any context's refresh describes it.
+    // The frame-generation context may have no feedback while another
+    // context for this game already knows the display rate.
     displayRefreshHz:
-      (frameContext ?? contexts[0])?.display_refresh_hz ?? null,
+      detectedRefreshHz(frameContext?.display_refresh_hz) ??
+      newestContext(contexts, (c) => detectedRefreshHz(c.display_refresh_hz) !== null)
+        ?.display_refresh_hz ?? null,
     frameGenerationModel: appliedFrameProfile
       ? appliedFrameProfile.frame_generation_model === "mako-fg"
         ? "mako-fg"

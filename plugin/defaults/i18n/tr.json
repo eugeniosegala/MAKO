@@ -345,6 +345,7 @@
   "PARTITIONED_SPLIT_REAL": "{real} gerçek",
   "PARTITIONED_SPLIT_GENERATED": "{generated} oluşturulan",
   "PARTITIONED_SPLIT_MULTIPLIER": "{refresh} Hz'de en fazla {multiplier}x",
+  "PARTITIONED_SPLIT_FALLBACK": "{refresh} Hz varsayımıyla en fazla {multiplier}x",
   "PARTITIONED_SPLIT_PAUSED": "Kare oluşturma duraklatıldı",
   "PARTITIONED_LIMIT_RELATION": "Oyun FPS Sınırı ({fps} FPS) daha düşük olduğu için bu sınır uygulanır.",
   "CONFIG_ALLOW_FP16": "FP16'ya İzin Ver (Yeniden başlat)",

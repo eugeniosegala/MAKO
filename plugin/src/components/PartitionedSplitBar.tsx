@@ -18,6 +18,7 @@ interface PartitionedSplitBarProps {
   generated: number;
   multiplier: number;
   refresh: number;
+  assumedRefresh: boolean;
   paused: boolean;
   // Below description text the bar needs more room than directly under the slider.
   belowText: boolean;
@@ -31,6 +32,7 @@ export function PartitionedSplitBar({
   generated,
   multiplier,
   refresh,
+  assumedRefresh,
   paused,
   belowText,
 }: PartitionedSplitBarProps) {
@@ -99,10 +101,15 @@ export function PartitionedSplitBar({
                 textAlign: "center",
               }}
             >
-              {t("PARTITIONED_SPLIT_MULTIPLIER", "up to {multiplier}x at {refresh} Hz", {
-                multiplier,
-                refresh,
-              })}
+              {assumedRefresh
+                ? t("PARTITIONED_SPLIT_FALLBACK", "up to {multiplier}x assuming {refresh} Hz", {
+                    multiplier,
+                    refresh,
+                  })
+                : t("PARTITIONED_SPLIT_MULTIPLIER", "up to {multiplier}x at {refresh} Hz", {
+                    multiplier,
+                    refresh,
+                  })}
             </span>
             <span
               style={{

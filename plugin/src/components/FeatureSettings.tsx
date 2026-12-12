@@ -12,6 +12,7 @@ import { ConfigurationSection } from "./ConfigurationSection";
 import { MakoInlineTip, MakoSectionHeader } from "./MakoUi";
 import { DEFAULT_PROFILE_NAME } from "../config/configSchema";
 import type { ModelWarnings } from "../hooks/useModelWarnings";
+import { usePartitionedRefresh } from "../hooks/usePartitionedRefresh";
 import { ModalityTabs, type ModalityId } from "./ModalityTabs";
 
 const ACTIVE_MODALITY_STORAGE_KEY = "mako-active-modality";
@@ -65,6 +66,12 @@ export function FeatureSettings({
     return "frame-generation";
   });
 
+  const displayRefreshHz = usePartitionedRefresh(
+    runtimeState.displayRefreshHz,
+    config.frame_generation_provisioned !== false &&
+      (activeModality === "frame-generation" || activeModality === "advanced"),
+  );
+
   const selectModality = (modality: ModalityId) => {
     setActiveModality(modality);
     try {
@@ -108,7 +115,7 @@ export function FeatureSettings({
         {activeModality === "frame-generation" && (
           <FpsMultiplierControl
             config={config}
-            displayRefreshHz={runtimeState.displayRefreshHz}
+            displayRefreshHz={displayRefreshHz}
             modelWarning={modelWarnings?.frameGeneration}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}
@@ -156,7 +163,7 @@ export function FeatureSettings({
             groups={[activeModality]}
             collapsible={false}
             config={config}
-            displayRefreshHz={runtimeState.displayRefreshHz}
+            displayRefreshHz={displayRefreshHz}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}
           />

@@ -3944,7 +3944,10 @@ int main() {
             }
             return static_cast<double>(outputs) / (static_cast<double>(frames - 200) * interval);
         };
-        for (const Split split : {Split{120, 115, 2}, Split{120, 110, 2}, Split{120, 105, 2},
+        // A 30 FPS split saved for 120 Hz can still have a 4x ceiling when
+        // the game reports 90 Hz. Both ceilings must plan 30 real + 60 generated.
+        for (const Split split : {Split{90, 30, 3}, Split{90, 30, 4}, Split{90, 45, 2}, Split{90, 60, 2},
+                 Split{120, 115, 2}, Split{120, 110, 2}, Split{120, 105, 2},
                  Split{90, 85, 2}, Split{60, 55, 2}, Split{144, 140, 2}, Split{144, 130, 2},
                  Split{144, 70, 3}, Split{144, 35, 5}, Split{165, 80, 3}, Split{165, 40, 5},
                  Split{120, 50, 3}}) {

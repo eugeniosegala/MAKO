@@ -345,6 +345,7 @@
   "PARTITIONED_SPLIT_REAL": "{real} 真實影格",
   "PARTITIONED_SPLIT_GENERATED": "{generated} 生成影格",
   "PARTITIONED_SPLIT_MULTIPLIER": "{refresh} Hz 下最高 {multiplier}x",
+  "PARTITIONED_SPLIT_FALLBACK": "假設為 {refresh} Hz，最高 {multiplier}x",
   "PARTITIONED_SPLIT_PAUSED": "已暫停生成",
   "PARTITIONED_LIMIT_RELATION": "遊戲 FPS 上限（{fps} FPS）較低，將改用它。",
   "CONFIG_ALLOW_FP16": "允許 FP16（需重啟）",

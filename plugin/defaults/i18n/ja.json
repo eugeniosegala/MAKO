@@ -345,6 +345,7 @@
   "PARTITIONED_SPLIT_REAL": "実 {real}",
   "PARTITIONED_SPLIT_GENERATED": "生成 {generated}",
   "PARTITIONED_SPLIT_MULTIPLIER": "{refresh} Hz で最大 {multiplier}x",
+  "PARTITIONED_SPLIT_FALLBACK": "{refresh} Hz と仮定して最大 {multiplier}x",
   "PARTITIONED_SPLIT_PAUSED": "生成を一時停止中",
   "PARTITIONED_LIMIT_RELATION": "ゲームFPS制限（{fps} FPS）の方が低いため、こちらが適用されます。",
   "CONFIG_ALLOW_FP16": "FP16 を許可（再起動）",

@@ -62,7 +62,7 @@ export function AdvancedRenderingConfigurationGroup({
   onToggle,
   displayRefreshHz = null,
 }: ConfigurationUpdateGroupProps & {
-  /** The display refresh the running game's Renderer reports, for Partitioned's multiplier. */
+  /** The same display rate as Partitioned's Real FPS slider. */
   displayRefreshHz?: number | null;
 }) {
   const steadyBaseFpsCap = Math.max(

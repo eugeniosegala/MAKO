@@ -11,7 +11,7 @@ export type ConfigurationGroupId =
 interface ConfigurationSectionProps extends ConfigurationEditorProps {
   groups?: readonly ConfigurationGroupId[];
   collapsible?: boolean;
-  /** The display refresh the running game's Renderer reports. */
+  /** The same display rate as Partitioned's Real FPS slider. */
   displayRefreshHz?: number | null;
 }
 

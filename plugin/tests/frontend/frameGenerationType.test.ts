@@ -209,11 +209,17 @@ describe("Frame Generation Type", () => {
     ]);
   });
 
-  test("uses the refresh rate the Renderer reports, or 120 Hz until one does", () => {
+  test("uses the detected display rate, or 120 Hz when both sources are unavailable", () => {
     expect(partitionedRefreshHz(90)).toBe(90);
     expect(partitionedRefreshHz(119.88)).toBe(120);
     expect(partitionedRefreshHz(null)).toBe(120);
     expect(partitionedRefreshHz(0)).toBe(120);
+    expect(partitionedRefreshHz(1)).toBe(120);
+    expect(partitionedRefreshHz(Number.NaN)).toBe(120);
+    expect(partitionedRefreshHz(1001)).toBe(120);
+    expect(partitionedRefreshHz(144)).toBe(144);
+    expect(partitionedSliderChanges(30, 90).multiplier).toBe(3);
+    expect(gameFpsLimitChanges(30, { adaptive: false, partitioned_real_fps: 45 }, 90).multiplier).toBe(3);
   });
 
   test("picks the smallest multiplier that fills the display", () => {

@@ -13,14 +13,17 @@ export const FRAME_GENERATION_TYPES: readonly FrameGenerationType[] = [
   "partitioned",
 ];
 
-// The running game's Renderer reports the display refresh it fills. Until one does, Partitioned works its split out
-// for 120 Hz and says so.
+// Keep the slider usable when neither the Renderer nor Steam can report the display mode.
 export const PARTITIONED_REFRESH_HZ = 120;
 
+export function detectedRefreshHz(value: unknown): number | null {
+  return typeof value === "number" && value >= 2 && value <= 1000
+    ? Math.round(value)
+    : null;
+}
+
 export function partitionedRefreshHz(displayRefreshHz?: number | null): number {
-  return displayRefreshHz && displayRefreshHz > 1 && displayRefreshHz <= 1000
-    ? Math.round(displayRefreshHz)
-    : PARTITIONED_REFRESH_HZ;
+  return detectedRefreshHz(displayRefreshHz) ?? PARTITIONED_REFRESH_HZ;
 }
 
 export function frameGenerationType(

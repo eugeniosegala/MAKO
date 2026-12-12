@@ -140,7 +140,7 @@ export function FpsMultiplierControl({
   onConfigUpdate,
 }: ConfigurationEditorProps & {
   modelWarning?: ModelFamilyWarning | null;
-  /** The display refresh the running game's Renderer reports, sizing Partitioned's split. */
+  /** The game's refresh, or Steam's active display mode before the Renderer reports one. */
   displayRefreshHz?: number | null;
 }) {
   const pendingMultiplierFocus = useRef<{
@@ -778,6 +778,7 @@ export function FpsMultiplierControl({
                         generated={partitionedActiveSplit.generated}
                         multiplier={partitionedActiveSplit.multiplier}
                         refresh={partitionedRefresh}
+                        assumedRefresh={displayRefreshHz === null}
                         paused={partitionedPaused}
                         belowText={!infoHidden}
                       />

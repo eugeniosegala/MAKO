@@ -921,7 +921,7 @@ describe("Frame Generation controls", () => {
     expect(split).toBeTruthy();
     expect(realFps?.closest('[data-mako-revealed="true"]')).toBeTruthy();
     expect(within(split as HTMLElement).getByText("50 real")).toBeTruthy();
-    expect(within(split as HTMLElement).getByText("up to 3x at 120 Hz")).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("up to 3x assuming 120 Hz")).toBeTruthy();
     expect(within(split as HTMLElement).getByText("70 generated")).toBeTruthy();
     // Every real frame gets one generated frame and 20 get a second, each slot in its own colour.
     const pieces = [
@@ -946,6 +946,7 @@ describe("Frame Generation controls", () => {
     rerender(
       <FpsMultiplierControl
         config={{ ...config, partitioned_real_fps: 60, multiplier: 2 }}
+        displayRefreshHz={120}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={onConfigUpdate}
       />,
@@ -1086,6 +1087,7 @@ describe("Frame Generation controls", () => {
     expect(split?.style.paddingTop).toBe("6px");
     expect(within(split as HTMLElement).getByText("45 real")).toBeTruthy();
     expect(within(split as HTMLElement).getByText("75 generated")).toBeTruthy();
+    expect(within(split as HTMLElement).getByText("up to 3x assuming 120 Hz")).toBeTruthy();
     expect(screen.queryByText(/Slide left for more generated frames/)).toBeNull();
     expect(screen.queryByText(/is lower and applies instead/)).toBeNull();
   });
@@ -1122,6 +1124,29 @@ describe("Frame Generation controls", () => {
       multiplier: 2,
       dynamic_cadence_recovery: false,
     });
+  });
+
+  test("Partitioned updates a 30 FPS preview when the game reports 90 Hz without rewriting the saved ceiling", () => {
+    window.SP_REACT = React;
+    const props = {
+      config: { ...getDefaults(), adaptive: false, multiplier: 4, partitioned_real_fps: 30 },
+      onConfigChange: vi.fn(),
+      onConfigUpdate: vi.fn(),
+    };
+    const { rerender } = render(<FpsMultiplierControl {...props} />);
+    expect(screen.getByText("90 generated")).toBeTruthy();
+    rerender(<FpsMultiplierControl {...props} displayRefreshHz={90} />);
+    expect(screen.getByText("Real FPS (30 · 3x)")).toBeTruthy();
+    expect(screen.getByText("60 generated")).toBeTruthy();
+    expect(screen.getByText("up to 4x at 90 Hz")).toBeTruthy();
+    expect(props.onConfigChange).not.toHaveBeenCalled();
+    expect(props.onConfigUpdate).not.toHaveBeenCalled();
+    const slider = screen.getByText("Real FPS (30 · 3x)").closest<HTMLElement>('[role="slider"]')!;
+    fireEvent.click(within(slider).getByText("D-pad right"));
+    expect(props.onConfigUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      partitioned_real_fps: 31,
+      multiplier: 3,
+    }));
   });
 
   test("Partitioned reads a Real FPS at or above the refresh rate as paused", () => {

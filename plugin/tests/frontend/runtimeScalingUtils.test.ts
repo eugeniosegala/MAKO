@@ -62,6 +62,17 @@ const status = (contexts: RuntimeContextState[]): RuntimeStatusResult => ({
 });
 
 describe("runtime scaling availability", () => {
+  test("uses the game's other refresh reading when frame generation has none", () => {
+    const spatial = { ...context, role: "spatial-scaling" as const, display_refresh_hz: 90 };
+    for (const display_refresh_hz of [null, 0, 1, 1001]) {
+      const result = status([{ ...context, display_refresh_hz }, spatial]);
+      expect(runtimeScalingUiState(result, "game").displayRefreshHz).toBe(90);
+    }
+    const result = status([spatial, { ...context, display_refresh_hz: 60 }]);
+    expect(runtimeScalingUiState(result, "game").displayRefreshHz).toBe(60);
+    expect(runtimeScalingUiState(status([context]), "game").displayRefreshHz).toBeNull();
+  });
+
   const hdrResizeContext = {
     ...context,
     requested: { ...context.requested, scaling_enabled: false },

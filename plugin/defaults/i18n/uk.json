@@ -345,6 +345,7 @@
   "PARTITIONED_SPLIT_REAL": "{real} справжніх",
   "PARTITIONED_SPLIT_GENERATED": "{generated} згенерованих",
   "PARTITIONED_SPLIT_MULTIPLIER": "до {multiplier}x при {refresh} Гц",
+  "PARTITIONED_SPLIT_FALLBACK": "до {multiplier}x за умови {refresh} Гц",
   "PARTITIONED_SPLIT_PAUSED": "Генерацію призупинено",
   "PARTITIONED_LIMIT_RELATION": "Ліміт FPS гри ({fps} FPS) нижчий і діє замість цього значення.",
   "CONFIG_ALLOW_FP16": "Дозволити FP16 (перезапуск)",
