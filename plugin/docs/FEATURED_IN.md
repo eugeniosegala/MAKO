@@ -8,12 +8,18 @@ For installation and settings, use the [current setup guide](../../README.md#ins
 
 ## Videos
 
-Browse [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](#other-guides), [news and overviews](#news-and-overviews), [comparisons and benchmarks](#comparisons-and-benchmarks), or [game performance tests](#game-performance-tests).
+Browse [the developer interview](#developer-interview), [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](#other-guides), [news and overviews](#news-and-overviews), [comparisons and benchmarks](#comparisons-and-benchmarks), or [game performance tests](#game-performance-tests).
+
+### Developer interview
+
+[GAMERZ 56K](https://www.youtube.com/@gamerz56k) spoke with Eugenio Segala about [frame generation on Linux and Steam Deck](https://www.youtube.com/watch?v=51s9mYZOdSg) on 14 October 2026 (Italian).
 
 ### Guides and settings
 
 #### MAKO 5.5
 
+- [MAKO 5.5 settings on Steam Deck and Steam Machine](https://www.youtube.com/watch?v=CqiwFbcpp8Q) by [Sonar Systems](https://www.youtube.com/@SonarSystemsCoUk)
+- [MAKO 5.5 on Legion Go S with SteamOS](https://www.youtube.com/watch?v=un0zDvGI_FA) by [JahsonENT](https://www.youtube.com/@JahsonENT)
 - [Fixed and Adaptive frame generation, the overlay and per-game profiles](https://www.youtube.com/watch?v=yx5QhblDNcQ) by [LXM0](https://www.youtube.com/@IAMLXM0)
 - [Steam Deck installation](https://www.youtube.com/watch?v=59lBO3-Oy2M) and [Steam Machine installation](https://www.youtube.com/watch?v=8I2b8g3K0Ns) by [Sonar Systems](https://www.youtube.com/@SonarSystemsCoUk)
 - [Handheld settings](https://www.youtube.com/watch?v=8MKZgKS2m5o), [docked settings](https://www.youtube.com/watch?v=IUGKiFQrXqk) and [Steam Machine settings](https://www.youtube.com/watch?v=AV4k9robLg4) by [Sonar Systems](https://www.youtube.com/@SonarSystemsCoUk)
@@ -24,12 +30,23 @@ Browse [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](
 
 #### MAKO 5.0
 
+- [Installing MAKO 5.0 and enabling it in games](https://www.youtube.com/watch?v=eKLiVVgqqPA) by [Deck Wizard](https://www.youtube.com/@DeckWizard). Includes Onimusha, Red Dead Redemption 2 and Cyberpunk 2077.
+- [Install on Steam Deck](https://www.youtube.com/watch?v=svF2QpFcEUY), [install on Steam Machine](https://www.youtube.com/watch?v=1ebkBuCw4Gs) and [explore the settings on both devices](https://www.youtube.com/watch?v=ApsP9biO3ug) by [Sonar Systems](https://www.youtube.com/@SonarSystemsCoUk)
+- [Using FSR 4.1 Lite with MAKO frame generation](https://www.youtube.com/watch?v=QgqkwZSIa5E) by [JahsonENT](https://www.youtube.com/@JahsonENT)
 - [Upgrade from MAKO 4.6 and try Red Dead Redemption 2](https://www.youtube.com/watch?v=-rUuUD20UZg) by [LXM0](https://www.youtube.com/@IAMLXM0)
 - [Install MAKO 5.0 on SteamOS and try it in games](https://www.youtube.com/watch?v=h_NrRW9xnTU) by [The Casual Gamer PH](https://www.youtube.com/@thecasualgamerph)
 - [El tiburón definitivo – MAKO framegen 5.0](https://www.youtube.com/watch?v=U00As7gf7hI) by [MG TUTORIALES](https://www.youtube.com/@moisesgb7753) (Spanish). Includes a Final Fantasy XV test.
 
 #### Other guides
 
+- [Using MAKO in Decky MultiFrameGen](https://www.youtube.com/watch?v=NHH-bKXVV9w) by [Андрей-Канал Солянка](https://www.youtube.com/@Andrey_6777) (Russian)
+- MAKO 4.6 by [Sonar Systems](https://www.youtube.com/@SonarSystemsCoUk) — [Steam Deck setup](https://www.youtube.com/watch?v=L1nd61XJSYM), [Steam Machine setup](https://www.youtube.com/watch?v=NmClZlrpmBk) and [settings on both devices](https://www.youtube.com/watch?v=x7bodmbY9hU)
+- MAKO 4.5 by [Sonar Systems](https://www.youtube.com/@SonarSystemsCoUk) — [Steam Deck setup](https://www.youtube.com/watch?v=FjBcSljnjhs), [Steam Machine setup](https://www.youtube.com/watch?v=ter2P1Lq4cU), [settings overview](https://www.youtube.com/watch?v=LEBRIrMYojE), [handheld and docked play](https://www.youtube.com/watch?v=KuqgKvrlyJ8) and [Adaptive frame generation](https://www.youtube.com/watch?v=7MDT1sZ_tu0)
+- [MAKO 4.5 on Legion Go S](https://www.youtube.com/watch?v=6Pof86Eqg0Q) by [JahsonENT](https://www.youtube.com/@JahsonENT)
+- [MAKO FrameGen 4.0.0: от установки до теста в играх](https://www.youtube.com/watch?v=iG0zoGRLOLg) by [Андрей-Канал Солянка](https://www.youtube.com/@Andrey_6777) (Russian)
+- [Updating MAKO and other Decky plugins from GitHub](https://www.youtube.com/watch?v=f27KKXoPi6U) by [Steam Deck Checker](https://www.youtube.com/@SteamDeckChecker) (German)
+- [Plugin MAKO Decky v3.2.1 bora testar](https://www.youtube.com/watch?v=ldL8DSUGzGM) by [Planeta Girão Gamer](https://www.youtube.com/@giraogamer) (Portuguese)
+- [Cómo instalar MAKO Frame Gen y FSR 4 en Handheld PC](https://www.youtube.com/watch?v=h2R6k-O2nuk) by [Hooandee](https://www.youtube.com/@Hooandee) (Spanish)
 - [Install MAKO Decky on Steam Deck](https://www.youtube.com/watch?v=9kjpmMxUjyk) by [JonTechie](https://www.youtube.com/@jontechie) (Filipino)
 - [MAKO FrameGen на Steam Deck: какой пресет выбрать](https://www.youtube.com/watch?v=kf5eXuvB7uI) by [Андрей-Канал Солянка](https://www.youtube.com/@Andrey_6777) (Russian). Covers the four quality modes.
 - [GPU Headroom and Dynamic Cadence Recovery in MAKO 4.6](https://www.youtube.com/watch?v=xFuzkBAtbYc&t=152s) by [SHEFER channel](https://www.youtube.com/@sheferchannel) (Russian). The MAKO chapter starts at 2:32.
@@ -87,6 +104,10 @@ Browse [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](
 - [MAKO 5.5 and Decky MultiFrameGen 1.13.0](https://www.youtube.com/watch?v=gPqM6UvV6Tg&t=271s) by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam). The MAKO chapter starts at 4:31.
 - [Deep Sea in brief](https://www.youtube.com/watch?v=K_PxF4wc7c8) and [how the ghosting test works](https://www.youtube.com/watch?v=Q_uEILwbaY4) by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam)
 - [What changed with MAKO FG in MAKO 5.0](https://www.youtube.com/watch?v=Ep1vGVWKPZ8) by [EternalDeck](https://www.youtube.com/@EternalDeck)
+- [A short look at ghosting and the overlay in MAKO 5.5](https://www.youtube.com/watch?v=PPQNBCjUK4o) by [더 히트 THE HEAT](https://www.youtube.com/@%EB%8D%94%ED%9E%88%ED%8A%B8TheHeat) (Korean)
+- [MAKO 5.0 in the Steam Deck news roundup](https://www.youtube.com/watch?v=DvwpTWGuRME&t=18s) and [a short introduction to MAKO FG](https://www.youtube.com/watch?v=OkVi8oherdo) by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam)
+- [Pairing HelixSR and MAKO in Decky MultiFrameGen](https://www.youtube.com/watch?v=4Hr9xkWJfmg) by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam)
+- [October Steam Deck news](https://www.youtube.com/watch?v=BX_yD30D_pw) and [the September MAKO update](https://www.youtube.com/watch?v=1fip_dsB05c) by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam)
 
 - [MAKO FRAME GEN 4.0.0 IS A MUST HAVE DECKY PLUG-IN!](https://www.youtube.com/watch?v=tLYFHe_eDwM) by [The Casual Gamer PH](https://www.youtube.com/@thecasualgamerph)
 - [Vulkan Frame Generation on Steam Deck: MAKO Deep Dive 🎮](https://www.youtube.com/watch?v=VTzlMNlJdlw) by [LookOnThisGit](https://www.youtube.com/@LookOnThisGit)
@@ -114,11 +135,14 @@ Browse [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](
 
 ### Game performance tests
 
+Browse [Steam Deck](#steam-deck-with-mako-5), [Steam Machine](#steam-machine-and-cross-device-tests) and [Legion Go](#legion-go-tests) tests, [jump to the MAKO chapters](#jump-to-the-mako-test) or explore [earlier game tests](#earlier-game-tests).
+
 #### Steam Deck with MAKO 5
 
 - [Control](https://www.youtube.com/watch?v=6r2did-zN2I), [God of War Ragnarök](https://www.youtube.com/watch?v=bqKTdF7IYPs) and [Phantom Blade Zero](https://www.youtube.com/watch?v=JoPIID3tYcc) with MAKO 5.5 by [Straight 2 the point tech](https://www.youtube.com/@Straight2thepointtech)
 - [Crimson Desert with MAKO 5.5](https://www.youtube.com/watch?v=jJiw61_R0c4) and [combat with XeSS Native AA](https://www.youtube.com/watch?v=G2xOFCd-jvY) by [Wanderlust Gaming](https://www.youtube.com/@wanderlustgaming)
 - [Death Stranding 2 on Steam Deck OLED with the medium preset and MAKO 5.5](https://www.youtube.com/watch?v=22zC2E68vrg) by [Merapoo](https://www.youtube.com/@merapoo420)
+- [Marvel’s Spider-Man Remastered with HelixSR and MAKO 5.0](https://www.youtube.com/watch?v=Sc-HvyPNRv4&t=486s) by [LXM0](https://www.youtube.com/@IAMLXM0)
 - [Tainted Grail: The Fall of Avalon on Steam Deck OLED with MAKO 5.0](https://www.youtube.com/watch?v=CbqEeYVK8yQ) by [BroskiPlay](https://www.youtube.com/@broskiplayt) (Russian)
 
 #### Steam Machine and cross-device tests
@@ -127,8 +151,37 @@ Browse [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](
 - [GTA V Enhanced with MAKO 5.0 on Steam Machine](https://www.youtube.com/watch?v=j6wBJeK1tWQ) by [MuchoGráfico](https://www.youtube.com/@MuchoGraficoSM) (Spanish)
 - [Crimson Desert with MAKO 5.5](https://www.youtube.com/watch?v=ANgzVTtjfQ0) and [the Monster Hunter Wilds: Ascendance beta](https://www.youtube.com/watch?v=adqW_SYHZdk) on Steam Deck and Steam Machine by [더 히트 THE HEAT](https://www.youtube.com/@%EB%8D%94%ED%9E%88%ED%8A%B8TheHeat) (Korean)
 
+[MuchoGráfico](https://www.youtube.com/@MuchoGraficoSM) also tested MAKO with FSR 4.1.2 on Steam Machine (Spanish).
+
+- MAKO 5.5 — [Exodus demo](https://www.youtube.com/watch?v=QfuANsbwAhA), [God of War (2018)](https://www.youtube.com/watch?v=7UrHvBSqFOg), [Resident Evil Requiem](https://www.youtube.com/watch?v=Gjn3mrEu_mo) and [The Witcher 3 Remastered](https://www.youtube.com/watch?v=1T2-NK8YK3A)
+- MAKO 5.0 — [Clair Obscur: Expedition 33](https://www.youtube.com/watch?v=UtXj6f2XEHs), [Final Fantasy VII Rebirth](https://www.youtube.com/watch?v=XCkAlsDuTyI), [Horizon Forbidden West](https://www.youtube.com/watch?v=G2gt7TJoC8M), [Horizon Zero Dawn Remastered](https://www.youtube.com/watch?v=YxenMILFDR4), [Ratchet & Clank: Rift Apart](https://www.youtube.com/watch?v=3RuxQoa86jo), [Resonance: A Plague Tale Legacy](https://www.youtube.com/watch?v=GTFdmLdCZgU) and [Yakuza Kiwami 3](https://www.youtube.com/watch?v=6MafpI9voOg)
+
+#### Legion Go tests
+
+[NotAGameAddict](https://www.youtube.com/@NotAGameAddict) tested The Blood of Dawnwalker at 1200p on [Legion Go 2 with Bazzite](https://www.youtube.com/watch?v=dili4ks7VxA&t=732s) and [Legion Go S with SteamOS](https://www.youtube.com/watch?v=ucDW4dD7aUw&t=733s).
+
+#### Jump to the MAKO test
+
+These links start at the MAKO chapter in longer Steam Deck videos. The tests cover earlier releases.
+
+- [Phantom Blade Zero](https://www.youtube.com/watch?v=sPDEqTaWZQs&t=161s) and [The Blood of Dawnwalker](https://www.youtube.com/watch?v=XS0iJIioDyQ&t=140s) by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam)
+- [Cyberpunk 2077 with the Steam Deck preset](https://www.youtube.com/watch?v=xTBpIJMcp7g&t=405s) by [EternalDeck](https://www.youtube.com/@EternalDeck)
+- [The Witcher 3 Remastered with FSR 4 and MAKO 4](https://www.youtube.com/watch?v=7MhzigQpk0w&t=102s) by [Handheld Showdown](https://www.youtube.com/@handheld-showdown)
+- [Sekiro: Shadows Die Twice with Adaptive frame generation](https://www.youtube.com/watch?v=XIB9debXIX0&t=196s) by [Deck Madness](https://www.youtube.com/@deck_madness)
+- [The Blood of Dawnwalker with the Eclipse mod and FSR 4.1](https://www.youtube.com/watch?v=6FKd8osQJeQ&t=240s) by [Deck Wizard](https://www.youtube.com/@DeckWizard)
+- [Mortal Shell II with the high preset and FSR 4.1](https://www.youtube.com/watch?v=WP8NSxqAJtg&t=442s) by [vinny_182](https://www.youtube.com/@vinny_182) (Portuguese)
+- [Breathedge 2](https://www.youtube.com/watch?v=od10jdx8wmI&t=687s), [Crimson Desert Enhanced](https://www.youtube.com/watch?v=VB_qjKw_2e4&t=404s) and [NBA 2K27](https://www.youtube.com/watch?v=iiQXBAeH0-s&t=504s) on Steam Deck OLED by [NotAGameAddict](https://www.youtube.com/@NotAGameAddict)
+- [S.T.A.L.K.E.R. 2: Cost of Hope](https://www.youtube.com/watch?v=gcQkBHHyWZM&t=376s) and [Titanic Escape Simulator](https://www.youtube.com/watch?v=NuVb0ig-Gfk&t=146s) on Steam Deck OLED by [NotAGameAddict](https://www.youtube.com/@NotAGameAddict)
+
 #### Earlier game tests
 
+- [Crimson Desert 2.0](https://www.youtube.com/watch?v=Vs2tHUJ_dt4) and [Phantom Blade Zero](https://www.youtube.com/watch?v=6x_nK5eBOaw) with MAKO in two short Steam Deck demos by [Gaming On Steam](https://www.youtube.com/@gaming_onsteam)
+- [The Witcher 3 Remastered, update 5.01](https://www.youtube.com/watch?v=iBvNZp1EZJ0) by [Steam Deck Settaggi 🇮🇹](https://www.youtube.com/@SteamDeckSettaggi) (Italian)
+- [A Plague Tale: Requiem with FSR 4 and MAKO](https://www.youtube.com/watch?v=8UU3H8MmnaI) by [MG TUTORIALES](https://www.youtube.com/@moisesgb7753) (Spanish)
+- [The Blood of Dawnwalker settings and gameplay](https://www.youtube.com/watch?v=OeeAH_jPCr4) by [Pixel Deck](https://www.youtube.com/@pixeldeckgaming)
+- [The Blood of Dawnwalker with MAKO Decky 3.0](https://www.youtube.com/watch?v=cEyh0xRb7rI) by [Steam Deck Checker](https://www.youtube.com/@SteamDeckChecker) (German)
+- [Onimusha: Way of the Sword with MAKO 3 on Steam Deck OLED](https://www.youtube.com/watch?v=kWpsrPbbQKQ) by [LeafGaming Studio](https://www.youtube.com/@blackleafstudio3468)
+- [Тесты The Sinking City 2 с MAKO FrameGen](https://www.youtube.com/watch?v=V3jN0rHW3q8) by [Андрей-Канал Солянка](https://www.youtube.com/@Andrey_6777) (Russian)
 - [Crimson Desert on ROG Ally X with SteamOS, FSR 4.1 and MAKO](https://www.youtube.com/watch?v=wK4rTIQlBwc) by [Deck Madness](https://www.youtube.com/@deck_madness)
 - [Dark Souls III](https://www.youtube.com/watch?v=umS9dcDHY-M) and [Kingdom Come: Deliverance II](https://www.youtube.com/watch?v=NXRCbFwK6F0) with Fixed and Adaptive frame generation on Steam Deck by [Deck Madness](https://www.youtube.com/@deck_madness)
 - [The Blood of Dawnwalker on Steam Deck](https://www.youtube.com/watch?v=Q0Lma3aTtKM) and [the Eclipse mod with FSR 4.1](https://www.youtube.com/watch?v=JE3h_WyAFzc) by [Deck Madness](https://www.youtube.com/@deck_madness)
@@ -195,7 +248,7 @@ Browse [MAKO 5.5 guides](#mako-55), [MAKO 5.0 guides](#mako-50), [other guides](
 
 ## Articles
 
-Browse [installation guides](#installation-guides), [news and releases](#news-and-releases), or [game reviews and performance](#game-reviews-and-performance).
+Browse [installation guides](#installation-guides), [news and releases](#news-and-releases), [MAKO in other applications](#mako-in-other-applications), [game reviews and performance](#game-reviews-and-performance), or [games with suggested settings](#other-games-with-suggested-mako-settings).
 
 ### Installation guides
 
@@ -203,17 +256,22 @@ Browse [installation guides](#installation-guides), [news and releases](#news-an
 - [Where MAKO fits among Steam Deck upscalers and frame generation options](https://gamingonsteam.com/2026/11/23/steam-deck-guide-upscalers-frame-gen/) by [Gaming On Steam](https://gamingonsteam.com/) — 23 November 2026.
 - [Steam Machine setup tips, including HelixSR and MAKO in Cyberpunk 2077](https://gamingonsteam.com/2026/11/17/steam-machine-guide-10-tips-performance-picture/) by [Gaming On Steam](https://gamingonsteam.com/) — 17 November 2026.
 - [MAKO 5.0 on Steam Deck, from installation to input lag](https://averagetechnerds.com/mako-5-steam-deck-frame-generation/) by Victor on [Average TechNerds](https://averagetechnerds.com/) — 14 November 2026.
+- [Steam DeckのMAKO 5.0でフレーム生成を使う方法](https://gaming-st.com/trouble-settings/steam-deck-mako-5-frame-generation-guide/) by [ゲーミングスタイル](https://gaming-st.com/) — 14 November 2026 (Japanese). Covers installation, launch options, profiles and troubleshooting.
 - [Using MAKO through Decky MultiFrameGen on Steam Deck and Steam Machine](https://gamingonsteam.com/2026/10/23/steam-deck-guide-decky-multiframegen-frame-generation/) by [Gaming On Steam](https://gamingonsteam.com/) — 23 October 2026.
 
 - [LSFG-VK 2.0 on Steam Deck: official plugin update and install guide](https://gamingonsteam.com/2026/09/13/lsfg-vk-2-0-on-steam-deck-official-plugin-update-and-install-guide/) by [Gaming On Steam](https://gamingonsteam.com/) — 13 September 2026. Includes a comparison with MAKO; the installation guide covers the separate upstream plugin.
 - [Steam Deck低帧补救新方案：MAKO帧生成插件实测与安装教程](https://www.toutiao.com/article/7682974081041383963/) by 汽核 on [Toutiao](https://www.toutiao.com/) — 8 September 2026 (Chinese).
 - [How to Install MAKO Frame Generation on Steam Deck](https://www.downloadsource.net/how-to-install-mako-frame-generation-on-steam-deck/n/25916/) by Jascha Lucas on [Downloadsource.net](https://www.downloadsource.net/) (English; [Polish version](https://www.download.net.pl/jak-zainstalowac-mako-frame-generation-na-steam-decku/n/25916/)).
+- [Installing MAKO Renderer and managing game profiles in SDH FrameGen](https://steamdeckbase.org/guides/Instrukciya-po-ispolzovaniyu-SDH-FrameGen-07-26) by [Steam Deck Base](https://steamdeckbase.org/) (Russian).
 
 ### News and releases
 
 #### MAKO 5.5 Deep Sea
 
+- [Frame generation on Steam Deck and Linux PCs with MAKO 5.5](https://www.pcgameshardware.de/Linux-Software-26761/News/MAKO-5-5-Frame-Generation-Linux-Lossless-Scaling-1561923/) by Jacqueline Brosch on [PC Games Hardware](https://www.pcgameshardware.de/) — 6 December 2026 (German).
 - [MAKO Decky, MAKO Renderer and the new overlay](https://handheldboss.de/news/mako-5-5-frame-generation-steam-deck/) by [HandheldBOSS](https://handheldboss.de/) — 6 December 2026 (German).
+- [Spectral Edge, Adaptive frame generation and Anti-Lag in MAKO 5.5](https://www.gamersky.com/hardware/202612/2261261.shtml) by 超级磁力棒 on [游民星空](https://www.gamersky.com/) — 5 December 2026 (Chinese).
+- [What MAKO 5.5 changes for handheld PCs](https://handheld.guru/mako-frame-generation-5-5-ghosting-reduction-handheld-pc-update/) by Owen Carter on [Handheld.Guru](https://handheld.guru/) — 5 December 2026.
 - [How Spectral Edge works on Linux and Steam Deck](https://pro-gamer.fr/mako-5-5-linux-steam-deck-spectral-edge-frame-generation-ghosting/) by Arthur “Heimdall” on [Pro-Gamer.fr](https://pro-gamer.fr/) — 5 December 2026 (French).
 - [Spectral Edge, experimental Anti-Lag and the MAKO FG licence](https://videocardz.com/newz/mako-frame-generation-tool-for-linux-claims-50-less-ghosting-with-new-algorithm) by WhyCry on [VideoCardz](https://videocardz.com/) — 5 December 2026.
 - [Ghosting, Anti-Lag and the overlay in MAKO 5.5](https://steamdeckhq.com/news/mako-frame-gen-5-5-reduction-in-ghosting/) by Noah Kupetsky on [Steam Deck HQ](https://steamdeckhq.com/) — 4 December 2026.
@@ -223,6 +281,12 @@ Browse [installation guides](#installation-guides), [news and releases](#news-an
 #### MAKO 5.0 Phoenix
 
 - [How Decky MultiFrameGen shows the active upscaler and frame generator](https://gamingonsteam.com/2026/11/23/steam-deck-news-multiframegen-1-9-5/) by [Gaming On Steam](https://gamingonsteam.com/) — 23 November 2026.
+- [How MAKO FG brings frame generation to Steam Deck](https://techtoday.in.ua/news/vlasnyky-steam-deck-otrymaly-instrument-generatsiyi-kadriv-bez-storonnogo-platnogo-programnogo-zabezpechennya-227764.html) by Євген on [TechToday](https://techtoday.in.ua/) — 16 November 2026 (Ukrainian).
+- [How MAKO 5.0 generates frames and what affects performance](https://techybuff.com/mako-5-0-brings-free-frame-generation-to-steam-deck-without-lossless-scaling/) by Techjunkie Aman on [TechyBuff](https://techybuff.com/) — 14 November 2026.
+- MAKO 5.0 on Steam Deck by Marius Müller on Notebookcheck — 13 November 2026 ([German original](https://www.notebookcheck.com/Gratis-Frames-auf-dem-Steam-Deck-Plugin-bringt-Frame-Generation-ohne-Lossless-Scaling.1449489.0.html) and [English edition](https://www.notebookcheck.net/Free-frames-on-Steam-Deck-Plugin-brings-frame-generation-without-Lossless-Scaling.1449674.0.html)).
+- [MAKO FG and its quality modes on Steam Deck](https://elektronik-informationen.de/mako-fg-neues-plugin-bringt-eigene-frame-generation-fuer-das-steam-deck/) by Jonas Hartmann on [Elektronik Informationen](https://elektronik-informationen.de/) — 13 November 2026 (German).
+- [Plugin MAKO 5.0 Hadirkan Frame Generation Gratis di Steam Deck](https://kabargadget.id/gaming/plugin-mako-5-0-hadirkan-frame-generation-gratis-di-steam-deck) by Hana Lee on [Kabar Gadget](https://kabargadget.id/) — 13 November 2026 (Indonesian).
+- [MAKO 5 přidává na Steam Deck generování snímků](https://virgil.cz/mako-5-steam-deck-generovani-snimku/) by [VIRGIL](https://virgil.cz/) — 13 November 2026 (Czech).
 - [MAKO Renderer 5.0.0](https://playingtux.com/en/articles/2026/11/mako-renderer-v500-released/) and [MAKO Decky 5.0.0](https://playingtux.com/en/articles/2026/11/mako-decky-v500-released/) by [Playing Tux](https://playingtux.com/) — 12–13 November 2026.
 - [MAKO 5.0 in Decky MultiFrameGen 1.6.0](https://gamingonsteam.com/2026/11/12/steam-deck-news-multiframegen-mako-5/) by [Gaming On Steam](https://gamingonsteam.com/) — 12 November 2026.
 
@@ -237,6 +301,13 @@ Browse [installation guides](#installation-guides), [news and releases](#news-an
 - [Steam Deck news: No more Ubisoft Connect launcher, AAA leaks, and a Mako update](https://gamingonsteam.com/2026/09/10/steam-deck-news-no-more-ubisoft-connect-launcher-aaa-leaks-and-a-mako-update/) by [Gaming On Steam](https://gamingonsteam.com/) — 10 September 2026.
 - [LSFG-VK (Lossless Scaling) Gets Huge 2.0.0 Release With Massive Performance Improvements](https://steamdeckhq.com/news/lsfg-vk-lossless-scaling-huge-2-0-0-release/) by [Steam Deck HQ](https://steamdeckhq.com/) — 6 September 2026. Includes discussion of MAKO alongside the separate upstream project.
 
+### MAKO in other applications
+
+- [Irori 1.6.0 and its frame generation selector](https://playingtux.com/en/articles/2026/12/irori-v160-released/) by [Playing Tux](https://playingtux.com/) — 10 December 2026.
+- [SDH FrameGen 2.6.0 moves to MAKO Renderer 5.5.0](https://steamdeckbase.org/news/sdh-framegen-2-6-0) by [Steam Deck Base](https://steamdeckbase.org/) — 1 December 2026 (Russian).
+- [Adding MAKO to the frame generation selector](https://irori.app/changelog/) in the [Irori](https://irori.app/) changelog — version 1.2.0, 25 November 2026.
+- [External displays and Adaptive frame generation in SDH FrameGen 2.4.0](https://steamdeckbase.org/news/sdh-framegen-2-4-0-chto-novogo-posle-2-3-1) by [Steam Deck Base](https://steamdeckbase.org/) — 1 November 2026 (Russian).
+
 ### Game reviews and performance
 
 - [Steam Deck in 2026, including Crimson Desert and Phantom Blade Zero with MAKO](https://gamingonsteam.com/2026/11/18/steam-deck-review-still-worth-buying-2026/) by [Gaming On Steam](https://gamingonsteam.com/) — 18 November 2026.
@@ -247,8 +318,10 @@ Browse [installation guides](#installation-guides), [news and releases](#news-an
 - [Cyberpunk 2077 on Steam Machine at 4K and 1440p](https://gamingonsteam.com/2026/10/26/cyberpunk-2077-steam-machine-performance-v2-5/) by [Gaming On Steam](https://gamingonsteam.com/) — 26 October 2026.
 - [Phantom Blade Zero on Steam Machine with Adaptive frame generation](https://steamdeckhq.com/news/phantom-blade-zero-too-demanding-for-steam-machine/) by Noah Kupetsky on [Steam Deck HQ](https://steamdeckhq.com/) — 25 October 2026.
 - [Cyberpunk 2077 v2.5 on Steam Deck with HelixSR and MAKO](https://gamingonsteam.com/2026/10/23/cyberpunk-2077-steam-deck-performance-v2-5/) by [Gaming On Steam](https://gamingonsteam.com/) — 23 October 2026.
+- [Cyberpunk 2077 on Steam Deck with HelixSR and MAKO](https://gaming-st.com/news/cyberpunk2077-steam-deck-helixsr-90fps-frame-generation/) by [ゲーミングスタイル](https://gaming-st.com/) — 15 October 2026 (Japanese). Explains how to interpret reported frame rates.
 
 - [Clive Barker’s Hellraiser: Revival Steam Machine Performance](https://gamingonsteam.com/2026/10/09/clive-barkers-hellraiser-revival-steam-machine-performance/) by [Gaming On Steam](https://gamingonsteam.com/) — 9 October 2026.
+- [Aion 2 on Steam Machine with MAKO frame generation](https://gamingonsteam.com/2026/10/01/aion-2-on-steam-machine-performance-and-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 1 October 2026.
 - [The Witcher 3 Remastered on Steam Machine: Performance and best settings](https://gamingonsteam.com/2026/09/30/the-witcher-3-remastered-on-steam-machine-performance-and-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 30 September 2026.
 - [Ace Combat 8 on Steam Machine: Beautiful but struggles to hit 60 FPS](https://gamingonsteam.com/2026/09/30/ace-combat-8-on-steam-machine-beautiful-but-struggles-to-hit-60-fps/) by [Gaming On Steam](https://gamingonsteam.com/) — 30 September 2026.
 - [The Witcher 3 Remastered on Steam Deck: Performance and settings](https://gamingonsteam.com/2026/09/29/the-witcher-3-remastered-on-steam-deck-performance-and-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 29 September 2026.
@@ -261,7 +334,17 @@ Browse [installation guides](#installation-guides), [news and releases](#news-an
 - [Rise of the Ronin Should Not Be Rated Steam Deck Playable](https://steamdeckhq.com/news/rise-of-the-ronin-not-steam-deck-playable/) by [Steam Deck HQ](https://steamdeckhq.com/) — 15 September 2026.
 - [Hot Wheels Infinite Rush on Steam Deck: Gameplay and best settings](https://gamingonsteam.com/2026/09/11/hot-wheels-infinite-rush-on-steam-deck-gameplay-and-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 11 September 2026.
 - [NBA 2K27 on Steam Deck: Performance Review and Best Settings](https://gamingonsteam.com/2026/09/05/nba-2k27-on-steam-deck-performance-review-and-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 5 September 2026.
+- [Onimusha: Way of the Sword on Steam Deck](https://gamingonsteam.com/2026/09/04/onimusha-way-of-the-sword-on-steam-deck-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 4 September 2026. Includes the settings the reviewer used with MAKO.
 - [The Blood of Dawnwalker on Steam Deck: Is It Really Unsupported?](https://gamingonsteam.com/2026/09/03/the-blood-of-dawnwalker-on-steam-deck-is-it-really-unsupported/) by [Gaming On Steam](https://gamingonsteam.com/) — 3 September 2026.
 - [Star Wars Zero Company Is Not A Good Experience on the Steam Deck](https://steamdeckhq.com/news/star-wars-zero-company-not-good-on-steam-deck/) by [Steam Deck HQ](https://steamdeckhq.com/) — 27 August 2026.
+
+#### Other games with suggested MAKO settings
+
+These articles discuss MAKO as an option without reporting separate MAKO benchmarks.
+
+- Star Wars: Galactic Racer on [Steam Deck](https://gamingonsteam.com/2026/10/06/star-wars-galactic-racer-is-playable-on-the-steam-deck/) and [Steam Machine](https://gamingonsteam.com/2026/10/06/star-wars-galactic-racer-looks-amazing-on-the-steam-machine/) by [Gaming On Steam](https://gamingonsteam.com/) — 6 October 2026.
+- [OZARK on Steam Deck](https://gamingonsteam.com/2026/09/30/ozark-on-steam-deck-gameplay-and-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 30 September 2026.
+- [Path of Exile 2 on Steam Deck](https://gamingonsteam.com/2026/09/26/path-of-exile-2-on-steam-deck-highly-deserves-its-verified-status/) by [Gaming On Steam](https://gamingonsteam.com/) — 26 September 2026. Covers triple buffering and the Quality preset.
+- [Aniimo on Steam Machine](https://gamingonsteam.com/2026/09/17/aniimo-on-steam-machine-performance-and-best-settings/) by [Gaming On Steam](https://gamingonsteam.com/) — 17 September 2026.
 
 Coverage reflects each creator's own hardware, game settings, and conclusions. It is not an endorsement or a guarantee that a particular game will behave the same way on every system.
