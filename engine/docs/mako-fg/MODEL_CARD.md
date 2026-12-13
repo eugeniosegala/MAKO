@@ -4,7 +4,7 @@
 
 **Model card · Version V1.33 (1.33) · Released 2026-12-12**
 
-**Free, non-commercial research release.** You can use MAKO FG in other applications, including open-source projects, for non-commercial research and educational use under the [licence terms below](#licence-and-terms).
+For non-commercial research and education, **you can [integrate MAKO FG into your app](#outside-mako) without separate permission** under the [licence terms](#licence-and-terms). This includes open-source tools for games, videos and gameplay recordings.
 
 ## Model details
 
@@ -14,7 +14,7 @@
 - **Inputs:** Two consecutive real frames on the GPU, SDR (8-bit or high precision) or HDR (HDR10 or scRGB), and the requested times between them
 - **Outputs:** One generated frame per requested time, at the input resolution (three for 4x, one for 2x)
 - **Precision:** full precision (FP32); half-precision storage with full-precision arithmetic
-- **Distribution:** Open weights from a non-commercial research project: free for non-commercial use; the source code is not published
+- **Distribution:** Open weights, GPU shaders and a prebuilt runtime for non-commercial research and education. The source code is private.
 - **Licence:** [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/)
 
 ## Model description
@@ -29,11 +29,11 @@ MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https:
 
 **GPU execution.** V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work at the selected resolution and precision. The GPU generates one frame per pair at 2× and shares a single motion estimate across two frames at 3× or three at 4×. MAKO defaults to Balanced at 80% Flow Scale. The model has 211 learned parameters (under 1 KB of weights).
 
-MAKO FG is a free, non-commercial research project. Training used motion supervision from the open-source Practical-RIFE 4.25 lite model. The weights and GPU shaders carry a non-commercial licence. The project distributes a prebuilt runtime and keeps its model, runtime and training source code private.
+Training used motion supervision from the open-source Practical-RIFE 4.25 lite model.
 
 ## Intended use
 
-Generate intermediate frames for smoother motion in non-commercial applications. MAKO FG uses Vulkan on Linux and SteamOS and Metal on Apple Silicon Macs. Applications choose the output times between each pair of real frames. MAKO offers Fixed and Adaptive frame generation on SteamOS and Linux.
+MAKO FG generates intermediate frames for smoother motion. You can use it with MAKO or run it independently through Vulkan on Linux and SteamOS or Metal on Apple Silicon Macs.
 
 ### Target devices
 
@@ -63,12 +63,17 @@ Generated frames are estimates and may contain artifacts. They should not be rel
 
 ### Outside MAKO
 
+[MAKO Renderer](https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-backend/src/mako_fg.cpp) runs `mako-fg-host` as a separate process. The Renderer keeps its GPL licence and MAKO FG keeps its own. Check that your app’s licence allows this arrangement.
+
+- **Model.** Credit “MAKO FG by Eugenio Segala”, link to [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) and say whether you changed the model.
+- **Prebuilt runtime.** Show “MAKO FG” where users select the model or enable frame generation. Ship the runtime unmodified and free of charge with MAKO FG’s [`LICENSE`](LICENSE) and third-party notices.
+
 Both runtimes take two real frames and an ordered list of intermediate times. A midpoint at 0.5 gives 2× frame generation. Times of 0.25, 0.5 and 0.75 give 4×.
 
 | Platform | Integration |
 | --- | --- |
-| [Linux and SteamOS](LINUX.md) | Link the C++20 Vulkan runtime library. The client shares images and a timeline semaphore through file descriptors. |
-| [macOS on Apple Silicon](MACOS.md) (V1.30) | Embed the Metal service in your application. The client shares IOSurfaces and Metal events over XPC. |
+| [Linux and SteamOS](LINUX.md) | Run `mako-fg-host` or link the C++20 Vulkan library where your licence allows. Share images and a timeline semaphore through file descriptors. |
+| [macOS on Apple Silicon](MACOS.md) (V1.30) | Bundle the Metal helper as a separate XPC service. Share IOSurfaces and Metal events over XPC. |
 
 ## Architecture
 

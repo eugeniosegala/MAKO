@@ -2,7 +2,7 @@
 
 For MAKO users, the installer includes the model and runtime. The steps below integrate the runtime into another application. Run compiler commands from the downloaded release directory.
 
-MAKO FG also runs standalone. Download the model and the prebuilt runtime from [Hugging Face](https://huggingface.co/eugeniosegala/MAKO-FG); other software runs it through the runtime library in `runtime/`. The files in `model/` need it: the motion search, the HUD stage and the order of all stages live in the library. The licence also allows your own non-commercial runtime, but the model's file formats are not documented or supported.
+Download the [model and runtime](https://huggingface.co/eugeniosegala/MAKO-FG). The steps below link the Vulkan library into a separate helper or, where your licence permits, directly into your app. The library handles motion search, HUD processing and the order of the model stages. You may write your own non-commercial runtime, but the file formats are undocumented and unsupported.
 
 **Requirements**
 
