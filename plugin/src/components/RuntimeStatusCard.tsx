@@ -3,6 +3,11 @@ import type { ProfileDetails } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
 import { frameGenerationModelShortLabel } from "../config/frameGenerationModelChoice";
 import {
+  partitionedOutputFps,
+  partitionedRatio,
+  partitionedSplit,
+} from "../config/frameGenerationType";
+import {
   type RuntimeScalingUiState,
   frameGenerationUnavailableMessage,
 } from "../utils/runtimeScalingUtils";
@@ -41,6 +46,22 @@ function liveMethodLabel(method: string): string {
 
 function resolution(width: number, height: number): string {
   return width > 0 && height > 0 ? `${width} × ${height}` : "—";
+}
+
+function livePartitionedSplit(state: RuntimeScalingUiState) {
+  if (state.frameGenerationMode !== "partitioned") return null;
+  const {
+    displayRefreshHz,
+    partitionedOutputLimitFps,
+    frameGenerationRealFps: real,
+    frameGenerationMultiplier: ceiling,
+  } = state;
+  // Live Status needs a reported output rate. The editor can assume a display before launch.
+  const output =
+    displayRefreshHz == null
+      ? partitionedOutputLimitFps
+      : partitionedOutputFps(displayRefreshHz, partitionedOutputLimitFps);
+  return real && ceiling && output ? partitionedSplit(real, ceiling, output) : null;
 }
 
 function scalingInactiveNotice(reason: string | null): string | null {
@@ -202,6 +223,7 @@ export function RuntimeStatusCard({
   const frameGenerationUnavailable = frameGenerationUnavailableMessage(
     runtimeState.frameGenerationUnavailableReason,
   );
+  const split = livePartitionedSplit(runtimeState);
   // Configuration explains absent telemetry; it must not override live reports.
   const featuresOff =
     !runtimeState.hasContext &&
@@ -500,14 +522,16 @@ export function RuntimeStatusCard({
                               "partitioned" && (
                               <StatusDetail
                                 label={t("PARTITIONED_REAL_FPS", "Real FPS")}
-                                value={`${runtimeState.frameGenerationRealFps ?? "—"} FPS`}
+                                value={`${split?.real ?? runtimeState.frameGenerationRealFps ?? "—"} FPS`}
                               />
                             )}
                             <StatusDetail
-                              label={runtimeState.frameGenerationMode === "partitioned"
-                                ? t("LIVE_STATUS_MAX_MULTIPLIER", "Max factor")
-                                : t("LIVE_STATUS_MULTIPLIER", "Factor")}
-                              value={`${runtimeState.frameGenerationMultiplier ?? "—"}×`}
+                              label={
+                                runtimeState.frameGenerationMode === "partitioned" && !split
+                                  ? t("LIVE_STATUS_MAX_MULTIPLIER", "Max factor")
+                                  : t("LIVE_STATUS_MULTIPLIER", "Factor")
+                              }
+                              value={`${split ? partitionedRatio(split) : runtimeState.frameGenerationMultiplier ?? "—"}×`}
                             />
                           </>
                         )}

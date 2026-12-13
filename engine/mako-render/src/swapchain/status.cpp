@@ -286,7 +286,9 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .antiLag = antiLagOverlayLabel(this->info.antiLagLatencySleep,
             this->profile.anti_lag),
         .multiplier = this->profile.multiplier,
-        .partitionedRealFps = this->profile.adaptive ? 0 : this->profile.partitioned_real_fps,
+        .partitionedRealFps = !this->profile.adaptive && this->profile.partitioned_real_fps
+            ? realFrameLimit(this->profile) : 0,
+        .partitionedOutputLimitFps = this->partitionedOutputLimitFps,
         .targetFps = this->profile.target_fps,
         .adaptiveMaxMultiplier = this->profile.adaptive_max_multiplier,
         .liveCapFps = this->overlayLiveCapFps,
@@ -310,7 +312,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .scalingInactiveReason = facts.spatialInactiveReason
             ? std::optional<std::string_view>{facts.spatialInactiveReason} : std::nullopt,
         .makoLaunch = makoLaunchEnvironment(),
-        .refreshHz = this->gamescopeRefreshHz,
+        .refreshHz = this->displayTargetRefreshHz(),
         .gamescope = this->gamescopeDetected || this->info.gamescopeSession,
         .variableRefresh = this->gamescopePresentationFeedback.variableRefreshRequested(),
         .presentMode = this->info.presentMode,

@@ -63,7 +63,11 @@ export function ModelWarning({
   if (!warning || !message) return null;
   const isWarning = !warning.unverified;
   return (
-    <div role={isWarning ? "alert" : "status"} data-mako-model-warning={family}>
+    <div
+      role={isWarning ? "alert" : "status"}
+      data-mako-model-warning={family}
+      data-mako-info-keep="true"
+    >
       <MakoInlineTip tone={isWarning ? "warning" : "info"} alwaysVisible>
         <div>{message}</div>
         {warning.branchAdvice && (

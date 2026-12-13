@@ -79,8 +79,9 @@ namespace mako::layer {
         // VKD3D-Proton games.
         std::optional<std::string_view> antiLag;
         size_t multiplier{2};
-        /// Partitioned's real FPS outside Adaptive; zero for Fixed.
+        /// Partitioned's real FPS after Real FPS Limit. Zero for Fixed and Adaptive.
         uint32_t partitionedRealFps{0};
+        std::optional<uint32_t> partitionedOutputLimitFps{};
         uint32_t targetFps{0};
         size_t adaptiveMaxMultiplier{0};
         std::optional<OverlayAdaptiveActivity> adaptiveActivity;

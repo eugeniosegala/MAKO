@@ -714,11 +714,11 @@ ApplicationWindow {
 
                         ComboBox {
                             Layout.alignment: Qt.AlignRight
-                            readonly property var values: ["off", "right-stick", "left-stick", "mouse"]
+                            readonly property var values: ["off", "left-stick", "right-stick", "mouse"]
                             readonly property var labels: ({
                                 "off": t.fgInputOff,
-                                "right-stick": t.fgInputRightStick,
                                 "left-stick": t.fgInputLeftStick,
+                                "right-stick": t.fgInputRightStick,
                                 "mouse": t.fgInputMouse
                             })
                             model: values.map(value => labels[value])

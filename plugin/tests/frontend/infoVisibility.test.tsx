@@ -75,6 +75,20 @@ vi.mock("@decky/ui", () => ({
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="navigation-row">{children}</div>
   ),
+  Field: ({
+    description,
+    children,
+  }: React.PropsWithChildren<{ description?: React.ReactNode }>) => (
+    <div>
+      <div className="Steam_FieldDescription">{description}</div>
+      {children}
+    </div>
+  ),
+  Dropdown: ({ menuLabel }: { menuLabel?: string }) => (
+    <button>{menuLabel}</button>
+  ),
+  SliderField: () => null,
+  ToggleField: () => null,
   ButtonItem: ({
     children,
     onClick,
@@ -113,7 +127,10 @@ import { UsageInstructions } from "../../src/components/UsageInstructions";
 import { StatusDisplay } from "../../src/components/StatusDisplay";
 import { RuntimeStatusCard } from "../../src/components/RuntimeStatusCard";
 import { EMPTY_RUNTIME_SCALING_UI_STATE } from "../../src/utils/runtimeScalingUtils";
-import { ModelWarning } from "../../src/components/ModelWarning";
+import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl";
+import { ScalingControl } from "../../src/components/ScalingControl";
+import { ModelWarning, type ModelFamily } from "../../src/components/ModelWarning";
+import { getDefaults } from "../../src/config/configSchema";
 import type { ModelFamilyWarning } from "../../src/hooks/useModelWarnings";
 import {
   MakoExperimentalSettingLabel,
@@ -1278,47 +1295,71 @@ test("a newly missing DLL warning appears while info is hidden, alongside the su
   expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
 });
 
+// Render the real pickers so Hide info also applies to Steam's enclosing description.
+function modelPanel(family: ModelFamily, warning: ModelFamilyWarning) {
+  const props = {
+    config: {
+      ...getDefaults(),
+      frame_generation_model: "lossless-scaling",
+      scaling_enabled: true,
+      scaling_method: "ls1",
+    },
+    modelWarning: warning,
+    onConfigChange: vi.fn(),
+  };
+  return (
+    <InfoVisibility>
+      {family === "frame-generation" ? (
+        <FpsMultiplierControl {...props} onConfigUpdate={vi.fn()} />
+      ) : (
+        <ScalingControl {...props} />
+      )}
+    </InfoVisibility>
+  );
+}
+
 test.each([
   {
     family: "frame-generation" as const,
+    help: /^MAKO FG installs alongside/,
     message:
       "Lossless Scaling was not found, so MAKO FG runs instead. Your LSFG choice stays saved for when it is installed.",
   },
   {
     family: "scaling" as const,
+    help: /^Choose the scaling model/,
     message:
       "Lossless Scaling was not found, so MAKO Scaler runs instead. Your LS1 choice stays saved for when it is installed.",
   },
 ])(
   "the $family missing-DLL warning stays readable when reopening with info hidden",
-  ({ family, message }) => {
+  ({ family, help, message }) => {
     localStorage.setItem("mako-info-hidden", "true");
-    render(
-      <InfoVisibility>
-        <ModelWarning family={family} warning={modelWarning({ missing: true })} />
-        <MakoInlineTip tone="warning">Optional advice</MakoInlineTip>
-      </InfoVisibility>,
-    );
+    render(modelPanel(family, modelWarning({ missing: true })));
     const warning = screen.getByRole("alert");
     expect(warning.textContent).toBe(message);
     expect(warning.getAttribute("data-mako-info")).not.toBe("true");
     expect(warning.querySelector("button")).toBeNull();
     expect(isDisplayed(warning.querySelector('[role="note"]')!)).toBe(true);
-    expect(screen.queryByText("Optional advice")).toBeNull();
+    expect(screen.queryByText(help)).toBeNull();
+    expect(screen.queryByText(/^How scaling works/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show info" }));
-    fireEvent.click(screen.getByRole("button", { name: "Hide info" }));
+    expect(isDisplayed(screen.getByText(help))).toBe(true);
+    expect(isDisplayed(warning)).toBe(true);
+    pressButton(screen.getByRole("button", { name: /Frame Generation Model|Scaling Method/ }));
     expect(screen.getByRole("alert")).toBe(warning);
     expect(isDisplayed(warning)).toBe(true);
+    expect(screen.queryByText(help)).toBeNull();
   },
 );
 
 test("a picker notice follows missing-DLL, unverified, and recovered states", () => {
-  const panel = (warning: ModelFamilyWarning) => (
-    <InfoVisibility>
-      <ModelWarning family="frame-generation" warning={warning} />
-    </InfoVisibility>
-  );
-  const { rerender } = render(panel(modelWarning({ missing: true })));
+  localStorage.setItem("mako-info-hidden", "true");
+  const panel = (warning: ModelFamilyWarning) =>
+    modelPanel("frame-generation", warning);
+  const { rerender } = render(panel(modelWarning()));
+  expect(screen.queryByRole("alert")).toBeNull();
+  rerender(panel(modelWarning({ missing: true })));
   expect(screen.getByRole("alert").textContent).toContain(
     "so MAKO FG runs instead",
   );
@@ -1352,11 +1393,7 @@ test.each([
   "failed and untested $family models warn at their picker with the branch tip",
   ({ family, incompatible, untested }) => {
     localStorage.setItem("mako-info-hidden", "true");
-    const panel = (warning: ModelFamilyWarning) => (
-      <InfoVisibility>
-        <ModelWarning family={family} warning={warning} />
-      </InfoVisibility>
-    );
+    const panel = (warning: ModelFamilyWarning) => modelPanel(family, warning);
     const { rerender } = render(
       panel(modelWarning({ incompatible: true, branchAdvice: "lsfg-vk" })),
     );

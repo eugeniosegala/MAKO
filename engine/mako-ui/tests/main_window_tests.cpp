@@ -435,8 +435,6 @@ int main(int argc, char** argv) {
             !activate(style, 1) || !selected(1, 2, 0))
         problems << QStringLiteral("Overlay pickers did not restore the selected position for each style");
 
-    // Without Lossless Scaling, LSFG and LS1 stay selectable in the real pickers,
-    // and each picker's own entry says what runs instead.
     const auto entryNotice = [&](const char* entryName) -> QObject* {
         auto* entry = window->findChild<QObject*>(QString::fromLatin1(entryName));
         return entry ? entry->findChild<QObject*>(QStringLiteral("group_entry_notice")) : nullptr;
@@ -449,6 +447,20 @@ int main(int argc, char** argv) {
         return nullptr;
     };
     const auto strings = localization.strings();
+    for (const char* name : {"fg_movement_input", "fg_camera_input"}) {
+        auto* picker = entryPicker(name);
+        int index = 0;
+        for (const char* key : {"fgInputOff", "fgInputLeftStick", "fgInputRightStick"}) {
+            QString label;
+            if (!picker || !QMetaObject::invokeMethod(picker, "textAt", Q_RETURN_ARG(QString, label), Q_ARG(int, index)) ||
+                    label != strings.value(key).toString())
+                problems << QStringLiteral("%1 must show %2 at index %3").arg(name).arg(key).arg(index);
+            ++index;
+        }
+    }
+
+    // Without Lossless Scaling, LSFG and LS1 stay selectable in the real pickers,
+    // and each picker's own entry says what runs instead.
     const auto makoFgNotice = [&](QStringList notices) {
         if (backend.makoFgWarning())
             notices << strings.value(QStringLiteral("makoFgMissing")).toString();

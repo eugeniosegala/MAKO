@@ -560,8 +560,8 @@ describe("Frame Generation controls", () => {
     ).toBeTruthy();
     expect(JSON.parse(camera.getAttribute("data-options") ?? "[]")).toEqual([
       "off",
-      "right-stick",
       "left-stick",
+      "right-stick",
       "mouse",
     ]);
     expect(JSON.parse(movement.getAttribute("data-options") ?? "[]")).toEqual([
@@ -571,8 +571,12 @@ describe("Frame Generation controls", () => {
       "wasd",
       "arrows",
     ]);
+    for (const dropdown of [movement, camera]) {
+      const labels = JSON.parse(dropdown.getAttribute("data-labels") ?? "[]");
+      expect(labels.slice(0, 3)).toEqual(["Off", "Left stick", "Right stick"]);
+    }
     fireEvent.click(camera);
-    expect(onConfigChange).toHaveBeenCalledWith("fg_camera_input", "left-stick");
+    expect(onConfigChange).toHaveBeenCalledWith("fg_camera_input", "right-stick");
     fireEvent.click(movement);
     expect(onConfigChange).toHaveBeenCalledWith(
       "fg_movement_input",

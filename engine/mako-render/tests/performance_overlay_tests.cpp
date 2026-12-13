@@ -552,18 +552,54 @@ void testLines() {
         "a Flow Scale lowered by MAKO FG's resolution rule shows both values");
     auto partitioned = status;
     partitioned.multiplier = 3;
-    partitioned.partitionedRealFps = 60;
-    partitioned.liveCapFps = 60;
+    partitioned.refreshHz = 120;
+    partitioned.partitionedRealFps = 50;
+    partitioned.liveCapFps = 50;
     partitioned.liveCapSource = OverlayCapSource::Partitioned;
     const auto partitionedLines = overlayLines(partitioned, metrics);
-    expect(contains(partitionedLines, "|Partitioned 60 · 3× · Flow 80%") &&
-            contains(partitionedLines, "Real cap|60 FPS") && !contains(partitionedLines, "60 FPS · Partitioned") &&
-            !contains(partitionedLines, "|Fixed 3×"),
-        "Partitioned names its Real FPS and multiplier once, and its cap without repeating it");
+    expect(contains(partitionedLines, "|Partitioned 50 · 2.4× · Flow 80%") &&
+            contains(partitionedLines, "Real cap|50 FPS") && !contains(partitionedLines, "50 FPS · Partitioned") &&
+            contains(partitionedLines, "Delivery|2.0× now") && !contains(partitionedLines, "3×"),
+        "Partitioned shows the expected split separately from measured delivery");
+    const auto bar = overlayLines(partitioned, metrics, ls::OverlayStyle::Bar);
+    const auto* generation = find(bar, "MAKO FG");
+    expect(generation && joined(*generation) == "MAKO FG|Partitioned 50 · 2.4×" &&
+            generation->compactText == "FG 2.4×" && contains(bar, "Delivery|2.0×"),
+        "the full and compact bars keep the Partitioned factor");
+    auto limited = partitioned;
+    limited.partitionedRealFps = 40;
+    limited.liveCapFps = 40;
+    limited.partitionedOutputLimitFps = 60;
+    const auto limitedLines = overlayLines(limited, metrics);
+    expect(contains(limitedLines, "|Partitioned 40 · 1.5× · Flow 80%") && contains(limitedLines, "60 FPS limit") &&
+            contains(limitedLines, "Display|120 Hz") && contains(limitedLines, "Real cap|40 FPS"),
+        "a lower Steam limit changes the split while the panel refresh stays visible");
+    limited.partitionedOutputLimitFps = 90;
+    limited.appliedFlowScale = lowered.appliedFlowScale;
+    const auto longSplit = overlayLines(limited, metrics);
+    expect(contains(longSplit, "|Partitioned 40 · 2.3×") &&
+            contains(longSplit, "|90 FPS limit · Flow 80% > 53%"),
+        "half-tenths round like the editor and a long Flow Scale fits beside the limit");
+    limited.appliedFlowScale.reset();
+    limited.partitionedOutputLimitFps = 30;
+    expect(contains(overlayLines(limited, metrics), "|Partitioned 30 · 1× ·"),
+        "real frames alone can fill the output limit");
+    auto split = partitioned;
+    split.partitionedRealFps = 61;
+    expect(contains(overlayLines(split, metrics), "|Partitioned 61 · 1.97× ·"),
+        "a split next to an integer stays distinct from that integer");
+    split.partitionedRealFps = 20;
+    expect(contains(overlayLines(split, metrics), "|Partitioned 20 · 3× ·"),
+        "the saved ceiling bounds a split that cannot fill the display");
+    split.refreshHz.reset();
+    expect(contains(overlayLines(split, metrics), "|Partitioned 20 · ≤3× ·"),
+        "without a known output rate only the ceiling is available");
+    partitioned.partitionedRealFps = 45;
     partitioned.liveCapFps = 45;
     partitioned.liveCapSource = OverlayCapSource::BaseFpsCap;
-    expect(contains(overlayLines(partitioned, metrics), "Real cap|45 FPS · Real FPS Limit"),
-        "a lower Real FPS Limit is still named on Partitioned's cap");
+    const auto capped = overlayLines(partitioned, metrics);
+    expect(contains(capped, "Real cap|45 FPS · Real FPS Limit") && contains(capped, "|Partitioned 45 · 2.7×"),
+        "a lower Real FPS Limit sets the split and keeps its name on Partitioned's cap");
     expect(contains(lines, "Delivery|2.0× now") && !contains(lines, "skipped"),
         "Fixed delivery reports the live ratio without a shortfall");
     expect(contains(lines, "Shaders|CAS · HDR Look (SDR)"), "active shaders use Decky's names in order");

@@ -12,8 +12,8 @@ export type FgMovementInput =
 
 export const FG_CAMERA_INPUT_CHOICES: readonly FgCameraInput[] = [
   "off",
-  "right-stick",
   "left-stick",
+  "right-stick",
   "mouse",
 ];
 export const FG_MOVEMENT_INPUT_CHOICES: readonly FgMovementInput[] = [

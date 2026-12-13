@@ -254,25 +254,35 @@ describe("authoritative live status", () => {
     expect(screen.queryByText(/^Fixed 4×/)).toBeNull();
   });
 
-  test("shows a running Partitioned split with its Real FPS, as the MAKO Overlay does", () => {
+  test("shows the running Partitioned ratio and falls back to the ceiling without a rate", () => {
     window.SP_REACT = React;
-    render(
-      <RuntimeStatusCard
-        runtimeState={{
-          ...EMPTY_RUNTIME_SCALING_UI_STATE,
-          hasContext: true,
-          frameGenerationActive: true,
-          frameGenerationEnabled: true,
-          frameGenerationMode: "partitioned",
-          frameGenerationRealFps: 50,
-          frameGenerationMultiplier: 3,
-        }}
-      />,
-    );
+    const state = {
+      ...EMPTY_RUNTIME_SCALING_UI_STATE,
+      hasContext: true,
+      frameGenerationActive: true,
+      frameGenerationEnabled: true,
+      frameGenerationMode: "partitioned" as const,
+      frameGenerationRealFps: 50,
+      frameGenerationMultiplier: 3,
+      displayRefreshHz: 120,
+    };
+    const view = render(<RuntimeStatusCard runtimeState={state} />);
     expect(screen.getByText("Partitioned")).toBeTruthy();
     expect(screen.queryByText("Fixed")).toBeNull();
     expect(screen.getByText("Real FPS")).toBeTruthy();
     expect(screen.getByText("50 FPS")).toBeTruthy();
+    expect(screen.getByText("Factor")).toBeTruthy();
+    expect(screen.getByText("2.4×")).toBeTruthy();
+    expect(screen.queryByText("Max factor")).toBeNull();
+    expect(screen.queryByText("3×")).toBeNull();
+
+    view.rerender(
+      <RuntimeStatusCard runtimeState={{ ...state, partitionedOutputLimitFps: 90 }} />,
+    );
+    expect(screen.getByText("1.8×")).toBeTruthy();
+    view.rerender(
+      <RuntimeStatusCard runtimeState={{ ...state, displayRefreshHz: null }} />,
+    );
     expect(screen.getByText("Max factor")).toBeTruthy();
     expect(screen.queryByText("Factor")).toBeNull();
     expect(screen.getByText("3×")).toBeTruthy();

@@ -1,5 +1,6 @@
 import type { ConfigurationControlProps } from "./settings/types";
 import type { ModelFamilyWarning } from "../hooks/useModelWarnings";
+import { MakoInfo } from "./MakoInfo";
 import { ModelWarning } from "./ModelWarning";
 import {
   Dropdown,
@@ -125,12 +126,12 @@ export function ScalingControl({
               label={t("SCALING_METHOD", "Scaling Method")}
               description={
                 <>
-                  <div>
+                  <MakoInfo>
                     {t(
                       "SCALING_METHOD_DESC",
                       "Choose the scaling model. You can change it while the game is running.",
                     )}
-                  </div>
+                  </MakoInfo>
                   {runningSurfaceUnsupported ? (
                     <MakoInlineTip tone="warning">
                       {runtimeInactiveReason === "offscreen-x11-window"

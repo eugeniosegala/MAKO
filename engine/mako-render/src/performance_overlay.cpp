@@ -68,6 +68,31 @@ namespace {
         return fixed(std::round(value), 0);
     }
 
+    struct PartitionedLabel {
+        uint32_t realFps;
+        std::string factor;
+
+        std::string policy() const {
+            return "Partitioned " + std::to_string(realFps) + " · " + factor;
+        }
+    };
+
+    // Match the editors' split. The saved multiplier caps the output, while
+    // Delivery reports the frames actually presented over the last second.
+    PartitionedLabel partitionedLabel(const PerformanceOverlayStatus& status) {
+        const auto output = status.partitionedOutputLimitFps.value_or(status.refreshHz.value_or(0));
+        if (!output)
+            return {status.partitionedRealFps, "≤" + std::to_string(status.multiplier) + "×"};
+        const auto real = std::min(status.partitionedRealFps, output);
+        const double ratio = std::min<double>(status.multiplier, static_cast<double>(output) / real);
+        if (ratio == std::floor(ratio))
+            return {real, whole(ratio) + "×"};
+        // Round halves up like the editors' toFixed(1), keeping stops next to
+        // a whole factor distinguishable from the exact integer.
+        const auto tenths = std::round(ratio * 10.0L) / 10.0L;
+        return {real, (tenths == std::floor(tenths) ? fixed(ratio, 2) : fixed(tenths, 1)) + "×"};
+    }
+
     /// The profile's Flow Scale, then the one MAKO FG opened with when its
     /// resolution rule lowered it.
     std::string flowLabel(const PerformanceOverlayStatus& status) {
@@ -359,10 +384,14 @@ namespace {
                 field(Core, "FG", {{"unavailable", Tone::Warning}});
             } else if (!fgEnabled) {
                 field(Core, "FG", {{"off", Tone::Muted}});
+            } else if (delivering && !status.adaptive && status.partitionedRealFps) {
+                const auto split = partitionedLabel(status);
+                field(Core, modelLabel(status.model), {{split.policy(), Tone::Value}},
+                    Tone::Label, "FG " + split.factor);
             } else {
-                std::string policy = status.adaptive ? (status.adaptiveSteady ? "Steady" : "Fractional")
-                    : status.partitionedRealFps ? "Partitioned " + std::to_string(status.partitionedRealFps)
-                                                : std::to_string(status.multiplier) + "×";
+                std::string policy = status.adaptive
+                    ? (status.adaptiveSteady ? "Steady" : "Fractional")
+                    : std::to_string(status.multiplier) + "×";
                 if (status.frameGenerationPaused)
                     policy = "paused";
                 else if (!status.frameGenerationActive)
@@ -509,17 +538,23 @@ namespace {
                     std::to_string(status.targetFps) + " · ≤" +
                     std::to_string(status.adaptiveMaxMultiplier) + "×", Tone::Value});
             else if (status.partitionedRealFps)
-                policy.push_back({"Partitioned " + std::to_string(status.partitionedRealFps) + " · " +
-                    std::to_string(status.multiplier) + "×", Tone::Value});
+                policy.push_back({partitionedLabel(status).policy(), Tone::Value});
             else
                 policy.push_back({"Fixed " + std::to_string(status.multiplier) + "×", Tone::Value});
-            policy.push_back({" · Flow " + flowLabel(status), Tone::Muted});
-            text("", std::move(policy));
-
             std::string options;
             const auto option = [&](const std::string& value) {
                 options += (options.empty() ? "" : " · ") + value;
             };
+            if (!status.adaptive && status.partitionedRealFps && status.partitionedOutputLimitFps)
+                option(std::to_string(*status.partitionedOutputLimitFps) + " FPS limit");
+            const auto flow = "Flow " + flowLabel(status);
+            if (!status.adaptive && status.partitionedRealFps &&
+                    utf8Length(policy.front().text) + utf8Length(" · ") + utf8Length(flow) > columns - labelColumns)
+                option(flow);
+            else
+                policy.push_back({" · " + flow, Tone::Muted});
+            text("", std::move(policy));
+
             if (status.adaptive && status.smoothCadence)
                 option("Smooth Cadence");
             if (status.adaptive && !status.adaptiveSteady &&

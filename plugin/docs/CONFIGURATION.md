@@ -95,9 +95,11 @@ For games switching between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz disp
 
 On a 120 Hz screen with Steam set to 90 FPS, the bar fills at 90 FPS. Choose 45 real for 45 generated (2×) or 60 real for 30 generated (1.5×). Changing Steam’s limit keeps your chosen real FPS and saved multiplier. At or below the real FPS, the limit leaves no room for generated frames. Disabling the limit restores the display target.
 
-The ratio beside **Real FPS** shows the expected split. **Max factor** in **Live Status** is the ceiling MAKO saves to fill the display when you select Partitioned or edit either real-frame control. Grey shows how much of the target the ceiling leaves unfilled. For example, 20 real FPS at 5× can fill 100 of 120 FPS. The bar stays visible with **Hide info**. Check the MAKO Overlay for actual rates during play.
+The ratio beside **Real FPS** shows the expected split. In **Live Status**, **Factor** shows the split the running game is set to use. For example, 50 real FPS plus 70 generated FPS gives 2.4×, with a saved ceiling of 3×. If MAKO Renderer cannot report the output target, **Max factor** shows that ceiling.
 
-MAKO Decky reads the game's refresh from MAKO Renderer (Gamescope in Gaming Mode or the X11 window's display in Desktop Mode). Before launch or when that reading is missing, it checks Steam’s active display mode. If neither is available, it assumes 120 Hz. It checks Steam’s active frame limit separately and uses the Renderer’s detected limit when Steam’s setting is unavailable.
+Grey shows how much of the target the ceiling leaves unfilled. For example, 20 real FPS at 5× can fill 100 of 120 FPS. The bar stays visible with **Hide info**.
+
+The MAKO Decky editor reads the game's refresh from MAKO Renderer (Gamescope in Gaming Mode or the X11 window's display in Desktop Mode). Before launch or when that reading is missing, it checks Steam’s active display mode. If neither is available, it assumes 120 Hz. It checks Steam’s active frame limit separately and uses the Renderer’s detected limit when Steam’s setting is unavailable.
 
 ### Games that interpolate their own frames
 

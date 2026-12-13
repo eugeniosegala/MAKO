@@ -80,7 +80,7 @@ import {
 } from "../config/fgInput";
 import t from "../i18n/i18n";
 import { MakoRestartLabel, MakoRevealed, MakoSettingRelationship } from "./MakoUi";
-import { InfoHiddenContext } from "./MakoInfo";
+import { InfoHiddenContext, MakoInfo } from "./MakoInfo";
 import { PartitionedSplitBar } from "./PartitionedSplitBar";
 
 const DEFAULT_CONFIGURATION = getDefaults();
@@ -345,12 +345,12 @@ export function FpsMultiplierControl({
               }
               description={
                 <>
-                  <div>
+                  <MakoInfo>
                     {t(
                       "CONFIG_FG_MODEL_DESC",
                       "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG Quality and LSFG Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. Changing to or from MAKO FG needs a restart.",
                     )}
-                  </div>
+                  </MakoInfo>
                   <ModelWarning
                     family="frame-generation"
                     warning={modelWarning}
