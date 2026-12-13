@@ -76,7 +76,9 @@ Turn on **Enable Frame-gen (Restart)** before launching. Choose `0x` or move Par
 
 The **Partitioned** bar uses the running game’s display refresh and any lower Steam limit MAKO Renderer detects for the selected profile. At 120 Hz with a detected 90 FPS limit, the label reads **Steam limit 90 FPS**. Choosing 45 real gives 45 generated (2×). With 60 real, there is room for 30 generated (1.5×). The ratio and bar update without changing the saved real FPS or multiplier. Grey shows unfilled output when even 5× falls short.
 
-The desktop app cannot read Steam’s Quick Access setting directly. Before launch or without [Renderer feedback](ADAPTIVE-VALIDATION.md#real-frame-limits-and-partitioned), it uses the configuration window’s screen refresh, or 120 Hz if unknown. If only the Steam limit is missing, it uses the full game display refresh. Editing the split or **Real FPS Limit** reserves the smallest multiplier that can fill the display, up to 5×, so lifting a temporary limit needs no further edits.
+The desktop app cannot read Steam’s Quick Access setting directly. In Gaming Mode, MAKO Decky can relay the running game’s limit to MAKO Renderer even with VRR enabled. Without MAKO Decky, detection depends on Gamescope feedback. Ordinary X11 games with active VRR can miss a lower limit.
+
+Before launch or without [Renderer feedback](ADAPTIVE-VALIDATION.md#real-frame-limits-and-partitioned), the desktop app uses the configuration window’s screen refresh, or 120 Hz if unknown. If only the Steam limit is missing, it uses the full game display refresh. Editing the split or **Real FPS Limit** reserves the smallest multiplier that can fill the display, up to 5×, so lifting a temporary limit needs no further edits.
 
 Select **Adaptive** to show **Fractional Adaptive**, the target, refresh matching, **Steady Base Cap** and **Maximum Adaptive Multiplier**; **Real Frame Priority** appears once Fractional Adaptive is on. **Smooth Cadence** and **Gamescope VRR** apply to every type.
 

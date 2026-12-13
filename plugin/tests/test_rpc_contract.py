@@ -213,6 +213,14 @@ class RpcContractTests(unittest.TestCase):
                 {"type": "Nullable<number>", "optional": False, "nullable": True},
             )
 
+    def test_steam_limit_is_an_app_scoped_nullable_number(self):
+        from py_modules.mako_plugin.plugin import Plugin
+        self.assertEqual(get_type_hints(Plugin.set_steam_frame_limit), {
+            "app_id": int, "fps": int | None, "return": bool,
+        })
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        self.assertIn('[appId: number, fps: number | null],\n  boolean\n>("set_steam_frame_limit")', frontend)
+
     def test_shared_response_field_names_match_frontend_interfaces(self):
         frontend_source = (
             PLUGIN_ROOT / "src/api/makoApi.ts"

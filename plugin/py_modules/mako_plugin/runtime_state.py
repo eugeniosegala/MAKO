@@ -1,17 +1,20 @@
-"""Read MAKO Renderer's atomic requested-versus-applied runtime records."""
+"""Exchange live state with MAKO Renderer independently of saved profiles."""
 
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import json
 import os
 from pathlib import Path
 import stat
+import tempfile
 from typing import Any, Optional, cast
 
 from shared_config import PARTITIONED_REAL_FPS_MAX
 
 from .base_service import BaseService
+from .constants import STEAM_FRAME_LIMIT_FILENAME
 from .process_detection import process_belongs_to_steam_app
 from .types import (
     RuntimeApplicationPhase,
@@ -423,6 +426,62 @@ def _context(value: object) -> RuntimeContextState:
 
 class RuntimeStateService(BaseService):
     """Validate and aggregate active Renderer context state."""
+
+    _steam_limit: tuple[int, int, int] | None = None
+    _steam_expiry: asyncio.TimerHandle | None = None
+
+    def release_steam_frame_limit(self) -> None:
+        if self._steam_expiry is not None:
+            self._steam_expiry.cancel()
+            self._steam_expiry = None
+        if self._steam_limit is not None:
+            os.close(self._steam_limit[2])
+            self._steam_limit = None
+
+    def set_steam_frame_limit(self, app_id: int, fps: int | None) -> bool:
+        """Publish one locked app ID and FPS pair. Zero means explicitly off."""
+        if type(app_id) is not int or not 0 < app_id <= 0xffffffff or app_id == 769:
+            return False
+        if fps is None:
+            if self._steam_limit is not None and self._steam_limit[0] == app_id:
+                self.release_steam_frame_limit()
+            return True
+        if type(fps) is not int or not 0 <= fps <= 1000:
+            return False
+
+        # Lock the new inode before publishing it. A backend exit releases
+        # the lock even if Decky Loader never calls the teardown hooks.
+        if self._steam_limit is None or self._steam_limit[:2] != (app_id, fps):
+            if not self.runtime_state_dir.parent.is_dir() or self.runtime_state_dir.is_symlink():
+                self.release_steam_frame_limit()
+                return False
+            try:
+                self.runtime_state_dir.mkdir(exist_ok=True)
+                fd, temporary = tempfile.mkstemp(dir=self.runtime_state_dir, prefix=".steam-limit-")
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    payload = f"{app_id} {fps}\n".encode("ascii")
+                    if os.write(fd, payload) != len(payload):
+                        raise OSError("short Steam frame limit write")
+                    os.replace(temporary, self.runtime_state_dir / STEAM_FRAME_LIMIT_FILENAME)
+                except OSError:
+                    os.close(fd)
+                    Path(temporary).unlink(missing_ok=True)
+                    raise
+            except OSError as error:
+                self.release_steam_frame_limit()
+                self.log.debug("MAKO Decky could not publish the Steam frame limit: %s", error)
+                return False
+            self.release_steam_frame_limit()
+            self._steam_limit = (app_id, fps, fd)
+
+        # Five-second renewals touch only this timer. A lost frontend must
+        # not leave a limiter behind in a still-running backend.
+        if self._steam_expiry is not None:
+            self._steam_expiry.cancel()
+        self._steam_expiry = asyncio.get_running_loop().call_later(
+            15, self.release_steam_frame_limit)
+        return True
 
     def _process_start_ticks(self, process_id: int) -> Optional[int]:
         try:

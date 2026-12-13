@@ -84,19 +84,19 @@ bool Swapchain::resetGenerationScheduler(
 }
 
 void Swapchain::updatePartitionedOutputLimit(const DiagnosticsClock::time_point now) {
-    // The bridge supplies its last dispatched cycle. For ordinary X11 FIFO
-    // require the verified Gamescope limiter bit before measuring completions.
-    auto observed = this->bridgeLimiterFps;
+    // The bridge supplies the actual cycle. On ordinary Gamescope surfaces
+    // prefer the game's live Steam setting, even under VRR or with Quick
+    // Access open. Reset the estimator while an explicit setting owns it.
+    auto observed = this->info.gamescopeScalingSurface ? this->bridgeLimiterFps
+        : this->gamescopePresentationFeedback.steamFrameLimitFps;
     if (this->displayCompletionClock) {
-        const bool measuring = !this->profile.adaptive && this->profile.partitioned_real_fps &&
+        const bool measuring = !observed && !this->profile.adaptive && this->profile.partitioned_real_fps &&
             this->gamescopePresentationFeedback.limiterEnabled &&
             this->gamescopePresentationFeedback.vrrActive != true;
-        observed = this->displayCompletionClock->limiterFps(
+        const auto estimate = this->displayCompletionClock->limiterFps(
             measuring && !this->steamMenuSuspended ? this->gamescopeRefreshHz.value_or(0) : 0, now);
-        // Keep the last gameplay split visible while Decky has focus. The
-        // return to gameplay starts a fresh measurement.
-        if (measuring && this->steamMenuSuspended)
-            observed = this->partitionedOutputLimitFps;
+        if (measuring)
+            observed = this->steamMenuSuspended ? this->partitionedOutputLimitFps : estimate;
     }
     const auto limit = partitionedOutputLimit(this->profile, this->gamescopeRefreshHz, observed);
     if (limit == this->partitionedOutputLimitFps)

@@ -149,8 +149,33 @@ int main() {
         expect(sample(16667us) == 60, "Two vblanks at 120 Hz must give 60 FPS");
         cadence.monitor(0);
         expect(!cadence.fps(shown), "Disabling feedback must immediately clear the estimate");
-        expect(!mergeGamescopePresentationFeedback({.limiterEnabled = true}, {}).limiterEnabled,
-            "Missing Gamescope limiter feedback must stop cadence measurement");
+        const auto cleared = mergeGamescopePresentationFeedback(
+            {.limiterEnabled = true, .steamFrameLimitFps = 60}, {});
+        expect(!cleared.limiterEnabled && !cleared.steamFrameLimitFps,
+            "Missing feedback must release both the estimator and the game's Steam limit");
+    }
+    {
+        // GTA V Enhanced at 40 real on a 120 Hz VRR display with Steam at 60.
+        // The saved 3x ceiling must survive the temporary split and its removal.
+        ls::GameConf split;
+        split.frame_generation_provisioned = split.frame_generation_enabled = true;
+        split.partitioned_real_fps = 40;
+        split.multiplier = 3;
+        split.adaptive_stable_cadence = true;
+        auto feedback = GamescopePresentationFeedback{.vrrActive = true};
+        for (const auto fps : {60U, 90U, 0U, 120U, 60U}) {
+            feedback = mergeGamescopePresentationFeedback(feedback,
+                {.vrrActive = true, .steamFrameLimitFps = fps});
+            const auto limit = partitionedOutputLimit(split, 120, feedback.steamFrameLimitFps);
+            FixedRefreshBudget budget;
+            size_t generated = 0;
+            for (int i = 0; i <= 40; ++i)
+                generated += budget.plan(FixedRefreshBudget::TimePoint{} +
+                    std::chrono::milliseconds(i * 25), limit.value_or(120), split.multiplier - 1,
+                    fixedSmoothCadenceFifoEligible(split, true, false, 120), {}, realFrameLimit(split), true);
+            expect(generated == (fps ? fps : 120) - 40 && split.multiplier == 3,
+                "Steam's active limit must budget the split independently of VRR and saved ceiling");
+        }
     }
     {
         // GTA V reached Fixed 4x live, then asked for 5x on a game swapchain with room for 3 generated frames.

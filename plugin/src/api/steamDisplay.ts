@@ -53,29 +53,37 @@ interface SteamDisplayWindow {
 // Steam retains the slider value when the limiter is disabled, and can
 // retain the Gamescope settings in Desktop Mode. Only use the same target
 // as the active Steam frame-limit control. Zero is an explicit "off".
-export function watchSteamFrameLimit(onChange: (fps: number | null) => void) {
+function steamFrameLimitSetting(): number | null {
+  const settings = (globalThis as SteamDisplayWindow).settingsStore?.clientSettings;
+  if (settings?.gamescope_enable_app_target_framerate !== true) return null;
+  if (settings.gamescope_disable_framelimit === true) return 0;
+  const fps = settings.gamescope_app_target_framerate;
+  return fps != null && Number.isInteger(fps) && fps > 0 && fps <= 1000
+    ? fps
+    : null;
+}
+
+// Quick Access and the running-game relay must see the same reading, even
+// when Steam misses a notification. Keep one listener until both detach.
+type LimitListener = (fps: number | null, renewal: boolean) => void;
+const limitListeners = new Set<LimitListener>();
+let limitWatch: ReturnType<typeof createLimitWatch> | undefined;
+
+function createLimitWatch() {
   const steam = globalThis as SteamDisplayWindow;
   let active = true;
+  let verified = false;
+  let pending: symbol | undefined;
+  let retries = 2;
   let registration: { unregister(): void } | undefined;
 
-  const read = () => {
+  const read = (renewal = false) => {
     if (!active) return;
-    const settings = steam.settingsStore?.clientSettings;
-    const fps = settings?.gamescope_app_target_framerate;
-    if (settings?.gamescope_enable_app_target_framerate !== true) {
-      onChange(null);
-    } else if (settings.gamescope_disable_framelimit === true) {
-      onChange(0);
-    } else {
-      onChange(
-        fps != null && Number.isInteger(fps) && fps > 0 && fps <= 1000
-          ? fps
-          : null,
-      );
-    }
+    const fps = steamFrameLimitSetting();
+    for (const listener of limitListeners) listener(fps, renewal);
   };
 
-  const subscribe = async () => {
+  const subscribe = async (request: symbol) => {
     if (!steam.settingsStore?.clientSettings) return;
     const service = findModuleExport(
       (value) =>
@@ -83,10 +91,14 @@ export function watchSteamFrameLimit(onChange: (fps: number | null) => void) {
         typeof value.GetState === "function",
     ) as GamescopeService | undefined;
     const reply = await service?.GetState({});
-    if (!active || !reply?.BSuccess()) return;
+    if (!active || request !== pending || !reply?.BSuccess()) return;
     const state = reply.Body().toObject().state;
-    if (!state?.is_service_available || !state.is_app_refresh_rate_supported)
+    if (!state) return;
+    if (!state.is_service_available || !state.is_app_refresh_rate_supported) {
+      retries = 0;
       return;
+    }
+    verified = true;
     read();
     // Let Steam finish applying the settings delta to its own store first.
     registration =
@@ -94,14 +106,47 @@ export function watchSteamFrameLimit(onChange: (fps: number | null) => void) {
         queueMicrotask(read),
       );
   };
-  void subscribe().catch(() => {
-    // Keep Renderer feedback if Gamescope is unavailable, or the initial
-    // Steam reading if only the notification registration failed.
-  });
-  return () => {
-    active = false;
-    registration?.unregister?.();
+  return {
+    refresh(renewal: boolean) {
+      if (verified) return read(renewal);
+      // Share an in-flight query when the panel opens. Only the relay's
+      // next two five-second checks may supersede a stalled query.
+      if (renewal) {
+        if (!retries) return;
+        --retries;
+      } else if (pending) return;
+      const request = Symbol();
+      pending = request;
+      void subscribe(request)
+        .catch(() => {
+          // A failed registration still leaves the verified reading usable.
+        })
+        .finally(() => {
+          if (request === pending) pending = undefined;
+        });
+    },
+    stop() {
+      active = false;
+      registration?.unregister?.();
+    },
   };
+}
+
+export function watchSteamFrameLimit(onChange: LimitListener) {
+  limitListeners.add(onChange);
+  limitWatch ??= createLimitWatch();
+  limitWatch.refresh(false);
+  return () => {
+    limitListeners.delete(onChange);
+    if (limitListeners.size === 0) {
+      limitWatch?.stop();
+      limitWatch = undefined;
+    }
+  };
+}
+
+export function refreshSteamFrameLimit() {
+  limitWatch?.refresh(true);
 }
 
 // Steam's store decodes the native display manager reply. It is created lazily

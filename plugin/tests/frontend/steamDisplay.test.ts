@@ -1,16 +1,25 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { registerSteamFrameLimit } from "../../src/utils/steamFrameLimit";
 import {
   usePartitionedOutputLimit,
   usePartitionedRefresh,
 } from "../../src/hooks/usePartitionedRefresh";
 
 const findModuleExport = vi.hoisted(() => vi.fn());
-vi.mock("@decky/ui", () => ({ findModuleExport }));
+const router = vi.hoisted(() => ({
+  MainRunningApp: undefined as { appid: number | string } | undefined,
+}));
+const publish = vi.hoisted(() => vi.fn());
+vi.mock("@decky/ui", () => ({ findModuleExport, Router: router }));
+vi.mock("../../src/api/makoApi", () => ({ setSteamFrameLimit: publish }));
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  router.MainRunningApp = undefined;
+  publish.mockReset();
   findModuleExport.mockReset();
 });
 
@@ -155,6 +164,155 @@ function steamLimitStore() {
   const changed = () => register.mock.calls[0][0]();
   return { settings, changed, register, unregister, GetState, state, reply };
 }
+
+test("relays only a running game's limit while the panel is closed and releases it on exit", async () => {
+  vi.useFakeTimers();
+  const steam = steamLimitStore();
+  const stop = registerSteamFrameLimit();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(steam.GetState).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+
+  router.MainRunningApp = { appid: "3240220" };
+  steam.settings.gamescope_app_target_framerate = 60;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(publish).toHaveBeenLastCalledWith(3240220, 60);
+  steam.changed();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(publish).toHaveBeenCalledOnce();
+  steam.settings.gamescope_disable_framelimit = true;
+  steam.changed();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(publish).toHaveBeenLastCalledWith(3240220, 0);
+
+  // The heartbeat recovers from both a lost change event and an RPC failure.
+  publish.mockRejectedValueOnce(new Error("backend reloading"));
+  steam.settings.gamescope_disable_framelimit = false;
+  steam.settings.gamescope_app_target_framerate = 90;
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(publish.mock.calls.slice(-2)).toEqual([[3240220, 90], [3240220, 90]]);
+  router.MainRunningApp = { appid: 730 };
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(publish.mock.calls.slice(-2)).toEqual([[3240220, null], [730, 90]]);
+  expect(steam.unregister).toHaveBeenCalledOnce();
+  router.MainRunningApp = undefined;
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(publish).toHaveBeenLastCalledWith(730, null);
+  stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("the running game recovers from late Steam settings and a failed Gamescope query", async () => {
+  vi.useFakeTimers();
+  const steam = steamLimitStore();
+  router.MainRunningApp = { appid: 3240220 };
+  vi.stubGlobal("settingsStore", undefined);
+  const stop = registerSteamFrameLimit();
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(publish).not.toHaveBeenCalled();
+    steam.settings.gamescope_app_target_framerate = 60;
+    vi.stubGlobal("settingsStore", { clientSettings: steam.settings });
+    steam.GetState.mockRejectedValueOnce(new Error("starting up"));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(steam.GetState).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(publish).toHaveBeenLastCalledWith(3240220, 60);
+    expect(steam.register).toHaveBeenCalledOnce();
+    expect(steam.GetState).toHaveBeenCalledTimes(2);
+  } finally {
+    stop();
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("an open panel follows the relay after a missed Steam notification", async () => {
+  vi.useFakeTimers();
+  const steam = steamLimitStore();
+  router.MainRunningApp = { appid: 730 };
+  const stop = registerSteamFrameLimit();
+  const panel = renderHook(() => usePartitionedOutputLimit(null, true));
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(panel.result.current).toBe(90);
+    steam.settings.gamescope_app_target_framerate = 60;
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(publish).toHaveBeenLastCalledWith(730, 60);
+    expect(panel.result.current).toBe(60);
+    panel.unmount();
+    expect(steam.unregister).not.toHaveBeenCalled();
+    expect(steam.GetState).toHaveBeenCalledOnce();
+    expect(steam.register).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+  }
+  expect(steam.unregister).toHaveBeenCalledOnce();
+});
+
+test("startup retries are bounded and late replies cannot replace a new game's reading", async () => {
+  vi.useFakeTimers();
+  const steam = steamLimitStore();
+  router.MainRunningApp = { appid: 730 };
+  let finish!: (value: typeof steam.reply) => void;
+  steam.GetState.mockReturnValueOnce(
+    new Promise((resolve) => { finish = resolve; }),
+  ).mockRejectedValue(new Error("unavailable"));
+  const stop = registerSteamFrameLimit();
+  try {
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(steam.GetState).toHaveBeenCalledTimes(3);
+    expect(publish).not.toHaveBeenCalled();
+    steam.GetState.mockResolvedValue(steam.reply);
+    router.MainRunningApp = { appid: 3240220 };
+    await vi.advanceTimersByTimeAsync(5000);
+    finish(steam.reply);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steam.register).toHaveBeenCalledOnce();
+    expect(publish.mock.calls).toEqual([[3240220, 90]]);
+  } finally {
+    stop();
+  }
+});
+
+test("unloading releases a published limit and unsupported Gamescope never publishes", async () => {
+  vi.useFakeTimers();
+  const steam = steamLimitStore();
+  router.MainRunningApp = { appid: 730 };
+  steam.state.is_service_available = false;
+  const stopDesktop = registerSteamFrameLimit();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(steam.GetState).toHaveBeenCalledOnce();
+  expect(publish).not.toHaveBeenCalled();
+  stopDesktop();
+  steam.state.is_service_available = true;
+  const stop = registerSteamFrameLimit();
+  await vi.advanceTimersByTimeAsync(0);
+  stop();
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(publish.mock.calls).toEqual([[730, 90], [730, null]]);
+  expect(steam.unregister).toHaveBeenCalledOnce();
+});
+
+test("a delayed update sends only the newest slider reading next", async () => {
+  vi.useFakeTimers();
+  const steam = steamLimitStore();
+  router.MainRunningApp = { appid: 730 };
+  let finish!: () => void;
+  publish.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+  const stop = registerSteamFrameLimit();
+  await vi.advanceTimersByTimeAsync(0);
+  for (const fps of [80, 75, 60]) {
+    steam.settings.gamescope_app_target_framerate = fps;
+    steam.changed();
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(publish).toHaveBeenCalledOnce();
+  finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(publish.mock.calls).toEqual([[730, 90], [730, 60]]);
+  stop();
+});
 
 test("reads Steam's selected FPS before launch and follows changes while the game measurement is frozen", async () => {
   const steam = steamLimitStore();

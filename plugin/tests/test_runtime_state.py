@@ -55,6 +55,55 @@ def _profile(name: str, multiplier: int) -> dict[str, object]:
     }
 
 
+class SteamFrameLimitTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.service = RuntimeStateService(_Logger())
+        self.addCleanup(self.service.release_steam_frame_limit)
+        self.service.runtime_state_dir = Path(temporary.name) / "runtime-state"
+        self.path = self.service.runtime_state_dir / "steam-frame-limit"
+
+    async def test_only_live_readings_are_locked_and_renewal_does_not_rewrite(self):
+        publish = self.service.set_steam_frame_limit
+        self.assertTrue(publish(3240220, 60))
+        first = self.service._steam_expiry
+        with self.path.open("rb") as reader:
+            self.assertEqual(reader.read(), b"3240220 60\n")
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.assertTrue(publish(3240220, 60))
+            self.assertTrue(first.cancelled())
+            self.assertEqual(self.path.stat().st_ino, os.fstat(reader.fileno()).st_ino)
+            self.assertTrue(publish(3240220, 0))
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.assertEqual(self.path.read_bytes(), b"3240220 0\n")
+        self.assertTrue(publish(730, 90))
+        self.assertTrue(publish(3240220, None))
+        with self.path.open("rb") as reader:
+            self.assertEqual(reader.read(), b"730 90\n")
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.assertTrue(publish(730, None))
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+    async def test_stopped_frontend_expires_and_bad_inputs_are_ignored(self):
+        publish = self.service.set_steam_frame_limit
+        for invalid in (False, 0, -1, 769, 2**32, "1"):
+            self.assertFalse(publish(invalid, 60))
+        for invalid in (True, -1, 1001, 60.2, "60"):
+            self.assertFalse(publish(730, invalid))
+        self.assertFalse(self.path.exists())
+        with patch.object(runtime_state_module.asyncio, "get_running_loop") as loop:
+            self.assertTrue(publish(0xffffffff, 1000))
+            delay, expire = loop.return_value.call_later.call_args.args
+            self.assertEqual(delay, 15)
+            expire()
+        with self.path.open("rb") as reader:
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        self.assertIsNone(self.service._steam_limit)
+
+
 class RuntimeStateTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()

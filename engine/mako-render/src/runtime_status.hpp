@@ -13,6 +13,9 @@
 
 namespace mako::layer {
 
+    /// Live MAKO Decky setting for the current Steam game. Background reader only.
+    [[nodiscard]] std::optional<uint32_t> readSteamFrameLimit(uint32_t appId);
+
     enum class RuntimeApplicationPhase : uint8_t {
         Active,
         Debouncing,

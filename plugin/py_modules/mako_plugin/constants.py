@@ -59,6 +59,7 @@ VKBASALT_SHADER_ASSET_FILENAMES = (
 USER_VULKAN_LAYER_DIR = ".local/share/vulkan/implicit_layer.d"
 CONFIG_DIR = ".config/mako-render"
 RUNTIME_STATE_DIRNAME = "runtime-state"
+STEAM_FRAME_LIMIT_FILENAME = "steam-frame-limit"
 
 SCRIPT_NAME = MAKO_WRAPPER_RELATIVE_PATH
 DIAGNOSTICS_SCRIPT_NAME = ".local/bin/mako-diagnostics"

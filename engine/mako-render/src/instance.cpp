@@ -8,6 +8,7 @@
 #include "nvidia_telemetry.hpp"
 #include "pnext_chain.hpp"
 #include "present_diagnostics.hpp"
+#include "runtime_status.hpp"
 #include "spatial_scaling_policy.hpp"
 #include "swapchain/create_policy.hpp"
 #include "swapchain/swapchain.hpp"
@@ -51,6 +52,12 @@ using namespace mako::layer;
 #endif
 
 namespace {
+    GamescopeHdrFeedbackReader::SteamLimitReader steamLimitReaderFor(
+            const std::optional<ls::GameConf>& profile) {
+        return frameGenerationLayer && profile && profile->frame_generation_enabled &&
+            !profile->adaptive && profile->partitioned_real_fps ? readSteamFrameLimit : nullptr;
+    }
+
     constexpr uint64_t spatialScalingEnabledBit = uint64_t{1};
     constexpr uint64_t spatialScalingProcessSupportedBit = uint64_t{2};
     constexpr uint64_t spatialScalingSupersamplingBit = uint64_t{4};
@@ -579,6 +586,7 @@ Root::Root() :
     }
 
     this->active_profile = profileForLayer(profile->second);
+    this->hdrFeedbackReader.setSteamLimitReader(steamLimitReaderFor(this->active_profile));
     // Frame Generation provisioning is a process-start choice because LSFG
     // needs application-device interop. The separate execution switch remains
     // live: 0x performs no generation work while 2x-5x or Adaptive can reuse
@@ -874,6 +882,7 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
         this->active_profile = std::move(*runtimeProfile);
     else
         this->active_profile = std::nullopt;
+    this->hdrFeedbackReader.setSteamLimitReader(steamLimitReaderFor(this->active_profile));
     for (const auto& device : this->gpuLoadDevices) {
         try {
             device.monitor->setEnabled(this->active_profile &&

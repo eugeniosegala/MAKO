@@ -28,6 +28,8 @@ namespace mako::layer {
         std::optional<bool> vrrActive;
         std::optional<bool> allowTearing;
         bool limiterEnabled{false};
+        // Decky's live setting for this Steam app. Zero is explicitly off.
+        std::optional<uint32_t> steamFrameLimitFps{};
 
         friend bool operator==(
             const GamescopePresentationFeedback&,
@@ -63,6 +65,7 @@ namespace mako::layer {
             current.allowTearing = sampled.allowTearing;
         // An estimated limiter requires positive evidence at every poll.
         current.limiterEnabled = sampled.limiterEnabled;
+        current.steamFrameLimitFps = sampled.steamFrameLimitFps;
         return current;
     }
 

@@ -303,6 +303,30 @@ int main() {
 
     const auto runtimeRoot = temporaryRoot / "runtime-state";
     std::filesystem::create_directories(runtimeRoot);
+    {
+        using mako::layer::readSteamFrameLimit;
+        const auto path = runtimeRoot / "steam-frame-limit";
+        expect(!readSteamFrameLimit(3240220), "standalone Renderer must work without Decky");
+        const int writer = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        expect(writer >= 0 && ::flock(writer, LOCK_EX | LOCK_NB) == 0,
+            "could not lock test Steam frame limit");
+        std::ofstream(path) << "3240220 60\n";
+        expect(readSteamFrameLimit(3240220) == 60 && !readSteamFrameLimit(730),
+            "only the running Steam game may use its limit");
+        std::ofstream(path) << "4294967295 1000\n";
+        expect(readSteamFrameLimit(UINT32_MAX) == 1000, "full-width shortcut ID or FPS was truncated");
+        std::ofstream(path) << "3240220 0\n";
+        expect(readSteamFrameLimit(3240220) == 0, "explicitly disabled must differ from missing");
+        for (const auto* bad : {"", "3240220\n", "3240220 -1\n", "3240220 1001\n",
+                "3240220 60", "3240220 60x\n", "3240220 60\nmore\n", "3240220 000000060\n"}) {
+            std::ofstream(path) << bad;
+            expect(!readSteamFrameLimit(3240220), "invalid Steam frame limit accepted");
+        }
+        std::ofstream(path) << "3240220 90\n";
+        ::close(writer);
+        expect(!readSteamFrameLimit(3240220), "stale Steam reading survived publisher exit");
+        std::filesystem::remove(path);
+    }
     const auto staleStatusPath = runtimeRoot /
         "101-202-frame-generation-303.json";
     const auto staleLivenessPath = runtimeRoot /

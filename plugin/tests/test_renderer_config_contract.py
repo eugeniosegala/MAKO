@@ -62,6 +62,8 @@ from py_modules.mako_plugin.constants import (
     PRESENT_DIAGNOSTICS_LOG_ENV,
     PRESENT_DIAGNOSTICS_LOG_FILENAME,
     PRESENT_DIAGNOSTICS_RETAINED_SESSION_COUNT,
+    RUNTIME_STATE_DIRNAME,
+    STEAM_FRAME_LIMIT_FILENAME,
     VK_ADD_IMPLICIT_LAYER_PATH_ENV,
     VK_IMPLICIT_LAYER_PATH_ENV,
 )
@@ -74,6 +76,13 @@ RENDERER_CONFIG_SOURCE = (
 
 
 class RendererConfigContractTests(unittest.TestCase):
+    def test_steam_frame_limit_location_matches_renderer(self):
+        reader = (REPOSITORY_ROOT / "engine/mako-render/src/runtime_status.cpp").read_text()
+        self.assertIn(
+            f'findConfigurationFile().parent_path() / "{RUNTIME_STATE_DIRNAME}" / "{STEAM_FRAME_LIMIT_FILENAME}"',
+            " ".join(reader.split()),
+        )
+
     def test_gpu_headroom_presets_match_native_renderer(self):
         source = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()
         presets = re.search(r"gpuHeadroomPercentPresets\{([^}]+)\}", source)

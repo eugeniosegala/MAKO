@@ -461,6 +461,10 @@ export const getRuntimeStatus = callable<
   [profileName?: string, appId?: string],
   RuntimeStatusResult
 >("get_runtime_status");
+export const setSteamFrameLimit = callable<
+  [appId: number, fps: number | null],
+  boolean
+>("set_steam_frame_limit");
 export interface RemotePlayResult {
   success: boolean;
   message: string;

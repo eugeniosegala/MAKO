@@ -14,6 +14,10 @@ vi.mock("../../src/components/Content", () => ({ Content: () => null }));
 vi.mock("../../src/utils/frameRecording", () => ({
   registerShortcutRecording: () => () => undefined,
 }));
+const stopLimit = vi.hoisted(() => vi.fn());
+vi.mock("../../src/utils/steamFrameLimit", () => ({
+  registerSteamFrameLimit: () => stopLimit,
+}));
 
 import createPlugin from "../../src/index";
 
@@ -34,6 +38,7 @@ test("Decky unloading the plugin forgets the remembered panel", () => {
     createPlugin as unknown as () => { onDismount: () => void }
   )();
   plugin.onDismount();
+  expect(stopLimit).toHaveBeenCalledOnce();
   expect(restorePanel(null)).toBeNull();
   expect(localStorage.getItem("mako-panel-snapshot")).toBeNull();
 });

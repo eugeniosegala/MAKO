@@ -5,6 +5,8 @@
 #include "profile_update.hpp"
 
 #include <atomic>
+#include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <fstream>
 #include <iomanip>
@@ -436,6 +438,37 @@ std::string mako::layer::runtimeStatusJson(
         stream << "null";
     stream << "}\n";
     return stream.str();
+}
+
+std::optional<uint32_t> mako::layer::readSteamFrameLimit(const uint32_t appId) {
+    static const auto path = ls::findConfigurationFile().parent_path() /
+        "runtime-state" / "steam-frame-limit";
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return std::nullopt;
+
+    // Only the writer holds an exclusive lock. A stale file after a crash,
+    // a different app or a different owner cannot supply a limit.
+    struct stat status{};
+    char buffer[16]; // uint32 app ID, space, up to four FPS digits, newline
+    const bool live = ::fstat(fd, &status) == 0 && S_ISREG(status.st_mode) &&
+        status.st_uid == ::geteuid() && status.st_size > 0 &&
+        status.st_size <= static_cast<off_t>(sizeof(buffer)) &&
+        ::flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    const auto count = live ? ::read(fd, buffer, sizeof(buffer)) : 0;
+    ::close(fd);
+    if (count < 4 || count != status.st_size || buffer[count - 1] != '\n')
+        return std::nullopt;
+
+    const auto end = buffer + count - 1;
+    uint32_t id{}, fps{};
+    const auto first = std::from_chars(buffer, end, id);
+    if (first.ec != std::errc{} || first.ptr == end || *first.ptr != ' ' || id != appId)
+        return std::nullopt;
+    const auto second = std::from_chars(first.ptr + 1, end, fps);
+    if (second.ec != std::errc{} || second.ptr != end || fps > 1000)
+        return std::nullopt;
+    return fps;
 }
 
 mako::layer::RuntimeStatusPublisher::RuntimeStatusPublisher(
