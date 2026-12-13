@@ -1,6 +1,6 @@
 # Spatial scaling architecture
 
-MAKO Renderer can reconstruct a lower-resolution Vulkan swapchain to the presentation extent, with or without Frame Generation. Scaling is disabled by default and is independent from Fixed or Adaptive scheduling. [Configuration](CONFIGURATION.md) owns user settings; [runtime transitions](RUNTIME-TRANSITIONS.md) owns live, deferred, and restart boundaries. [Memory management](MEMORY-MANAGEMENT.md) explains allocation, pooling, accounting, and resource cleanup around the admission policy below.
+MAKO Renderer can reconstruct a lower-resolution Vulkan swapchain to the presentation extent, with or without Frame Generation. Scaling defaults to off and works with all three Frame Generation types. [Configuration](CONFIGURATION.md) owns user settings; [runtime transitions](RUNTIME-TRANSITIONS.md) owns live, deferred, and restart boundaries. [Memory management](MEMORY-MANAGEMENT.md) explains allocation, pooling, accounting, and resource cleanup around the admission policy below.
 
 ## Scaling methods
 
@@ -78,7 +78,9 @@ Application
 
 The lower spatial role owns surface capabilities and physical lower-swapchain extent expansion. It performs no presentation-time GPU work. The upper role owns reconstruction, optional Frame Generation, private resources, and runtime status. The split must be selected explicitly; implicit-manifest directory order is not an ordering contract. [WSI isolation](WSI-ISOLATION.md) owns the launch and proof requirements.
 
-With Scaling on and Gamescope WSI off, the combined Renderer provisions a minimal X11-to-Wayland surface association at process start. Application queries retain concrete X11 extents and the shared format intersection; only internal driver queries use variable Wayland geometry. The application request remains the source and scaler policy selects the output. The adapter supplies one protocol object per swapchain, preserves distinct generated/real output timing, and adds no WSI layer or limiter. An explicit HDR opt-in reuses this owner for colour-space and metadata requests; disabled HDR adds none of that activity. Missing session, protocol, library, or window proof preserves native surface handling. A confirmed [Wine offscreen window](WSI-ISOLATION.md#wine-offscreen-windows) keeps its native X11 surface and extents with both Scaling and Frame Generation inactive. [WSI isolation](WSI-ISOLATION.md#guarded-gamescope-wsi-paths) owns association lifetime, readiness lead, output clocks, and timing bounds.
+With Scaling on and Gamescope WSI off, the combined Renderer provisions a minimal X11-to-Wayland surface association at process start. The application sees concrete X11 extents and the shared format intersection. Only internal driver queries use variable Wayland geometry. The application request sets the source size and scaler policy selects the output.
+
+The [isolated bridge](WSI-ISOLATION.md#guarded-gamescope-wsi-paths) uses one protocol object per swapchain, preserves distinct generated and real output timing and adds no WSI layer or limiter. Only an explicit HDR opt-in adds colour-space and metadata requests. Missing session, protocol, library or window proof preserves native handling. A confirmed [Wine offscreen window](WSI-ISOLATION.md#wine-offscreen-windows) keeps native X11 geometry with both Scaling and Frame Generation inactive. If an already associated window moves offscreen, swapchain preparation returns `VK_ERROR_SURFACE_LOST_KHR` so the game can recreate the surface.
 
 ## Pipeline placement
 
@@ -97,7 +99,7 @@ application source -> Frame Generation -> source-size real/generated images
                                       -> reconstruction -> presentation
 ```
 
-The threshold is a pixel budget, not a width/height clamp. It keeps Deck and 1080p-class output to one reconstruction per application frame while avoiding presentation-sized Frame Generation resources at higher resolutions. Multiplier and Fixed/Adaptive changes do not alter the selected placement. With Frame Generation off, each real frame is reconstructed once.
+The threshold is a pixel budget, not a width/height clamp. It keeps Deck and 1080p-class output to one reconstruction per application frame while avoiding presentation-sized Frame Generation resources at higher resolutions. Multiplier and Frame Generation Type changes do not alter the selected placement. With Frame Generation off, each real frame is reconstructed once.
 
 The pre-Frame Generation path can write directly into the exported Frame Generation source when the device proves the required usage and format support. Otherwise it uses the private-output copy path. This is an optimization only; failure does not change the source/presentation contract.
 
@@ -181,11 +183,11 @@ scaling_sharpness = 0.8
 scaling_anti_aliasing = false
 ```
 
-Set `frame_generation_provisioned = false` before launch for scaling-only operation without FG resources. `frame_generation_enabled = false` pauses already provisioned generation live and retains its resources. Fixed and Adaptive controls remain unchanged when Frame Generation is enabled. Environment-only profiles use `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, and `MAKO_SCALING_ANTI_ALIASING` with `MAKO_ENV=1`.
+Set `frame_generation_provisioned = false` before launch for scaling alone. Use `frame_generation_enabled = false` to pause generation live while retaining its resources. See the [scaling fields](CONFIGURATION-REFERENCE.md#scaling) for defaults and ranges and [environment-only configuration](CONFIGURATION-REFERENCE.md#environment-only-configuration) for the corresponding `MAKO_SCALING_*` variables.
 
 `MAKO_VKD3D_SHADER_PATH=/absolute/path/to/libvkd3d-shader.so.1` overrides the shared LS1/LSFG DirectX translator discovery for a nonstandard installation. It affects setup only.
 
-See the [configuration reference](CONFIGURATION-REFERENCE.md) for exact defaults and ranges. See [Runtime configuration transitions](RUNTIME-TRANSITIONS.md) before changing factor, supersampling, method, sharpness, or anti-aliasing while a game is running.
+Check [runtime transitions](RUNTIME-TRANSITIONS.md#transition-matrix) before changing factor, supersampling, method, sharpness or anti-aliasing during play.
 
 ## Validation
 
@@ -203,7 +205,7 @@ Require an active source/presentation split and one upper reconstruction owner; 
 | --- | --- |
 | Extent, placement, format, queue, and memory policy | `mako-render/src/spatial_scaling_policy.hpp` |
 | Surface interception and split-role relays | `mako-render/src/entrypoint.cpp` |
-| Swapchain activation and resources | `mako-render/src/instance.cpp`, `mako-render/src/spatial_scaler.cpp` |
+| Swapchain activation and resources | `mako-render/src/instance.cpp`, `mako-render/src/swapchain/create.cpp`, `mako-render/src/swapchain/resources.cpp` and `mako-render/src/spatial_scaler.cpp` |
 | MAKO Scaler anti-aliasing | `mako-render/src/spatial_anti_aliasing.cpp`, `mako-render/src/shaders/smaa.comp` |
 | Scaling-only and combined presentation | `mako-render/src/swapchain/present.cpp`, `mako-render/src/swapchain/present/real_frames.cpp` |
 | MAKO and SMAA shader sources and generated payloads | `mako-render/src/shaders/`, `scripts/generate-spatial-scaling-spirv.py` |

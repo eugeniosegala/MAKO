@@ -39,7 +39,13 @@ A local game’s profile selection survives up to six seconds after the last pro
 
 ## Game detection and runtime status
 
-`set_steam_frame_limit(app_id, fps)` publishes a [locked runtime record](../../engine/docs/RUNTIME-TRANSITIONS.md) only when the app or limit changes. Zero means Steam explicitly disabled its limiter. A null reading releases the matching app’s lock. Renewals extend the 15-second timeout without writing the file. Plugin shutdown or a lost frontend releases the lock, so leftover files have no effect.
+### Steam frame limit
+
+`RuntimeStateService.set_steam_frame_limit(app_id, fps)` accepts a positive 32-bit Steam app ID other than 769 and an integer FPS from 0 to 1000. Zero explicitly disables Steam’s limiter. A null reading releases only the matching app’s lock, so a late clear cannot cancel a newer game’s limit.
+
+When the pair changes, the backend locks a temporary file, writes the pair and atomically replaces the [Renderer’s limit record](../../engine/docs/RUNTIME-TRANSITIONS.md#steam-frame-limit). An unchanged [frontend renewal](FRONTEND-ARCHITECTURE.md#partitioned-preview-and-steam-limit) extends the 15-second timeout without rewriting the file. Publication failure, expiry or plugin shutdown releases the lock. An unlocked file cannot supply a limit.
+
+### Process matching
 
 `process_detection.py` owns Decky’s process-alias eligibility and shares it with `wrapper_generation.py`. For Wine and Proton it checks the mapped executable against the launcher exclusions before reading thread names or command-line arguments. When it identifies a mapped Windows executable, it accepts the kernel process name only if it matches the basename truncated to 15 characters, including spaces. It excludes `mako-fg-host`, which inherits the game’s Steam environment. Recapture replaces automatic aliases and preserves manual matches. The [compatibility ledger](../../CLEANUPS.md#current-obligations) owns startup migration and rollback for older captures.
 

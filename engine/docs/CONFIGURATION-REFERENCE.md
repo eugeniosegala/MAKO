@@ -69,7 +69,7 @@ Known launchers and helpers stay inactive while their child games can match. The
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `frame_generation_provisioned` | `true` | Prepares Frame Generation at process start. Set `false` for Scaling-only use. Requires restart. |
-| `frame_generation_enabled` | `true` | Live execution state. `false` is the UI's `0x` position, or the right end of Partitioned's Real FPS slider. |
+| `frame_generation_enabled` | `true` | Set `false` to pause generation and its real-frame caps live. This corresponds to `0x` or the right end of Partitioned’s **Real FPS** slider. |
 | `multiplier` | `2` | Fixed total output multiplier, from 2–5. Partitioned uses it as its ceiling. |
 | `adaptive` | `false` | Enables Adaptive instead of Fixed or Partitioned generation; `partitioned_real_fps` has no effect while it is on. |
 | `target_fps` | `90` | Adaptive generation target from 10–1000, or saved fallback when refresh matching is on. Fractional Automatic permits sustained native FPS above this target when the manual base cap is off or at least the target; the cap remains enforced. |
@@ -79,9 +79,9 @@ Known launchers and helpers stay inactive while their child games can match. The
 | `adaptive_fractional_real_frame_priority` | `auto` | Fractional real-frame preference: `auto`, `low`, `medium`, `high`, or `very-high`. |
 | `adaptive_stable_cadence` | `true` | Favours a stable validated cadence when available. |
 | `gamescope_vrr_mode` | `follow-steam` | Per-profile live Gamescope VRR choice: `follow-steam`, `on`, or `off`. On and Off take effect only when Gamescope reports that the active display supports VRR; otherwise they are saved but leave the live setting untouched. |
-| `base_fps_cap` | `0` | **Real FPS Limit**, the manual cap on real frames, from 1–1000. Set `0` to turn it off. Eligible Fixed and Fractional Adaptive Zink games still use [automatic refresh-based pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) when Dynamic Cadence Recovery is off. |
-| `partitioned_real_fps` | `0` | **Partitioned**'s Real FPS outside Adaptive, from 1–1000; `0` is Fixed. Another cap on real frames: with a Real FPS Limit, the lower one applies. Generation fills the display refresh up to `multiplier`. A detected lower Steam limit caps the combined real and generated FPS without changing either saved value. Outside Gamescope the refresh comes from the X11 window's RandR mode. Dynamic Cadence Recovery clears it. |
-| `frame_generation_refresh_threshold` | `0` | Pauses generation at or below a confirmed Gamescope refresh, or outside Gamescope the X11 window's RandR refresh, from 1–1000 Hz; `0` disables it. |
+| `base_fps_cap` | `0` | **Real FPS Limit** caps game-rendered frames at 1–1000 FPS. Set `0` to turn it off. Steady Base Cap and an explicit Fractional Real Frame Priority override it during generation. Eligible Zink games also have [automatic pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing). |
+| `partitioned_real_fps` | `0` | With `adaptive = false`, use `0` for Fixed or 1–1000 for Partitioned. The lower nonzero value of this setting and `base_fps_cap` limits real FPS. Generation fills the display up to `multiplier`, using Gamescope refresh or the X11 window’s RandR rate outside Gamescope. A lower detected Steam limit caps combined output without changing the saved split. [Examples](CONFIGURATION.md#reading-the-partitioned-split) |
+| `frame_generation_refresh_threshold` | `0` | Set 1–1000 Hz to pause generation and release Adaptive caps at or below that refresh. `base_fps_cap` and Partitioned’s `partitioned_real_fps` still apply. Uses Gamescope refresh or the X11 window’s RandR rate outside Gamescope. `0` disables the threshold. |
 | `dynamic_cadence_recovery` | `false` | Rechecks native cadence for games that switch rates between gameplay and menus. Temporarily reduces generated work while sampling; checks can lower output FPS or cause hitches under sustained GPU load. While `true`, the Renderer treats `adaptive_auto_base_fps_cap`, `base_fps_cap`, `partitioned_real_fps` and `gpu_headroom_percent` as off and `adaptive_fractional_real_frame_priority` as `auto`. |
 | `dynamic_cadence_probe_interval_seconds` | `2.0` | Recovery interval from 0.1–3 seconds. |
 
@@ -169,7 +169,7 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md#gpu-headroom) for controller sa
 
 **FPS only** shows the current total output rate as a single rounded number. Real and generated frames both count. Size and opacity apply to the number and its padded background.
 
-The bar keeps FPS and three seconds of real-frame history together. The graph occupies at most 14 text cells or one eighth of the bar, whichever is smaller. Frame Generation shows the Fixed multiplier, the Partitioned split or the active Adaptive policy (Fractional or Steady). The shader field lists active effects in order, with `+N` for additional effects. When names are unavailable it reports whether shaders are on, off or requested but unloaded. Narrow windows use shorter labels such as **Fractional** and **FX 2 on**. With room for more fields, the real and generated FPS follow total FPS, then the graph and real, output and peak frame times. The Adaptive target, Flow, delivered multiplier, skipped frames and scheduler activity sit with the generation mode. Scaling and shaders come next, followed by GPU load, clock, temperature and power, VRAM, CPU and busiest-core load, and display refresh. The text has equal padding inside both ends of the bar. The rectangle shows the detailed rows below.
+The horizontal bar shows total FPS and a three-second graph of real-frame intervals. When space permits, it adds real and generated FPS, frame times, generation mode and delivery, scaling, shaders, GPU and CPU readings, VRAM and display refresh. Shader names follow effect order, with `+N` for additional effects. Narrow windows use shorter labels such as **Fractional** and **FX 2 on**. The rectangle shows the detailed rows below.
 
 For Partitioned, both layouts show the expected split at the current output target. For example, 50 real FPS on a 120 Hz display gives **Partitioned 50 · 2.4×**. A lower Steam limit of 90 FPS changes that to **1.8×**. If the output target is unknown, **≤3×** marks the saved ceiling. **Delivery** shows the measured ratio during play.
 
@@ -181,7 +181,7 @@ For Partitioned, both layouts show the expected split at the current output targ
 | **Timing** | Average real and output frame times, and the longest real gap in three seconds, highlighted when it is a hitch. |
 | **Frame Gen** | The running model, MAKO FG Mode or LSFG model, and Ultra Performance status. The next line shows the Fixed multiplier, Partitioned real FPS and expected ratio, or the Steady or Fractional target and maximum multiplier. Flow Scale includes the applied value when MAKO FG lowers it above 1440p. Other details include a lower Steam limit for Partitioned, Adaptive's Smooth Cadence, Real Frame Priority and display-refresh target, Dynamic Cadence Recovery and Anti-Lag. Anti-Lag can appear with Frame Generation off. [Status meanings](#anti-lag) |
 | **Delivery** | The output-to-real ratio now; generated frames the active policy asked for but did not present (refresh budget, admission, timeouts or recovery) as skipped per second; and, for Adaptive, what it is doing: warming up, settling, testing a higher multiplier, checking native cadence, recovering, or running up to its current ceiling. |
-| **Note** | Model fallbacks, pending resolution changes, and settings waiting for restart, including an unapplied Fixed multiplier or Adaptive ceiling. |
+| **Note** | Model fallbacks, pending resolution changes and settings waiting for restart, including a Fixed multiplier, Adaptive ceiling or Partitioned split. |
 | **Real cap** | The real-frame cap applied to the latest frame and its owner: Real FPS Limit, Real Frame Priority, Smooth Cadence, Zink pacing or GPU Headroom. Partitioned and Steady caps leave the owner off, because the Frame Gen line above already names them. |
 | **Headroom** | A GPU Headroom reserve that is set but not currently limiting. |
 | **Scaling** | The running model and effective factor, with **SMAA** when [anti-aliasing](SCALING.md#anti-aliasing) runs before MAKO Scaler; source and output resolution; a factor lowered by display or memory limits; an LS1 fallback with its reason; and why saved anti-aliasing is off. While scaling is inactive, the reason: in Gaming Mode, **turn off WSI or HDR** when **Gamescope WSI Compatibility** and **Enable HDR** are both on, or **use MAKO's launch option** when the game did not start through it; both need a game restart. |
@@ -213,7 +213,7 @@ MAKO_CONFIG="$HOME/.config/mako-render/conf.toml" MAKO_PROFILE="My game" ~/.loca
 
 ## Environment-only configuration
 
-Set `MAKO_ENV=1` to build one profile from environment variables instead of TOML. Any value enables this mode, including `0`. Set the boolean variables below to `1` or `0`:
+Set `MAKO_ENV=1` to build one profile from environment variables at process start. Any value enables this mode, including `0`. Unset `MAKO_ENV` to use TOML profiles again. Use `1` or `0` for booleans.
 
 - global: `MAKO_DLL_PATH`, `MAKO_NO_FP16` (`1` selects FP32);
 - Fixed and identity: `MAKO_GPU`, `MAKO_MULTIPLIER`, `MAKO_FRAME_GENERATION_PROVISIONED`, `MAKO_FRAME_GENERATION_ENABLED`, `MAKO_FRAME_GENERATION_REFRESH_THRESHOLD`, `MAKO_BASE_FPS_CAP`, `MAKO_PARTITIONED_REAL_FPS`;
@@ -226,9 +226,11 @@ Set `MAKO_ENV=1` to build one profile from environment variables instead of TOML
 - MAKO FG controls: `MAKO_FG_CAMERA_INPUT` (`off`, `right-stick`, `left-stick`, or `mouse`) and `MAKO_FG_MOVEMENT_INPUT` (`off`, `left-stick`, `right-stick`, `wasd`, or `arrows`); and
 - MAKO Overlay: `MAKO_OVERLAY` (`1` enables it), `MAKO_OVERLAY_STYLE` (`rectangle`, `bar` or `fps-only`), `MAKO_OVERLAY_BAR_POSITION` (`top` or `bottom`), `MAKO_OVERLAY_POSITION` (`top-left`, `top-center`, `top-right`, `center`, `bottom-left`, `bottom-center`, or `bottom-right`), `MAKO_OVERLAY_SIZE` (`small`, `medium`, or `large`), and `MAKO_OVERLAY_OPACITY` (an integer from `10` to `100`).
 
+## Launcher and presentation overrides
+
 `WINE_DISABLE_VK_CHILD_WINDOW_RENDERING_HACK` defaults to `1` in MAKO Decky's game wrapper and standalone `mako-launch` when the Renderer is enabled. They set it before Wine starts and preserve explicit caller values, including `0` to opt out. This launch default bypasses the affected offscreen path on Proton 8 and 9; it is not a live Renderer setting or a guarantee of direct presentation on other versions. See [standalone setup](CONFIGURATION.md#proton-offscreen-windows) and the [Wine presentation contract](WSI-ISOLATION.md#wine-offscreen-windows).
 
-`MAKO_DISABLE_HDR_EXPOSURE=1` disables HDR exposure by default. The restart-only HDR control exports `MAKO_DISABLE_HDR_EXPOSURE=0` and `DXVK_HDR=1` while retaining `DISABLE_GAMESCOPE_WSI=1`; see the [HDR launch contract](HDR-PIPELINE.md#toggle-and-launch-contract). Environment-only settings are process-start settings, not live profile controls.
+`MAKO_DISABLE_HDR_EXPOSURE=1` disables HDR exposure by default. The restart-only HDR control exports `MAKO_DISABLE_HDR_EXPOSURE=0` and `DXVK_HDR=1` while retaining `DISABLE_GAMESCOPE_WSI=1`; see the [HDR launch contract](HDR-PIPELINE.md#toggle-and-launch-contract).
 
 Native Wayland Zink games use the 8-bit sRGB pass-through path by default. For a game that sets a different Wayland colour description, prefix its launch command with `MAKO_ZINK_WAYLAND_SDR=0` to keep real frames. An explicit `1` selects the default. See [swapchain classification](HDR-PIPELINE.md#swapchain-classification).
 

@@ -13,8 +13,8 @@ MAKO Decky's panel composes independently owned state and view modules. Keep pro
 | Main feature grouping | `src/components/FeatureSettings.tsx` and `src/components/ModalityTabs.tsx` | Owns the settings tabs and their [focus navigation](#settings-navigation). |
 | Feature controls | `src/components/FpsMultiplierControl.tsx`, `ScalingControl.tsx`, and `src/components/settings/` | Sends typed configuration changes through the editor callbacks. |
 | Frame Generation Type | `src/config/frameGenerationType.ts`, `src/config/fractionalAdaptivePreset.ts`, and `src/components/PartitionedSplitBar.tsx` | Derives Fixed, Adaptive, or Partitioned from the saved `adaptive` and `partitioned_real_fps` fields, lists them in that order, and returns the field changes for a type switch or Real FPS slider stop. `FpsMultiplierControl.tsx` saves them through the editor callbacks. The split bar stays visible when R1 hides optional help. |
-| Partitioned display refresh | `src/hooks/usePartitionedRefresh.ts` and `src/api/steamDisplay.ts` | The Renderer’s display refresh takes precedence over Steam’s active display mode. Track the primary or enabled mode by ID only while feedback is missing, discard stale replies and label the 120 Hz fallback. Both real-frame controls reserve a multiplier for the full display. |
-| Partitioned output limit | `src/api/steamDisplay.ts`, `src/utils/steamFrameLimit.ts` and `src/config/frameGenerationType.ts` | The panel and running game share one Steam settings listener. After Gamescope confirms support, MAKO Decky relays changes immediately, even with Quick Access closed. A five-second check follows app changes, renews the reading and catches missed notifications. It retries an inconclusive startup query at most twice. The panel can preview Steam’s selection before launch and falls back to `partitioned_output_limit_fps` from a running context. A lower limit sizes the slider, initial split, ratio and bar. `base_fps_cap` only restricts real frames. Display and limit notifications never write the profile. |
+| Partitioned preview | `src/hooks/usePartitionedRefresh.ts` and `src/config/frameGenerationType.ts` | Combines display refresh and Steam’s output limit for the [slider and split](#partitioned-preview-and-steam-limit). |
+| Steam frame limit | `src/api/steamDisplay.ts` and `src/utils/steamFrameLimit.ts` | The preview shares one Steam settings listener with the [running game](BACKEND-ARCHITECTURE.md#steam-frame-limit), even with Quick Access closed. |
 | Shader effect selection | `src/components/settings/shaders/EffectsChecklist.tsx` | Owns effect order, paging, Steam focus, and serialized live saves; `ShadersConfigurationGroup.tsx` owns the surrounding settings, custom file picker, catalog labels, and profile-keyed reset. `useMakoConfig()` reads the catalog with the profile; `Content.tsx` drains the existing save queue before add/refresh and guards against late profile reloads. |
 | Flatpak setup | `src/components/FlatpaksModal.tsx` | Owns extension and application operations and their status display. |
 | Native Remote Play controls | `src/components/RemotePlaySection.tsx` | Polls typed override status without overlapping requests, drains queued profile writes before mutations, rejects stale poll results, and refreshes the existing profile list after successful installation/removal. Groups the action, optional help, and compact status panel with shared section spacing; checking, working, unavailable, and recovery states stay visible when info is hidden. |
@@ -22,6 +22,17 @@ MAKO Decky's panel composes independently owned state and view modules. Keep pro
 | Shared presentation | `src/components/MakoUi.tsx`, `ContentNotices.tsx`, `SupportMakoButton.tsx`, and `RuntimeStatusCard.tsx` | Renders controls, notices and status. `MakoRevealed` in `MakoUi.tsx` tints the rows another setting reveals, adding a second accent bar for options that a revealed row reveals in turn. The support button opens the Ko-fi dialog and stays visible when R1 hides optional explanations. |
 
 `src/config/fgInput.ts` supplies the mapped controls for `FpsMultiplierControl.tsx`, which saves edits through the ordinary profile writer.
+
+## Partitioned preview and Steam limit
+
+The editor resolves two independent readings. Neither notification writes a profile.
+
+| Reading | First choice | Fallback | Effect |
+| --- | --- | --- | --- |
+| Display refresh | MAKO Renderer’s game display | While missing, match Steam’s primary or enabled display by current mode ID. Discard stale replies. Label the 120 Hz assumption if neither source reports a rate. | Edits to **Real FPS** or **Real FPS Limit** reserve a multiplier for the full display, up to 5×. |
+| Output limit | Steam’s active setting, including an explicit zero for Off | Use the running context’s `partitioned_output_limit_fps` only when the setting is unavailable. | A lower limit sizes the slider, initial split, ratio and bar. `base_fps_cap` restricts only real frames. |
+
+`registerSteamFrameLimit()` runs for the plugin lifetime. After Gamescope confirms support, the shared listener relays changes immediately. Every five seconds the relay checks for app changes, renews the reading and catches missed notifications. It retries an inconclusive startup query on at most two of those checks. While an RPC is pending, only the newest update is queued.
 
 ## Model checks and status
 

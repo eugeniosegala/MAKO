@@ -17,7 +17,7 @@ Under **Support MAKO**, choose **Open Ko-fi** to visit the support page or **Sho
 
 ## MAKO FG availability
 
-MAKO Renderer release packages include MAKO FG. A MAKO Renderer built from source without the MAKO FG release has no `mako-fg-host`, so the editor grays out **MAKO FG**. While Frame Generation would use it, because it is selected or would replace an unavailable LSFG, a warning under **Frame Generation Model** says that games show only their own frames. Your choice stays saved and works again once MAKO FG is installed.
+Release packages include MAKO FG. If a source build lacks `mako-fg-host`, **MAKO FG** is greyed out. When the selected model or its fallback needs MAKO FG, **Frame Generation Model** warns that the game will show only real frames. Installing MAKO FG restores the saved choice.
 
 ## Lossless Scaling availability
 
@@ -63,26 +63,32 @@ Turn on **Enable Frame-gen (Restart)** before launching. Choose `0x` or move Par
 
 | Control | What it does |
 | --- | --- |
-| **Frame Generation Type** | **Fixed** multiplies every real frame by **Fixed Multiplier**. **Adaptive** varies generation toward **Target FPS**: Steady by default, or **Fractional Adaptive** to keep more real frames; profiles saved with Adaptive Frame Generation open here. **Partitioned** keeps the **Real FPS** you choose and fills the rest up to the display refresh or a lower detected Steam limit. For example, 50 real FPS at 120 Hz allows 70 generated FPS at up to 3×. Each type shows only its own controls. |
-| **Fixed Multiplier** | Requests 2x–5x output. Start at 2x. Raising the Fixed or **Maximum Adaptive Multiplier** can require a swapchain rebuild during play, with a brief pause. If the change needs a restart, the MAKO Overlay names the waiting multiplier. Set the highest multiplier you plan to use before launch to avoid the rebuild. |
-| **Real FPS** | Partitioned starts at half the available output FPS, rounded to a whole frame. Slide left for more generated frames or right for more real frames in 1 FPS steps. A lower **Real FPS Limit** takes precedence. The next arrow-key step or moving the slider to the far right pauses generation. |
+| **Frame Generation Type** | **Fixed** requests the same multiplier for every real frame. **Adaptive** varies generation toward **Target FPS**. New Adaptive profiles default to Steady. Existing Adaptive profiles keep their settings. **Partitioned** lets you choose **Real FPS** and generates the remaining frames up to the display refresh or a lower detected Steam limit. |
+| **Fixed Multiplier** | Requests 2×–5× output. Start at 2×. |
+| **Real FPS** | A new Partitioned split starts at half the available output, rounded to a whole FPS. Slide left for more generated frames or right for more real frames in 1 FPS steps. One more right-arrow press at the last value pauses generation. A lower **Real FPS Limit** takes precedence. [How to read the split](#reading-the-partitioned-split) |
 | **Target FPS** | Adaptive varies generation toward it (10–1000), up to **Maximum Adaptive Multiplier** (2x–5x). |
 | **Match Display Refresh Rate** | Uses the display's refresh as the Adaptive target: Gamescope's in Gaming Mode, updated live. In Desktop Mode, X11 games use the game window's display rate, read when the game starts or rebuilds its output. **Fallback Target FPS** applies when neither is known. Turn matching off to edit the target. |
 | **Steady Base Cap** | Adaptive only, and the default there. Initially caps real FPS at half the target for even, whole-number cadence; may reduce responsiveness. Turning on **Fractional Adaptive** turns it off and keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Real FPS Limit** | Under **Advanced Settings** while **Enable Frame-gen** is on, in every Frame Generation Type. Caps only real frames. Generated frames can raise total FPS above this limit. Fixed multiplies it, Partitioned keeps the lower of it and **Real FPS**, and Fractional Adaptive fills the rest of **Target FPS** with generated frames, so a 100 FPS target with a 70 FPS limit gives 70 real + 30 generated FPS when the game holds 70. **Off** adds no manual limit. Steady Base Cap and an explicit Real Frame Priority take precedence, and the entry then names the one in control. Eligible Zink games have the refresh-based pacing described below. |
+| **Real FPS Limit** | Under **Advanced Settings** for all three types. **Off** adds no manual cap. Partitioned uses the lower of this limit and **Real FPS**. In Fractional Adaptive, a game holding 70 real FPS can reach a 100 FPS target with 30 generated FPS. Steady Base Cap or an explicit Real Frame Priority overrides the limit, as shown beside the control. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 
-The **Partitioned** bar uses the running game’s display refresh and any lower Steam limit MAKO Renderer detects for the selected profile. At 120 Hz with a detected 90 FPS limit, the label reads **Steam limit 90 FPS**. Choosing 45 real gives 45 generated (2×). With 60 real, there is room for 30 generated (1.5×). The ratio and bar update without changing the saved real FPS or multiplier. Grey shows unfilled output when even 5× falls short.
+Raising the Fixed multiplier or Adaptive ceiling, or lowering Partitioned’s **Real FPS**, can briefly pause the game while it rebuilds its swapchain. If a restart is needed, the MAKO Overlay shows the pending setting. To avoid the rebuild, choose the highest multiplier or lowest real FPS you expect to use before launch.
 
-The desktop app cannot read Steam’s Quick Access setting directly. In Gaming Mode, MAKO Decky can relay the running game’s limit to MAKO Renderer even with VRR enabled. Without MAKO Decky, detection depends on Gamescope feedback. Ordinary X11 games with active VRR can miss a lower limit.
+#### Reading the Partitioned split
 
-Before launch or without [Renderer feedback](ADAPTIVE-VALIDATION.md#real-frame-limits-and-partitioned), the desktop app uses the configuration window’s screen refresh, or 120 Hz if unknown. If only the Steam limit is missing, it uses the full game display refresh. Editing the split or **Real FPS Limit** reserves the smallest multiplier that can fill the display, up to 5×, so lifting a temporary limit needs no further edits.
+Blue shows real frames. Purple segments show generated frames. On a 120 Hz display, choosing 50 real FPS leaves room for 70 generated FPS. The expected ratio is 2.4×. With **Steam limit 90 FPS**, the same 50 real FPS leaves room for 40 generated FPS (1.8×). At 50 FPS or below, Steam’s limit leaves no room for generation. Grey marks output the saved multiplier cannot fill.
 
-Select **Adaptive** to show **Fractional Adaptive**, the target, refresh matching, **Steady Base Cap** and **Maximum Adaptive Multiplier**; **Real Frame Priority** appears once Fractional Adaptive is on. **Smooth Cadence** and **Gamescope VRR** apply to every type.
+For the selected profile, Qt uses the running game’s refresh and any lower Steam limit reported by MAKO Renderer. MAKO Decky can relay Steam’s limit in Gaming Mode even with VRR on. Without Decky, Qt relies on Gamescope feedback and can miss a lower limit on ordinary X11 surfaces with active VRR.
 
-With **Fixed** through Zink, MAKO automatically paces real frames at Gamescope's reported refresh divided by the multiplier: for example, 60 real FPS at 2x on a 120 Hz display. **Dynamic Cadence Recovery** disables this cap so it can measure the game's native rate. Without refresh feedback, ordinary Fixed pacing applies.
+Before launch or without [Renderer feedback](ADAPTIVE-VALIDATION.md#real-frame-limits-and-partitioned), Qt uses the configuration window’s screen refresh, or 120 Hz if unknown. Editing the split or **Real FPS Limit** saves the smallest multiplier that can fill the display, up to 5×. Changing Steam’s limit leaves both the saved real FPS and the multiplier intact.
+
+#### Pacing and recovery
+
+**Smooth Cadence** and **Gamescope VRR** apply to all three types. Select **Adaptive** and turn on **Fractional Adaptive** to show **Real Frame Priority**.
+
+In eligible Zink games using **Fixed** with **Real FPS Limit** off, MAKO paces real frames at Gamescope’s refresh divided by the multiplier. For example, 2× on a 120 Hz display gives 60 real FPS. **Dynamic Cadence Recovery** disables this cap so it can measure the game’s native rate. Without refresh feedback, ordinary Fixed pacing applies.
 
 Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Real FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
 
@@ -114,7 +120,7 @@ Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Gener
 
 **MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](MAKO-FG.md#mako-fg-mode)
 
-Optionally map **Camera Control** to the stick or mouse that turns the game's camera and **Movement Control** to the stick or keys that move your character. When a mapped control starts, stops, reverses or changes speed sharply, MAKO FG restarts its motion estimate for a few pairs, which reduces smearing at those moments for a small extra GPU cost. Both default to **Off**, which reads no input and changes nothing, and both apply live. If your user cannot read the connected mouse, keyboard or gamepad, which most desktop distributions allow only for gamepads, the control warns that it has no effect. [Mapped controls](MAKO-FG.md#mapped-controls)
+Optionally set **Camera Control** to the stick or mouse that turns the camera and **Movement Control** to the stick or keys that move your character. Both apply live. Qt warns if it cannot read a device. A fresh motion search on sudden changes can reduce smearing but costs GPU time. If ghosting gets worse, return both to **Off** (the default) to stop reading input. [Mapped controls](MAKO-FG.md#mapped-controls)
 
 The **MAKO FG Shaders** section after **Remote Play** shows the status of the cache that every profile shares: **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the status description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The section is hidden in the Flatpak build of the configuration app and when MAKO FG is missing. [Cache and command details](MAKO-FG.md#shader-preparation)
 
@@ -202,7 +208,7 @@ Under **Compatibility Settings**, keep defaults unless a game needs a change:
 
 - **Game Swapchain Images (Restart):** may help games that fail to start, with less generated-frame headroom.
 - **Mailbox Presentation (Restart):** may help games that hang or fail with Frame Generation; a newer frame can replace a generated frame, so smoothness and pacing may suffer.
-- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold:** pauses generation and Adaptive caps at or below the chosen refresh: Gamescope's, or in Desktop Mode the game window's display for X11 games; a manual Real FPS Limit remains.
+- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold** pauses generation and releases Adaptive caps at or below the chosen display refresh. MAKO uses Gamescope’s refresh or, for desktop X11 games, the refresh of the game window’s display. **Real FPS Limit** and Partitioned’s **Real FPS** still apply.
 - **Dynamic Cadence Recovery:** off by default. Rechecks games that change native FPS by briefly reducing generated work; these checks can lower output FPS or cause hitches under sustained GPU load. Clears base caps and GPU Headroom, resets Real Frame Priority and switches Partitioned to Fixed. Enabling a cap, GPU Headroom or Partitioned, or changing priority, turns Recovery off.
 - **Cadence Probe Interval:** 0.1–3 seconds between recovery checks; default 2 seconds. Shorter intervals react sooner but can hitch more often.
 
