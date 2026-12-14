@@ -35,11 +35,11 @@ context.setMotionPeriod(2);
 | Performance | `context.setMotionPeriod(3)` | One pair in three, or fewer on steady motion; the others corrected |
 | Extra Performance | `context.setMotionPeriod(4)` | One pair in four; the others moved forward while frames arrive evenly and corrected otherwise |
 
-The standalone default is `1` (Quality). Change the period between completed batches without recreating the context. Between full solves the runtime reuses motion and the HUD map, but every output is rebuilt from the current two real frames; on steady motion it can carry motion up to two extra pairs. Fast reversals can show artifacts outside Quality.
+The standalone API defaults to `1` (Quality). MAKO selects `2` (Balanced) by default. You can change modes between completed batches without recreating the context. Each output uses the current two real frames, even when the runtime reuses motion. Fast reversals can show artifacts outside Quality.
 
-Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, Quality and Balanced correct a pair instead of solving it only when there is enough image detail and little change between frames, so their cost depends on the scene as well as the multiplier; Performance and Extra Performance correct every carried pair there.
+Pass the time in seconds between real frames to `schedule(times, interval)`. Use `0` if the interval is unknown. The runtime then assumes even spacing. Uneven timing or a scene cut can trigger a fresh motion estimate. At 4× and 5×, GPU time also varies with the scene.
 
-The camera correction needs consecutive pairs with newly estimated or corrected motion. Source intervals must be 9 to 53 ms and stay within 11.5% of the preceding interval. At 5×, for example, a steady 24 FPS source meets the timing requirement. An 18 FPS source does not.
+Camera correction needs steady timing and recent motion estimates. For example, at 5× a steady 24 FPS source meets the timing requirement, while an 18 FPS source does not.
 
 **Other calls**
 

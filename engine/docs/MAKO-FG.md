@@ -43,7 +43,7 @@ New operator shaders declare Flow Scale support in the package capability metada
 
 At 2× and 3×, Balanced and Performance can carry motion up to two extra pairs when motion estimates agree and real-frame intervals stay within 1.5 times of each other. At 4× and above, Balanced corrects a pair instead of searching only when little of the scene changes, while Performance and Extra Performance correct every carried pair. Quality searches every pair, except that from about 40 FPS a pair after an agreeing search can reuse it. In every mode, a [mapped control](#mapped-controls) that starts, stops, reverses or changes speed sharply makes MAKO FG search afresh for a few pairs.
 
-Start with Balanced. Try Quality if fast reversals leave visible errors. At 2× on the bundled model card’s 1280×800 camera paths, Performance used about 6% less GPU time than Balanced and Extra Performance used about 27% less. Both can reduce image quality. Every mode reconstructs each output from the current two real frames. [Ultra Performance](CONFIGURATION-REFERENCE.md#performance-and-device-selection) uses at least Performance and sets Flow Scale to 60% before the resolution adjustment. [Motion reuse, source timing and measured GPU costs](#motion-reuse-and-source-timing)
+Start with **Balanced** and **80% Flow Scale**, the defaults in MAKO. Try Quality if fast changes of direction leave visible trails. If GPU time is tight, try Performance or Extra Performance and check moving edges for artifacts. Every mode reconstructs each output from the current two real frames. [Ultra Performance](CONFIGURATION-REFERENCE.md#performance-and-device-selection) uses at least Performance and sets Flow Scale to 60% before the resolution adjustment. [Motion reuse, source timing and measured GPU costs](#motion-reuse-and-source-timing)
 
 ## Record test frames
 
@@ -140,7 +140,7 @@ When a context starts, the host times equivalent ways to run its motion search a
 
 Spectral Edge v2 derives synthetic motion vectors from consecutive rendered frames and the time between them, without requiring motion data from the game engine. V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work on the GPU. Steam Deck testers report substantially better performance with V1.33 than with V1.30.
 
-The [bundled model card](mako-fg/MODEL_CARD.md#evaluation) compares the V1.33 release candidate with V1.30 on an AMD Steam Machine at 80% Flow Scale. At 1280×800, average generation time per real-frame pair fell 14% in 2× Quality across four rendered paths and 39.1% in 4× Extra Performance across two. In 2× Extra Performance it rose 1.7%. These measurements exclude game rendering. The card also covers uneven input in Balanced and 2× Balanced at 2560×1440. In-game FPS on Steam Deck depends on the game, settings and available GPU time.
+The [V1.30 and V1.33 comparison](mako-fg/MODEL_CARD.md#evaluation) shows steady **2×** at **30→60**, **45→90** and **60→120 FPS** using **Balanced at 80% Flow Scale**. Both versions replayed the same three camera pans at 800p and 1440p. Separate driving tests cover 2× through 5×. GPU times measure frame generation on an AMD Steam Machine and exclude game rendering and display.
 
 ### Mapped controls
 
