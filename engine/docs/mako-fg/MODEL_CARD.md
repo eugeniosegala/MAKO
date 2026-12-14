@@ -105,16 +105,26 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
-| Resolution | Mode | V1.30 (ms/frame) | V1.33 (ms/frame) |
-| --- | --- | ---: | ---: |
-| 800p | Quality | 0.908 | 0.760 |
-| 800p | Balanced | 0.636 | 0.630 |
-| 800p | Performance | 0.614 | 0.586 |
-| 800p | Extra Performance | 0.480 | 0.475 |
-| 1440p | Quality | 2.352 | 2.083 |
-| 1440p | Balanced | 1.775 | 1.771 |
-| 1440p | Performance | 1.738 | 1.702 |
-| 1440p | Extra Performance | 1.380 | 1.429 |
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="500">Resolution</th>
+      <th width="900">Mode</th>
+      <th width="1300" align="right">V1.30 (ms/<wbr />frame)</th>
+      <th width="1300" align="right">V1.33 (ms/<wbr />frame)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>800p</td><td>Quality</td><td align="right">0.908</td><td align="right">0.760</td></tr>
+    <tr><td>800p</td><td>Balanced</td><td align="right">0.636</td><td align="right">0.630</td></tr>
+    <tr><td>800p</td><td>Performance</td><td align="right">0.614</td><td align="right">0.586</td></tr>
+    <tr><td>800p</td><td>Extra Performance</td><td align="right">0.480</td><td align="right">0.475</td></tr>
+    <tr><td>1440p</td><td>Quality</td><td align="right">2.352</td><td align="right">2.083</td></tr>
+    <tr><td>1440p</td><td>Balanced</td><td align="right">1.775</td><td align="right">1.771</td></tr>
+    <tr><td>1440p</td><td>Performance</td><td align="right">1.738</td><td align="right">1.702</td></tr>
+    <tr><td>1440p</td><td>Extra Performance</td><td align="right">1.380</td><td align="right">1.429</td></tr>
+  </tbody>
+</table>
 
 ## Licence and terms
 
