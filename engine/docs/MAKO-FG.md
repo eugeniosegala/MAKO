@@ -140,7 +140,7 @@ When a context starts, the host times equivalent ways to run its motion search a
 
 Spectral Edge v2 derives synthetic motion vectors from consecutive rendered frames and the time between them, without requiring motion data from the game engine. V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work on the GPU. Steam Deck testers report substantially better performance with V1.33 than with V1.30.
 
-The [V1.30 and V1.33 comparison](mako-fg/MODEL_CARD.md#evaluation) shows steady **2×** at **30→60**, **45→90** and **60→120 FPS** using **Balanced at 80% Flow Scale**. Both versions replayed the same three camera pans at 800p and 1440p. Separate driving tests cover 2× through 5×. GPU times measure frame generation on an AMD Steam Machine and exclude game rendering and display.
+The [V1.30 and V1.33 comparison](mako-fg/MODEL_CARD.md#evaluation) shows average GPU time per generated frame for all four modes at **2×** and **80% Flow Scale** on an AMD Steam Machine.
 
 ### Mapped controls
 
