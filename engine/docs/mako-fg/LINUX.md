@@ -39,6 +39,8 @@ The standalone default is `1` (Quality). Change the period between completed bat
 
 Pass real-frame intervals in seconds to `schedule(times, interval)`. Carried motion is scaled by the ratio of consecutive intervals. Across four consecutive intervals, the runtime allows uncorrected reuse within 1.1× variation, carrying and correction up to 1.5×, and a full solve beyond that. An interval of `0` assumes even spacing. Scene cuts force the next pair to solve. At 4x and above, Quality and Balanced correct a pair instead of solving it only when there is enough image detail and little change between frames, so their cost depends on the scene as well as the multiplier; Performance and Extra Performance correct every carried pair there.
 
+The camera correction needs consecutive pairs with newly estimated or corrected motion. Source intervals must be 9 to 53 ms and stay within 11.5% of the preceding interval. At 5×, for example, a steady 24 FPS source meets the timing requirement. An 18 FPS source does not.
+
 **Other calls**
 
 `external.hpp` also declares `input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()`. With V1.33's model, `input()` passes mapped camera and movement controls (flags 1, 2 and 4): when a mapped control starts, stops, reverses or changes speed sharply, motion is searched afresh for that pair and the next two, at a small GPU cost. Without mapped controls the frames are unchanged. The view flags (8, 16 and 32) have no effect, and `view()` returns `0`.

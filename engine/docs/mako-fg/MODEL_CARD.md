@@ -23,9 +23,9 @@ MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https:
 
 **MAKO FG V1.33 introduces Spectral Edge v2.** It estimates camera and object movement from two real frames using **synthetic motion vectors**. This works without access to the game engine.
 
-**Moving edges.** All four modes use the updated filter to soften trailing outlines and preserve detail on moving surfaces. Only Quality at 2× and 3× can also use recent camera motion to stabilize repeating textures during jumps, braking and changes of direction. This correction needs consistent motion and frame timing. It pauses after cuts or gaps.
+**Moving edges.** All four modes use the updated filter to soften trailing outlines and preserve detail on moving surfaces. They can also use recent camera motion to stabilize repeating textures during jumps, braking and turns, including at 4× and 5×. The correction needs steady timing and fresh motion estimates. It pauses after cuts, gaps and abrupt control changes. Extra Performance can use it less often when it reuses motion at 2× or 3×.
 
-**GPU time.** On an AMD Steam Machine at 1280×800, frame generation took **13.6% less time in 2× Quality** and **39.5% less in 4× Extra Performance** than V1.30. At 2560×1440 on a mountain drive, 3× Quality took **8.0% more time** at full Flow Scale. [Results by setting](#evaluation)
+**GPU time.** The camera correction keeps each mode’s motion search schedule. Its cost varies by scene. [See the measured effect and earlier V1.30 comparisons](#evaluation).
 
 **Controls and defaults.** MAKO defaults to Balanced at 80% Flow Scale. Optional Camera Control and Movement Control mappings trigger a fresh motion search when the player starts, stops or changes direction.
 
@@ -113,7 +113,36 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
-### Frame generation GPU time
+### Camera correction across modes
+
+The previous V1.33 build used camera history only in 2× and 3× Quality. We compared that build with this one on the same inputs. All four modes ran at 2× through 5× on two rendered rooftop paths at 1280×720, full Flow Scale and a 120 Hz timeline. We tracked how much the brightness error changed between frames at the same points on the roof. The root mean square of that change fell by **11.5–17.6% at 4×** and **9.4–18.0% at 5×** across those paths and modes. On a separate abrupt reversal the reductions ranged from 0.9% to 10.8%.
+
+We also compared generated frames with withheld frames from three recorded 3840×2160 sequences at 2× and 3×. With the recorded timing and full Flow Scale, whole-frame brightness RMS error fell by 1.6% in Balanced, 1.2% in Performance and 0.5% in Extra Performance. Each mode used the same 126 reference frames and a one-in-16 pixel sample. These recordings do not measure 4× or 5×.
+
+In a separate 2× and 3× Quality check, 743 of 747 outputs matched the previous build exactly. The four differences occurred in a 3× facade pan. Mean absolute RGB error over its 12 reference frames rose from 0.356 to 0.357 in 8-bit levels.
+
+**GPU time per real-frame pair.** The table includes all generated frames and excludes game rendering. We averaged three rounds of offscreen replays on an AMD Steam Machine with RADV NAVI33, automatic clocks and some background activity. We alternated build order. Small differences can vary between runs. A 5× pair contains four generated frames.
+
+| Scene and mode | Flow Scale | Earlier V1.33 (ms) | This build (ms) | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 1280×800 drive · 2× Performance | 80% | 0.673 | 0.680 | +1.1% |
+| 1280×800 drive · 3× Extra Performance | 80% | 0.851 | 0.849 | −0.3% |
+| 1280×800 drive · 4× Quality | 80% | 1.711 | 1.717 | +0.3% |
+| 1280×800 drive · 4× Balanced | 80% | 1.710 | 1.739 | +1.7% |
+| 1280×800 drive · 4× Performance | 80% | 1.276 | 1.308 | +2.5% |
+| 1280×800 drive · 4× Extra Performance | 80% | 1.305 | 1.353 | +3.7% |
+| 2560×1440 mountain drive · 3× Balanced | 100% | 4.085 | 4.174 | +2.2% |
+| 1280×720 rooftop · 3× Balanced | 100% | 1.077 | 1.056 | −2.0% |
+| 1280×720 rooftop · 4× Extra Performance | 100% | 1.407 | 1.405 | −0.2% |
+| 1280×720 rooftop · 5× Quality | 100% | 2.087 | 2.120 | +1.6% |
+
+The largest increase in mean time was on the 1440p mountain drive. On the 800p drive in 4× Balanced, the 95th percentile rose from 2.304 to 2.519 ms. These offscreen results do not establish in-game costs or Steam Deck performance.
+
+### Earlier V1.30 and V1.33 comparison
+
+The remaining results compare V1.30 with the earlier V1.33 build, before camera correction was extended beyond 2× and 3× Quality. They provide baseline measurements for that build. The table above measures the effect of this update.
+
+#### Frame generation GPU time
 
 **V1.30 → V1.33.** Each cell shows milliseconds per real-frame pair and the change from V1.30. Lower is better. The GPU generates one frame per pair at 2×, two at 3× and three at 4×. The timings include all generated frames and exclude game rendering.
 
@@ -140,7 +169,7 @@ On the mountain drive, reducing Flow Scale from 100% to 80% lowered V1.33’s me
 
 The 1280×800 tests used a drive and a character close-up. Steady 2× in all modes and steady 3× and 4× in Balanced also included a facade pan and a character crossing the screen. We resized those 960×540 renders to the test resolution. The mountain drive used native 2560×1440 renders. The steady tests used 60, 40 and 30 real frames per second at 2×, 3× and 4× respectively. Uneven tests mixed those intervals with intervals one tick longer on a 120 Hz timeline. These are offscreen measurements. In-game frame rates and Steam Deck GPU times require separate tests.
 
-### Image accuracy
+#### Image accuracy
 
 We compared both releases with 511 reference frames across 55 rendered scenes, including camera turns, driving, vegetation and first-person views. The model received source frames and timestamps. We reserved the reference frames and masks for scoring. The scores below compare V1.30 → V1.33 at the same settings. MAE is mean absolute RGB error in 8-bit levels. Lower MAE and higher PSNR indicate closer agreement with the reference.
 
@@ -154,9 +183,9 @@ We compared both releases with 511 reference frames across 55 rendered scenes, i
 
 Across these frames, whole-frame MAE fell 7.6%. The player region and HUD were less accurate. Player MAE rose from 3.035 to 3.106 and HUD MAE rose from 3.577 to 3.701. The model preserved less contrast at the correct outline positions, down from 67.0% to 65.8%. Fine edges can look softer.
 
-### Additional checks
+#### Additional checks
 
-Each comparison uses V1.30 → V1.33 unless the row names an independent reference. The roof tests, recorded sequences and mountain drive are separate from the 511-frame set.
+Each comparison uses V1.30 → the earlier V1.33 build unless the row names an independent reference. The roof tests, recorded sequences and mountain drive are separate from the 511-frame set.
 
 | Benchmark | Setting | Metric | Result | Notes |
 | --- | --- | --- | --- | --- |
@@ -212,7 +241,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-MAKO FG V1.33 introduces Spectral Edge v2 with synthetic motion vectors and an updated filter for moving edges. In offscreen tests on an AMD Steam Machine at 1280×800, frame generation used 13.6% less GPU time in 2× Quality and 39.5% less in 4× Extra Performance than V1.30. At 2560×1440, 3× Quality used 8.0% more on a mountain drive at full Flow Scale.
+MAKO FG V1.33 introduces Spectral Edge v2 to soften trailing outlines. All four modes can now stabilize repeating details during jumps, braking and turns at 2× through 5× when motion and frame timing are reliable.
 
 ## Files and integrity
 
