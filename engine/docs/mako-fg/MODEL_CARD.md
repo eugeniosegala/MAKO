@@ -21,7 +21,17 @@ For non-commercial research and education, **you can [integrate MAKO FG into you
 
 MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https://github.com/eugeniosegala/MAKO).
 
-MAKO FG V1.30 introduced **Spectral Edge** to reduce ghosting behind moving characters and vehicles. With **Spectral Edge v2**, V1.33 produced **40.8% fewer false edge pixels** than V1.30 in tests across 55 scenes using MAKO’s default **Balanced mode at 80% Flow Scale**. V1.33 also helps keep roof tiles and fences steady during jumps and turns.
+MAKO FG V1.30 introduced **Spectral Edge** to reduce ghosting behind moving characters and vehicles. In V1.33, **Spectral Edge v2** also helps keep roof tiles and fences steady during jumps and turns.
+
+In MAKO’s default **Balanced mode at 80% Flow Scale**, V1.33 produced **40.8% fewer pixels in ghost outlines** than V1.30. We compared 511 generated frames with the original 720p renders across 55 scenes at 2×, 3× and 4×. We counted sharp edges just outside characters and vehicles where the original image was smooth.
+
+### GPU performance
+
+We compared the 14 December 2026 build of V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. The timings cover frame generation alone.
+
+The [2× results](#evaluation) average three gameplay clips at 30, 45 and 60 FPS. **Quality** showed the largest savings. V1.33 used **16.3% less GPU time per generated frame at 800p** and **11.4% less at 1440p**. **Performance** saved 4.6% and 2.0%, respectively. **Balanced** stayed within about 1% of V1.30 at both resolutions. **Extra Performance** used the least GPU time in both versions, although its 1440p cost rose by 3.5% in V1.33.
+
+At **4×** in one 800p driving scene, V1.33 used **37% less GPU time** in Extra Performance. Generating all three frames between two real frames took 1.270 ms on average, down from 2.016 ms in V1.30. Results vary by scene and multiplier.
 
 ## Intended use
 
@@ -55,7 +65,13 @@ Generated frames are estimates and may contain artifacts. They should not be rel
 
 ### Outside MAKO
 
-[MAKO Renderer](https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-backend/src/mako_fg.cpp) runs `mako-fg-host` as a separate process. The Renderer keeps its GPL licence and MAKO FG keeps its own. Check that your app’s licence allows this arrangement.
+You can run MAKO FG on Linux and SteamOS by launching `mako-fg-host` as a separate process. This lets your app request intermediate frames without linking the MAKO FG library.
+
+1. **Start the host.** Have your app launch `runtime/x64/bin/mako-fg-host` from the [MAKO FG release](https://huggingface.co/eugeniosegala/MAKO-FG). Pass the path to the `model/` directory as its first argument and one end of a Unix `SOCK_SEQPACKET` socket pair as file descriptor 3.
+2. **Share the images.** Send `Hello` to check the [protocol version](https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-backend/src/mako_fg_protocol.hpp). Use `Open` to pass file descriptors for one end of a second socket pair, two Vulkan input images, a timeline semaphore and the output images.
+3. **Request intermediate frames.** Alternate between the two input images. After writing each real frame, signal the semaphore and send `Schedule` over the second socket. Starting with the second frame, include the times you want between the two frames. Wait for the host to signal that each output is ready before displaying it.
+
+For a working example, see how [MAKO Renderer](https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-backend/src/mako_fg.cpp) starts the host and requests frames. The Renderer keeps its GPL licence and MAKO FG keeps its own. Check that your app’s licence allows this arrangement.
 
 - **Model.** Credit “MAKO FG by Eugenio Segala”, link to [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) and say whether you changed the model.
 - **Prebuilt runtime.** Show “MAKO FG” where users select the model or enable frame generation. Ship the runtime unmodified and free of charge with MAKO FG’s [`LICENSE`](LICENSE) and third-party notices.
