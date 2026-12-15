@@ -11,12 +11,6 @@ import {
 
 const DEFAULT_CONFIGURATION = getDefaults();
 
-export function adaptiveModeChanges(
-  enabled: boolean,
-): Partial<ConfigurationData> {
-  return { adaptive: enabled };
-}
-
 // An explicit Real Frame Priority keeps precedence over the limit, as in the configuration app.
 export function baseFpsCapChanges(value: number): Partial<ConfigurationData> {
   return {

@@ -463,7 +463,7 @@ void test_lossless_model_inspection() {
         backend.frameGenerationEnabledUpdated(false);
         wait([&] { return backend.isLsfgIncompatible(); });
         require(!backend.isLsfgMissing() && !backend.isLsfgUnverified() && !backend.isLs1Unverified() &&
-                backend.isLsfgUnavailable() && !backend.isLs1Unavailable() && !backend.isLs1Incompatible() &&
+                backend.isLsfgUnavailable() && !backend.isLs1Missing() && !backend.isLs1Incompatible() &&
                 !backend.isLsfgUntested() && backend.lsfgBranchAdvice() == QStringLiteral("lsfg-vk") &&
                 backend.ls1BranchAdvice().isEmpty() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
@@ -503,22 +503,23 @@ void test_lossless_model_inspection() {
         mako::ui::Backend backend;
         wait([&] { return backend.isLs1Incompatible(); });
         require(!backend.isLs1Missing() && !backend.isLs1Unverified() &&
-                backend.isLs1Unavailable() && !backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
+                !backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
                 backend.ls1BranchAdvice().isEmpty() && backend.lsfgBranchAdvice().isEmpty() &&
                 backend.getScalingMethod() == QStringLiteral("ls1") &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "an LS1 failure must keep both saved choices and give no tip on the suggested branch");
         backend.scalingEnabledUpdated(false);
-        require(!backend.isLs1Incompatible() && backend.isLs1Unavailable(),
+        require(!backend.isLs1Incompatible() && !backend.isLs1Missing(),
             "a hidden Scaling picker showed an incompatibility warning");
         backend.scalingEnabledUpdated(true);
+        require(backend.isLs1Incompatible(), "reopening the Scaling picker lost the cached LS1 warning");
         bool pickerRefreshed = false;
         QObject::connect(&backend, &mako::ui::Backend::refreshUI, &backend,
             [&] { pickerRefreshed = !backend.isLs1Incompatible(); });
         writeCommand(reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
             "\n");
         backend.refreshLosslessScaling();
-        require(!backend.isLs1Unavailable() && !backend.isLs1Missing() && pickerRefreshed,
+        require(!backend.isLs1Incompatible() && !backend.isLs1Missing() && pickerRefreshed,
             "inspector replacement did not invalidate the failed cached result");
         wait([&] { return !backend.isLs1Incompatible() && !backend.isLs1Unverified() &&
             backend.getScalingMethod() == QStringLiteral("ls1"); });
@@ -531,7 +532,7 @@ void test_lossless_model_inspection() {
     {
         mako::ui::Backend backend;
         wait([&] { return backend.isLsfgUntested() && backend.isLs1Untested(); });
-        require(!backend.isLsfgUnavailable() && !backend.isLs1Unavailable() && !backend.isLsfgIncompatible() &&
+        require(!backend.isLsfgUnavailable() && !backend.isLs1Missing() && !backend.isLsfgIncompatible() &&
                 !backend.isLs1Incompatible() && backend.lsfgBranchAdvice() == QStringLiteral("lsfg-vk") &&
                 backend.ls1BranchAdvice() == QStringLiteral("lsfg-vk") &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
@@ -562,8 +563,8 @@ void test_lossless_model_inspection() {
         const bool expected = untested;
         wait([&] { return backend.isLsfgUntested() == expected && backend.isLs1Untested() == expected; }, 1000);
         require(!backend.isLsfgUnverified() && !backend.isLs1Unverified() && !backend.isLsfgUnavailable() &&
-                !backend.isLs1Unavailable() && backend.lsfgBranchAdvice().isEmpty() &&
-                backend.ls1BranchAdvice().isEmpty(),
+                !backend.isLs1Missing() && !backend.isLs1Incompatible() &&
+                backend.lsfgBranchAdvice().isEmpty() && backend.ls1BranchAdvice().isEmpty(),
             "an older or malformed inspector reply lost its compatibility result");
     }
 
@@ -580,7 +581,6 @@ void test_lossless_model_inspection() {
         mako::ui::Backend backend;
         wait([&] { return backend.isLsfgUnverified() || backend.isLs1Unverified(); });
         require(!backend.isLsfgMissing() && !backend.isLs1Missing() && !backend.isLsfgUnavailable() &&
-                !backend.isLs1Unavailable() &&
                 !backend.isLsfgIncompatible() && !backend.isLs1Incompatible() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
                 backend.getScalingMethod() == QStringLiteral("ls1"),
@@ -768,7 +768,7 @@ void test_lossless_scaling_is_optional() {
         "a model edit did not persist exactly the edited power profile");
     {
         mako::ui::Backend reopened;
-        require(reopened.isLsfgUnavailable() && reopened.isLs1Unavailable() &&
+        require(reopened.isLosslessScalingMissing() && reopened.isLsfgUnavailable() &&
                 !reopened.isLsfgMissing() && !reopened.isLs1Missing() && !reopened.isLsfgUnverified() &&
                 !reopened.isLs1Unverified() && !reopened.isLsfgIncompatible() && !reopened.isLs1Incompatible(),
             "a MAKO-only profile must show no Lossless Scaling notice while Lossless Scaling is missing");

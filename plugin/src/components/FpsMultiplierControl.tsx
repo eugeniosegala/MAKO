@@ -52,9 +52,8 @@ import {
   partitionedOutputFps,
   partitionedRatio,
   partitionedRefreshHz,
+  partitionedSlider,
   partitionedSliderChanges,
-  partitionedSliderPosition,
-  partitionedSliderStops,
   partitionedSplit,
   type FrameGenerationType,
 } from "../config/frameGenerationType";
@@ -185,10 +184,7 @@ export function FpsMultiplierControl({
   const partitionedPaused =
     !frameGenerationEnabled || realFps >= partitionedRefresh;
   const partitionedActiveSplit = partitionedSplit(realFps, fixedMultiplier, outputFps);
-  // The slider moves between stops 1 FPS apart, so its positions number them from 1; the last pauses generation, and
-  // follows a set Real FPS Limit's stop so a D-pad step past the limit pauses. No stop sits on 0, where a Steam slider
-  // instance that moves there stops taking D-pad steps (the multiplier sliders remount for it).
-  const partitionedStops = partitionedSliderStops(outputFps, partitionedLimit);
+  const realFpsSlider = partitionedSlider(outputFps, partitionedLimit);
   const fractionalPriority = (config.adaptive_fractional_real_frame_priority ??
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO) as AdaptiveFractionalRealFramePriority;
   const fractionalPriorityCap = fractionalRealFramePriorityCap(
@@ -774,25 +770,16 @@ export function FpsMultiplierControl({
                       />
                     </>
                   }
-                  value={
-                    partitionedSliderPosition(
-                      partitionedPaused ? outputFps : partitionedActiveSplit.real,
-                      outputFps,
-                      partitionedLimit,
-                    ) + 1
-                  }
+                  value={realFpsSlider.positionForFps(
+                    partitionedPaused ? outputFps : partitionedActiveSplit.real,
+                  )}
                   min={1}
-                  max={partitionedStops.length}
+                  max={realFpsSlider.pausePosition}
                   step={1}
                   onChange={(position) =>
                     onConfigUpdate(
                       partitionedSliderChanges(
-                        partitionedStops[
-                          Math.min(
-                            Math.max(Math.round(position), 1),
-                            partitionedStops.length,
-                          ) - 1
-                        ],
+                        realFpsSlider.fpsForPosition(position),
                         partitionedRefresh,
                         partitionedLimit,
                         outputFps,

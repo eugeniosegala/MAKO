@@ -222,8 +222,6 @@ import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl"
 import { InfoHiddenContext } from "../../src/components/MakoInfo";
 import {
   partitionedMultiplier,
-  partitionedSliderPosition,
-  partitionedSliderStops,
   partitionedSlots,
   partitionedSplit,
 } from "../../src/config/frameGenerationType";
@@ -1017,14 +1015,13 @@ describe("Frame Generation controls", () => {
       ];
       // The handle sits on the stop for the real FPS the bar shows, and real plus generated pieces fill the refresh
       // rate.
-      const position = partitionedSliderPosition(applied, refresh);
+      const first = Math.ceil(refresh / 5);
       expect({ real, limit, refresh, value: slider?.getAttribute("data-value") }).toEqual({
         real,
         limit,
         refresh,
-        value: String(position + 1),
+        value: String(applied - first + 1),
       });
-      expect(partitionedSliderStops(refresh)[position]).toBe(applied);
       expect({ real, limit, refresh, pieces: pieces(container) }).toEqual({
         real,
         limit,

@@ -37,10 +37,6 @@ bool Backend::isLsfgUnavailable() const {
     return m_lossless_scaling_missing || m_lsfg_inspection.state == ModelInspectionState::Unavailable;
 }
 
-bool Backend::isLs1Unavailable() const {
-    return m_lossless_scaling_missing || m_ls1_inspection.state == ModelInspectionState::Unavailable;
-}
-
 // Warnings follow the visible selection, which neither a missing DLL nor a
 // check ever changes, and every model stays selectable. The Renderer runs MAKO
 // FG or MAKO Scaler instead of a missing or failed model, and the saved choice

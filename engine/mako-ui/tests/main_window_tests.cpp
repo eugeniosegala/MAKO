@@ -289,9 +289,10 @@ int main(int argc, char** argv) {
                 QCoreApplication::processEvents();
             };
             const int firstStop = entry->property("firstStop").toInt();
-            const int partitionedStep = entry->property("realFpsStep").toInt();
+            if (firstStop != (refresh + 4) / 5 || slider->property("stepSize").toDouble() != 1.0)
+                problems << QStringLiteral("Partitioned must start at the 5x minimum and move one FPS per step");
             backend.setPartitionedSplit(entry->property("lastStop").toInt(), refresh);
-            const int lowLimit = entry->property("minimumRealFps").toInt() - 2;
+            const int lowLimit = firstStop - 2;
             backend.setGameFpsLimit(lowLimit, refresh);
             QCoreApplication::processEvents();
             if (entry->property("appliedRealFps").toInt() != lowLimit ||
@@ -305,26 +306,26 @@ int main(int argc, char** argv) {
                     .arg(entry->property("ratioText").toString()).arg(entry->property("generatedFps").toInt())
                     .arg(entry->property("notice").toString());
             // A key step right from the limit's stop pauses, and one back left resumes at that stop.
-            step(partitionedStep);
+            step(1);
             if (backend.property("frame_generation_enabled").toBool())
                 problems << QStringLiteral("A step right from a Real FPS Limit of %1 does not pause").arg(lowLimit);
-            step(-partitionedStep);
+            step(-1);
             if (!backend.property("frame_generation_enabled").toBool() ||
                     backend.property("partitioned_real_fps").toInt() != firstStop)
                 problems << QStringLiteral("A step left from the pause stop under a Real FPS Limit sets %1 real FPS")
                     .arg(backend.property("partitioned_real_fps").toInt());
             // Steps from below stop at the limit, a jump past it stops there too, and the next step pauses.
-            const int limitStop = firstStop + 2 * partitionedStep;
+            const int limitStop = firstStop + 2;
             backend.setGameFpsLimit(limitStop, refresh);
-            step(partitionedStep);
-            step(partitionedStep);
+            step(1);
+            step(1);
             const int steppedTo = backend.property("partitioned_real_fps").toInt();
             backend.setPartitionedSplit(firstStop, refresh);
             slider->setProperty("value", static_cast<double>(entry->property("lastStop").toInt()));
             QMetaObject::invokeMethod(slider, "moved");
             QCoreApplication::processEvents();
             const int jumpedTo = backend.property("partitioned_real_fps").toInt();
-            step(partitionedStep);
+            step(1);
             if (steppedTo != limitStop || jumpedTo != limitStop || backend.property("frame_generation_enabled").toBool())
                 problems << QStringLiteral("Under a Real FPS Limit of %1, steps reach %2, a jump reaches %3 and the "
                     "next step leaves generation %4")

@@ -45,12 +45,9 @@ export function frameGenerationType(
   return (config.partitioned_real_fps ?? 0) > 0 ? "partitioned" : "fixed";
 }
 
-// Partitioned's slider moves Real FPS one FPS at a time.
-export const PARTITIONED_REAL_FPS_STEP = 1;
-
 // A new split starts at half the available output, rounded to a whole real frame.
 export function partitionedDefaultRealFps(outputFps: number): number {
-  return Math.round(outputFps / (2 * PARTITIONED_REAL_FPS_STEP)) * PARTITIONED_REAL_FPS_STEP;
+  return Math.round(outputFps / 2);
 }
 
 // The smallest multiplier that fills the display at this real FPS. The Renderer generates only what fits, so it is
@@ -62,52 +59,32 @@ export function partitionedMultiplier(realFps: number, refresh: number): number 
   );
 }
 
-// The lowest real FPS 5x fills. The Renderer applies no floor: a lower Real FPS Limit runs below it at 5x and leaves
-// part of the refresh rate unfilled.
-export function partitionedRealFpsMinimum(refresh: number): number {
-  return Math.ceil(refresh / 5);
+// The slider starts at the lowest rate 5x can fill. A lower Real FPS Limit
+// still applies to the running game, with the handle at the first stop.
+function partitionedSliderBounds(outputFps: number, limit: number) {
+  const first = Math.ceil(outputFps / 5);
+  const cap = limit > 0 ? Math.min(Math.floor(limit), outputFps - 1) : outputFps - 1;
+  return { first, last: Math.max(first, cap) };
 }
 
-// The slider's first stop: the lowest real FPS that 5x still fills.
-export function partitionedSliderMinimum(refresh: number): number {
-  const minimum = partitionedRealFpsMinimum(refresh);
-  const stepped =
-    Math.ceil(minimum / PARTITIONED_REAL_FPS_STEP) * PARTITIONED_REAL_FPS_STEP;
-  return stepped < refresh ? stepped : minimum;
-}
-
-// The output target is the pause stop. A lower Real FPS Limit ends the
-// real-frame steps earlier, immediately before that stop.
-export function partitionedSliderStops(outputFps: number, limit = 0): number[] {
-  const stops: number[] = [];
-  const last = partitionedRealFpsMaximum(outputFps, limit);
-  for (
-    let fps = partitionedSliderMinimum(outputFps);
-    fps <= last;
-    fps += PARTITIONED_REAL_FPS_STEP
-  ) {
-    stops.push(fps);
-  }
-  stops.push(outputFps);
-  return stops;
-}
-
-// A saved real rate can exceed the current Steam limit. One step left from
-// the end of the slider must immediately make room for a generated frame.
-export function partitionedSliderPosition(
-  fps: number,
-  outputFps: number,
-  limit = 0,
-): number {
-  const stops = partitionedSliderStops(outputFps, limit);
-  if (fps >= outputFps) return stops.length - 1;
-  let nearest = 0;
-  for (let index = 1; index < stops.length - 1; index += 1) {
-    if (Math.abs(stops[index] - fps) < Math.abs(stops[nearest] - fps)) {
-      nearest = index;
-    }
-  }
-  return nearest;
+// Steam's D-pad can get stuck at zero. Count from 1, with a single pause
+// position immediately after the last selectable rate, even under a cap.
+export function partitionedSlider(outputFps: number, limit = 0) {
+  const { first, last } = partitionedSliderBounds(outputFps, limit);
+  const pausePosition = last - first + 2;
+  return {
+    pausePosition,
+    positionForFps(fps: number) {
+      if (fps >= outputFps) return pausePosition;
+      // The nearest real stop wins, with ties going to the lower rate.
+      const nearest = Math.ceil(fps - 0.5);
+      return Math.min(last, Math.max(first, nearest)) - first + 1;
+    },
+    fpsForPosition(position: number) {
+      const stop = Math.max(1, Math.round(position));
+      return stop >= pausePosition ? outputFps : first + stop - 1;
+    },
+  };
 }
 
 // The starting split follows Steam's output limit. Reserve enough generation
@@ -141,19 +118,9 @@ export function frameGenerationTypeChanges(
       };
     }
     case "adaptive":
-      // As the Adaptive switch did: its saved Steady or Fractional choice stays.
+      // Preserve the saved Steady or Fractional preset.
       return { adaptive: true };
   }
-}
-
-// The highest real FPS the slider sets: one below the refresh rate, and no higher than a set Real FPS Limit, which caps
-// real frames in every type. A limit of 47 stops the slider at 47.
-export function partitionedRealFpsMaximum(refresh: number, limit = 0): number {
-  const top = limit > 0 ? Math.min(limit, refresh - 1) : refresh - 1;
-  return Math.max(
-    Math.floor(top / PARTITIONED_REAL_FPS_STEP) * PARTITIONED_REAL_FPS_STEP,
-    partitionedSliderMinimum(refresh),
-  );
 }
 
 // The slider edits the limited split but keeps the same display-sized
@@ -165,13 +132,8 @@ export function partitionedSliderChanges(
   outputFps = refresh,
 ): Partial<ConfigurationData> {
   if (value >= outputFps) return { frame_generation_enabled: false };
-  const realFps = Math.min(
-    Math.max(
-      Math.round(value / PARTITIONED_REAL_FPS_STEP) * PARTITIONED_REAL_FPS_STEP,
-      partitionedSliderMinimum(outputFps),
-    ),
-    partitionedRealFpsMaximum(outputFps, limit),
-  );
+  const { first, last } = partitionedSliderBounds(outputFps, limit);
+  const realFps = Math.min(last, Math.max(first, Math.round(value)));
   return {
     frame_generation_enabled: true,
     partitioned_real_fps: realFps,

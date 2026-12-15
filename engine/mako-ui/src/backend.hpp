@@ -215,9 +215,8 @@ namespace mako::ui {
         Q_INVOKABLE bool deleteSelectedCustomShaders();
         Q_INVOKABLE void refreshLosslessScaling();
         [[nodiscard]] bool isLosslessScalingMissing() const { return m_lossless_scaling_missing; }
-        /// The model cannot run, so the Renderer would use MAKO FG or MAKO Scaler.
+        /// LSFG cannot run, so the Renderer would use MAKO FG.
         [[nodiscard]] bool isLsfgUnavailable() const;
-        [[nodiscard]] bool isLs1Unavailable() const;
         /// The visible selection's Lossless.dll is missing; MAKO FG or MAKO Scaler runs instead.
         [[nodiscard]] bool isLsfgMissing() const;
         [[nodiscard]] bool isLs1Missing() const;
@@ -288,24 +287,18 @@ namespace mako::ui {
                 ? QStringLiteral("partitioned") : QStringLiteral("fixed");
         }
 
-        /// Partitioned's slider moves Real FPS one FPS at a time, as in MAKO Decky.
-        static constexpr uint partitionedRealFpsStep = 1;
-
         [[nodiscard]] uint displayRefreshHz() const { return m_display_refresh_hz; }
         [[nodiscard]] uint partitionedOutputLimitFps() const { return m_partitioned_output_limit_fps; }
         Q_INVOKABLE void refreshPartitionedOutput();
 
         /// Start at half the available output, rounded up to a whole real frame.
         [[nodiscard]] static uint partitionedDefaultRealFps(const uint outputFps) noexcept {
-            return (outputFps + partitionedRealFpsStep) / (2 * partitionedRealFpsStep) * partitionedRealFpsStep;
+            return (outputFps + 1) / 2;
         }
 
         /// The slider's first stop: the lowest real FPS that 5x still fills.
-        [[nodiscard]] static uint partitionedSliderMinimum(const uint refreshHz) noexcept {
-            const uint minimum = (refreshHz + 4) / 5;
-            const uint stepped = (minimum + partitionedRealFpsStep - 1) / partitionedRealFpsStep
-                * partitionedRealFpsStep;
-            return stepped < refreshHz ? stepped : minimum;
+        [[nodiscard]] static uint partitionedSliderMinimum(const uint outputFps) noexcept {
+            return (outputFps + 4) / 5;
         }
 
         /// The smallest multiplier that fills the display at this real FPS, as in MAKO Decky. The Renderer generates
@@ -317,8 +310,7 @@ namespace mako::ui {
             return static_cast<size_t>(std::clamp(needed, 2.0, 5.0));
         }
 
-        /// The real FPS Partitioned runs at on one display, as in MAKO Decky: the lower of its Real FPS and a set Game
-        /// FPS Limit, below the refresh rate. Like the Renderer, it applies no floor.
+        /// A Real FPS Limit can push the applied rate below the slider's first stop.
         [[nodiscard]] static uint partitionedAppliedRealFps(const ls::GameConf& conf, const uint refreshHz) noexcept {
             const uint applied = conf.base_fps_cap > 0
                 ? std::min(conf.partitioned_real_fps, conf.base_fps_cap) : conf.partitioned_real_fps;
@@ -350,11 +342,8 @@ namespace mako::ui {
             const uint minimum = partitionedSliderMinimum(output);
             // A set Real FPS Limit caps real frames in every type, so the slider stops at the limit.
             const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, output - 1) : output - 1;
-            const uint top = std::max(minimum, cap / partitionedRealFpsStep * partitionedRealFpsStep);
-            const uint stepped = (realFps + partitionedRealFpsStep / 2) / partitionedRealFpsStep
-                * partitionedRealFpsStep;
             conf.frame_generation_enabled = true;
-            conf.partitioned_real_fps = std::clamp(stepped, minimum, top);
+            conf.partitioned_real_fps = std::clamp(realFps, minimum, std::max(minimum, cap));
             conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
             conf.dynamic_cadence_recovery = false;
         }
@@ -363,7 +352,7 @@ namespace mako::ui {
                 ls::GameConf& conf, const QString& type, const uint refreshHz = 120, const uint limitFps = 0) noexcept {
             const uint refresh = refreshHz > 1 ? refreshHz : 120;
             if (type == QStringLiteral("adaptive")) {
-                // As the Adaptive switch did: its saved Steady or Fractional choice stays.
+                // Preserve the saved Steady or Fractional preset.
                 conf.adaptive = true;
             } else if (type == QStringLiteral("fixed")) {
                 conf.adaptive = false;

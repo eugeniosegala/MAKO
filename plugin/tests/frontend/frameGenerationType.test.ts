@@ -11,13 +11,9 @@ import {
   partitionedMultiplier,
   partitionedOutputFps,
   partitionedRatio,
-  partitionedRealFpsMinimum,
   partitionedRefreshHz,
-  partitionedRealFpsMaximum,
+  partitionedSlider,
   partitionedSliderChanges,
-  partitionedSliderMinimum,
-  partitionedSliderPosition,
-  partitionedSliderStops,
   partitionedSlots,
   partitionedSplit,
 } from "../../src/config/frameGenerationType";
@@ -104,7 +100,6 @@ describe("Frame Generation Type", () => {
     });
     // The slider stops at the limit itself.
     expect(partitionedSliderChanges(60, 120, 47).partitioned_real_fps).toBe(47);
-    expect(partitionedRealFpsMaximum(120, 47)).toBe(47);
     // The multiplier fills the display at the real FPS that applies: 17 under a limit of 17.
     expect(partitionedSliderChanges(20, 80, 17)).toEqual({
       frame_generation_enabled: true,
@@ -114,35 +109,39 @@ describe("Frame Generation Type", () => {
     });
   });
 
-  test("ends the steps at a Real FPS Limit, so the next stop pauses", () => {
-    const steps = (from: number, to: number) =>
-      Array.from({ length: to - from + 1 }, (_, index) => from + index);
-    expect(partitionedSliderStops(120, 47)).toEqual([...steps(24, 47), 120]);
-    expect(partitionedSliderStops(120, 90)).toEqual([...steps(24, 90), 120]);
-    // A limit below the first stop leaves the first stop and the pause stop.
-    expect(partitionedSliderStops(120, 20)).toEqual([24, 120]);
-    expect(partitionedSliderStops(120, 200)).toEqual(
-      partitionedSliderStops(120),
-    );
-    expect(partitionedSliderPosition(47, 120, 47)).toBe(23);
-    expect(partitionedSliderPosition(20, 120, 20)).toBe(0);
-    expect(partitionedSliderPosition(120, 120, 47)).toBe(24);
+  test.each([
+    // Output FPS, Real FPS Limit, first and last real stops.
+    [120, 0, 24, 119],
+    [120, 47, 24, 47],
+    [120, 90, 24, 90],
+    [120, 20, 24, 24],
+    [120, 200, 24, 119],
+    [90, 0, 18, 89],
+    [60, 0, 12, 59],
+    [144, 0, 29, 143],
+    [47, 0, 10, 46],
+  ])("steps by one FPS up to pause at %i FPS with limit %i", (output, limit, first, last) => {
+    const slider = partitionedSlider(output, limit);
+    for (let fps = first; fps <= last; fps += 1) {
+      const position = fps - first + 1;
+      expect(slider.positionForFps(fps)).toBe(position);
+      expect(slider.fpsForPosition(position)).toBe(fps);
+    }
+    expect(slider.positionForFps(first - 1)).toBe(1);
+    expect(slider.fpsForPosition(0)).toBe(first);
+    expect(slider.pausePosition).toBe(last - first + 2);
+    expect(slider.positionForFps(output)).toBe(slider.pausePosition);
+    expect(slider.fpsForPosition(slider.pausePosition)).toBe(output);
+    expect(slider.fpsForPosition(slider.pausePosition - 1)).toBe(last);
   });
 
-  test("offers a stop at every real FPS, then the refresh rate that pauses", () => {
-    const steps = (from: number, to: number) =>
-      Array.from({ length: to - from + 1 }, (_, index) => from + index);
-    expect(partitionedSliderStops(120)).toEqual([...steps(24, 119), 120]);
-    expect(partitionedSliderStops(90)).toEqual([...steps(18, 89), 90]);
-    expect(partitionedSliderStops(144)).toEqual([...steps(29, 143), 144]);
-    expect(partitionedSliderStops(47)).toEqual([...steps(10, 46), 47]);
-    expect([120, 90, 60, 144, 47].map(partitionedSliderMinimum)).toEqual([24, 18, 12, 29, 10]);
-    // The handle takes its own stop, never the pause stop while generation runs.
-    expect(partitionedSliderPosition(50, 120)).toBe(26);
-    expect(partitionedSliderPosition(47, 120)).toBe(23);
-    expect(partitionedSliderPosition(24, 120)).toBe(0);
-    expect(partitionedSliderPosition(119, 120)).toBe(95);
-    expect(partitionedSliderPosition(120, 120)).toBe(96);
+  test("keeps an active split on a real stop until it reaches the output", () => {
+    const slider = partitionedSlider(120, 47);
+    expect(slider.positionForFps(45.5)).toBe(slider.positionForFps(45));
+    expect(slider.positionForFps(45.6)).toBe(slider.positionForFps(46));
+    expect(slider.positionForFps(119)).toBe(slider.pausePosition - 1);
+    expect(slider.positionForFps(144)).toBe(slider.pausePosition);
+    expect(slider.fpsForPosition(slider.pausePosition + 1)).toBe(120);
   });
 
   test("applies the lower of Real FPS and the Real FPS Limit", () => {
@@ -255,8 +254,6 @@ describe("Frame Generation Type", () => {
       5, 4, 3, 3, 2, 2, 2,
     ]);
     expect(partitionedMultiplier(45, 90)).toBe(2);
-    expect(partitionedRealFpsMinimum(120)).toBe(24);
-    expect(partitionedRealFpsMinimum(90)).toBe(18);
   });
 
   test("shows the split the Renderer delivers: the refresh rate or real FPS times the multiplier", () => {

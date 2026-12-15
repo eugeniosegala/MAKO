@@ -886,27 +886,18 @@ ApplicationWindow {
                         readonly property int outputFps: backend.partitioned_output_limit_fps > 0
                             ? Math.min(backend.partitioned_output_limit_fps, refreshHz) : refreshHz
                         // The lowest real FPS 5x fills.
-                        readonly property int minimumRealFps: Math.ceil(outputFps / 5)
-                        // The slider moves one FPS at a time, as in MAKO Decky.
-                        readonly property int realFpsStep: 1
+                        readonly property int firstStop: Math.ceil(outputFps / 5)
                         // The final step before pause leaves room for one generated frame.
-                        readonly property int firstStop: {
-                            const stepped = Math.ceil(minimumRealFps / realFpsStep) * realFpsStep
-                            return stepped < outputFps ? stepped : minimumRealFps
-                        }
-                        readonly property int lastStop: Math.max(firstStop,
-                            Math.floor((outputFps - 1) / realFpsStep) * realFpsStep)
-                        // A set Real FPS Limit caps real frames in every type, so the slider stops at the limit.
-                        readonly property int maximumRealFps: Math.max(firstStop, Math.floor((backend.base_fps_cap > 0
-                            ? Math.min(backend.base_fps_cap, outputFps - 1) : outputFps - 1) / realFpsStep) * realFpsStep)
+                        readonly property int lastStop: Math.max(firstStop, outputFps - 1)
+                        readonly property int maximumRealFps: backend.base_fps_cap > 0
+                            ? Math.max(firstStop, Math.min(backend.base_fps_cap, lastStop)) : lastStop
                         // A temporary limit can consume the entire split without pausing generation in the profile.
                         readonly property int realFps: backend.base_fps_cap > 0
                             ? Math.min(backend.partitioned_real_fps, backend.base_fps_cap) : backend.partitioned_real_fps
                         readonly property bool paused: !backend.frame_generation_enabled || realFps >= refreshHz
                         readonly property int appliedRealFps: Math.min(realFps, outputFps)
                         // The stop the handle stands on for the real FPS that applies.
-                        readonly property int appliedStop: Math.min(Math.max(
-                            Math.round(appliedRealFps / realFpsStep) * realFpsStep, firstStop), lastStop)
+                        readonly property int appliedStop: Math.min(Math.max(appliedRealFps, firstStop), lastStop)
                         readonly property int generatedFps: Math.max(0,
                             Math.min(appliedRealFps * backend.multiplier, outputFps) - appliedRealFps)
                         readonly property string ratioText: {
@@ -951,23 +942,20 @@ ApplicationWindow {
                                 from: 0
                                 to: partitionedEntry.outputFps
                                 // Arrow keys move one FPS. The handle snaps below to the stop that applies.
-                                stepSize: partitionedEntry.realFpsStep
+                                stepSize: 1
                                 snapMode: Slider.NoSnap
                                 // The handle sits at the real FPS that applies, so a lower limit moves it.
                                 value: partitionedEntry.paused ? to : partitionedEntry.appliedRealFps
-                                // Past halfway from the last stop to the right end pauses; anywhere else takes the
-                                // nearest step between the first stop and the limit. A key step right from a set Game
-                                // FPS Limit's stop pauses too, as the D-pad does in MAKO Decky, while a drag still stops
-                                // at the limit. The handle then returns to what applies, so it moves from stop to stop.
+                                // Pressing right at the Real FPS Limit pauses generation. Dragging stops
+                                // at the limit unless the user reaches the pause stop at the far right.
                                 onMoved: {
-                                    const step = partitionedEntry.realFpsStep
                                     const pastLimit = !partitionedSlider.pressed && !partitionedEntry.paused
                                         && value > partitionedEntry.appliedRealFps
                                         && partitionedEntry.appliedStop >= partitionedEntry.maximumRealFps
                                     const target = pastLimit
                                             || value >= (partitionedEntry.lastStop + to) / 2
                                         ? to
-                                        : Math.min(Math.max(Math.round(value / step) * step, partitionedEntry.firstStop),
+                                        : Math.min(Math.max(Math.round(value), partitionedEntry.firstStop),
                                             partitionedEntry.maximumRealFps)
                                     if (target !== (partitionedEntry.paused ? to : partitionedEntry.appliedRealFps))
                                         backend.setPartitionedSplit(target, partitionedEntry.refreshHz)
