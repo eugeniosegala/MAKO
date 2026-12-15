@@ -30,13 +30,9 @@ Close games using MAKO before installing or updating the Renderer. Installation 
 
 ## Install and use
 
-Follow the [installation guide](../README.md#install-and-use) to install Decky Loader and the MAKO Decky ZIP. Then open MAKO Decky and select **Install MAKO Renderer**; installing the ZIP alone does not install its bundled Renderer. For a native Steam or Proton game, add this under **Steam Properties > Launch Options**:
+Follow the [installation guide](../README.md#install-and-use) to install Decky Loader, the MAKO Decky ZIP and the bundled MAKO Renderer. The ZIP alone leaves the Renderer uninstalled.
 
-```text
-/home/deck/.local/bin/mako-run %command%
-```
-
-Start the game normally. MAKO automatically selects a matching saved profile, or uses the Default profile when no match exists.
+For native Steam or Proton games, select [Add Launch Option to Games](docs/CONFIGURATION.md#adding-the-launch-option-from-mako-decky) under **Usage Instructions** or copy the displayed command into **Steam Properties > Launch Options**. Start the game and [save its profile](docs/CONFIGURATION.md#quick-start). MAKO uses **Default** until a saved profile matches.
 
 For Heroic, Lutris, EmuDeck, Flatpak applications, and [other non-Steam games](docs/LAUNCHERS.md#other-non-steam-games), follow the [launcher setup guide](docs/LAUNCHERS.md).
 
@@ -50,11 +46,9 @@ MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Sc
 
 ## Panel display
 
-MAKO Decky follows Steam's interface language and falls back to English for unsupported languages.
+MAKO Decky follows Steam's interface language and falls back to English. Press **R1** to hide or restore explanations and Experimental tags. Warnings, status and recovery errors stay visible. This preference is independent of profiles and collapsed sections.
 
-Press **R1** or select **Hide info** to hide explanations and Experimental tags while keeping controls, status, warnings, recovery errors, and version information visible. Press **R1** again or select **Show info** to restore them. MAKO Decky remembers this preference independently of game profiles and collapsed settings sections.
-
-See the [configuration guide](docs/CONFIGURATION.md) for settings and profiles, [troubleshooting](docs/TROUBLESHOOTING.md) for common problems, and [Collect MAKO Decky Diagnostics](docs/COLLECT_DIAGNOSTICS.md) to create a report when you need help.
+See the [configuration guide](docs/CONFIGURATION.md) for settings and profiles, [troubleshooting](docs/TROUBLESHOOTING.md) for common problems, and [Collect MAKO Decky Diagnostics](docs/COLLECT_DIAGNOSTICS.md) to create a report.
 
 ## Development
 

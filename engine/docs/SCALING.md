@@ -31,7 +31,7 @@ Both probes emit one JSON line with `schema_version: 1`, `compatible`, `tested` 
 
 MAKO Decky runs the checks off its event loop after a 500 ms control debounce. It checks file identities every 30 seconds while the controls are visible and caches one result per model family for up to five minutes. The next identity check invalidates the cache on DLL or inspector replacement, including replacements with unchanged size and modification time. Cache expiry also retries translator changes. Neither probe rewrites profiles or saves licensed resources. [Warnings and fallback choices](../../plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
 
-If LS1 discovery, translation, format support or pipeline creation fails, the swapchain retains the requested method and records MAKO Scaler as active, with the reason. A working fallback remains active until another private-scaler construction boundary, keeping translation off the frame path.
+If LS1 discovery, translation, format support or pipeline creation fails, the swapchain retains the request and tries MAKO Scaler at the configured precision. It records the active method and [fallback reason](#driver-compatibility-and-fallback). The Renderer retries LS1 only when it next constructs the private scaler, keeping translation off the frame path.
 
 The LSFG backend stores a Vulkan pipeline cache in `$XDG_CACHE_HOME`, then `~/.cache`, with `/tmp` as the last fallback. The files are `mako_pipeline_cache.bin` for 64-bit games and `mako_pipeline_cache-32.bin` for 32-bit games. Flatpak apps use their own copies. Writes atomically replace the checksummed cache, and invalid or old-format files trigger recompilation.
 
@@ -57,26 +57,15 @@ The global `allow_fp16` setting is a restart-bound precision choice for Frame Ge
 
 Scaling requests `shaderFloat16` on the application device only when its feature and extension are supported, reuses an existing Vulkan 1.2 or extension feature structure without duplicating it, and copies known feature-chain prefixes without modifying application input storage. An unknown prefix preserves the original request instead of truncating a Vulkan structure. A physical support bit alone is not proof that FP16 was enabled on the logical device. If FP16 is unavailable on that logical device, MAKO Scaler reports the limitation and uses the existing Native Resolution blit, preserving the source/presentation geometry without substituting FP32 compute. Select FP32 to enable compute scaling on that device.
 
-LS1 Quality and LS1 Performance always translate and run at FP32, independently of `allow_fp16` and the logical device's FP16 support. `inspect-dll --ls1` uses the same fixed-FP32 loader. MAKO Decky explicitly passes `--no-fp16` for compatibility with older inspectors and retains the RPC's precision argument without applying it to LS1. If LS1 discovery or construction fails, its MAKO Scaler fallback follows `allow_fp16` and retains the requested/active distinction and failure reason. Spatial quality and profiling commands also accept `--allow-fp16` and `--no-fp16` for MAKO Scaler. Combined validation applies the selected precision to LSFG and MAKO Scaler while LS1 remains FP32.
+LS1 Quality and LS1 Performance always translate and run at FP32, independently of `allow_fp16` and the logical device's FP16 support. `inspect-dll --ls1` uses the same fixed-FP32 loader. MAKO Decky explicitly passes `--no-fp16` for compatibility with older inspectors and retains the RPC's precision argument without applying it to LS1. The [LS1 fallback](#driver-compatibility-and-fallback) follows `allow_fp16`. If MAKO Scaler cannot use the requested FP16 precision, the recorded reason describes that limitation. Spatial quality and profiling commands also accept `--allow-fp16` and `--no-fp16` for MAKO Scaler. Combined validation applies the selected precision to LSFG and MAKO Scaler while LS1 remains FP32.
 
 ## Activation and ownership
 
 Scaling must be enabled before the process starts because it changes layer membership and swapchain geometry. Frame Generation provisioning is an independent process-start choice: a Scaling-only profile keeps the combined Renderer but omits Frame Generation device interop, backend ownership, and generated-frame resources. Once a scaled process is provisioned, method and sharpness changes replace only private scaler resources. A factor or supersampling change may need a game-owned swapchain recreation when it changes the effective source/presentation pair.
 
-Standalone `mako-launch` and MAKO Decky with Gamescope WSI off use one combined Renderer role for scaling and Frame Generation, including inside Gamescope. Scaling does not load Gamescope WSI automatically. When both Scaling and the independent Gamescope WSI compatibility option are enabled in a supported session, MAKO Decky uses three ordered roles:
+Standalone `mako-launch` and MAKO Decky with Gamescope WSI off use one combined Renderer role, even inside Gamescope. Enabling Scaling leaves the WSI setting unchanged.
 
-```text
-Application
-    -> VK_LAYER_MAKO_render
-       reconstruction + Frame Generation
-    -> VK_LAYER_FROG_gamescope_wsi_x86_64
-    -> VK_LAYER_MAKO_spatial_scaling
-       capability virtualization + lower extent
-    -> Vulkan driver
-    -> Gamescope compositor
-```
-
-The lower spatial role owns surface capabilities and physical lower-swapchain extent expansion. It performs no presentation-time GPU work. The upper role owns reconstruction, optional Frame Generation, private resources, and runtime status. The split must be selected explicitly; implicit-manifest directory order is not an ordering contract. [WSI isolation](WSI-ISOLATION.md) owns the launch and proof requirements.
+When MAKO Decky admits [full Gamescope WSI with Scaling](WSI-ISOLATION.md#full-wsi-admission-and-layer-order), the lower spatial role virtualizes surface capabilities and expands the lower swapchain extent. It performs no presentation-time GPU work. The upper render role owns reconstruction, optional Frame Generation, private resources and runtime status. The launcher must select the order explicitly and the Renderer must [verify both roles](WSI-ISOLATION.md#scaling-ownership-proof).
 
 With Scaling on and Gamescope WSI off, the combined Renderer provisions a minimal X11-to-Wayland surface association at process start. The application sees concrete X11 extents and the shared format intersection. Only internal driver queries use variable Wayland geometry. The application request sets the source size and scaler policy selects the output.
 
@@ -84,7 +73,7 @@ The [isolated bridge](WSI-ISOLATION.md#guarded-gamescope-wsi-paths) uses one pro
 
 ## Pipeline placement
 
-The upper role selects one immutable pipeline order from the presentation extent. Extents at or below 2,304,000 pixels, equivalent to 1920×1200, reconstruct once before Frame Generation:
+With Scaling enabled, the Renderer selects the pipeline order once per swapchain. At or below 2,304,000 presentation pixels (1920×1200), it reconstructs once before Frame Generation.
 
 ```text
 application source -> reconstruction -> real frame
@@ -92,24 +81,38 @@ application source -> reconstruction -> real frame
                                    -> ordered presentation
 ```
 
-Larger presentation extents run Frame Generation at the source extent and reconstruct each delivered real or generated image before presentation:
+Above that budget, the Renderer runs Frame Generation at the source extent and reconstructs each delivered image before presentation.
 
 ```text
 application source -> Frame Generation -> source-size real/generated images
                                       -> reconstruction -> presentation
 ```
 
-The threshold is a pixel budget, not a width/height clamp. It keeps Deck and 1080p-class output to one reconstruction per application frame while avoiding presentation-sized Frame Generation resources at higher resolutions. Multiplier and Frame Generation Type changes do not alter the selected placement. With Frame Generation off, each real frame is reconstructed once.
+The threshold is a pixel budget, not a width/height clamp. It keeps Deck and 1080p-class output to one reconstruction per application frame while avoiding presentation-sized Frame Generation resources at higher resolutions. Multiplier and Frame Generation Type changes do not alter the selected placement. With Frame Generation off, each real frame is reconstructed once. The HDR bridge’s internal display resize applies only with Scaling off and always follows Frame Generation, regardless of pixel count.
 
 The pre-Frame Generation path can write directly into the exported Frame Generation source when the device proves the required usage and format support. Otherwise it uses the private-output copy path. This is an optimization only; failure does not change the source/presentation contract.
 
-The scaling-only and post-Frame Generation graphs can likewise write the reconstruction straight into the application's swapchain image, skipping the presentation-sized private output and its copy-back. MAKO Scaler, LS1 Quality, and LS1 Performance all use it; Native Resolution remains blit-based. The direct write stores exactly the pixels the copy-back would, so image quality is unchanged. It needs a reconstruction method when the swapchain is created; a device on which MAKO can enable `shaderStorageImageWriteWithoutFormat`, which it requests whenever scaling is provisioned; and a format the driver reports for optimal-tiled storage and, with format features 2, for format-less writes. Surface and image-format support for storage usage with the application's create flags is also required. Eligible outputs are 8-bit RGBA/BGRA UNORM and RGBA16F, including linear scRGB, plus packed 10-bit when MAKO Scaler uses FP16. FP32 arithmetic, including LS1, keeps packed 10-bit on the copy path because the half-float private output rounds first. Only eligible swapchains receive storage usage. sRGB formats, Native Resolution, and MAKO's internal display resize keep the transfer-only contract. With Shaders, vkBasalt hands MAKO its own intermediate images. MAKO requests storage usage only when that layer advertises `makoSwapchainStorageUsageSupportedV1`, which bundled releases from `mako-v0.3.2.10-24` provide; older builds keep the copy path. A live switch to a reconstruction method on a swapchain created for Native Resolution uses the copy path until the game recreates its swapchain. The private output stays allocated for live method changes.
+### Writing to the presentation image
 
-Native Resolution, including MAKO's internal bridge display resize, instead blits straight into the swapchain image with one linear blit, skipping the presentation-sized private output, its write and its copy-back. It keeps the transfer-only contract and needs no storage usage. It applies when that copy-back is lossless: an 8-bit working image into 8-bit RGBA/BGRA UNORM, or RGBA16F into RGBA16F. Packed 10-bit, including HDR10, and sRGB swapchains keep the copy, because their intermediate rounding differs from a single blit. `spatial scaling presentation transport: mode=direct-reconstruction`, `mode=direct-blit` or `mode=copy-private-output` in the log reports the selection.
+For scaling alone or reconstruction after Frame Generation, the Renderer can skip the private output and its copy-back when the result is identical. The `spatial scaling presentation transport` log records the selected mode.
+
+| Mode | Method | Eligible working and presentation formats |
+| --- | --- | --- |
+| `mode=direct-reconstruction` | MAKO Scaler or either LS1 mode | RGBA8 into RGBA/BGRA8 UNORM, or RGBA16F into RGBA16F including linear scRGB. Only FP16 MAKO Scaler can also write RGBA16F results straight to packed 10-bit. |
+| `mode=direct-blit` | Native Resolution, including internal bridge display resize | One linear blit from RGBA8 into RGBA/BGRA8 UNORM or from RGBA16F into RGBA16F. Only transfer usage is needed. |
+| `mode=copy-private-output` | Any method | Includes sRGB, packed 10-bit with blitting or FP32 arithmetic (including LS1), and other cases where direct output would change rounding or lacks driver support. |
+
+Only a swapchain created for an eligible reconstruction method gets storage usage. Switching live from Native Resolution to a reconstruction method uses the copy path until the game recreates its swapchain. The private output stays allocated for live method changes.
+
+With Shaders, vkBasalt supplies intermediate images. The Renderer requests storage usage only when the layer advertises `makoSwapchainStorageUsageSupportedV1`, available in bundled releases since `mako-v0.3.2.10-24`. Older builds keep the copy path.
 
 ### Driver compatibility and fallback
 
-Direct reconstruction is optional. It requires Vulkan 1.3 or `VK_KHR_format_feature_flags2`, a usable format-query entrypoint, and an explicit `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT` for the output format. The core device feature alone does not cover BGRA8 or A2R10G10B10; see Vulkan's [formats without shader storage format](https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-without-shader-storage-format). Older drivers and failed optional extension discovery retain the copy path. The storage-image query must also admit the actual output extent, one mip level, one array layer and single-sample images before MAKO adds storage usage to the swapchain.
+The Renderer requests `shaderStorageImageWriteWithoutFormat` when scaling is provisioned. Direct reconstruction requires all of the following.
+
+- The device enables that feature and exposes Vulkan 1.3 or `VK_KHR_format_feature_flags2` with a usable format-query entrypoint.
+- The output format supports optimal-tiled storage and advertises `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`. The core device feature alone does not cover BGRA8 or A2R10G10B10. See Vulkan's [formats without shader storage format](https://docs.vulkan.org/spec/latest/chapters/formats.html#formats-without-shader-storage-format).
+- The surface supports storage usage and the image-format query admits the application's create flags, actual output extent, one mip level, one array layer and a single sample.
 
 | Missing capability or failed setup | Result |
 | --- | --- |

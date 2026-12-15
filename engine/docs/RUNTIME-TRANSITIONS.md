@@ -89,7 +89,7 @@ For example, a write that changes Real FPS Limit and Flow Scale applies the cap 
 | Stable HDR application feedback | Private colour transition | May rebuild MAKO-owned colour and backend resources, never the game-owned transport. |
 | Active profile match | Live for compatible fields | Losing the match disables generation immediately; static differences remain pending. |
 
-Normal profiles reserve the larger of the Fixed multiplier (also the Partitioned ceiling) and the Adaptive ceiling. Ultra Performance reserves only its startup-active policy. Private replacement can increase capacity if the lower WSI pool has `application minimum + generated capacity` images. FG-only ordered presentation reserves one relief image, so the next multiplier often fits.
+Normal profiles reserve the larger of the Fixed multiplier (also the Partitioned ceiling) and the Adaptive ceiling. Ultra Performance reserves only its startup-active policy. Private replacement can increase capacity if the lower WSI pool has `application minimum + generated capacity` images. FG-only ordered presentation requests one extra image when Game Swapchain Images compatibility is off. Surface limits and the actual image count determine whether the next multiplier fits.
 
 Growth beyond that pool can trigger [one game-owned recreation](#recreation-and-retirement). If no request is possible or the game ignores it, the MAKO Overlay and **Live Status** show the pending Fixed multiplier, Partitioned split or Adaptive ceiling. Live Status updates on the next present after an ignored request. To keep changes within the reserved capacity, choose the highest multiplier or lowest Partitioned real FPS you plan to use before launch.
 
@@ -148,7 +148,7 @@ Disabling Frame Generation provisioning before launch omits Frame Generation dev
 
 The `0x` execution state submits no model work, generated-image acquisition, or generated presents. The saved cap is dormant. When provisioning is on, the process retains interop, backend, private images, and synchronization so `0x` can return to an active factor live. Failed provisioning leaves real-frame or independent scaling active and reports restart pending.
 
-Ultra Performance remains a process-start policy for either FG model: the global FP16 choice, Flow Scale 0.6 for MAKO FG and 0.7 for Lossless Scaling, at least the Performance MAKO FG Mode, active-policy-sized capacity, MAKO Scaler when scaling is enabled, and the lighter model for Lossless Scaling. It never enables scaling. Compatible live controls still work, but changing Ultra itself waits for restart and cannot partially mutate the active backend.
+Ultra Performance remains a process-start policy for either FG model: the global FP16 choice, Flow Scale 0.6 for MAKO FG before its [resolution adjustment](MAKO-FG.md#flow-scale) and 0.7 for Lossless Scaling, at least the Performance MAKO FG Mode, active-policy-sized capacity, MAKO Scaler when scaling is enabled, and the lighter model for Lossless Scaling. It never enables scaling. Compatible live controls still work, but changing Ultra itself waits for restart and cannot partially mutate the active backend.
 
 ## Runtime status and diagnostics
 
@@ -168,6 +168,8 @@ Each context publishes an atomic schema-5 record under `runtime-state/` with pro
 
 - `pending.frame_generation_policy` is `null` when no policy is waiting. Otherwise `adaptive` and `multiplier` identify the requested Fixed multiplier or Adaptive ceiling. A positive `partitioned_real_fps` identifies a pending Partitioned split and `multiplier` is its ceiling. Older records can omit the policy or the Partitioned field.
 - `display_refresh_hz` reports Gamescope or desktop RandR refresh. `partitioned_output_limit_fps` reports a lower limit applied to Partitioned. Each rate can be `null` or absent in older records.
+
+If [MAKO FG recovery](MAKO-FG.md#host-loss-and-recovery) stops after repeated failures, the swapchain publishes `reason="frame-generation-stopped"`, `phase="failed"` and `frame_generation_active=false`. The saved model stays selected.
 
 If frame-generation startup fails and the game keeps its native swapchain, that swapchain owns a record with `phase="failed"`, `reason="swapchain-create"`, `frame_generation_active=false`, and the startup cause in `error`. When the backend rejects a GPU, `requested.gpu` retains the selection, `applied.gpu` is null, and `applied.frame_generation_enabled` is false. Independent scaling can remain active. If the game starts at 0x, the log records the backend startup error and the status record shows the error if the player enables generation. Destroying the swapchain removes its record.
 
@@ -205,7 +207,12 @@ MAKO_ENABLE_SANITIZERS=ON scripts/test-adaptive-scheduler.sh
 
 ### External descriptor ownership during resource construction
 
-Exported image-memory and timeline-semaphore descriptors are scoped until the backend context call. The backend consumes the complete batch on entry, including early rejection, and closes every descriptor it has not yet handed to an importing Vulkan wrapper when construction fails. Each wrapper closes its current descriptor on failure before import succeeds; successful Vulkan import transfers ownership to the driver, so later bind/view failures must not close the descriptor number again. Image export happens after the image has been created and bound, and after any required image view has been created. This covers initial provisioning, failed live private replacements, and CLI setup without changing present-loop work, retirement limits, or synchronization policy. Portable fault tests exercise partial export/import and descriptor-number reuse; MAKO Gym owns the repeated real-resource plateau evidence.
+Image export follows creation, binding and any required image-view creation. Exported image-memory and timeline-semaphore descriptors stay scoped until the backend context call. [`Instance::openContext()`](../mako-backend/src/mako.cpp) takes the complete batch on entry, including early rejection, and closes unconsumed descriptors on failure.
+
+- LSFG hands each descriptor to an importing Vulkan wrapper. The wrapper closes it on failure before import succeeds. After successful import the driver owns it, so later bind or view failures must never close that descriptor number again.
+- [MAKO FG](../mako-backend/src/mako_fg.cpp) passes descriptors to the host over the control socket with `SCM_RIGHTS`. The client closes its local copies even if the host rejects the context.
+
+This contract covers initial provisioning, live private replacements and CLI setup. Portable fault tests exercise partial export/import and descriptor-number reuse. MAKO Gym owns repeated real-resource plateau evidence.
 
 ## Code and test ownership
 
@@ -224,4 +231,4 @@ Exported image-memory and timeline-semaphore descriptors are scoped until the ba
 
 `frame_generation_model` is process-static. Profile matching, power-mode changes and natural swapchain recreation preserve the loaded backend until restart. A pending model change does not block unrelated live controls. Requested/applied runtime snapshots include the model identifier, and Decky shows the applied model in Live Status. MAKO FG uses the selected Flow Scale within its package limits and its own graph regardless of saved LSFG-only tuning; switching back retains those saved values.
 
-If the requested Lossless Scaling backend fails to initialize, the Renderer tries bundled MAKO FG once and records it as the applied model. When the fallback starts, live settings apply to it immediately. A process restart retries the saved model. Both editors retain the requested choice if `Lossless.dll` is missing or fails inspection. LS1 independently falls back to MAKO Scaler at its private-scaler boundary. [Lossless Scaling inspection](SCALING.md#lossless-scaling-inspection)
+If the requested Lossless Scaling backend fails to initialize, the Renderer tries bundled MAKO FG once and records it as the applied model. When the fallback starts, live settings apply to it immediately. A process restart retries the saved model. Both editors retain the requested choice if `Lossless.dll` is missing or fails inspection. LS1 has a separate [fallback policy](SCALING.md#driver-compatibility-and-fallback) and retries at the next [private scaler construction](SCALING.md#lossless-scaling-inspection).

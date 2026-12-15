@@ -29,7 +29,7 @@ Close the game so buffered diagnostics are complete. The managed wrapper stores 
   --trace-repo /path/to/MAKO-Traces
 ```
 
-The game, version label, and offset-aware session start are required. The scenario label defaults to `playthrough`, the run index defaults to 1, the session end defaults to capture time, and local diagnostics, configuration, and source checkout have defaults. Use `--help` for optional game ID, logs, notes, paths, and repeated-run controls.
+The game, version label, and offset-aware session start are required. The scenario label defaults to `playthrough`, `--run-index` accepts 1–999 and defaults to 1, the session end defaults to capture time, and local diagnostics, configuration, and source checkout have defaults. Use `--help` for optional game ID, logs, notes, paths, and repeated-run controls.
 
 Development builds must use an explicit label such as `dev-f1f6a1c`. Do not archive a branch build as a released version merely because the Renderer binary reports that base version.
 
@@ -44,7 +44,7 @@ Existing destinations are never overwritten. Dot segments, symlink escapes, and 
 Each run is written to `traces/<version-label>/<game-slug>/<run-id>/`. The run ID combines the UTC session start, scenario label, and repetition number. A run normally contains:
 
 - `metadata.json`: machine-readable identity and provenance;
-- `present-diagnostics.log`: raw session-scoped MAKO Renderer evidence;
+- `present-diagnostics.log`: sanitized diagnostics from the selected MAKO Renderer session;
 - `events.log`: derived navigation index for transitions, misses, fallback, and failures;
 - `config.toml`: sanitized Renderer configuration;
 - `decky-session.log` and `steam-session.log`: optional time-clipped context;

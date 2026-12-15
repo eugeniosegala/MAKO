@@ -82,7 +82,7 @@ pnpm --dir plugin run dev:host --ui --reload
 
 `dev:host --ui --reload` builds and verifies both native Renderer architectures, the CLI and the Qt app, then reloads MAKO Decky. Update Flatpak extensions separately. Qt needs the [SteamOS development headers](BUILDING-FROM-SOURCE.md). `MAKO_OPENGL_INCLUDE_DIR` can point to cached compatible OpenGL headers. See [Decky packaging](../../plugin/docs/PACKAGING.md) for deployment options.
 
-If a local release is selected, deployment installs it next to the Renderer. Source builds without `mako-fg-host` keep presenting real frames when a profile selects MAKO FG. For build flags and the mandatory native and Flatpak package checks, see [building with MAKO FG](BUILDING-FROM-SOURCE.md#mako-fg).
+When a release is staged, native deployment copies the program and model beside the 64-bit Renderer. If multiple releases are staged, [check which one the deployment script copies](../../plugin/docs/PACKAGING.md#native-model-and-qt-iteration) before comparing results. Source builds without `mako-fg-host` keep presenting real frames when a profile selects MAKO FG. For build flags and the mandatory native and Flatpak package checks, see [building with MAKO FG](BUILDING-FROM-SOURCE.md#mako-fg).
 
 ## Installed release
 
@@ -116,15 +116,22 @@ MAKO retains the disposable cache on uninstall. With all games and preparation c
 
 `frame_generation_model = "mako-fg"` selects MAKO FG in a native profile, and `MAKO_FRAME_GENERATION_MODEL` is its environment-only equivalent; the [configuration reference](CONFIGURATION-REFERENCE.md) lists every value. The [`MAKO_FG_PACKAGE` override](#installed-release) changes which package MAKO FG loads, not the saved model selection in the layer; CLI benchmarking and quality commands use it to select MAKO FG. A relative package path is rejected.
 
-`mako-backend/src/context.hpp` owns the common internal context interface; `mako_fg.cpp` starts `mako-fg-host` once per process and selects the application GPU through it. `mako_fg_protocol.hpp` owns the Renderer's declaration of the socket messages; the program keeps its own. Native packaging runs `mako-fg-host --protocol` and rejects a different version, and the Renderer refuses a program whose protocol or request size differs when it connects. Image and timeline descriptors transfer once, including failure paths. Each context has its own socket, and every request waits for its reply, so generated work reaches the GPU in the same order as a direct call and the frame path takes no lock.
+`mako-backend/src/context.hpp` owns the common internal context interface; `mako_fg.cpp` shares one `mako-fg-host` across the process and selects the application GPU through it. `mako_fg_protocol.hpp` owns the Renderer's declaration of the socket messages; the program keeps its own. Native packaging runs `mako-fg-host --protocol` and rejects a different version, and the Renderer refuses a program whose protocol or request size differs when it connects. Image and timeline descriptors transfer once, including failure paths. Each context has its own socket, and every request waits for its reply, so generated work reaches the GPU in the same order as a direct call and the frame path takes no lock.
 
 A 32-bit layer uses the same 64-bit program, which keeps the model and its driver out of a 32-bit game's address space. Vulkan shares memory and semaphores only within one driver, and a 32-bit driver can be a different build, so the Renderer compares the program's driver and device UUIDs with the game's and refuses a mismatch; the game then runs without MAKO FG.
-
-A failed request reaches the Renderer's existing recovery as an error. A thread that sleeps on the host's socket notices a lost host at once, even when the game's threads are stuck, and signals the shared timeline so application work cannot wait on it forever. The host ends itself when the GPU can no longer finish its work, as after a GPU reset, so that case takes the same path. Later requests fail at once and the game continues with its real frames. The next present, or the next request a new swapchain makes, starts a replacement, up to three times per process, and rebuilds its context, which pauses that present briefly. Past that limit **Live Status** reports frame generation as stopped until the game restarts. On the Gamescope path a signalled render fence proves the program finished, so ordinary frames need no readiness round trip.
 
 The host ends when the Renderer's process ends, however it ends, and the Renderer keeps no child process. Its environment has `LD_PRELOAD` removed, the layer-disabling variables of the backend instance set, and its shader cache moved to the [shared folder](#shader-preparation). Live frames remain on the GPU. All outputs in a generated batch currently complete together, and backend memory accounting is unavailable. The process-level backend stays fixed across profile changes and swapchain recreation until restart.
 
 MAKO FG owns training and its native/PyTorch comparisons. MAKO Gym owns real-game trials, synchronization validation and full GPU-cost profiling. Follow MAKO FG's `docs/NATIVE.md` and MAKO Gym's `docs/MAKO-FG.md` and `docs/RENDER-PERFORMANCE.md`. Preserve the exact model, source, binary hashes, dependencies and raw evidence for each comparison. A one-game trial does not qualify all games, devices, resolutions, display paths or recovery behavior.
+
+### Host loss and recovery
+
+A watcher monitors the host socket independently of the game threads. On loss it signals the shared timeline to release waiting application work. The host exits if the GPU can no longer finish its work, as after a GPU reset. A failed exchange permanently invalidates that context so a late reply cannot be mistaken for the next one. Context setup allows 120 seconds for a reply. Subsequent socket reads use a three-second timeout. On the Gamescope path a signalled render fence proves completion, so ordinary frames need no readiness round trip.
+
+The Renderer keeps presenting real frames. Once its render fence and spatial work are clear, `Swapchain::recoverLostBackend()` in [admission.cpp](../mako-render/src/swapchain/present/admission.cpp) synchronously rebuilds the private resources. That present waits for the rebuild. Generation resumes on a later frame after history warm-up.
+
+- **Per process.** [`MakoFG::replaceHost()`](../mako-backend/src/mako_fg.cpp) allows three replacement attempts. A new swapchain can also start a replacement. If another swapchain has already replaced the lost host, the old context can use the new host for its rebuild without spending another attempt.
+- **Per swapchain.** Recovery attempts start at least two seconds apart after an exception. Four consecutive exceptions or refusal at the process limit stop recovery. **Live Status** reports that Frame Generation stopped and the game needs a restart.
 
 ### Motion reuse and source timing
 
@@ -138,13 +145,11 @@ Between full searches, the host carries the previous motion field forward and ke
 
 When a context starts, the host times equivalent ways to run its motion search and frame building on the GPU for its first 600 generated batches (about ten seconds at 60 real frames per second) and keeps the faster; every frame is the same either way. `MAKO_FG_TUNE=0` keeps the defaults, and a profiled context keeps them unless `MAKO_FG_TUNE=1`.
 
-Spectral Edge v2 derives synthetic motion vectors from consecutive rendered frames and the time between them, without requiring motion data from the game engine. V1.33 groups pixel calculations, reuses samples and combines shader passes to reduce repeated work on the GPU. Steam Deck testers report substantially better performance with V1.33 than with V1.30.
-
-The [V1.30 and V1.33 comparison](mako-fg/MODEL_CARD.md#evaluation) shows average GPU time per generated frame for all four modes at **2×** and **80% Flow Scale** on an AMD Steam Machine.
+Spectral Edge v2 derives motion vectors from consecutive rendered frames and their timing. V1.33 groups pixel calculations, reuses samples and combines shader passes. Steam Deck testers reported improvements over V1.30. The [measured comparison](mako-fg/MODEL_CARD.md#gpu-performance) covers an AMD Steam Machine at 80% Flow Scale. The 2× table reports time per generated frame across three clips. The 4× example times all three generated frames in one driving scene.
 
 ### Mapped controls
 
-**Camera Control** (`fg_camera_input`) and **Movement Control** (`fg_movement_input`) tell MAKO FG when to recheck motion. When a mapped control starts, stops, reverses or changes speed sharply, [V1.33](mako-fg/LINUX.md) searches the current pair and the next two afresh. The frames themselves determine how far objects moved. This costs extra GPU time. If trails get worse, set both controls to **Off** (the default). With both off, MAKO opens no input device and leaves every request unchanged.
+**Camera Control (Optional)** (`fg_camera_input`) and **Movement Control (Optional)** (`fg_movement_input`) tell MAKO FG when to recheck motion. When a mapped control starts, stops, reverses or changes speed sharply, [V1.33](mako-fg/LINUX.md) searches the current pair and the next two afresh. The frames themselves determine how far objects moved. This costs extra GPU time. If trails get worse, set both controls to **Off** (the default). With both off, MAKO opens no input device and leaves every request unchanged.
 
 A background thread finds and opens matching `/dev/input/event*` devices as the game’s user without grabbing them. The game still receives every event. Each generated or history-only batch reads available events without blocking and carries the interval’s mean stick deflection, key direction or mouse speed. [Probe lifetime](LIFECYCLE.md#periodic-and-change-driven-probes)
 

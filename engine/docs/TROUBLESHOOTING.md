@@ -3,14 +3,14 @@
 ## MAKO does not load
 
 1. Use Vulkan, including DXVK/VKD3D-Proton for Windows games. Select Vulkan in emulators; OpenGL games may need [Zink](CONFIGURATION.md#launch-settings).
-2. Copy the complete launch option from **MAKO Renderer Configuration** into Steam and restart. The basic native/Proton option is:
+2. Check the [launch option](CONFIGURATION.md#native-launch-options) in Steam and restart the game. If it contains `MAKO_PROFILE`, verify the profile name. For automatic matching without Shaders or MangoHud, use this command with a user-local installation.
 
     ```text
     ~/.local/bin/mako-launch %command%
     ```
 
 3. For terminal launches, replace `%command%` with the executable and arguments. Flatpak apps need [Flatpak preparation](FLATPAK-GUIDE.md).
-4. Check **Matched Processes** against the game's executable. A saved profile alone does not activate MAKO.
+4. For automatic matching, check **Matched Processes** against the executable that renders the game.
 
 For native loader problems, run:
 

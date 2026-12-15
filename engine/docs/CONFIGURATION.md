@@ -1,15 +1,15 @@
 # Configuration
 
-**MAKO Renderer Configuration** (`mako-ui`) saves automatically. Options marked **Restart** need a game restart. Options that another setting reveals sit indented in a tinted band beneath it, with a purple guide for the options they reveal in turn. MAKO Decky shares the same profiles; edit them in one UI at a time.
+**MAKO Renderer Configuration** (`mako-ui`) saves automatically. Options marked **Restart** need a game restart. MAKO Decky shares the same profiles; edit them in one UI at a time.
 
 ## Quick start
 
 1. Open **MAKO Renderer Configuration** from the application launcher or run `~/.local/bin/mako-ui`.
-2. Create a profile and add the game's executable under **Matched Processes**. Or start the game, use **Detect Running Game…**, save the match, and close it.
-3. Choose Frame Generation, Scaling, and/or Shaders.
-4. Copy the complete launch option shown by the UI into the game's Steam properties, then launch the game again.
+2. Create or select a profile and choose Frame Generation, Scaling, Shaders or a combination.
+3. Start the game, choose **Detect Running Game…** and [save the match](#profiles). Copy the full command from **Profile Matching Saved**.
+4. Close the game, paste the command into **Steam Properties > General > Launch Options** and relaunch. You can close the configuration window during play.
 
-Detection finds the executable; MAKO activates on the next launch. The configuration window can be closed during play. Try display modes and V-Sync on/off if a feature does not work smoothly.
+For manual matching, terminal commands and Flatpaks, see [launch options](#native-launch-options).
 
 The top of the settings pane shows the MAKO Renderer version and release codename, for example `v5.5.0 - deep-sea`. A manual source build shows just the version when its release notes describe a different version; the fast SteamOS builder and MAKO Decky's local test packages name the release in progress instead.
 
@@ -23,7 +23,7 @@ Release packages include MAKO FG. If a source build lacks `mako-fg-host`, **MAKO
 
 **MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. The editor stays available without it, and you can always select LSFG Quality, LSFG Performance, LS1 Quality and LS1 Performance.
 
-Warnings appear beside **Frame Generation Model** or **Scaling Method** for the profile and power mode you're editing. Qt keeps your choice. If the DLL is missing or the model fails to initialize, the Renderer falls back to MAKO FG or MAKO Scaler. A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
+Warnings appear beside **Frame Generation Model** or **Scaling Method** for the profile and power mode you're editing. Qt keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
 
 Restart the game to switch between MAKO FG and LSFG. Qt still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
 
@@ -70,7 +70,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. Choose `0x` or move Par
 | **Match Display Refresh Rate** | Uses the display's refresh as the Adaptive target: Gamescope's in Gaming Mode, updated live. In Desktop Mode, X11 games use the game window's display rate, read when the game starts or rebuilds its output. **Fallback Target FPS** applies when neither is known. Turn matching off to edit the target. |
 | **Steady Base Cap** | Adaptive only, and the default there. Initially caps real FPS at half the target for even, whole-number cadence; may reduce responsiveness. Turning on **Fractional Adaptive** turns it off and keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Real FPS Limit** | Under **Advanced Settings** for all three types. **Off** adds no manual cap. Partitioned uses the lower of this limit and **Real FPS**. In Fractional Adaptive, a game holding 70 real FPS can reach a 100 FPS target with 30 generated FPS. Steady Base Cap or an explicit Real Frame Priority overrides the limit, as shown beside the control. |
+| **Real FPS Limit** | Under **Advanced Settings** for all three types. Choose **Off** (default) or 1–1000 real FPS. Partitioned uses the lower of this limit and **Real FPS**. In Fractional Adaptive, a game holding 70 real FPS can reach a 100 FPS target with 30 generated FPS. Steady Base Cap or an explicit Real Frame Priority overrides the limit, as shown beside the control. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 
@@ -88,17 +88,13 @@ Before launch or without [Renderer feedback](ADAPTIVE-VALIDATION.md#real-frame-l
 
 **Smooth Cadence** and **Gamescope VRR** apply to all three types. Select **Adaptive** and turn on **Fractional Adaptive** to show **Real Frame Priority**.
 
-In eligible Zink games using **Fixed** with **Real FPS Limit** off, MAKO paces real frames at Gamescope’s refresh divided by the multiplier. For example, 2× on a 120 Hz display gives 60 real FPS. **Dynamic Cadence Recovery** disables this cap so it can measure the game’s native rate. Without refresh feedback, ordinary Fixed pacing applies.
+In [eligible Zink games](ADAPTIVE-VALIDATION.md#zink-fifo-pacing), Fixed can pace real frames at the Gamescope refresh divided by the multiplier, for example 60 real FPS at 2× on a 120 Hz display. Leave **Real FPS Limit** and **Dynamic Cadence Recovery** off for this pacing. Fractional Adaptive can use it too with a matching target, **Automatic** priority, **Smooth Cadence** and a stable multiplier.
 
-Eligible Zink games use the same pacing with **Fractional Adaptive**, **Automatic** Real Frame Priority and **Smooth Cadence** once MAKO accepts a constant multiplier. The target must match display refresh, with **Real FPS Limit** and **Dynamic Cadence Recovery** off. VRR may be on or off. See [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing) for supported presentation paths, probes and recovery.
+With **Fractional Adaptive** and **Automatic** priority, the game can exceed the target on real frames alone if the manual limit allows it. After a heavy scene, MAKO can [recover real FPS](ADAPTIVE-VALIDATION.md#sources-held-by-mako) without Dynamic Cadence Recovery.
 
-With **Fractional Adaptive** and **Automatic** Real Frame Priority, a game that can sustain the target on its own can run faster with generation idle. For example, a 60 FPS target on a 90 Hz display allows 75 real FPS when **Real FPS Limit** is off or set to 90. This works with Smooth Cadence on or off. A manual cap below the target, an explicit priority, or Steady keeps its selected pacing.
+For games that switch between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz display, try Fractional Adaptive with a 2× ceiling, a 60 FPS target and **Dynamic Cadence Recovery**. Its probes can briefly lower FPS. **Auto-disable Frame Generation by Refresh Rate** responds to display Hz and cannot detect this gameplay change.
 
-After a heavy scene, Fractional Adaptive can automatically recover real FPS if MAKO’s queued frames are holding the game back. It briefly tries real frames alone or increases their share in small steps. The selected Real Frame Priority or Real FPS Limit still applies. You can leave **Dynamic Cadence Recovery** off for this. [Adaptive recovery after a slow scene](ADAPTIVE-VALIDATION.md#sources-held-by-mako)
-
-For games switching between 30 FPS cutscenes and 60 FPS gameplay on a 60 Hz display, try Fractional Adaptive with a 2x ceiling, a 60 FPS target, and **Dynamic Cadence Recovery** enabled. Recovery clears base caps and selects **Automatic** Real Frame Priority; keep those settings to let gameplay reach its native rate. Its checks can briefly lower output FPS or hitch. **Match Display Refresh Rate** can supply the target. **Auto-disable Frame Generation by Refresh Rate** instead checks display Hz, not the game's real FPS.
-
-Games that create their own in-between frames for the display refresh, such as RT64 N64 recompilations with their frame rate set to **Display**, look choppy with Fixed: MAKO holds real frames to the refresh divided by the multiplier, and the game discards the frames that do not fit. Set the game's frame rate to the refresh divided by the multiplier instead, such as 40 at 3x on a 120 Hz display. [Games that interpolate their own frames](../../plugin/docs/CONFIGURATION.md#games-that-interpolate-their-own-frames)
+If a game [interpolates its own frames](../../plugin/docs/CONFIGURATION.md#games-that-interpolate-their-own-frames), set its frame rate to the refresh divided by the Fixed multiplier. For example, use 40 FPS at 3× on a 120 Hz display.
 
 #### Proton offscreen windows
 
@@ -120,7 +116,7 @@ Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** in the Frame Gener
 
 **MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](MAKO-FG.md#mako-fg-mode)
 
-Optionally set **Camera Control** to the stick or mouse that turns the camera and **Movement Control** to the stick or keys that move your character. Both apply live. Qt warns if it cannot read a device. A fresh motion search on sudden changes can reduce smearing but costs GPU time. If ghosting gets worse, return both to **Off** (the default) to stop reading input. [Mapped controls](MAKO-FG.md#mapped-controls)
+To help Spectral Edge v2 respond to sudden turns or movement, set **Camera Control (Optional)** and **Movement Control (Optional)** to the inputs you use in the game. Both apply live. Qt warns if it cannot read a device. If GPU cost or ghosting increases, return both to **Off** (the default). [Mapped controls](MAKO-FG.md#mapped-controls)
 
 The **MAKO FG Shaders** section after **Remote Play** shows the status of the cache that every profile shares: **Ready**, **Preparing** with progress, **Not prepared**, or **Failed**. A failure reason appears below the status description. Choose **Prepare now** to start or retry. The native installer and configuration app start preparation in the background. From a terminal, you can run `mako-cli prepare-mako-fg` before playing, including after a graphics driver update. The section is hidden in the Flatpak build of the configuration app and when MAKO FG is missing. [Cache and command details](MAKO-FG.md#shader-preparation)
 
@@ -137,7 +133,9 @@ Enable Scaling before launching. Set Steam's **Game Resolution** to the display 
 | **LS1 Quality** | Highest-quality LS1 scaling; requires Lossless Scaling |
 | **LS1 Performance** | Lower-cost LS1 scaling; requires Lossless Scaling |
 
-**Scale Factor** targets 1.0x–2.0x output dimensions, within display limits; **Scaling Sharpness** adjusts sharpening and is hidden for Native Resolution. **Quality Supersampling** can improve quality on supported Gamescope surfaces, with higher GPU and memory use. LS1 failures fall back to MAKO Scaler.
+**Scale Factor** targets 1.0x–2.0x output dimensions within display limits. **Scaling Sharpness** adjusts sharpening and is hidden for Native Resolution. **Quality Supersampling** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
+
+If LS1 fails to load, MAKO tries MAKO Scaler. If the device cannot use the requested FP16 precision, MAKO uses Native Resolution. To try MAKO Scaler at FP32, turn off **Allow FP16 for All Profiles (Restart)** and restart the game.
 
 **Anti-Alias Before Scaling**, shown for MAKO Scaler, smooths jagged edges with SMAA at the game's resolution before MAKO Scaler upscales it. It suits games without their own anti-aliasing and costs less than **Shaders** anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it. See [anti-aliasing](SCALING.md#anti-aliasing).
 
@@ -184,11 +182,7 @@ Turn on **Enable shaders (Restart)** before launching to use bundled vkBasalt; m
 - **Sharpening:** Off, CAS, or DLS, with adjustable **Sharpness**. **DLS denoise** limits sharpening of grain and noise.
 - **Anti-aliasing:** Off, FXAA, or SMAA.
 
-Select **Customize shaders** to adjust enabled effects. For finer adjustments, type a value beneath a slider. **Reset shader to defaults** resets only the selected effect, preserving values its author marked as non-resettable. Choose which effects to enable in **Effects**.
-
-Palettes such as Nostalgia's **Custom palette** appear as colour swatches. Select a swatch to edit its RGB channels with sliders or exact values. Only the selected colour's controls are expanded; reset still applies to the whole effect. Colour controls require metadata from the matching Renderer helper; older helpers show numeric fields instead.
-
-Adjustments save with the selected profile and are shared across AC and battery modes. Copies retain them; deleting the profile removes them. Unchecking a custom shader retains its values, while deleting its registration removes them. Changes apply live when Shaders was enabled at game launch. Rebuilding an effect may briefly hitch, and higher quality or iteration settings can increase GPU cost.
+Use **Customize shaders** to adjust enabled effects. Changes apply live if Shaders was enabled at launch. See [shared shader controls](../../plugin/docs/CONFIGURATION.md#shaders) for exact values, colour palettes, resets and which adjustments a profile keeps.
 
 The movable editor opens on the left, stays above other windows, and temporarily hides the main configuration window. **Hide controls** collapses it for a clearer view of the game. Closing restores the main window and waits for pending saves; failed saves can be retried or discarded.
 
@@ -198,9 +192,7 @@ If the editor requests an update, install the matching Renderer. Custom effects 
 
 #### Crop & Stretch
 
-Select **Crop & Stretch** in **Effects**, then open **Customize shaders**. **Left crop (%)**, **Right crop (%)**, **Top crop (%)**, and **Bottom crop (%)** independently remove part of that edge and stretch the remaining image to fill the output. All four default to zero. For example, Top and Bottom at 5 remove 5% from each edge and stretch the remaining 90% vertically; Left and Right at zero keep the horizontal framing. **Reset shader to defaults** restores the original framing.
-
-The controls apply live through the normal per-profile shader editor. Each edge is limited to 49% so opposing edges cannot cross. Cropping affects the whole game image, including HUD elements and subtitles, and independent horizontal/vertical stretching changes aspect ratio. It can remove bars within the game's image, but cannot remove borders added later by Gamescope or the display. Place it before other effects when those effects should use the stretched image.
+Select **Crop & Stretch** in **Effects**, then open **Customize shaders**. Crop each edge by up to 49% to remove bars inside the game image. Stretching also affects the HUD and subtitles. See [crop examples and limits](../../plugin/docs/CONFIGURATION.md#crop--stretch).
 
 ### Compatibility
 
@@ -232,7 +224,9 @@ Place `--lang` before a CLI command to localize validation, benchmark and debug 
 
 ## Native launch options
 
-For native Steam and Proton games, copy the UI's complete launch option. Without shaders or an explicit profile, the user-local archive uses:
+For native Steam and Proton games, **Detect Running Game…** shows **Profile Matching Saved** after you save a match. Its launch option includes `MAKO_PROFILE`, which selects that profile before automatic process matching. It also includes the launcher settings for Shaders or MangoHud. Repeat detection and replace the Steam launch option after renaming the profile, switching profiles or changing those launch settings.
+
+To let the executable choose the profile, add it under **Matched Processes** and use the following command for a user-local installation. This basic command omits Shaders and MangoHud.
 
 ```text
 ~/.local/bin/mako-launch %command%

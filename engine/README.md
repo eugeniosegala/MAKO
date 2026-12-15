@@ -61,17 +61,17 @@ Flatpak applications require a matching runtime extension and per-application sa
 ### Native Steam or Proton game
 
 1. Open **MAKO Renderer Configuration** from the application launcher, or run `~/.local/bin/mako-ui`.
-2. Create or select a profile for the game. Add its executable under **Profile Matching > Matched Processes**, or start the game normally, select **Detect Running Game…**, save the match, and close the game. This first run is only for detection; MAKO cannot attach to a game that is already running.
-3. Enable Frame Generation, scaling, and/or shader effects. Changes save automatically. Options labelled **Restart** take effect the next time the game starts.
-4. Copy the launch option shown by the configuration window into **Steam Properties > General > Launch Options**. Without shaders or an explicit profile override, it is:
+2. Create or select a profile. Enable the features you want, including Shaders or MangoHud if you use them. Changes save automatically.
+3. Start the game normally. In the configuration app, choose **Detect Running Game…**, select the game and choose **Link Game to Selected Profile**. If a match already exists, MAKO opens that profile. Copy the complete command from **Profile Matching Saved**, then close the game.
+4. Paste the command into **Steam Properties > General > Launch Options** and start the game again. MAKO activates on launch. You can close the configuration app during play.
 
-    ```text
-    ~/.local/bin/mako-launch %command%
-    ```
+The copied command selects the profile by name and includes any shader or MangoHud settings. [Update the command](docs/CONFIGURATION.md#native-launch-options) if you rename the profile or change those launch settings.
 
-5. Start the game with Steam's **Play** button. The configuration window can be closed during play.
+If you prefer automatic matching and use neither Shaders nor MangoHud, enter the executable under **Profile Matching > Matched Processes** and use the basic launch option below. Without a match, the standalone Renderer stays inactive.
 
-When shaders are enabled, use the complete launch option shown by the UI; it includes the selected profile and its isolated shader configuration. Selecting a profile in the UI chooses what you edit, while **Matched Processes** determines which program receives those settings. If no profile matches, MAKO stays inactive.
+```text
+~/.local/bin/mako-launch %command%
+```
 
 ### Other launch types
 

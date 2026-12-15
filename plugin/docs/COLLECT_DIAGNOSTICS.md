@@ -19,7 +19,7 @@ MAKO_PRESENT_DIAGNOSTICS=1
 MAKO_PRESENT_DIAGNOSTICS_THRESHOLD_MS=25
 ```
 
-**EmuDeck Flatpak shortcut:** save the original **Target** and **Launch Options**. Set Target to `/usr/bin/env`, keep Start In as `/usr/bin`, and prepend this to the original Launch Options, followed by a space:
+For an [EmuDeck Flatpak shortcut](LAUNCHERS.md#emudeck) with `mako-run` as **Target**, save the original **Target** and **Launch Options**. Set **Target** to `/usr/bin/env`, leave **Start In** as `/usr/bin` and prepend the following line and a space to **Launch Options**.
 
 ```text
 MAKO_PRESENT_DIAGNOSTICS=1 MAKO_PRESENT_DIAGNOSTICS_THRESHOLD_MS=25 /home/deck/.local/bin/mako-run

@@ -18,6 +18,12 @@ This guide owns the allocation, ownership, and accounting overview. [Spatial sca
 
 The application-facing device and private backend device can differ. Export/import connects their exchange images; it does not create two independent copies of the same image payload. A source, format, or synchronization change must preserve that cross-device contract.
 
+### Test frame recording
+
+When recording is armed, each Frame Generation swapchain creates its own [`FrameRecorder`](../mako-render/src/frame_recorder.cpp) on first use. It allocates and persistently maps host-coherent copy buffers directly. Neither those Vulkan allocations nor the writer’s in-memory history appear in `DeviceMemoryAccounting`.
+
+For [rolling capture](MAKO-FG.md#record-test-frames), a 32-bit game charges the actual Vulkan buffer allocations, including padding, against the ring budget before sizing history. A 64-bit game budgets the copy buffers separately. The ring needs room for at least three history frames. If the writer runs out of memory, it releases held and spare frames and drains submitted copies. A timed-out copy still needs fence confirmation before slot reuse or retirement.
+
 ### MAKO Overlay resources
 
 The overlay uploads its panel through up to two host-visible staging buffers. Each grows to fit the largest panel upload it has held: 4 bytes per pixel for 8-bit and packed 10-bit output, or 8 for RGBA16F. Disabling the overlay releases each staging buffer after its last copy.
@@ -109,7 +115,9 @@ Frame Generation `0x` stops generation work while retaining resources when provi
 
 Private replacement follows the existing prepare/drain/commit coordinator. Preparation failure discards the candidate, keeps the active resources, and schedules a retry. A superseded candidate is discarded. Completion checks concern MAKO-owned work; private transitions do not introduce a device-wide `vkDeviceWaitIdle`. See the [private replacement contract](RUNTIME-TRANSITIONS.md#private-replacement-contract) for the complete policy.
 
-Backend context close waits up to 250 ms for that context's work. If completion cannot be established, it moves the context to a retirement list. Subsequent context opens/closes poll that list without blocking and reclaim completed entries. After collection, opening another context is rejected when at least two contexts remain retired. This is an admission guard against accumulating unresolved work, not proof that a timed-out context is safe to free.
+[`Instance::closeContext()`](../mako-backend/src/mako.cpp) detaches the loss handler before the caller can destroy its timeline. It releases a lost context immediately. Otherwise it requests an idle wait with a 250 ms GPU budget. If completion is uncertain, it retains the context for later opens and closes to check with a zero GPU wait budget. Collection removes completed or lost entries. If two or more remain, a new context cannot open.
+
+LSFG waits on its own completion fence. For MAKO FG, even a zero GPU wait requires a socket reply from a live host. Normal destruction also waits for the host to close its end of the context socket. The GPU budget therefore does not bound total call time. See [host loss and recovery](MAKO-FG.md#host-loss-and-recovery).
 
 The application-device render fence is resolved before any generated-image preacquisition or acquire-semaphore reuse. If its bounded wait expires, the current plan holds no generated images and can present the real frame natively. Recovery polls the outstanding work without blocking before warming history and resuming generation; it never recycles an unresolved fence or command buffer.
 
@@ -153,6 +161,7 @@ Use [standalone diagnostics](COLLECT_DIAGNOSTICS.md) or the [MAKO Decky collecti
 
 | Test | Evidence |
 | --- | --- |
+| `frame-recorder` | Rolling capture limits, 32-bit buffer padding and draining outstanding copies on allocation failure. |
 | `image-memory-pool` | Linear-cursor alignment, capacity rejection, and invalid-alignment behavior; it does not exercise real Vulkan block allocation/binding. |
 | `device-memory-accounting` | Separate ownership categories, balanced allocation/free totals, and retained high-water marks. |
 | `external-fd-ownership` | Partial export/import failures, descriptor-number reuse, and recorded external-image upload/readback handoffs with internal-image isolation. |

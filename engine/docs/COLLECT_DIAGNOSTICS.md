@@ -42,9 +42,9 @@ Open a terminal, such as Konsole in SteamOS Desktop Mode, and run:
 mako-diagnostics --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
 ```
 
-Open `MAKO-diagnostics.txt` on your Desktop and check the `MAKO Renderer diagnostics source:` line. If the terminal cannot find the helper, use `~/.local/bin/mako-diagnostics`.
+If the terminal cannot find the helper, repeat the command with `~/.local/bin/mako-diagnostics`. Open `MAKO-diagnostics.txt` on your Desktop and check the `MAKO Renderer diagnostics source:` line. A saved MAKO Decky log takes priority over Steam logs, even if you just ran a standalone game.
 
-If the source belongs to another session, or you launched outside Steam, use `--log` with the log for this run. For the terminal example, run:
+If the source belongs to another session or you launched outside Steam, select this run’s log with `--log`. For the terminal launch in step 1, use the saved session log.
 
 ```bash
 mako-diagnostics --log "$HOME/Desktop/MAKO-renderer-session.log" --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1

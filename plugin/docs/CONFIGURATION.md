@@ -6,7 +6,7 @@ MAKO Decky saves automatically. Options marked **Restart** take effect on the ne
 
 ## Quick start
 
-1. Add `/home/deck/.local/bin/mako-run %command%` to the game's Steam launch options, or let MAKO Decky add it: see [adding the launch option from MAKO Decky](#adding-the-launch-option-from-mako-decky). For other launchers, follow [launcher setup](LAUNCHERS.md).
+1. Under **Usage Instructions**, [add the launch option to your game](#adding-the-launch-option-from-mako-decky) or copy the displayed command into **Steam Properties > Launch Options**. For other launchers, follow [launcher setup](LAUNCHERS.md).
 2. Start the game and select **Save profile for &lt;game&gt;** after gameplay loads.
 3. Use the **Frame-gen**, **Scaling**, and/or **Shaders** tabs to choose features.
 4. Restart after changing a **Restart** option, then check **Live Status**.
@@ -33,7 +33,7 @@ For [Heroic](LAUNCHERS.md#heroic) and [Lutris](LAUNCHERS.md#lutris), set the wra
 
 **MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG Quality, LSFG Performance, LS1 Quality and LS1 Performance.
 
-Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or the model fails to initialize, the Renderer falls back to MAKO FG or MAKO Scaler. A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
+Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#spatial-scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
 
 Restart the game to switch between MAKO FG and LSFG. Decky still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
 
@@ -74,7 +74,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. Choose `0x` or move Par
 | **Match Display Refresh Rate** | Uses the display's refresh as the Adaptive target: Gamescope's in Gaming Mode, updated live. In Desktop Mode, X11 games use the game window's display rate, read when the game starts or rebuilds its output. **Fallback Target FPS** applies when neither is known. Turn matching off to edit the target. |
 | **Steady Base Cap** | Adaptive only, and the default there. Favours even, whole-number cadence by initially capping real FPS at half the target; may reduce responsiveness. Turning on **Fractional Adaptive** turns it off and keeps more real frames through a changing mix of real and generated frames; may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
-| **Real FPS Limit** | Under **Advanced** for all three types. **Off** adds no manual cap. Partitioned uses the lower of this limit and **Real FPS**. In Fractional Adaptive, a game holding 70 real FPS can reach a 100 FPS target with 30 generated FPS. Steady Base Cap or an explicit Real Frame Priority overrides the limit, as shown beside the control. |
+| **Real FPS Limit** | Under **Advanced** for all three types. The slider offers **Off** (default) or 1–120 real FPS. [Qt accepts higher limits](../../engine/docs/CONFIGURATION.md#frame-generation). Partitioned uses the lower of this limit and **Real FPS**. In Fractional Adaptive, a game holding 70 real FPS can reach a 100 FPS target with 30 generated FPS. Steady Base Cap or an explicit Real Frame Priority overrides the limit, as shown beside the control. |
 | **Smooth Cadence** | Favours consistent delivery; compare on and off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off for a supported display during play. |
 | **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold** | Under **Advanced**. At or below the chosen display refresh, MAKO pauses generation and releases Adaptive caps. MAKO uses Gamescope’s refresh or, for desktop X11 games, the refresh of the game window’s display. **Real FPS Limit** and Partitioned’s **Real FPS** still apply. |
@@ -125,9 +125,9 @@ Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** under **Frame Gene
 
 **MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](../../engine/docs/MAKO-FG.md#mako-fg-mode)
 
-Optionally set **Camera Control** to the stick or mouse that turns the camera and **Movement Control** to the stick or keys that move your character. Both apply live and the game still receives every input. A fresh motion search on sudden changes can reduce smearing but costs GPU time. If ghosting gets worse, return both to **Off** (the default) to stop reading input. [Mapped controls](../../engine/docs/MAKO-FG.md#mapped-controls)
+To help Spectral Edge v2 respond to sudden changes in motion, set **Camera Control (Optional)** to the stick or mouse that turns the camera and **Movement Control (Optional)** to the stick or keys that move your character. Both apply live. The game still receives every input. If GPU cost or ghosting increases, return both to **Off** (the default). [Mapped controls](../../engine/docs/MAKO-FG.md#mapped-controls)
 
-MAKO Decky starts shader preparation after installing the Renderer and when the plugin loads. Check the installation status card for **MAKO FG shaders ready** or preparation progress. Select **Prepare MAKO FG shaders** if the card says the cache is unprepared or shows a failure. While **Update MAKO Renderer** is offered, update instead: the update starts a preparation, and an older Renderer cannot prepare. A game launched before preparation finishes compiles any shaders it still needs. Each Flatpak app fills its own cache. [Shader preparation](../../engine/docs/MAKO-FG.md#shader-preparation)
+Check the installation card for **MAKO FG shaders ready** or preparation progress. If offered, choose **Update MAKO Renderer** to install the matching version and start preparation. Otherwise, choose **Prepare MAKO FG shaders** if the cache is unprepared or preparation failed. Games compile any remaining shaders at launch. Each Flatpak app has its own cache. [Automatic preparation and cache details](../../engine/docs/MAKO-FG.md#shader-preparation)
 
 LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path. MAKO FG supports SDR, HDR, and Flow Scale; see [MAKO FG setup](../../engine/docs/MAKO-FG.md) for package requirements and limitations.
 
@@ -155,7 +155,7 @@ Turn on **Enable Scaling (Restart)**. Gamescope/Game Mode is recommended. Set St
 - **Anti-Alias Before Scaling:** shown for MAKO Scaler. Smooths jagged edges with SMAA at the game's resolution before MAKO Scaler upscales it; suits games without their own anti-aliasing. It costs less than **Shaders** anti-aliasing, which works on the upscaled output, so use one or the other. HDR output scales without it, and **Live Status** says when it is active or why it is not.
 - **Quality Supersampling:** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
 
-If LS1 cannot load, MAKO uses MAKO Scaler and shows the fallback in **Live Status**.
+Check **Live Status** for the active method. If LS1 fails to load and MAKO Scaler cannot use the requested FP16 precision, MAKO uses Native Resolution. To try MAKO Scaler at FP32, turn off **Allow FP16 (Restart)** and restart the game.
 
 ## Shaders
 

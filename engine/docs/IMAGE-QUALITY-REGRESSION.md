@@ -56,7 +56,7 @@ For HDR single-pair checks, add `--hdr10`, optionally `--hdr-reduced-precision` 
 
 ## Saved real-frame pairs
 
-Use `quality-regression --input-pair INPUT_DIRECTORY --output NEW_OUTPUT_DIRECTORY --interpolation 0.5` to run the same production backend on retained real frames. The input directory contains `previous.ppm`, `current.ppm` and `reference.ppm`, all with identical extents. Inputs use canonical binary RGB8 PPM: three header lines (`P6`, `WIDTH HEIGHT`, `255`), followed by exactly three bytes per pixel; comments, other depths, symlinks, trailing bytes, extents above 16384 per axis or 16 million pixels are rejected. No resizing or colour conversion is performed. The target reference is used only for scoring, never passed to inference.
+Use `quality-regression --input-pair INPUT_DIRECTORY --output NEW_OUTPUT_DIRECTORY --interpolation 0.5` to run the same production backend on retained real frames. The input directory contains `previous.ppm`, `current.ppm` and `reference.ppm`, all with identical extents. Inputs use canonical binary RGB8 PPM: three header lines (`P6`, `WIDTH HEIGHT`, `255`), followed by exactly three bytes per pixel; comments, other depths, symlinks, trailing bytes, dimensions outside 2–16384 pixels or more than 16,000,000 pixels in total are rejected. No resizing or colour conversion is performed. The target reference is used only for scoring, never passed to inference.
 
 Select the licensed light model with `--performance-mode --dll /absolute/path/Lossless.dll`, or use the explicit development MAKO FG package override described in [MAKO FG](MAKO-FG.md#installed-release). Preserve the actual backend/precision inspection log and executable, package, input, and DLL hashes; keep the licensed DLL in its installed location. Frame preparation, comparison orchestration, regional/temporal analysis and retained hardware evidence belong to MAKO Gym. Output contains the input/reference copies and generated PPM for exact offline comparison. The command reports `MAKO Renderer: image-pair result=OBSERVED`; procedural pass/fail thresholds are not applied to arbitrary gameplay. A fresh output directory is required and partial failures are retained.
 
@@ -64,7 +64,7 @@ This SDR single-pair mode rejects procedural scenes, temporal sequence plans, HD
 
 ## Temporal frame-generation sequences
 
-`quality-regression --sequence-plan` keeps one backend context alive across 12–240 source steps. Separate source steps with semicolons. Each step is `history` or one to four strictly increasing interpolation positions between zero and one, separated by commas. The context allocates the maximum requested output count once; the sequence exercises changing output counts, timestamps, and history without replacing it. `--interpolation` belongs to the ordinary single-pair mode; the sequence plan supplies every temporal interpolation position.
+For a procedural scene, `quality-regression --sequence-plan` keeps one backend context alive across 12–240 source steps. At least one step must generate a frame. Separate source steps with semicolons. Each step is `history` or one to four strictly increasing interpolation positions between zero and one, separated by commas. The context allocates the maximum requested output count once; the sequence exercises changing output counts, timestamps, and history without replacing it. `--interpolation` belongs to the ordinary single-pair mode; the sequence plan supplies every temporal interpolation position.
 
 ```bash
 mako-cli quality-regression --scene traffic --no-fp16 --flow 1.0 \
@@ -74,21 +74,21 @@ mako-cli quality-regression --scene traffic --no-fp16 --flow 1.0 \
 
 The scene advances through a deterministic 24-step forward/reverse cycle. Both source images are initialized before priming history, and each subsequent source image is uploaded after previous GPU users complete. Every generated output is read back, scored against its corresponding reference, and returned to its reusable image layout. This mode measures correctness, not throughput: uploads, waits, scoring, and readbacks are intentional and untimed.
 
-Artifacts include `sources/0.ppm` through the final source step, one `frame-N-output-M/` directory per generated image, and `sequence.tsv` with every output or history-only step. The completion marker identifies the recipe, scene clock, source/output/history counts, and output capacity. `--width` and `--height` together override the default 321×181 temporal source extent, with a maximum of 16 megapixels and 16384 pixels per dimension. These flags remain presentation extents for spatial and combined commands.
+Artifacts include `sources/0.ppm` through the final source step, one `frame-N-output-M/` directory per generated image, and `sequence.tsv` with every output or history-only step. The completion marker identifies the recipe, scene clock, source/output/history counts, and output capacity. `--width` and `--height` together override the default 321×181 temporal source extent, with a maximum of 16,777,216 pixels in total and 16,384 per dimension. These flags remain presentation extents for spatial and combined commands.
 
 MAKO Gym owns the temporal plan, case selection, repeated execution, complete artifact validation, and byte-for-byte repeatability checks. A passing sequence establishes bounded procedural correctness; it does not prove perceptual equivalence to another model or correctness for all game motion.
 
 ### Replay a source sequence
 
-Use `quality-regression --sequence-input DIR --sequence-plan PLAN --output NEW_DIR` for continuous native comparisons. Supply numbered canonical P6 files starting at `0.ppm` and one strictly increasing nonnegative nanosecond timestamp per source in `timestamps.txt`. The plan has one entry for each consecutive pair. The CLI warms one history frame and submits the recorded source intervals in one persistent context. `--mako-fg-mode` selects a MAKO FG preset. The generated images are `FRAME-OUTPUT.ppm` (first frame 1, first output 0). `sequence.tsv` binds them to the input clock and phases. A successful capture reports OBSERVED; the fixture owner scores it against independently held targets.
+Use `quality-regression --sequence-input DIR --sequence-plan PLAN --output NEW_DIR` for continuous native comparisons. Supply 2–241 [canonical P6 files](#saved-real-frame-pairs) of the same size starting at `0.ppm`. In `timestamps.txt`, write one nonnegative nanosecond timestamp per source image, one per line in strictly increasing order. Use a regular file of at most 8,192 bytes. The plan needs one entry per consecutive pair (1–240 steps), with at least one generated output. Omit `--scene`, `--width` and `--height`. The CLI warms one history frame and submits the recorded source intervals in one persistent context. `--mako-fg-mode` selects a MAKO FG preset. The generated images are `FRAME-OUTPUT.ppm` (first frame 1, first output 0). `sequence.tsv` binds them to the input clock and phases. A successful capture reports OBSERVED; the fixture owner scores it against independently held targets.
 
 ## Defined benchmark inputs
 
-`mako-cli benchmark` uploads the deterministic full-resolution traffic scene at times zero and one before timing begins. It then repeatedly alternates that endpoint pair through the existing capacity loop. `MAKO_BENCHMARK recipe=2 content=traffic-pair-v1` distinguishes this workload from older benchmarks whose allocated source pixels were not explicitly populated. Old and new throughput baselines must not be compared as a Renderer regression. GPU image upload and procedural scene construction are outside the timed loop; the result remains backend capacity rather than live-game performance.
+`mako-cli benchmark` uploads the deterministic full-resolution traffic scene at times zero and one before timing begins. It then repeatedly alternates that endpoint pair through the existing capacity loop. The `MAKO_BENCHMARK recipe=2` record identifies SDR as `content=traffic-pair-v1` and [HDR10 profiling](FRAME-PROFILING.md) as `content=traffic-pair-hdr10-203nit-v1`. Older benchmarks left the source pixels uninitialized. Old and new throughput baselines must not be compared as a Renderer regression. GPU image upload and procedural scene construction are outside the timed loop; the result remains backend capacity rather than live-game performance.
 
 ## Scoring
 
-Each command reports normalized whole-frame error, focus-region error, the fraction of severe focus errors, and fine-detail error. These broad guardrails catch corruption, endpoint duplication, destructive ghosting, and major detail loss; they do not rank visual quality perceptually.
+Procedural quality checks report normalized whole-frame error, focus-region error, the fraction of severe focus errors and fine-detail error. Saved pairs report whole-frame mean absolute error. Replayed sequences leave scoring to the fixture owner. These broad guardrails catch corruption, endpoint duplication, destructive ghosting, and major detail loss; they do not rank visual quality perceptually.
 
 Frame-generation artifacts contain `previous.ppm`, `current.ppm`, `reference.ppm`, and `generated.ppm`. Spatial artifacts contain `source.ppm`, `reference.ppm`, and `generated.ppm`. Combined artifacts contain low-resolution `previous.ppm` and `current.ppm` plus presentation-resolution `reference.ppm` and `generated.ppm`.
 
@@ -96,7 +96,7 @@ Frame-generation artifacts contain `previous.ppm`, `current.ppm`, `reference.ppm
 
 Portable CTest verifies scene generation, masks, extents, scoring, invalid inputs, and perfect or corrupted references without a GPU or licensed input. The private sibling MAKO Gym repository owns real AMD execution, licensed-input discovery, artifacts, repeatability, scaler timing, and synchronization validation.
 
-After building `mako-cli`, run the MAKO-side bridge from the repository root:
+From the repository root, point the bridge at your built `mako-cli`. This example uses the `just build-engine` output.
 
 ```bash
 ./engine/scripts/run-mako-gym.sh --suite quality \

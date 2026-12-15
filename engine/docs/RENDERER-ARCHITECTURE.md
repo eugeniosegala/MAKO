@@ -37,6 +37,22 @@ This map identifies code owners and call boundaries. The behavior contracts rema
 
 Keep new policy decisions in their existing policy or scheduler owner, and let `Swapchain::present()` consume the result. Keep live resource replacement in `swapchain/resources.cpp`, profile transitions in `swapchain/profile.cpp`, and runtime status in `swapchain/status.cpp`. A change that crosses those boundaries needs its corresponding contract test and the validation described in [Testing MAKO](../../TESTING.md).
 
+## Anti-Lag at launch
+
+`mako-launch` and Decky’s `wrapper_generation.py` call `mako-cli launch-profile -- COMMAND` before DXVK or VKD3D-Proton starts. The CLI reads the startup power source and calls `findLaunchProfile` in `mako-common/src/configuration/detection.cpp`. It scans arguments from last to first, skipping empty strings and options beginning with `-`. For each candidate, the helper skips excluded launchers, then tries the current profile for a selection-following stream, an explicit `MAKO_PROFILE`, the executable path, a Windows executable match and the process name, in that order. Only after the scan can `MAKO_PROFILE_FALLBACK` apply. The Decky wrapper can supply `MAKO_PROFILE` for a Steam app ID or matched process when the caller has no override.
+
+Only `anti_lag=1` in the helper output triggers these exports. Missing tools, invalid configuration, environment-only mode and unmatched commands leave the caller’s settings alone.
+
+- `DXVK_CONFIG="dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; dxvk.enableNvLowLatency2 = False"`. The launcher appends the caller’s DXVK options so they take precedence.
+- `VKD3D_SWAPCHAIN_LATENCY_FRAMES=1` when the caller has supplied no nonempty value.
+- `MAKO_ANTI_LAG=1` to record that the launch requested these settings.
+
+`mako-render/src/anti_lag.hpp` checks the engine name and version of the presenting device. A D3D12 game can also create a DXVK instance for DXGI. The presenting device determines whether the [overlay](CONFIGURATION-REFERENCE.md#anti-lag) reports DXVK’s latency sleep. MAKO classifies DXVK 2.6 through 3.1 as supporting it. DXVK 3.2 removed the sleep and ignores `dxvk.latencySleep` and `dxvk.disableNvLowLatency2`. Development builds that reported 3.2 between 16 October 2026 and the removal in early November also read as queue cap only. The launch options disable DXVK's `VK_NV_low_latency2` path using the names supported by older and newer builds. [Dynamic Cadence Recovery](ADAPTIVE-VALIDATION.md#dynamic-cadence-recovery) keeps its configured probe timer when the launch marker and a supported translation layer are present.
+
+The `runtime-state-applied` record in `swapchain/profile.cpp` includes `anti_lag_applied`, `anti_lag_latency_sleep` for the presenting swapchain, and `dxvk_version` for the last DXVK instance seen in the process, or `none`.
+
+The reported Final Fantasy VII Remake test at Fixed 3× and 40 real FPS found the queue cap felt more responsive with the same pacing and output. Hardware evidence for DXVK latency sleep, D3D12, Steady and Fractional was still pending when Anti-Lag was introduced.
+
 ## MAKO Overlay
 
 `PerformanceOverlay` starts a worker on the first eligible present. It rasterizes and encodes the panel about ten times per second. The present thread records frames, uploads a new panel to an idle staging buffer when available, and copies it before the lower present in `queuePresentWithRetirementFence`. `liveStatusFacts()` supplies the same snapshot facts to the panel and Decky Live Status. `recordSkippedGeneratedFrames()` feeds the panel and Fixed diagnostics. See [memory management](MEMORY-MANAGEMENT.md) and [runtime transitions](RUNTIME-TRANSITIONS.md#transition-matrix) for copy-object lifetimes and the transfer-usage requirement.

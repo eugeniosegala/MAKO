@@ -23,6 +23,8 @@
 
 ## Downloads
 
+These guides describe the selected branch. For the features and instructions in a published release, select its `plugin-vX.Y.Z` or `render-vX.Y.Z` tag on GitHub.
+
 <p align="center">
   <a href="https://ko-fi.com/F0Q429XXET"><img src="assets/kofi-button.svg" align="middle" hspace="4" alt="Support MAKO on Ko-fi" /></a>
   <a href="https://github.com/eugeniosegala/MAKO/releases" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/downloads/eugeniosegala/MAKO/total?style=flat&amp;label=total%20downloads&amp;color=0f766e" width="201" align="middle" hspace="4" alt="Total downloads across all MAKO Renderer and MAKO Decky release assets" /></a>
@@ -95,7 +97,7 @@ If Frame Generation, Scaling, or Shaders behave unexpectedly, try Fullscreen, Bo
 2. Open the <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target="_blank" rel="noopener noreferrer">latest MAKO Decky release</a> and download its ZIP under **Assets**.
 3. In Decky's settings, enable **Developer mode**, then select **Developer > Install Plugin from ZIP File**.
 4. Open **MAKO Decky** and select **Install MAKO Renderer**. Installing the ZIP alone does not install its bundled Renderer.
-5. For a native Steam or Proton game, add this under **Steam Properties > Launch Options**:
+5. For a native Steam or Proton game, copy the command from **Usage Instructions** into **Steam Properties > Launch Options**. The example below uses the default Steam Deck home directory.
 
     ```text
     /home/deck/.local/bin/mako-run %command%
@@ -139,7 +141,7 @@ To remove Renderer, use **Remove MAKO Renderer** in Decky or the desktop **Unins
 Decky is optional. Desktop Linux users can install MAKO Renderer directly:
 
 1. Download and extract `MAKO-Renderer-v<version>-linux.tar.xz` from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.5.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>, then run **Install MAKO Renderer**. The installer opens **MAKO Renderer Configuration** and shows the launch option.
-2. For native Steam and Proton games, create a game profile and copy the complete `mako-launch` option from the configuration app into **Steam Properties > General > Launch Options**. See [Renderer usage](engine/README.md#usage) for profile matching, shaders, and direct desktop commands.
+2. For native Steam and Proton games, start the game and use **Detect Running Game…** in the configuration app. Save the profile match, copy the complete `mako-launch` option from **Profile Matching Saved** into **Steam Properties > General > Launch Options** and restart the game. See [Renderer usage](engine/README.md#usage) for profile matching, shaders, and direct desktop commands.
 3. For Flatpak games, launchers, and emulators, install the matching extension and prepare each app before launch. Follow the [standalone Flatpak guide](engine/docs/FLATPAK-GUIDE.md).
 
 Run the installer again to update. See the <a href="engine/README.md#direct-linux-installation" target="_blank" rel="noopener noreferrer">MAKO Renderer guide</a> for terminal installation and removal.
@@ -149,8 +151,6 @@ Run the installer again to update. See the <a href="engine/README.md#direct-linu
 > MAKO Decky and the standalone archive share one native Renderer. Installing either selects its version: the standalone installer warns before replacing Decky's version, while Decky adopts a valid standalone installation or offers its bundled update when payloads differ, including same-version model changes. **Uninstall MAKO Renderer** removes the shared native files but keeps MAKO Decky, and keeps your profiles unless you choose to delete them; removing MAKO Decky preserves the independent Renderer and its launchers. Shared Flatpak extensions remain installed.
 
 ## Documentation
-
-These guides describe the selected branch. For a published version, select its `plugin-vX.Y.Z` or `render-vX.Y.Z` tag on GitHub; a development branch may document features that are not in the latest download.
 
 - <a href="plugin/docs/CONFIGURATION.md" target="_blank" rel="noopener noreferrer">MAKO Decky configuration</a>: panel controls, profiles, runtime boundaries, and compatibility.
 - <a href="engine/docs/CONFIGURATION.md" target="_blank" rel="noopener noreferrer">MAKO Renderer configuration</a>: Qt controls, profiles, and game launch setup.

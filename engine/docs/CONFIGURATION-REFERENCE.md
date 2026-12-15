@@ -1,6 +1,11 @@
 # Advanced configuration reference
 
-For normal setup, use the [configuration guide](CONFIGURATION.md). This page covers manual `conf.toml` editing and environment variables. The usual path is `~/.config/mako-render/conf.toml`. A nonempty `MAKO_CONFIG` selects the file directly. Otherwise, the Renderer uses `$XDG_CONFIG_HOME/mako-render/conf.toml` if `XDG_CONFIG_HOME` is nonempty, then the usual path if `HOME` is nonempty. If all three variables are empty or unset, it uses `/etc/mako-render/conf.toml`. Edit shared profiles in one UI at a time.
+For normal setup, use the [configuration guide](CONFIGURATION.md). This page covers manual `conf.toml` editing and environment variables. The usual path is `~/.config/mako-render/conf.toml`. The Renderer uses the first applicable path below. Edit shared profiles in one UI at a time.
+
+1. The file named by a nonempty `MAKO_CONFIG`.
+2. `$XDG_CONFIG_HOME/mako-render/conf.toml` if `XDG_CONFIG_HOME` is set and nonempty.
+3. `$HOME/.config/mako-render/conf.toml` if `HOME` is set and nonempty.
+4. `/etc/mako-render/conf.toml` otherwise.
 
 ## Format compatibility
 
@@ -92,7 +97,7 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `scaling_enabled` | `false` | Enables scaling at process start. Requires restart. |
-| `scaling_method` | `mako` | `native`, `mako`, `ls1`, or `ls1-performance`. LS1 failures fall back to MAKO Scaler. |
+| `scaling_method` | `mako` | `native`, `mako`, `ls1`, or `ls1-performance`. On LS1 failure, the Renderer tries MAKO Scaler at the [configured precision](SCALING.md#driver-compatibility-and-fallback). |
 | `scaling_factor` | `1.5` | Target output-to-source ratio per dimension from 1.0–2.0; the surface, display target, and resource limits may reduce the effective ratio. |
 | `scaling_supersampling` | `false` | Allows supported variable Gamescope surfaces to render beyond the display target before downsampling. |
 | `scaling_sharpness` | `0.8` | Sharpening strength from 0.0–1.0. |
@@ -117,32 +122,18 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 
 ### Anti-Lag
 
-**Anti-Lag (Restart)** is the shared profile key `anti_lag`. Both launchers call `mako-cli launch-profile -- COMMAND` before the translation layer starts. The helper uses the Renderer’s profile matching order with the command arguments as candidate executables.
+Set `anti_lag = true` in a game profile, then restart. MAKO requests a one-frame queue limit for DXVK and VKD3D-Proton, even with Frame Generation off. Your existing DXVK options and a nonempty `VKD3D_SWAPCHAIN_LATENCY_FRAMES` take precedence. Environment-only configuration skips Anti-Lag.
 
-1. Use the selected profile for a selection-following stream, then try an explicit `MAKO_PROFILE`.
-2. Scan nonempty arguments from last to first, skipping options that start with `-`. Try the executable path, mapped Windows executable, and process-name match for each candidate.
-3. Try `MAKO_PROFILE_FALLBACK` if no earlier match succeeds.
+The launcher needs to identify the profile before the game starts. If a launcher hides the executable, prefix `mako-launch` with `MAKO_PROFILE='My game'`. Check the MAKO Overlay after restarting.
 
-The helper reads the matched profile’s startup AC or battery settings and prints `anti_lag=0` or `anti_lag=1`. MAKO Decky can export an explicit `MAKO_PROFILE` for a known Steam app ID or matched process, while respecting a caller override. If a standalone launcher stub hides the game executable from the launch command, prefix `mako-launch` with an explicit `MAKO_PROFILE='My game'`. A missing CLI, invalid configuration, no match or environment-only configuration yields no launcher-added Anti-Lag settings.
+| Overlay label | Meaning |
+| --- | --- |
+| **Anti-Lag** | MAKO requested the queue cap and DXVK’s latency sleep (DXVK 2.6–3.1). |
+| **Anti-Lag (queue cap only)** | MAKO requested the cap for VKD3D-Proton or a DXVK version without the sleep, including 3.2 and later. |
+| **Anti-Lag (no effect)** | MAKO detected neither supported translation layer. |
+| **Anti-Lag (not applied)** | The saved profile requests Anti-Lag but the launch did not. Check the profile name and restart. |
 
-When the helper reports `anti_lag=1`, MAKO’s launchers set the following values.
-
-- `DXVK_CONFIG="dxgi.maxFrameLatency = 1; d3d9.maxFrameLatency = 1; dxvk.latencySleep = True; dxvk.disableNvLowLatency2 = True; dxvk.enableNvLowLatency2 = False"`. The launcher appends the caller’s DXVK options so they take precedence.
-- `VKD3D_SWAPCHAIN_LATENCY_FRAMES=1` when the caller has supplied no nonempty value.
-- `MAKO_ANTI_LAG=1` to record that the launch requested these settings.
-
-DXVK 2.6 to 3.1 also start each D3D9–D3D11 frame just in time with a built-in latency sleep, which operates on the game’s real frames. DXVK 3.2 removed that sleep and ignores `dxvk.latencySleep` and `dxvk.disableNvLowLatency2`, so with DXVK 3.2 or later, and with VKD3D-Proton, which never had one, Anti-Lag is the one-frame queue cap alone. The Proton build decides which DXVK a game gets; Proton Experimental moved to DXVK 3.2 first, in November 2026. The Renderer reads the version DXVK reports to Vulkan and decides for each swapchain from the translation layer that presents it. The defaults disable DXVK’s driver-level `VK_NV_low_latency2` path using the option names for older and newer DXVK builds. [Dynamic Cadence Recovery](ADAPTIVE-VALIDATION.md#dynamic-cadence-recovery) keeps its configured probe timer when the launch marker and a supported translation layer are present.
-
-The MAKO Overlay can show Anti-Lag with Frame Generation off. Its status combines the launch marker, the detected translation layer and the saved profile.
-
-- **Anti-Lag** means the launch requested the settings and the game presents through a DXVK with the latency sleep. Caller overrides and translation-layer support still determine what takes effect.
-- **Anti-Lag (queue cap only)** means the launch requested the settings and the game presents through VKD3D-Proton or a DXVK without the latency sleep, so only the frame-queue cap acts.
-- **Anti-Lag (no effect)** means MAKO detected neither supported translation layer.
-- **Anti-Lag (not applied)** means the profile requests Anti-Lag for a detected translation layer, but the launch marker is absent. Restart after enabling it, and check the launch profile if the label persists.
-
-A label that does not fit beside the other options takes its own row. The `runtime-state-applied` diagnostics record reports `anti_lag_applied`, `anti_lag_latency_sleep` for whether DXVK’s latency sleep acts on that swapchain, and `dxvk_version` for the DXVK the game loaded, or `none`.
-
-The reported Final Fantasy VII Remake test at Fixed 3× and 40 real FPS found the queue cap felt more responsive with the same pacing and output. Hardware evidence for DXVK latency sleep, D3D12, Steady and Fractional was still pending when Anti-Lag was introduced.
+See [Anti-Lag at launch](RENDERER-ARCHITECTURE.md#anti-lag-at-launch) for exact environment values, matching order, version detection and diagnostic fields.
 
 ### GPU Headroom
 
@@ -201,7 +192,7 @@ If the overlay stays hidden after you enable it, restart the game. The game need
 
 Text size follows output height and steps down to fit the image. The rectangle and FPS counter sit flush against their selected game-image edges, or centre on both axes at **Center**. The bar spans the top or bottom edge. Shaders also affect the panel. In HDR, the panel uses SDR reference white (203 nits).
 
-Below 100% opacity, the text, frame graph and background blend with the game at the same opacity. Translucency adds a transfer read and a compute pass over the panel on each drawn frame. It requires readable swapchain images, compute support on the present queue and supported transfer and storage formats. If blending is unavailable, the panel stays opaque and the game log reports `MAKO Overlay draws an opaque panel`. If you enabled the overlay during play, a restart with it enabled can let MAKO request transfer-read usage at swapchain creation. [Blend and format details](RENDERER-ARCHITECTURE.md#mako-overlay)
+Below 100% opacity, blending the entire panel costs extra GPU work. If it stays opaque and the log reports `MAKO Overlay draws an opaque panel`, try restarting with the overlay enabled. Some GPUs and swapchains lack [the required blend support](RENDERER-ARCHITECTURE.md#mako-overlay).
 
 ## Explicit launch selection
 
