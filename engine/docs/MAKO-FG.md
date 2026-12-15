@@ -20,6 +20,10 @@ The runtime accepts SDR (8-bit or high precision) and HDR (HDR10 as packed 10-bi
 
 MAKO FG's FP16 option selects half storage with FP32 arithmetic, plus half-precision pixel comparisons in its motion search on GPUs with FP16 arithmetic; full FP16 arithmetic is unsupported. Higher resolutions and multipliers increase cost. A successful launch does not establish quality, latency or throughput.
 
+## Menu text
+
+In V1.33, all four modes help keep menu labels in place when a bright highlight moves between rows and reverses the text colour. The highlight may switch in a single step. Scrolling lists and menus that use coloured highlights can still show some distortion.
+
 ## Flow Scale
 
 Flow Scale applies live in both editors through a private context rebuild. Higher values favour motion detail. Lower values save GPU work without changing RGB output resolution. At 100%, a half-analysis package uses its original half grid. At 50%, it approaches a quarter grid. Intermediate values produce stride-aligned grids.
