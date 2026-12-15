@@ -2,7 +2,7 @@
 
 # MAKO FG V1.33
 
-**Model card · Version V1.33 (1.33) · Released 2026-12-12**
+**Model card · Version V1.33 (1.33)**
 
 For non-commercial research and education, **you can [integrate MAKO FG into your app](#outside-mako) without separate permission** under the [licence terms](#licence-and-terms). This includes open-source tools for games, videos and gameplay recordings.
 
@@ -21,13 +21,13 @@ For non-commercial research and education, **you can [integrate MAKO FG into you
 
 MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https://github.com/eugeniosegala/MAKO).
 
-MAKO FG V1.30 introduced **Spectral Edge** to reduce ghosting behind moving characters and vehicles. In V1.33, **Spectral Edge v2** also helps keep roof tiles and fences steady during jumps and turns.
+MAKO FG V1.33 introduces **Spectral Edge v2** to reduce ghost trails behind moving characters and vehicles. It also helps keep details like roof tiles and fences steady during jumps and turns.
 
-In MAKO’s default **Balanced mode at 80% Flow Scale**, V1.33 produced **40.8% fewer pixels in ghost outlines** than V1.30. We compared 511 generated frames with the original 720p renders across 55 scenes at 2×, 3× and 4×. We counted sharp edges just outside characters and vehicles where the original image was smooth.
+We [measured ghosting](#evaluation) in MAKO’s default **Balanced mode at 80% Flow Scale** across 511 generated frames from 55 scenes at 2×, 3× and 4×. We counted pixels just outside a character or vehicle where the generated frame showed a sharp edge but the original 720p render was smooth.
 
 ### GPU performance
 
-We compared the 14 December 2026 build of V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. The timings cover frame generation alone.
+We compared a pre-release build of V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. The timings cover frame generation alone.
 
 The [2× results](#evaluation) average three gameplay clips at 30, 45 and 60 FPS. **Quality** showed the largest savings. V1.33 used **16.3% less GPU time per generated frame at 800p** and **11.4% less at 1440p**. **Performance** saved 4.6% and 2.0%, respectively. **Balanced** stayed within about 1% of V1.30 at both resolutions. **Extra Performance** used the least GPU time in both versions, although its 1440p cost rose by 3.5% in V1.33.
 
@@ -191,7 +191,7 @@ The model and the runtime library are provided "as is", without warranty of any 
 
 ## Acknowledgements
 
-MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeonjun Sim, Jihyong Oh and Munchurl Kim at KAIST (Korea Advanced Institute of Science and Technology) for their paper XVFI: eXtreme Video Frame Interpolation, an oral presentation at ICCV 2021. MAKO FG also learned from REDS, created by Seungjun Nah and colleagues for the NTIRE 2019 challenge, and the motion it trained with was distilled from Practical-RIFE by Zhewei Huang and colleagues. These acknowledgements do not mean that the authors or their institutions endorse MAKO FG.
+MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeonjun Sim, Jihyong Oh and Munchurl Kim at KAIST (Korea Advanced Institute of Science and Technology) for their paper XVFI: eXtreme Video Frame Interpolation, an oral presentation at ICCV. MAKO FG also learned from REDS, created by Seungjun Nah and colleagues for the NTIRE challenge, and the motion it trained with was distilled from Practical-RIFE by Zhewei Huang and colleagues. These acknowledgements do not mean that the authors or their institutions endorse MAKO FG.
 
 ## Citations
 

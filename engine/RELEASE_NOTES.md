@@ -15,7 +15,7 @@
 
 ---
 
-**MAKO FG V1.33 introduces Spectral Edge v2.** It reduces ghost trails behind your character or car.<br><br>**40.8% fewer pixels in ghost outlines** than V1.30 in Balanced mode (55 scenes).<br>**37% less GPU time for frame generation** than V1.30 in one 800p scene at 4× with Extra Performance.<br>**Optional control mapping** helps MAKO FG react when you stop or turn sharply.
+MAKO FG V1.33 introduces **Spectral Edge v2** to reduce ghost trails behind your character or car. You can also **map your controls** to help MAKO FG react when you stop or turn sharply. Across 55 scenes in Balanced mode, V1.33 produced **40.8% fewer pixels in ghost outlines** than V1.30. With Extra Performance at 4×, it used **37% less GPU time for frame generation** in one 800p driving scene.
 
 - **MAKO FG roadmap:** Over the coming months, we’re tuning the motion engine for sudden turns and stops, working on clearer frames at **4×, 5× and beyond**, and refining **Spectral Edge** to reduce ghost trails. A smaller update may come first. The codename for the next major release? The shark ate that corner of the map.<br><br><img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora-roadmap.png" alt="MAKO FG roadmap. MAKO 5.0 introduced MAKO FG, 5.5 added Spectral Edge and 5.8 brings Spectral Edge v2. A small dot marks a possible update before the large gold question mark for the next major release. Two more question marks follow as two ghosts flee the harbour with a suitcase." width="100%">
 
