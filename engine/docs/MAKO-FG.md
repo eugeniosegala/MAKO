@@ -22,7 +22,7 @@ MAKO FG's FP16 option selects half storage with FP32 arithmetic, plus half-preci
 
 ## Menu text
 
-In V1.33, all four modes help keep menu labels in place when a bright highlight moves between rows and reverses the text colour. The highlight may switch in a single step. Scrolling lists and menus that use coloured highlights can still show some distortion.
+In V1.33, all four modes help keep labels in place when the selection moves between menu rows. This works when the text reverses colour and when light text stays over a moving coloured highlight. The highlight may switch in a single step. Scrolling lists, faint highlights and moving backgrounds can still show some distortion.
 
 ## Flow Scale
 
