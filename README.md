@@ -58,11 +58,10 @@ Join the official <a href="https://discord.gg/NAVkyCq7Rc" target="_blank" rel="n
 </p>
 
 - **Per-game frame generation models:** MAKO FG by default, or the optional Lossless Scaling models from your licensed installation, with quality and performance controls.
-- **Reduced ghosting:** MAKO FG helps preserve static HUD elements and reduces ghosting around moving edges. LSFG Quality can also reduce ghosting, with extra safeguards on supported AMD GPUs.
+- **Reduced ghosting:** MAKO FG helps keep static HUD elements steady and uses **Spectral Edge v2** to reduce ghost trails behind moving characters and vehicles. LSFG Quality can also reduce ghosting, with extra safeguards on supported AMD GPUs.
 - **Spatial scaling:** The open MAKO Scaler by default, with optional SMAA anti-aliasing before scaling, or optional LS1 Quality and LS1 Performance, used alone or alongside frame generation.
 - **Per-game shaders:** Live sharpening, anti-aliasing, colour, cinematic, and retro effects through bundled vkBasalt.
-- **Adaptive Frame Generation:** Choose a target FPS and a 2x–5x generation ceiling. MAKO Decky offers targets from 30 to 240 FPS.
-- **Partitioned Frame Generation:** Choose the real FPS to keep, and MAKO generates the rest up to the display refresh rate.
+- **Frame generation modes:** **Fixed** uses your chosen multiplier (2×–5×). **Adaptive** targets a frame rate (30–240 FPS in MAKO Decky) up to a multiplier limit you set (2×–5×). **Partitioned** lets you set the game’s real FPS and fills the gap up to your display’s refresh rate or a lower Steam limit.
 - **Display-aware pacing:** Adapts frame delivery to the presentation plan and Gamescope VRR state.
 - **Experimental HDR:** HDR support for Scaling, Frame Generation, and Shaders through Gamescope.
 - **64-bit and 32-bit x86 support:** Matching Vulkan layers for native and Flatpak games.
