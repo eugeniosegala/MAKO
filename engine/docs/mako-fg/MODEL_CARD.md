@@ -142,6 +142,29 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
   </tbody>
 </table>
 
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="1600">Image quality (720p, Balanced, 80% Flow Scale)</th>
+      <th width="800" align="right">V1.30</th>
+      <th width="800" align="right">V1.33</th>
+      <th width="800" align="right">Change</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>Ghost outline pixels (2×)</td><td align="right">8,022</td><td align="right">4,692</td><td align="right">-41.5%</td></tr>
+    <tr><td>Whole-frame RGB MAE (2×)</td><td align="right">4.400</td><td align="right">4.005</td><td align="right">-9.0%</td></tr>
+    <tr><td>Ghost outline pixels (3×)</td><td align="right">13,516</td><td align="right">8,291</td><td align="right">-38.7%</td></tr>
+    <tr><td>Whole-frame RGB MAE (3×)</td><td align="right">5.464</td><td align="right">4.993</td><td align="right">-8.6%</td></tr>
+    <tr><td>Ghost outline pixels (4×)</td><td align="right">23,591</td><td align="right">13,722</td><td align="right">-41.8%</td></tr>
+    <tr><td>Whole-frame RGB MAE (4×)</td><td align="right">6.714</td><td align="right">6.189</td><td align="right">-7.8%</td></tr>
+    <tr><td>Ghost outline pixels (all)</td><td align="right">45,129</td><td align="right">26,705</td><td align="right">-40.8%</td></tr>
+    <tr><td>Whole-frame RGB MAE (all)</td><td align="right">5.696</td><td align="right">5.224</td><td align="right">-8.3%</td></tr>
+    <tr><td>Player RGB MAE (all)</td><td align="right">3.061</td><td align="right">3.151</td><td align="right">+2.9%</td></tr>
+    <tr><td>HUD RGB MAE (all)</td><td align="right">3.574</td><td align="right">3.713</td><td align="right">+3.9%</td></tr>
+  </tbody>
+</table>
+
 ## Licence and terms
 
 **[Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/)**
