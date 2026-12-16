@@ -19,26 +19,17 @@ For non-commercial research and education, **you can [integrate MAKO FG into you
 
 ## Model description
 
-MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https://github.com/eugeniosegala/MAKO).
+MAKO FG is a fast, memory-efficient, open-weight frame-generation (video frame interpolation) model for games. It uses the GPU to generate frames between consecutive real frames in [**MAKO**](https://github.com/eugeniosegala/MAKO), the free, open-source graphics layer for frame generation, scaling and shaders. **At 3×, two generated frames share one motion estimate**, so 30 FPS can become 90 FPS or 40 FPS can become 120 FPS when the game, GPU and display can keep up. MAKO FG also supports 2×, 4× and other schedules, including Adaptive frame generation.
+
+Flow Scale sets the resolution used to analyse motion. MAKO FG Mode controls how often the model estimates motion from scratch. MAKO defaults to Balanced at 80% Flow Scale. Reusing motion saves GPU time but can add artifacts when motion changes quickly. A separate stage preserves static HUD text and crosshairs.
+
+The model has 211 learned parameters (under 1 KB of weights). The runtime reuses GPU buffers, and working memory depends on resolution and how many frames it generates per pair.
+
+MAKO FG is a free, non-commercial research project. Training used motion supervision from the open-source Practical-RIFE 4.25 lite model. The weights and GPU shaders are available for non-commercial research and education. The project distributes a prebuilt runtime and keeps its model, runtime and training source code private.
 
 ### What's new in V1.33
 
-- Spectral Edge v2 reduces ghost trails behind moving characters and vehicles. It also helps keep roof tiles and fences steady during jumps and turns.
-- Motion Boost softens moving detail in generated frames so camera turns can feel smoother at low frame rates. It does not reduce input latency.
-  - On a Steam Deck set to 60 Hz, 2× takes a game from 30 to 60 FPS. Motion Boost softens the frame MAKO FG adds between each pair the game renders.
-  - Higher levels trade sharpness for smoother motion. The effect scales with frame resolution. Off preserves the original output at every resolution.
-
-### Ghosting
-
-We [measured ghosting](#evaluation) in MAKO’s default Balanced mode at 80% Flow Scale across 511 generated frames from 55 scenes at 2×, 3× and 4×. We counted pixels just outside a character or vehicle where the generated frame showed a sharp edge but the original 720p render was smooth.
-
-### GPU performance
-
-We compared a pre-release build of V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. The timings cover frame generation alone. Both the ghosting and GPU time results use a build without Motion Boost.
-
-The [2× results](#evaluation) average three gameplay clips at 30, 45 and 60 FPS. **Quality** showed the largest savings. V1.33 used **16.3% less GPU time per generated frame at 800p** and **11.4% less at 1440p**. **Performance** saved 4.6% and 2.0%, respectively. **Balanced** stayed within about 1% of V1.30 at both resolutions. **Extra Performance** used the least GPU time in both versions, although its 1440p cost rose by 3.5% in V1.33.
-
-At **4×** in one 800p driving scene, V1.33 used **37% less GPU time** in Extra Performance. Generating all three frames between two real frames took 1.270 ms on average, down from 2.016 ms in V1.30. Results vary by scene and multiplier.
+**Spectral Edge v2** reduces ghost trails behind moving characters and vehicles and helps keep roof tiles and fences steady during jumps and turns. Across 55 scenes in Balanced mode, V1.33 produced [40.8% fewer pixels in ghost outlines](#quality) than V1.30. In one 800p driving scene at 4×, V1.33 used **37% less GPU time** for frame generation in Extra Performance. **Motion Boost** can make camera turns feel smoother at low frame rates by softening moving detail in generated frames.
 
 ## Intended use
 
@@ -133,6 +124,8 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ## Evaluation
 
+### GPU timing
+
 <table width="100%">
   <thead>
     <tr>
@@ -153,6 +146,8 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
     <tr><td>1440p</td><td>Extra Performance</td><td align="right">1.380</td><td align="right">1.429</td></tr>
   </tbody>
 </table>
+
+### Quality
 
 <table width="100%">
   <thead>
