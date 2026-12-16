@@ -126,6 +126,8 @@ No video game footage or game assets; no code, weights, shaders, binaries or gen
 
 ### GPU timing
 
+We measured average GPU time per generated frame on an **AMD Steam Machine** at a fixed **2×** with **80% Flow Scale**.
+
 <table width="100%">
   <thead>
     <tr>
