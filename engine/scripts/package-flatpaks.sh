@@ -116,6 +116,12 @@ verify_elf_class() {
     fi
 }
 
+# SDK downloads can be shared. Keep the installed extensions local to this
+# build until record-artifact has checked every runtime's deployed layers.
+verification_flatpak() {
+    FLATPAK_USER_DIR="$build_root/verification" flatpak "$@"
+}
+
 verify_relay_contract() {
     local layer_binary="$1"
     local relay_contract_symbol="makoSpatialScalingLookupFixedContract"
@@ -374,8 +380,8 @@ while IFS= read -r runtime_version || [[ -n "$runtime_version" ]]; do
     # deploys it. Verify the *installed bundle*, not only the build staging
     # directory, so the manifest cannot point at a path that is absent at run
     # time.
-    flatpak install --user --noninteractive "$bundle" >/dev/null
-    deployed_dir="$(flatpak info --user --show-location "$extension_id//$runtime_version")"
+    verification_flatpak install --user --noninteractive --no-deps --no-related "$bundle" >/dev/null
+    deployed_dir="$(verification_flatpak info --user --show-location "$extension_id//$runtime_version")"
     deployed_manifest64="$deployed_dir/files/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json"
     deployed_manifest32="$deployed_dir/files/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.x86.json"
     deployed_scaling_manifest64="$deployed_dir/files/share/vulkan/implicit_layer.d/VkLayer_MAKO_spatial_scaling.json"

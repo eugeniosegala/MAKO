@@ -163,7 +163,7 @@ cd engine
 ./scripts/package-flatpaks.sh
 ```
 
-The script verifies both Renderer roles for 64-bit and 32-bit processes and the installed [MAKO FG](#mako-fg) release on every supported runtime, and writes the archive under `engine/out/`.
+The script verifies both Renderer roles for 64-bit and 32-bit processes and the installed [MAKO FG](#mako-fg) release on every supported runtime, and writes the archive under `engine/out/`. Builds share downloaded SDKs. Each build installs its test bundles in a separate temporary Flatpak directory so simultaneous Decky and standalone builds can verify their own files until the archive checksum is recorded.
 
 [`runtime-versions.json`](../dist/flatpak/mako-render/runtime-versions.json) owns the ordered Freedesktop branches and LLVM SDK versions; the adjacent `org.freedesktop.Platform.VulkanLayer.makorender.yml.in` owns the common manifest. After adding or retiring a branch, run from the monorepo root:
 

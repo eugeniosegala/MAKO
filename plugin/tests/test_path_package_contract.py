@@ -167,6 +167,13 @@ class PathAndPackageContractTests(unittest.TestCase):
         self.assertIn('command -v podman', flatpak_package)
         self.assertIn('-e MAKO_FLATPAK_CONTAINERIZED=1', flatpak_package)
 
+    def test_flatpak_bundle_checks_use_a_per_build_installation(self):
+        script = _read(ENGINE_FLATPAK_PACKAGE_SCRIPT)
+        self.assertIn('FLATPAK_USER_DIR="$build_root/verification" flatpak "$@"', script)
+        self.assertIn("verification_flatpak install --user", script)
+        self.assertIn("verification_flatpak info --user --show-location", script)
+        self.assertIn("flatpak-builder --force-clean --user", script)
+
     def test_portable_engine_packager_installs_test_runtime_dependencies(self):
         engine_package = _read(ENGINE_PACKAGE_SCRIPT)
         portable_dependencies = engine_package.split(
