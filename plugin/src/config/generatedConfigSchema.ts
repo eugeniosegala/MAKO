@@ -188,6 +188,7 @@ export const FRAME_GENERATION_MODEL = "frame_generation_model" as const;
 export const MAKO_FG_MODE = "mako_fg_mode" as const;
 export const FG_CAMERA_INPUT = "fg_camera_input" as const;
 export const FG_MOVEMENT_INPUT = "fg_movement_input" as const;
+export const FG_MOTION_BOOST = "fg_motion_boost" as const;
 export const DLL = "dll" as const;
 export const ALLOW_FP16 = "allow_fp16" as const;
 export const SCALING_ENABLED = "scaling_enabled" as const;
@@ -279,6 +280,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.STRING,
     default: "off",
     description: "optional control that moves the character, read by MAKO FG: off, left-stick, right-stick, wasd or arrows"
+  },
+  fg_motion_boost: {
+    name: "fg_motion_boost",
+    fieldType: ConfigFieldType.STRING,
+    default: "off",
+    description: "motion smoothing on MAKO FG generated frames: off, medium, strong or extreme"
   },
   dll: {
     name: "dll",
@@ -630,6 +637,7 @@ export interface ConfigurationData {
   mako_fg_mode: string;
   fg_camera_input: string;
   fg_movement_input: string;
+  fg_motion_boost: string;
   dll: string;
   allow_fp16: boolean;
   scaling_enabled: boolean;
@@ -703,6 +711,7 @@ export function getDefaults(): ConfigurationData {
     mako_fg_mode: "balanced",
     fg_camera_input: "off",
     fg_movement_input: "off",
+    fg_motion_boost: "off",
     dll: "",
     allow_fp16: true,
     scaling_enabled: false,
@@ -769,6 +778,7 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     mako_fg_mode: ConfigFieldType.STRING,
     fg_camera_input: ConfigFieldType.STRING,
     fg_movement_input: ConfigFieldType.STRING,
+    fg_motion_boost: ConfigFieldType.STRING,
     dll: ConfigFieldType.STRING,
     allow_fp16: ConfigFieldType.BOOLEAN,
     scaling_enabled: ConfigFieldType.BOOLEAN,

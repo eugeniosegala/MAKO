@@ -33,6 +33,7 @@ from shared_config import (
     OVERLAY_STYLE_VALUES,
     FG_CAMERA_INPUT_VALUES,
     FG_MOVEMENT_INPUT_VALUES,
+    FG_MOTION_BOOST_VALUES,
     OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MIN,
     TARGET_FPS_MAX,
@@ -357,10 +358,16 @@ class RendererConfigContractTests(unittest.TestCase):
             ("overlay_bar_position", "overlayBarPositionFromName", OVERLAY_BAR_POSITION_VALUES),
             ("fg_camera_input", "fgCameraInputFromName", FG_CAMERA_INPUT_VALUES),
             ("fg_movement_input", "fgMovementInputFromName", FG_MOVEMENT_INPUT_VALUES),
+            ("fg_motion_boost", "fgMotionBoostFromName", FG_MOTION_BOOST_VALUES),
         ):
             body = re.search(rf"{parser}\([^{{]+{{(.*?)return std::nullopt;", config, flags=re.DOTALL)
             self.assertIsNotNone(body)
-            self.assertEqual(tuple(re.findall(r'value == "([a-z-]+)"', body[1])), values)
+            accepted = tuple(re.findall(r'value == "([a-z-]+)"', body[1]))
+            if field == "fg_motion_boost":
+                self.assertEqual(values, ("off", "medium", "strong", "extreme"))
+                self.assertEqual(accepted, ("off", "medium", "mild", "strong", "extreme"))
+            else:
+                self.assertEqual(accepted, values)
             self.assertEqual(CONFIG_SCHEMA_DEF[field]["default"], values[0])
         names = re.search(r"overlayPositionName\(.*?\{(.*?)\n        \}", config, flags=re.DOTALL)
         self.assertIsNotNone(names)
@@ -456,6 +463,7 @@ class RendererConfigContractTests(unittest.TestCase):
             ("overlay_opacity", "uint"),
             ("fg_camera_input", "QString"),
             ("fg_movement_input", "QString"),
+            ("fg_motion_boost", "QString"),
         ):
             with self.subTest(field=field):
                 self.assertIn(f"backend.{field}", ui_source)

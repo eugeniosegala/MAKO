@@ -548,7 +548,7 @@ namespace mako::layer {
 
     /// Attaches the profile's mapped controls to the context's next MAKO FG
     /// batch. Both mappings off reads nothing, releases any open device and
-    /// attaches nothing, so the batch's input fields stay zero.
+    /// leaves all mapped input fields zero. Motion Boost needs no device.
     /// Mapped input is optional: if the monitor fails, for example when its
     /// scanning thread cannot start, the batch goes without it and frame
     /// generation continues.
@@ -575,7 +575,9 @@ namespace mako::layer {
                       << " camera_readable=" << ((input.flags & backend::FrameInput::cameraMapped) != 0)
                       << " movement=" << ls::fgMovementInputName(movement)
                       << " movement_readable=" << ((input.flags & backend::FrameInput::movementMapped) != 0) << '\n';
-        if (input.flags)
+        if (mako)
+            input.motionBoost = static_cast<uint32_t>(profile.fg_motion_boost);
+        if (input.flags || input.motionBoost)
             instance.setFrameInput(context, input);
     }
 

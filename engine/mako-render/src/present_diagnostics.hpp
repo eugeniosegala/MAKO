@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -195,15 +196,18 @@ namespace mako::layer::present_diagnostics {
 
     [[nodiscard]] inline ApplicationPresentMode applicationPresentMode(
             VkPresentModeKHR createdMode, const void* chain) {
-        for (auto* node = static_cast<const VkBaseInStructure*>(chain);
-                node; node = node->pNext) {
-            if (node->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) {
-                const auto* modes = reinterpret_cast<const VkSwapchainPresentModeInfoEXT*>(node);
+        while (chain) {
+            // Read the shared Vulkan header without aliasing different pNext types.
+            VkBaseInStructure header;
+            std::memcpy(&header, chain, sizeof(header));
+            if (header.sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) {
+                const auto* modes = static_cast<const VkSwapchainPresentModeInfoEXT*>(chain);
                 // A multi-swapchain call has no per-context index here. Leave
                 // it explicitly unknown rather than attributing index zero.
                 return {modes->swapchainCount == 1 && modes->pPresentModes
                     ? static_cast<int64_t>(*modes->pPresentModes) : -1, true};
             }
+            chain = header.pNext;
         }
         return {static_cast<int64_t>(createdMode), false};
     }

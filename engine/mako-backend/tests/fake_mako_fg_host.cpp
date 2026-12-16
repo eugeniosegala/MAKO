@@ -39,9 +39,12 @@ void serve(int socket,bool crash) {
                         [](float value){return value!=0;}))) {
                     // Reports mapped input from the fields only Open otherwise reads. Without a mapped control the
                     // Renderer leaves them zero, so only a batch that carries input reaches this refusal.
-                    char text[96];std::snprintf(text,sizeof text,"fake input %d camera %g %g movement %g %g count %u",request.period,
+                    char text[96];std::snprintf(text,sizeof text,"fake input %d camera %g %g movement %g %g boost %u count %u",request.period,
                         double(request.times[inputSlot]),double(request.times[inputSlot+1]),double(request.times[inputSlot+2]),
-                        double(request.times[inputSlot+3]),request.count);
+                        double(request.times[inputSlot+3]),request.width,request.count);
+                    refuse(socket,text);
+                } else if(request.width!=0) {
+                    char text[64];std::snprintf(text,sizeof text,"fake boost %u count %u",request.width,request.count);
                     refuse(socket,text);
                 } else if(request.interval!=0) {
                     // Reports the real-frame interval it received, so the test can check it arrives.

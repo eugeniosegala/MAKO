@@ -1,5 +1,26 @@
 import t from "../i18n/i18n";
 
+export const FG_MOTION_BOOST_CHOICES = ["off", "medium", "strong", "extreme"] as const;
+export type FgMotionBoost = (typeof FG_MOTION_BOOST_CHOICES)[number];
+
+export function effectiveFgMotionBoost(value: unknown): FgMotionBoost {
+  if (value === "mild") return "medium";
+  return FG_MOTION_BOOST_CHOICES.find((choice) => choice === value) ?? "off";
+}
+
+export function fgMotionBoostLabel(value: FgMotionBoost): string {
+  switch (value) {
+    case "medium":
+      return t("CONFIG_FG_BOOST_MEDIUM", "Medium");
+    case "strong":
+      return t("CONFIG_FG_BOOST_STRONG", "Strong");
+    case "extreme":
+      return t("CONFIG_FG_BOOST_EXTREME", "Extreme");
+    default:
+      return t("CONFIG_FG_INPUT_OFF", "Off");
+  }
+}
+
 /** Optional camera control MAKO FG reads; `fg_camera_input` in the shared schema. */
 export type FgCameraInput = "off" | "right-stick" | "left-stick" | "mouse";
 /** Optional movement control MAKO FG reads; `fg_movement_input` in the shared schema. */

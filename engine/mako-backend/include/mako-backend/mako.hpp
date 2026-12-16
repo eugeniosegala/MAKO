@@ -59,6 +59,8 @@ namespace mako::backend {
         std::array<float, 2> camera{};
         /// Mean stick deflection or key direction in [-1, 1].
         std::array<float, 2> movement{};
+        /// Per-batch Motion Boost, independent of input device availability.
+        uint32_t motionBoost{0};
         bool operator==(const FrameInput&) const = default;
     };
 

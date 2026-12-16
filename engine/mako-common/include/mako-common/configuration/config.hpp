@@ -160,6 +160,27 @@ namespace ls {
         return std::nullopt;
     }
 
+    /// Live MAKO FG setting. Values are shared with the host's Schedule request.
+    enum class FgMotionBoost : uint8_t { Off = 0, Medium = 1, Strong = 2, Extreme = 3 };
+
+    [[nodiscard]] constexpr const char* fgMotionBoostName(FgMotionBoost value) noexcept {
+        switch (value) {
+            case FgMotionBoost::Off: return "off";
+            case FgMotionBoost::Medium: return "medium";
+            case FgMotionBoost::Strong: return "strong";
+            case FgMotionBoost::Extreme: return "extreme";
+        }
+        return "off";
+    }
+
+    [[nodiscard]] constexpr std::optional<FgMotionBoost> fgMotionBoostFromName(std::string_view value) noexcept {
+        if (value == "off") return FgMotionBoost::Off;
+        if (value == "medium" || value == "mild") return FgMotionBoost::Medium;
+        if (value == "strong") return FgMotionBoost::Strong;
+        if (value == "extreme") return FgMotionBoost::Extreme;
+        return std::nullopt;
+    }
+
     /// Screen edge for the horizontal MAKO Overlay bar.
     enum class OverlayBarPosition : uint8_t { Top, Bottom };
 
@@ -406,6 +427,7 @@ namespace ls {
         static constexpr uint32_t overlayOpacity = 100;
         static constexpr FgCameraInput fgCameraInput = FgCameraInput::Off;
         static constexpr FgMovementInput fgMovementInput = FgMovementInput::Off;
+        static constexpr FgMotionBoost fgMotionBoost = FgMotionBoost::Off;
     };
 
     /// ranges accepted by the Renderer configuration parser
@@ -548,6 +570,8 @@ namespace ls {
         FgCameraInput fg_camera_input{GameConfDefaults::fgCameraInput};
         /// Optional character movement control MAKO FG reads beside the camera control
         FgMovementInput fg_movement_input{GameConfDefaults::fgMovementInput};
+        /// Optional directional smoothing on generated frames. Independent of mapped controls.
+        FgMotionBoost fg_motion_boost{GameConfDefaults::fgMotionBoost};
         /// Optional handheld/docked settings, in that order. Identity stays shared.
         std::vector<GameConf> power_profiles;
     };

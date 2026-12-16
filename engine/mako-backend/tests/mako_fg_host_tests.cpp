@@ -69,11 +69,26 @@ void useContext() {
     FrameInput input;input.flags=FrameInput::cameraMapped|FrameInput::movementMapped;
     input.camera={0.5F,-0.25F};input.movement={0.0F,1.0F};
     context->setFrameInput(input);
-    assert(failure([&]{context->scheduleFrames(two,{});})=="fake input 3 camera 0.5 -0.25 movement 0 1 count 2");
+    assert(failure([&]{context->scheduleFrames(two,{});})=="fake input 3 camera 0.5 -0.25 movement 0 1 boost 0 count 2");
     context->scheduleFrames(two,{});
     context->setFrameInput(input);
-    assert(failure([&]{context->scheduleFrameHistory({});})=="fake input 3 camera 0.5 -0.25 movement 0 1 count 0");
+    assert(failure([&]{context->scheduleFrameHistory({});})=="fake input 3 camera 0.5 -0.25 movement 0 1 boost 0 count 0");
     context->setFrameInput({});context->scheduleFrames(two,{});
+    // Boost and both controls must survive the same request, then clear together.
+    input.motionBoost=2;
+    context->setFrameInput(input);
+    assert(failure([&]{context->scheduleFrames(two,{});})=="fake input 3 camera 0.5 -0.25 movement 0 1 boost 2 count 2");
+    context->scheduleFrames(two,{});
+    // No control device required. Each update lasts one batch, even for history only.
+    FrameInput effect;
+    effect.motionBoost=3;
+    context->setFrameInput(effect);
+    assert(failure([&]{context->scheduleFrames(two,{});})=="fake boost 3 count 2");
+    context->scheduleFrames(two,{});
+    effect.motionBoost=1;
+    context->setFrameInput(effect);
+    assert(failure([&]{context->scheduleFrameHistory({});})=="fake boost 1 count 0");
+    context->scheduleFrameHistory({});
 }
 void lostHost() {
     setenv("FAKE_HOST_MODE","crash",1);

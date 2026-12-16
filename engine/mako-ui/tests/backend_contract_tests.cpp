@@ -294,6 +294,7 @@ void test_scaling_properties() {
     require_property("mako_fg_mode", "QString", true, false);
     require_property("fg_camera_input", "QString", true, false);
     require_property("fg_movement_input", "QString", true, false);
+    require_property("fg_motion_boost", "QString", true, false);
     require_property("scaling_enabled", "bool", true, false);
     require_property(
         "swapchain_image_count_compatibility", "bool", true, false
@@ -806,6 +807,7 @@ void test_power_profile_editor() {
     ls::GameConf game;
     game.name = "game";
     game.target_fps = 90;
+    game.fg_motion_boost = ls::FgMotionBoost::Strong;
     game.active_in = {"Game.exe"};
     fixture.global().allow_fp16 = false;
     fixture.profiles() = {game};
@@ -818,6 +820,8 @@ void test_power_profile_editor() {
             "Refresh targeting must be off for an existing profile");
         backend.adaptiveTargetRefreshRateUpdated(true);
         require(backend.getTargetFPS() == 90, "Handheld did not clone shared settings");
+        require(backend.getFgMotionBoost() == QStringLiteral("strong"), "Handheld did not clone Motion Boost");
+        backend.fgMotionBoostUpdated(QStringLiteral("medium"));
         require(backend.getFrameGenerationModel() == QStringLiteral("mako-fg"), "Qt profiles default to MAKO FG");
         backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
         backend.frameGenerationModelUpdated(QStringLiteral("unknown"));
@@ -860,6 +864,10 @@ void test_power_profile_editor() {
             base.power_profiles[1].frame_generation_model == ls::FrameGenerationModel::MakoFg &&
             base.frame_generation_model == ls::FrameGenerationModel::MakoFg,
         "Qt did not persist independent model choices");
+    require(base.fg_motion_boost == ls::FgMotionBoost::Strong &&
+            base.power_profiles[0].fg_motion_boost == ls::FgMotionBoost::Medium &&
+            base.power_profiles[1].fg_motion_boost == ls::FgMotionBoost::Strong,
+        "Saving other settings must preserve Motion Boost per power profile");
     require(base.name == "renamed" && base.active_in.size() == 2 &&
             base.power_profiles[0].target_fps == 60 &&
             base.power_profiles[0].gpu_headroom_percent == 15 &&
@@ -882,6 +890,9 @@ void test_power_profile_editor() {
         mako::ui::Backend backend;
         backend.powerModeSelected(2);
         require(backend.getTargetFPS() == 144, "Qt did not reload Decky-compatible power tables");
+        require(backend.getFgMotionBoost() == QStringLiteral("strong"), "Docked lost Motion Boost on reload");
+        backend.powerModeSelected(1);
+        require(backend.getFgMotionBoost() == QStringLiteral("medium"), "Handheld lost Motion Boost on reload");
         backend.separatePowerModesUpdated(false);
         require(backend.getTargetFPS() == 90 && backend.getPowerMode() == 0,
             "Disabling separate settings did not restore the fallback");
@@ -1210,13 +1221,16 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 17 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 18 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 16,
+                "visible: backend.frame_generation_provisioned")) == 17,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
     // Movement Control comes above Camera Control, and Camera View stays removed.
     const qsizetype movement_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_movement_input\""));
     const qsizetype camera_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_input\""));
+    const qsizetype boost_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_motion_boost\""));
+    require(boost_entry > camera_entry && boost_entry > movement_entry,
+        "Motion Boost follows the optional controls");
     require(movement_entry >= 0 && movement_entry < camera_entry &&
             !frame_generation_group.contains(QStringLiteral("fg_camera_view")),
         "MAKO FG must list Movement Control above Camera Control without Camera View");

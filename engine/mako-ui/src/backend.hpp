@@ -116,6 +116,7 @@ namespace mako::ui {
         Q_PROPERTY(QString mako_fg_mode READ getMakoFgMode WRITE makoFgModeUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString fg_camera_input READ getFgCameraInput WRITE fgCameraInputUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString fg_movement_input READ getFgMovementInput WRITE fgMovementInputUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_motion_boost READ getFgMotionBoost WRITE fgMotionBoostUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool frame_generation_enabled READ getFrameGenerationEnabled WRITE frameGenerationEnabledUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint frame_generation_factor_index READ getFrameGenerationFactorIndex WRITE frameGenerationFactorIndexUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_enabled READ getScalingEnabled WRITE scalingEnabledUpdated NOTIFY refreshUI)
@@ -621,6 +622,10 @@ namespace mako::ui {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgMovementInputName(ls::GameConfDefaults::fgMovementInput)))
             return QString::fromUtf8(ls::fgMovementInputName(conf.fg_movement_input));
         }
+        [[nodiscard]] QString getFgMotionBoost() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgMotionBoostName(ls::GameConfDefaults::fgMotionBoost)))
+            return QString::fromUtf8(ls::fgMotionBoostName(conf.fg_motion_boost));
+        }
         [[nodiscard]] QString getScalingMethod() const {
             VALIDATE_AND_GET_PROFILE(
                 QString::fromUtf8(
@@ -1121,6 +1126,13 @@ namespace mako::ui {
             if (!mapping) return;
             conf.fg_movement_input = *mapping;
             this->refreshFgInputAccess();
+            MARK_DIRTY()
+        }
+        void fgMotionBoostUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto boost = ls::fgMotionBoostFromName(value.toStdString());
+            if (!boost || conf.fg_motion_boost == *boost) return;
+            conf.fg_motion_boost = *boost;
             MARK_DIRTY()
         }
         void frameGenerationModelUpdated(const QString& value) {

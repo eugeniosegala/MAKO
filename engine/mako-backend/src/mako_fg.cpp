@@ -224,12 +224,21 @@ private:
     // control the input fields stay zero.
     void attachInput(Request& request) {
         const auto input=std::exchange(pendingInput,FrameInput{});
+        // Schedule does not use Open's width. Protocol 3 hosts without Motion Boost ignore it.
+        request.width=input.motionBoost;
         if(!input.flags||request.count>inputSlot)return;
         request.period=int32_t(input.flags);
         request.times[inputSlot]=input.camera[0];request.times[inputSlot+1]=input.camera[1];
         request.times[inputSlot+2]=input.movement[0];request.times[inputSlot+3]=input.movement[1];
     }
-    void call(const Request& request) const {Reply reply;call(request,reply);}
+    void call(const Request& request) const {
+        Reply reply;call(request,reply);
+        if(request.op==Schedule && request.width && reply.second!=request.width && !boostWarning) {
+            boostWarning=true;
+            std::cerr<<"MAKO Renderer: Motion Boost unavailable with this MAKO FG host or model. Continuing with Off.\n";
+        }
+    }
+    mutable bool boostWarning=false;
     // After a lost reply a late answer would pair with the wrong request, so this context stays failed.
     void call(const Request& request,Reply& reply) const {
         if(lost())throw error("MAKO FG host stopped responding");

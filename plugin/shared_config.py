@@ -251,6 +251,7 @@ FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
 FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
 FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")
+FG_MOTION_BOOST_VALUES = ("off", "medium", "strong", "extreme")
 
 CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "frame_generation_model": {
@@ -275,6 +276,12 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "fieldType": ConfigFieldType.STRING,
         "default": "off",
         "description": "optional control that moves the character, read by MAKO FG: off, left-stick, right-stick, wasd or arrows",
+        "location": "toml"
+    },
+    "fg_motion_boost": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": "off",
+        "description": "motion smoothing on MAKO FG generated frames: off, medium, strong or extreme",
         "location": "toml"
     },
     "dll": {

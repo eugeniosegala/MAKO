@@ -728,6 +728,35 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "fg_motion_boost"
+                        title: t.fgMotionBoost
+                        description: t.fgMotionBoostDesc
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: boostSlider.levelName
+                        }
+                        Slider {
+                            id: boostSlider
+                            objectName: "fgMotionBoostSlider"
+                            Layout.fillWidth: true
+                            readonly property var values: ["off", "medium", "strong", "extreme"]
+                            readonly property var labels: [t.fgInputOff, t.fgBoostMedium, t.fgBoostStrong, t.fgBoostExtreme]
+                            readonly property string levelName: labels[Math.round(value)]
+                            Accessible.name: t.fgMotionBoost
+                            Accessible.description: levelName
+                            from: 0
+                            to: values.length - 1
+                            stepSize: 1
+                            snapMode: Slider.SnapAlways
+                            value: Math.max(values.indexOf(backend.fg_motion_boost), 0)
+                            onMoved: backend.fg_motion_boost = values[Math.round(value)]
+                        }
+                    }
+
+                    GroupEntry {
                         title: t.frameGenerationType
                         description: t.frameGenerationTypeDesc
                         visible: backend.frame_generation_provisioned

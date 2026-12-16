@@ -45,4 +45,6 @@ Camera correction needs steady timing and recent motion estimates. For example, 
 
 `external.hpp` also declares `input(flags, camera_x, camera_y, movement_x, movement_y)` and `view()`. With V1.33's model, `input()` passes mapped camera and movement controls (flags 1, 2 and 4): when a mapped control starts, stops, reverses or changes speed sharply, motion is searched afresh for that pair and the next two, at a small GPU cost. Without mapped controls the frames are unchanged. The view flags (8, 16 and 32) have no effect, and `view()` returns `0`.
 
+Use `context.setMotionBoost(level)` to change Motion Boost independently of camera and movement controls. Levels are 0 (Off, the default), 1 (Medium), 2 (Strong) and 3 (Extreme). The setting persists until changed. The runtime adjusts the effect to the frame resolution. A return value of `false` means the level or model is unsupported and the effect stays off. Set it before priming to prepare it up front. If first enabled during play, generation continues with Off until the effect is ready. Motion Boost can smooth the appearance of low frame rates at the cost of some moving detail. It does not reduce input latency.
+
 `external.hpp` documents each call. Use outside MAKO must follow the [licence and terms](MODEL_CARD.md#licence-and-terms).

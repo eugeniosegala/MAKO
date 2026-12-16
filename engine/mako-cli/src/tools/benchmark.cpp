@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "benchmark.hpp"
+#include "motion_boost.hpp"
 #include "benchmark_input.hpp"
 #include "profile_statistics.hpp"
 #include "image_transfer.hpp"
@@ -46,6 +47,7 @@ namespace {
     void profile(const Options& opts, const vk::Vulkan& vk,
             const vk::TimelineSemaphore& sync, mako::backend::Instance& backend,
             mako::backend::Context& context, const size_t outputs) {
+        const auto liveInput = motionBoostInput(ls::makoFgPackageOverride().has_value());
         backend.enableFrameProfiling(context);
         std::map<std::string, std::vector<double>> samples;
         for (const auto* name : {"cpu_signal", "cpu_schedule", "cpu_previous_wait",
@@ -63,6 +65,7 @@ namespace {
             sync.signal(vk, timeline++);
             const double signalUs = elapsedUs(start);
             start = ProfileClock::now();
+            if (liveInput.motionBoost) backend.setFrameInput(context, liveInput);
             backend.scheduleFrames(context);
             const double scheduleUs = elapsedUs(start);
             start = ProfileClock::now();
@@ -264,6 +267,7 @@ int benchmark::run(const Options& opts, const i18n::Language language) {
             return EXIT_SUCCESS;
         }
 
+        const auto liveInput = motionBoostInput(ls::makoFgPackageOverride().has_value());
         // run the benchmark
         size_t iterations{0};
         size_t generated_frames{0};
@@ -273,6 +277,7 @@ int benchmark::run(const Options& opts, const i18n::Language language) {
         const uint64_t end_time = ms() + static_cast<uint64_t>(opts.duration) * 1000ULL;
         while (ms() < end_time) {
             sync.signal(vk, total_frames++);
+            if (liveInput.motionBoost) mako.setFrameInput(mako_ctx, liveInput);
             mako.scheduleFrames(mako_ctx);
 
             for (size_t i = 0; i < destimgs.size(); i++) {

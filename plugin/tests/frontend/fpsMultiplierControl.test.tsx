@@ -537,6 +537,37 @@ describe("Frame Generation controls", () => {
     expect(screen.queryByText("MAKO FG Mode")).toBeNull();
   });
 
+  test("Motion Boost steps through all levels and leaves Off with a controller", () => {
+    window.SP_REACT = React;
+    const onConfigChange = vi.fn(async () => undefined);
+    const onConfigUpdate = vi.fn(async () => undefined);
+    const editor = (level: string) => (
+      <FpsMultiplierControl
+        config={{ ...getDefaults(), frame_generation_model: "mako-fg", fg_motion_boost: level }}
+        onConfigChange={onConfigChange}
+        onConfigUpdate={onConfigUpdate}
+      />
+    );
+    const { rerender } = render(editor("extreme"));
+    const slider = (label: string) =>
+      screen.getByText(`Motion Boost (${label})`).closest<HTMLElement>('[role="slider"]')!;
+    const zero = within(slider("Extreme")).getByText("Set 0x");
+    zero.focus();
+    fireEvent.click(zero);
+    expect(onConfigChange).toHaveBeenLastCalledWith("fg_motion_boost", "off");
+    rerender(editor("off"));
+    expect(slider("Off").contains(document.activeElement)).toBe(true);
+    for (const [label, value] of [["Off", "medium"], ["Medium", "strong"], ["Strong", "extreme"]]) {
+      fireEvent.click(within(slider(label)).getByText("D-pad right"));
+      expect(onConfigChange).toHaveBeenLastCalledWith("fg_motion_boost", value);
+      rerender(editor(value));
+    }
+    expect(slider("Extreme").dataset.value).toBe("3");
+    expect(onConfigUpdate).not.toHaveBeenCalled();
+    rerender(editor("mild"));
+    expect(slider("Medium").dataset.value).toBe("1");
+  });
+
   test("offers optional MAKO FG camera and movement controls", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
@@ -550,6 +581,17 @@ describe("Frame Generation controls", () => {
     );
     const camera = screen.getByTestId("fg-camera-input-dropdown");
     const movement = screen.getByTestId("fg-movement-input-dropdown");
+    const boost = screen.getByText("Motion Boost (Off)").closest<HTMLElement>('[role="slider"]')!;
+    expect(camera.compareDocumentPosition(boost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(boost.dataset.value).toBe("0");
+    expect(boost.dataset.min).toBe("0");
+    expect(boost.dataset.max).toBe("3");
+    expect(boost.dataset.step).toBe("1");
+    expect(boost.dataset.validValues).toBe("steps");
+    expect(boost.dataset.notchCount).toBe("4");
+    expect(boost.dataset.notchTicksVisible).toBe("true");
+    fireEvent.click(within(boost).getByText("D-pad right"));
+    expect(onConfigChange).toHaveBeenCalledWith("fg_motion_boost", "medium");
     expect(camera.textContent).toBe("Off");
     expect(movement.textContent).toBe("Off");
     expect(
@@ -587,11 +629,13 @@ describe("Frame Generation controls", () => {
           frame_generation_model: "mako-fg",
           fg_camera_input: "mouse",
           fg_movement_input: "unknown",
+          fg_motion_boost: "extreme",
         }}
         onConfigChange={onConfigChange}
         onConfigUpdate={onConfigUpdate}
       />,
     );
+    expect(screen.getByText("Motion Boost (Extreme)")).toBeTruthy();
     expect(screen.getByTestId("fg-camera-input-dropdown").textContent).toBe(
       "Mouse",
     );
@@ -606,6 +650,7 @@ describe("Frame Generation controls", () => {
       />,
     );
     expect(screen.queryByTestId("fg-camera-input-dropdown")).toBeNull();
+    expect(screen.queryByText(/^Motion Boost \(/)).toBeNull();
     expect(screen.queryByTestId("fg-movement-input-dropdown")).toBeNull();
   });
 
@@ -783,7 +828,8 @@ describe("Frame Generation controls", () => {
       />,
     );
 
-    const setZero = screen.getByText("Set 0x");
+    const multiplier = screen.getByText("Fixed Multiplier (2x)").closest<HTMLElement>('[role="slider"]')!;
+    const setZero = within(multiplier).getByText("Set 0x");
     setZero.focus();
     fireEvent.click(setZero);
     expect(onConfigChange).toHaveBeenCalledWith(
@@ -805,7 +851,7 @@ describe("Frame Generation controls", () => {
     expect(pausedMultiplier?.getAttribute("data-mounted-value")).toBe("0");
     expect(navigationChildTakeFocus).toHaveBeenCalledTimes(1);
     expect(pausedMultiplier?.contains(document.activeElement)).toBe(true);
-    const dpadRight = screen.getByText("D-pad right");
+    const dpadRight = within(pausedMultiplier!).getByText("D-pad right");
     dpadRight.focus();
     fireEvent.click(dpadRight);
     expect(onConfigUpdate).toHaveBeenCalledWith({

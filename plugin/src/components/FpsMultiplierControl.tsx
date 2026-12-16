@@ -30,6 +30,7 @@ import {
   MAKO_FG_MODE,
   FG_CAMERA_INPUT,
   FG_MOVEMENT_INPUT,
+  FG_MOTION_BOOST,
   FRAME_GENERATION_PROVISIONED,
   GAMESCOPE_VRR_MODE,
   getDefaults,
@@ -73,6 +74,9 @@ import {
 import {
   FG_CAMERA_INPUT_CHOICES,
   FG_MOVEMENT_INPUT_CHOICES,
+  FG_MOTION_BOOST_CHOICES,
+  effectiveFgMotionBoost,
+  fgMotionBoostLabel,
   effectiveFgCameraInput,
   effectiveFgMovementInput,
   fgInputLabel,
@@ -88,6 +92,8 @@ const GENERATION_MULTIPLIER_SLIDER_MAX =
   GENERATION_MULTIPLIER_CHOICES.length - 1;
 const GENERATION_MULTIPLIER_FOCUS_SELECTOR =
   "[role='slider'], [role='button'], button, input, select, [tabindex]:not([tabindex='-1'])";
+
+type GenerationSlider = "adaptive" | "fixed" | "boost";
 
 interface SteamSliderNavigationHandle {
   BFocusWithin(): boolean;
@@ -144,13 +150,22 @@ export function FpsMultiplierControl({
   displayRefreshHz?: number | null;
   partitionedOutputLimitFps?: number | null;
 }) {
-  const pendingMultiplierFocus = useRef<{
-    mode: "adaptive" | "fixed";
+  const pendingSliderFocus = useRef<{
+    mode: GenerationSlider;
     ownerDocument: Document;
   }>();
   const adaptiveMultiplierNavigation =
     useRef<SteamSliderNavigationHandle>(null);
   const fixedMultiplierNavigation = useRef<SteamSliderNavigationHandle>(null);
+  const boostNavigation = useRef<SteamSliderNavigationHandle>(null);
+  const navigationFor = (mode: GenerationSlider) => {
+    if (mode === "boost") return boostNavigation.current;
+    return mode === "adaptive"
+      ? adaptiveMultiplierNavigation.current
+      : fixedMultiplierNavigation.current;
+  };
+  const motionBoost = effectiveFgMotionBoost(config.fg_motion_boost);
+  const boostEnabled = motionBoost !== "off";
   const targetFps = config.target_fps;
   const adaptiveMaxMultiplier =
     config.adaptive_max_multiplier ??
@@ -260,18 +275,15 @@ export function FpsMultiplierControl({
             : undefined;
 
   useLayoutEffect(() => {
-    const pending = pendingMultiplierFocus.current;
+    const pending = pendingSliderFocus.current;
     if (!pending) return;
-    const navigation =
-      pending.mode === "adaptive"
-        ? adaptiveMultiplierNavigation.current
-        : fixedMultiplierNavigation.current;
+    const navigation = navigationFor(pending.mode);
     if (navigation?.ChildTakeFocus() || navigation?.TakeFocus()) {
-      pendingMultiplierFocus.current = undefined;
+      pendingSliderFocus.current = undefined;
       return;
     }
     const container = pending.ownerDocument.querySelector<HTMLElement>(
-      `.Mako_GenerationMultiplierSlider--${pending.mode}`,
+      `.Mako_GenerationSlider--${pending.mode}`,
     );
     const target = container?.matches(GENERATION_MULTIPLIER_FOCUS_SELECTOR)
       ? container
@@ -279,24 +291,22 @@ export function FpsMultiplierControl({
           GENERATION_MULTIPLIER_FOCUS_SELECTOR,
         );
     target?.focus({ preventScroll: true });
-    pendingMultiplierFocus.current = undefined;
-  }, [frameGenerationEnabled]);
+    pendingSliderFocus.current = undefined;
+  }, [frameGenerationEnabled, boostEnabled]);
 
-  const retainMultiplierFocus = (
-    mode: "adaptive" | "fixed",
+  const retainSliderFocus = (
+    mode: GenerationSlider,
     nextEnabled: boolean,
   ) => {
-    if (nextEnabled === frameGenerationEnabled) return;
-    const navigation =
-      mode === "adaptive"
-        ? adaptiveMultiplierNavigation.current
-        : fixedMultiplierNavigation.current;
+    // Remount Steam's slider at zero so D-pad right can leave Off.
+    if (nextEnabled === (mode === "boost" ? boostEnabled : frameGenerationEnabled)) return;
+    const navigation = navigationFor(mode);
     const activeElement = document.activeElement as HTMLElement | null;
     const container = activeElement?.closest(
-      `.Mako_GenerationMultiplierSlider--${mode}`,
+      `.Mako_GenerationSlider--${mode}`,
     );
     if (navigation?.BFocusWithin() || (container && activeElement)) {
-      pendingMultiplierFocus.current = {
+      pendingSliderFocus.current = {
         mode,
         ownerDocument: activeElement?.ownerDocument ?? document,
       };
@@ -457,6 +467,33 @@ export function FpsMultiplierControl({
                     }
                   />
                 </Field>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <SteamSliderField
+                  key={boostEnabled ? "boost-on" : "boost-off"}
+                  navRef={boostNavigation}
+                  className="Mako_GenerationSlider--boost"
+                  label={`${t("CONFIG_FG_MOTION_BOOST", "Motion Boost")} (${fgMotionBoostLabel(motionBoost)})`}
+                  description={t(
+                    "CONFIG_FG_MOTION_BOOST_DESC",
+                    "Helps motion look smoother, especially when the game runs below 45 real FPS. Higher levels can soften moving details.",
+                  )}
+                  value={FG_MOTION_BOOST_CHOICES.indexOf(motionBoost)}
+                  min={0}
+                  max={FG_MOTION_BOOST_CHOICES.length - 1}
+                  step={1}
+                  validValues="steps"
+                  minimumDpadGranularity={1}
+                  notchCount={FG_MOTION_BOOST_CHOICES.length}
+                  notchTicksVisible
+                  onChange={(position) => {
+                    const level = FG_MOTION_BOOST_CHOICES[position];
+                    if (level === undefined || level === motionBoost) return;
+                    retainSliderFocus("boost", level !== "off");
+                    void onConfigChange(FG_MOTION_BOOST, level);
+                  }}
+                />
               </PanelSectionRow>
             </MakoRevealed>
           )}
@@ -648,7 +685,7 @@ export function FpsMultiplierControl({
                 <SteamSliderField
                   key={`adaptive-${frameGenerationEnabled ? "active" : "paused"}`}
                   navRef={adaptiveMultiplierNavigation}
-                  className="Mako_GenerationMultiplierSlider Mako_GenerationMultiplierSlider--adaptive"
+                  className="Mako_GenerationMultiplierSlider Mako_GenerationSlider--adaptive"
                   label={`${t("ADAPTIVE_MAX_MULTIPLIER", "Maximum Adaptive Multiplier")} (${frameGenerationEnabled ? adaptiveMaxMultiplier : 0}x)`}
                   description={
                     <span style={{ display: "block", paddingBottom: "2px" }}>
@@ -673,10 +710,10 @@ export function FpsMultiplierControl({
                   onChange={(position) => {
                     const value = multiplierAtSliderPosition(position);
                     if (value === 0) {
-                      retainMultiplierFocus("adaptive", false);
+                      retainSliderFocus("adaptive", false);
                       void onConfigChange(FRAME_GENERATION_ENABLED, false);
                     } else if (value !== undefined) {
-                      retainMultiplierFocus("adaptive", true);
+                      retainSliderFocus("adaptive", true);
                       void onConfigUpdate({
                         frame_generation_enabled: true,
                         adaptive_max_multiplier: value,
@@ -694,7 +731,7 @@ export function FpsMultiplierControl({
                 <SteamSliderField
                   key={`fixed-${frameGenerationEnabled ? "active" : "paused"}`}
                   navRef={fixedMultiplierNavigation}
-                  className="Mako_GenerationMultiplierSlider Mako_GenerationMultiplierSlider--fixed"
+                  className="Mako_GenerationMultiplierSlider Mako_GenerationSlider--fixed"
                   label={`${t("FIXED_MULTIPLIER", "Fixed Multiplier")} (${frameGenerationEnabled ? fixedMultiplier : 0}x)`}
                   description={t(
                     "FIXED_MULTIPLIER_DESC",
@@ -715,10 +752,10 @@ export function FpsMultiplierControl({
                   onChange={(position) => {
                     const value = multiplierAtSliderPosition(position);
                     if (value === 0) {
-                      retainMultiplierFocus("fixed", false);
+                      retainSliderFocus("fixed", false);
                       void onConfigChange(FRAME_GENERATION_ENABLED, false);
                     } else if (value !== undefined) {
-                      retainMultiplierFocus("fixed", true);
+                      retainSliderFocus("fixed", true);
                       void onConfigUpdate({
                         frame_generation_enabled: true,
                         multiplier: value,

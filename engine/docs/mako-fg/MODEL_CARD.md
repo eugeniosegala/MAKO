@@ -23,11 +23,13 @@ MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https:
 
 MAKO FG V1.33 introduces **Spectral Edge v2** to reduce ghost trails behind moving characters and vehicles. It also helps keep details like roof tiles and fences steady during jumps and turns.
 
+**Motion Boost** can make camera turns feel smoother and snappier at low frame rates. Take a game running at **30 FPS** on a Steam Deck set to **60 Hz**. At **2×**, MAKO FG adds one frame between each pair the game renders to reach **60 FPS**. Motion Boost softens moving detail in those generated frames to make each step less noticeable. The effect scales with the frame resolution. Off preserves the original output at every resolution. Higher levels trade more sharpness for smoothness. Motion Boost does not reduce input latency.
+
 We [measured ghosting](#evaluation) in MAKO’s default **Balanced mode at 80% Flow Scale** across 511 generated frames from 55 scenes at 2×, 3× and 4×. We counted pixels just outside a character or vehicle where the generated frame showed a sharp edge but the original 720p render was smooth.
 
 ### GPU performance
 
-We compared a pre-release build of V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. The timings cover frame generation alone.
+We compared a pre-release build of V1.33 with V1.30 on an AMD Steam Machine at 80% Flow Scale. The timings cover frame generation alone. Both the ghosting and GPU time results use a build without Motion Boost.
 
 The [2× results](#evaluation) average three gameplay clips at 30, 45 and 60 FPS. **Quality** showed the largest savings. V1.33 used **16.3% less GPU time per generated frame at 800p** and **11.4% less at 1440p**. **Performance** saved 4.6% and 2.0%, respectively. **Balanced** stayed within about 1% of V1.30 at both resolutions. **Extra Performance** used the least GPU time in both versions, although its 1440p cost rose by 3.5% in V1.33.
 
@@ -59,9 +61,10 @@ Generated frames are estimates and may contain artifacts. They should not be rel
 
 1. Install [MAKO](https://github.com/eugeniosegala/MAKO) on SteamOS or Linux. MAKO FG is included.
 2. Open the game’s profile in MAKO Decky or the MAKO app. Select **MAKO FG** as the frame generation model.
-3. Start with **Balanced** and **80% Flow Scale**. Choose a fixed multiplier such as 2× or 4×, or let Adaptive adjust it during play.
+3. Start with **Balanced** and **80% Flow Scale**. Choose **Fixed** for a multiplier such as 2× or 4×, **Adaptive** to adjust it during play, or **Partitioned** to choose the real FPS and have MAKO fill in the rest up to the display or Steam limit.
 4. Optionally map Camera Control and Movement Control so MAKO FG can respond to changes in direction. The game still receives those inputs.
-5. Restart the game. Look for `fg-model selected=` in the MAKO log to check which version loaded.
+5. Try **Motion Boost** if turns feel uneven, especially when the game runs below 45 real FPS. Use the slider to choose **Off** (default), **Medium**, **Strong** or **Extreme**. Change it during play without mapping a control. Higher settings soften more moving detail. It does not raise the source frame rate or reduce input latency.
+6. If you changed the model, restart the game. Look for `fg-model selected=` in the MAKO log to check which version loaded.
 
 ### Outside MAKO
 
@@ -71,12 +74,16 @@ You can run MAKO FG on Linux and SteamOS by launching `mako-fg-host` as a separa
 2. **Share the images.** Send `Hello` to check the [protocol version](https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-backend/src/mako_fg_protocol.hpp). Use `Open` to pass file descriptors for one end of a second socket pair, two Vulkan input images, a timeline semaphore and the output images.
 3. **Request intermediate frames.** Alternate between the two input images. After writing each real frame, signal the semaphore and send `Schedule` over the second socket. Starting with the second frame, include the times you want between the two frames. Wait for the host to signal that each output is ready before displaying it.
 
+On hosts with Motion Boost support, set `Schedule`’s `width` field on each batch to 0 (Off), 1 (Medium), 2 (Strong) or 3 (Extreme). In `Open`, this field still means image width. The second Schedule reply word echoes the accepted level. Earlier protocol 3 hosts ignore the setting and return zero.
+
 For a working example, see how [MAKO Renderer](https://github.com/eugeniosegala/MAKO/blob/main/engine/mako-backend/src/mako_fg.cpp) starts the host and requests frames. The Renderer keeps its GPL licence and MAKO FG keeps its own. Check that your app’s licence allows this arrangement.
 
 - **Model.** Credit “MAKO FG by Eugenio Segala”, link to [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) and say whether you changed the model.
 - **Prebuilt runtime.** Show “MAKO FG” where users select the model or enable frame generation. Ship the runtime unmodified and free of charge with MAKO FG’s [`LICENSE`](LICENSE) and third-party notices.
 
 Both runtimes take two real frames and an ordered list of intermediate times. A midpoint at 0.5 gives 2× frame generation. Times of 0.25, 0.5 and 0.75 give 4×.
+
+With a helper that supports **Motion Boost**, choose Off (default), Medium, Strong or Extreme per batch. It can make turns look smoother, especially when the game runs below 45 real FPS. Higher levels soften more moving detail. Motion Boost is independent of MAKO’s Camera Control and Movement Control. The Metal helper does not accept mapped controls. Earlier macOS builds lack Motion Boost. The measurements below do not cover this option.
 
 | Platform | Integration |
 | --- | --- |
@@ -210,7 +217,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-MAKO FG V1.33 introduces Spectral Edge v2 to soften trailing outlines. All four modes can now stabilize repeating details during jumps, braking and turns at 2× through 5× when motion and frame timing are reliable.
+MAKO FG V1.33 introduces Spectral Edge v2 to soften trailing outlines. All four modes can now stabilize repeating details during jumps, braking and turns at 2× through 5× when motion and frame timing are reliable. With a compatible MAKO FG runtime, optional Motion Boost can make turns look smoother at low frame rates by softening moving detail in generated frames.
 
 ## Files and integrity
 

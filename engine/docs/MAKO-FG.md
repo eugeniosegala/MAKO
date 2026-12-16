@@ -153,8 +153,14 @@ Spectral Edge v2 derives motion vectors from consecutive rendered frames and the
 
 ### Mapped controls
 
-**Camera Control (Optional)** (`fg_camera_input`) and **Movement Control (Optional)** (`fg_movement_input`) tell MAKO FG when to recheck motion. When a mapped control starts, stops, reverses or changes speed sharply, [V1.33](mako-fg/LINUX.md) searches the current pair and the next two afresh. The frames themselves determine how far objects moved. This costs extra GPU time. If trails get worse, set both controls to **Off** (the default). With both off, MAKO opens no input device and leaves every request unchanged.
+**Camera Control (Optional)** (`fg_camera_input`) and **Movement Control (Optional)** (`fg_movement_input`) tell MAKO FG when to recheck motion. When a mapped control starts, stops, reverses or changes speed sharply, [V1.33](mako-fg/LINUX.md) searches the current pair and the next two afresh. The frames themselves determine how far objects moved. This costs extra GPU time. If trails get worse, set both controls to **Off** (the default). With both off, MAKO opens no input device and sends no mapped input.
 
 A background thread finds and opens matching `/dev/input/event*` devices as the game’s user without grabbing them. The game still receives every event. Each generated or history-only batch reads available events without blocking and carries the interval’s mean stick deflection, key direction or mouse speed. [Probe lifetime](LIFECYCLE.md#periodic-and-change-driven-probes)
 
 A mapping needs read access to the device. On desktops where only gamepads are readable, Mouse, WASD and Arrows have no effect. Qt warns about unreadable devices. Each change of mapping or readable devices writes one `MAKO Renderer: fg-input` log line.
+
+### Motion Boost
+
+With **MAKO FG** selected, use the **Motion Boost** slider below the movement and camera controls. Move from **Off** (default) to **Medium**, **Strong** or **Extreme** while playing. If the game runs below 45 real FPS, try Medium first. Higher levels soften moving detail in generated frames. The effect adjusts to the frame resolution. Off preserves normal rendering at every resolution. Motion Boost works without mapped controls and does not reduce input latency. It requires a compatible runtime.
+
+The per-game key is `fg_motion_boost`. Its values are `off`, `medium`, `strong` and `extreme`. Older profiles using `mild` load as Medium. The selection applies to every generated frame for a given pair. The first live enable can take a moment while the runtime prepares the effect. Older hosts, including the original V1.33 host, ignore this setting.

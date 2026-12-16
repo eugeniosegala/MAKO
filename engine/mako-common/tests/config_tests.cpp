@@ -233,12 +233,14 @@ namespace {
         const auto path = directory / "fg-input.toml";
         const ls::GameConf defaults;
         expect(defaults.fg_camera_input == ls::FgCameraInput::Off &&
-                defaults.fg_movement_input == ls::FgMovementInput::Off,
+                defaults.fg_movement_input == ls::FgMovementInput::Off &&
+                defaults.fg_motion_boost == ls::FgMotionBoost::Off,
             "MAKO FG input mapping defaults off");
         writeText(path, "version = 2\n[[profile]]\nname = 'unset'\n");
         const auto unset = ls::ConfigFile(path).profiles().front();
         expect(unset.fg_camera_input == ls::FgCameraInput::Off &&
-                unset.fg_movement_input == ls::FgMovementInput::Off,
+                unset.fg_movement_input == ls::FgMovementInput::Off &&
+                unset.fg_motion_boost == ls::FgMotionBoost::Off,
             "Profiles without input mapping read no input");
         writeText(path, "version = 2\n[[profile]]\nname = 'mapped'\n"
             "fg_camera_input = 'mouse'\nfg_movement_input = 'wasd'\n");
@@ -248,10 +250,12 @@ namespace {
             "A saved camera and movement mapping is read");
         saved.profiles().front().fg_camera_input = ls::FgCameraInput::RightStick;
         saved.profiles().front().fg_movement_input = ls::FgMovementInput::LeftStick;
+        saved.profiles().front().fg_motion_boost = ls::FgMotionBoost::Extreme;
         saved.write(path);
         const auto rewritten = ls::ConfigFile(path).profiles().front();
         expect(rewritten.fg_camera_input == ls::FgCameraInput::RightStick &&
-                rewritten.fg_movement_input == ls::FgMovementInput::LeftStick,
+                rewritten.fg_movement_input == ls::FgMovementInput::LeftStick &&
+                rewritten.fg_motion_boost == ls::FgMotionBoost::Extreme,
             "Input mapping survives a write");
         for (const auto camera : {ls::FgCameraInput::Off, ls::FgCameraInput::RightStick,
                 ls::FgCameraInput::LeftStick, ls::FgCameraInput::Mouse})
@@ -261,8 +265,15 @@ namespace {
                 ls::FgMovementInput::RightStick, ls::FgMovementInput::Wasd, ls::FgMovementInput::Arrows})
             expect(ls::fgMovementInputFromName(ls::fgMovementInputName(movement)) == movement,
                 "Movement input names round-trip");
+        expect(ls::fgMotionBoostFromName("mild") == ls::FgMotionBoost::Medium &&
+                std::string_view(ls::fgMotionBoostName(ls::FgMotionBoost::Medium)) == "medium",
+            "Legacy Motion Boost level one loads as Medium");
+        for (const auto boost : {ls::FgMotionBoost::Off, ls::FgMotionBoost::Medium,
+                ls::FgMotionBoost::Strong, ls::FgMotionBoost::Extreme})
+            expect(ls::fgMotionBoostFromName(ls::fgMotionBoostName(boost)) == boost, "Motion Boost names round-trip");
         for (const auto* invalid : {"fg_camera_input = 'gyro'\n", "fg_camera_input = 1\n",
-                "fg_movement_input = 'joystick'\n", "fg_movement_input = true\n"}) {
+                "fg_movement_input = 'joystick'\n", "fg_movement_input = true\n",
+                "fg_motion_boost = 1\n", "fg_motion_boost = 'ultra'\n"}) {
             writeText(path, "version = 2\n[[profile]]\nname = 'invalid'\n" + std::string(invalid));
             bool rejected = false;
             try { const ls::ConfigFile rejectedConfig(path); } catch (const std::exception&) { rejected = true; }
@@ -271,9 +282,11 @@ namespace {
         setenv("MAKO_ENV", "1", 1);
         setenv("MAKO_FG_CAMERA_INPUT", "left-stick", 1);
         setenv("MAKO_FG_MOVEMENT_INPUT", "arrows", 1);
+        setenv("MAKO_FG_MOTION_BOOST", "strong", 1);
         const auto environment = ls::WatchedConfig{}.get().profiles().front();
         expect(environment.fg_camera_input == ls::FgCameraInput::LeftStick &&
-                environment.fg_movement_input == ls::FgMovementInput::Arrows,
+                environment.fg_movement_input == ls::FgMovementInput::Arrows &&
+                environment.fg_motion_boost == ls::FgMotionBoost::Strong,
             "Environment-only mode supports input mapping");
         setenv("MAKO_FG_CAMERA_INPUT", "trackball", 1);
         bool rejected = false;
@@ -281,6 +294,7 @@ namespace {
         expect(rejected, "An unknown environment camera input is rejected");
         unsetenv("MAKO_FG_CAMERA_INPUT");
         unsetenv("MAKO_FG_MOVEMENT_INPUT");
+        unsetenv("MAKO_FG_MOTION_BOOST");
         unsetenv("MAKO_ENV");
     }
 

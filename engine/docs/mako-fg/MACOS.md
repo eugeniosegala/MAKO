@@ -27,6 +27,12 @@ The sample prints distinct client and helper process IDs. The first real frame p
 4. Number real frames starting at 1. Write frame `n` into input slot `(n - 1) % 2` and signal input-ready value `n` on the GPU after the write. Call `submit:times:interval:period:reply:` for that sequence. Send empty times for the first frame. Then use `[0.5]` for 2× or `[0.25, 0.5, 0.75]` for 4×. Times must strictly increase inside (0, 1). Pass the real-frame interval in seconds, or zero when unknown. Motion periods 1, 2, 3 and 4 select Quality, Balanced, Performance and Extra Performance.
 5. A successful reply means the helper has completed the batch and signaled output-done value `n`. Read output slot `2 + i` for time `times[i]`. Finish consuming the output slots before their next write. Keep one submission in flight. After a disconnect, failure or change of device, size, encoding or surface pool, open and prime a fresh stream.
 
+### Motion Boost
+
+With a matching helper and `MAKOFGProtocol.h`, call `submit:times:interval:period:motionBoost:reply:` and pass a `MAKOFGMotionBoost` on **every** batch. Use `MAKOFGMotionBoostOff` (0, default), `MAKOFGMotionBoostMedium` (1), `MAKOFGMotionBoostStrong` (2) or `MAKOFGMotionBoostExtreme` (3). Changes apply to all generated frames in that batch. The original selector always uses Off. Use that selector with earlier helpers, which lack the new method. Camera Control and Movement Control are separate MAKO settings and are unavailable over this XPC interface.
+
+Try `--motion-boost medium` in the sample. The other values are `off`, `strong` and `extreme`. The sample also accepts the earlier name `mild`. The effect scales with the input frame resolution. Motion Boost can make turns look smoother by softening moving detail, especially when the game runs below 45 real FPS. It does not increase the frame rate or reduce input latency. The first enabled batch may need to prepare a Metal pipeline. The previous macOS measurements cover Off only.
+
 For a client outside an application bundle, a per-user launch agent can register a Mach service and start the helper executable with `--mach-service NAME`. Connect with `initWithMachServiceName:options:` using that registered name. The frame protocol is the same.
 
 | Sample encoding | Frame values | IOSurface FourCC | Metal pixel format |

@@ -454,6 +454,17 @@ class GameProfileTests(unittest.TestCase):
         self.assertNotIn("removed_profile_option", rewritten)
         self.assertNotIn("removed_global_option", rewritten)
 
+    def test_motion_boost_level_one_migrates_and_all_slider_stops_round_trip(self):
+        for saved, expected in (("mild", "medium"), ("off", "off"), ("medium", "medium"),
+                                ("strong", "strong"), ("extreme", "extreme")):
+            with self.subTest(saved=saved):
+                config = ConfigurationManager.parse_toml_content_multi_profile(
+                    f'version = 2\n[[profile]]\nname = "mako"\nfg_motion_boost = "{saved}"\n'
+                )
+                self.assertEqual(config["profiles"]["mako"]["fg_motion_boost"], expected)
+                rewritten = ConfigurationManager.generate_toml_content_multi_profile(config)
+                self.assertIn(f'fg_motion_boost = "{expected}"', rewritten)
+
     def test_retired_mako_fg_camera_view_key_is_inert(self):
         # The Camera View setting was removed. Profiles saved with it, power
         # profiles and values the old parser would reject included, keep
@@ -467,6 +478,7 @@ class GameProfileTests(unittest.TestCase):
             "multiplier = 3",
             'fg_camera_input = "mouse"',
             'fg_movement_input = "wasd"',
+            'fg_motion_boost = "extreme"',
             'fg_camera_view = "first-person"',
             "[profile.handheld]",
             "multiplier = 2",
@@ -483,6 +495,7 @@ class GameProfileTests(unittest.TestCase):
         self.assertEqual(profile["multiplier"], 3)
         self.assertEqual(profile["fg_camera_input"], "mouse")
         self.assertEqual(profile["fg_movement_input"], "wasd")
+        self.assertEqual(profile["fg_motion_boost"], "extreme")
         power = profile_data["power_profiles"]["mako"]
         self.assertEqual(power["handheld"]["multiplier"], 2)
         self.assertEqual(power["docked"]["multiplier"], 4)
@@ -496,6 +509,7 @@ class GameProfileTests(unittest.TestCase):
         self.assertNotIn("fg_camera_view", rewritten)
         self.assertIn('fg_camera_input = "mouse"', rewritten)
         self.assertIn('fg_movement_input = "wasd"', rewritten)
+        self.assertIn('fg_motion_boost = "extreme"', rewritten)
 
     def test_missing_steady_cap_uses_current_default_for_existing_profiles(self):
         content = "\n".join([

@@ -116,6 +116,7 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 | `performance_mode` | `false` | Uses the lighter LSFG model, shown as **LSFG Performance** in the model picker. |
 | `fg_camera_input` | `'off'` | Optional control that turns the game camera, read by MAKO FG: `'off'`, `'right-stick'`, `'left-stick'` or `'mouse'`. When a mapped control starts, stops, reverses or changes speed sharply, MAKO FG restarts its motion estimate for a few pairs, at a small extra GPU cost. Off reads no input and changes nothing. See [mapped controls](MAKO-FG.md#mapped-controls). Applies live. |
 | `fg_movement_input` | `'off'` | Optional control that moves the character, read by MAKO FG like `fg_camera_input`: `'off'`, `'left-stick'`, `'right-stick'`, `'wasd'` or `'arrows'`. Applies live. |
+| `fg_motion_boost` | `'off'` | MAKO FG only. The live slider uses `'off'`, `'medium'`, `'strong'` or `'extreme'`. Older `'mild'` values load as Medium. Higher levels soften moving detail for smoother-looking turns at low source FPS. Independent of input mappings. |
 | `ultra_performance` | `false` | Restart-bound lighter preset for either FG model: 60% Flow Scale for MAKO FG and 70% for Lossless Scaling, active-policy-sized capacity, at least the Performance `mako_fg_mode`, the lighter LSFG model for Lossless Scaling, and MAKO Scaler when scaling is enabled. Respects the global precision choice. |
 | `gpu` | Automatic | Optional GPU name, vendor/device ID, or PCI bus ID. Cross-GPU Frame Generation is unsupported. |
 | `pacing` | `none` | Compatibility field; `none` is the only supported value. |
@@ -214,7 +215,7 @@ Set `MAKO_ENV=1` to build one profile from environment variables at process star
 - Scaling: `MAKO_SCALING_ENABLED`, `MAKO_SCALING_METHOD`, `MAKO_SCALING_FACTOR`, `MAKO_SCALING_SUPERSAMPLING`, `MAKO_SCALING_SHARPNESS`, `MAKO_SCALING_ANTI_ALIASING`, `MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY`, `MAKO_MAILBOX_PRESENTATION_COMPATIBILITY`;
 - GPU Headroom: `MAKO_GPU_HEADROOM_PERCENT` (only `0`, `5`, `10`, `15`, or `20`);
 - resources: `MAKO_FRAME_GENERATION_MODEL` (`mako-fg` or `lossless-scaling`), `MAKO_ULTRA_PERFORMANCE`, `MAKO_FG_MODE`, `MAKO_FLOW_SCALE`, `MAKO_PERFORMANCE_MODE`, `MAKO_PACING`;
-- MAKO FG controls: `MAKO_FG_CAMERA_INPUT` (`off`, `right-stick`, `left-stick`, or `mouse`) and `MAKO_FG_MOVEMENT_INPUT` (`off`, `left-stick`, `right-stick`, `wasd`, or `arrows`); and
+- MAKO FG controls: `MAKO_FG_MOTION_BOOST` (`off`, `medium`, `strong` or `extreme`), `MAKO_FG_CAMERA_INPUT` (`off`, `right-stick`, `left-stick`, or `mouse`) and `MAKO_FG_MOVEMENT_INPUT` (`off`, `left-stick`, `right-stick`, `wasd`, or `arrows`); and
 - MAKO Overlay: `MAKO_OVERLAY` (`1` enables it), `MAKO_OVERLAY_STYLE` (`rectangle`, `bar` or `fps-only`), `MAKO_OVERLAY_BAR_POSITION` (`top` or `bottom`), `MAKO_OVERLAY_POSITION` (`top-left`, `top-center`, `top-right`, `center`, `bottom-left`, `bottom-center`, or `bottom-right`), `MAKO_OVERLAY_SIZE` (`small`, `medium`, or `large`), and `MAKO_OVERLAY_OPACITY` (an integer from `10` to `100`).
 
 ## Launcher and presentation overrides

@@ -33,6 +33,7 @@ from shared_config import (
     MAKO_FG_MODE_VALUES,
     FG_CAMERA_INPUT_VALUES,
     FG_MOVEMENT_INPUT_VALUES,
+    FG_MOTION_BOOST_VALUES,
     PROFILE_KIND_DEFAULT,
     PROFILE_KIND_GAME,
     PROFILE_KIND_MANUAL,
@@ -251,8 +252,11 @@ class ConfigurationManager:
             )
         validated["mako_fg_mode"] = mako_fg_mode
         for field, values in (("fg_camera_input", FG_CAMERA_INPUT_VALUES),
-                              ("fg_movement_input", FG_MOVEMENT_INPUT_VALUES)):
+                              ("fg_movement_input", FG_MOVEMENT_INPUT_VALUES),
+                              ("fg_motion_boost", FG_MOTION_BOOST_VALUES)):
             mapping = validated[field].strip().lower()
+            if field == "fg_motion_boost" and mapping == "mild":
+                mapping = "medium"
             if mapping not in values:
                 raise ValueError(f"{field} must be one of " + ", ".join(f"'{v}'" for v in values))
             validated[field] = mapping

@@ -460,6 +460,28 @@ int main(int argc, char** argv) {
         }
     }
 
+    auto* boost = window->findChild<QObject*>(QStringLiteral("fgMotionBoostSlider"));
+    if (!boost || entryPicker("fg_motion_boost") || boost->property("from").toInt() != 0 ||
+            boost->property("to").toInt() != 3 || boost->property("stepSize").toInt() != 1) {
+        problems << QStringLiteral("Motion Boost must have a four-position slider");
+    } else {
+        const auto previous = backend.getFgMotionBoost();
+        backend.fgMotionBoostUpdated(QStringLiteral("off"));
+        const QStringList levels{"off", "medium", "strong", "extreme"};
+        const QStringList keys{"fgInputOff", "fgBoostMedium", "fgBoostStrong", "fgBoostExtreme"};
+        for (int index : {0, 1, 2, 3, 2, 1, 0}) {
+            if (const int position = boost->property("value").toInt(); index != position) {
+                QMetaObject::invokeMethod(boost, index > position ? "increase" : "decrease");
+                QMetaObject::invokeMethod(boost, "moved");
+            }
+            QCoreApplication::processEvents();
+            if (boost->property("value").toInt() != index || backend.getFgMotionBoost() != levels.at(index) ||
+                    boost->property("levelName").toString() != strings.value(keys.at(index)).toString())
+                problems << QStringLiteral("Motion Boost slider failed at %1").arg(levels.at(index));
+        }
+        backend.fgMotionBoostUpdated(previous);
+    }
+
     // Without Lossless Scaling, LSFG and LS1 stay selectable in the real pickers,
     // and each picker's own entry says what runs instead.
     const auto makoFgNotice = [&](QStringList notices) {

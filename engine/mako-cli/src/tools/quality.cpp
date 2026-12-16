@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "quality.hpp"
+#include "motion_boost.hpp"
 #include "quality_inputs.hpp"
 #include "benchmark_input.hpp"
 #include "profile_statistics.hpp"
@@ -441,6 +442,7 @@ namespace {
         ls::FileDescriptorScope syncScope{{&syncFd, 1}};
         const vk::TimelineSemaphore sync{vk, 0, std::nullopt, &syncFd};
         const auto package = ls::makoFgPackageOverride();
+        const auto liveInput = motionBoostInput(package.has_value());
         const auto dll = configuredDll(opts.dll, !package);
         mako::backend::Instance backend{
             [&gpu](const std::string& name,
@@ -465,6 +467,7 @@ namespace {
         uploadImage(vk, sources[1], initial.rgba);
         uint64_t timeline = 1;
         sync.signal(vk, timeline++);
+        if (liveInput.motionBoost) backend.setFrameInput(context, liveInput);
         backend.scheduleFrameHistory(context, interval(1));
         awaitContext();
         std::ofstream rows;
@@ -500,6 +503,7 @@ namespace {
                 writePpm(*opts.output / "sources" / (std::to_string(frame) + ".ppm"),
                     extent.width, extent.height, source.rgba);
             sync.signal(vk, timeline++);
+            if (liveInput.motionBoost) backend.setFrameInput(context, liveInput);
             const auto& timestamps = plan.at(index);
             if (timestamps.empty()) {
                 backend.scheduleFrameHistory(context, interval(frame));
