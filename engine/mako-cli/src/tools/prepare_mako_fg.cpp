@@ -92,15 +92,23 @@ namespace {
     // Held while preparing; the kernel releases it however the process ends. MAKO Decky and the Qt app take a shared
     // lock for a moment to tell a running preparation from an interrupted one, so retry before concluding that
     // another preparation holds it.
-    int lockCache(const std::filesystem::path& folder) {
+    int lockCache(const std::filesystem::path& folder, bool waitForWriter) {
         const int descriptor = open((folder / lockFile).c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
         if (descriptor < 0)
             throw ls::error("Unable to open the MAKO FG shader cache lock");
-        for (int attempt = 0; attempt < 10; ++attempt) {
-            if (flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        // An updater can replace the CLI and host while the previous installation
+        // is preparing. The detached update job must run after that writer exits.
+        const int flags = waitForWriter ? LOCK_EX : LOCK_EX | LOCK_NB;
+        for (int attempt = 0; attempt < 10;) {
+            if (flock(descriptor, flags) == 0)
                 return descriptor;
-            if (errno != EWOULDBLOCK)
-                break;
+            if (errno == EINTR)
+                continue;
+            if (waitForWriter || errno != EWOULDBLOCK) {
+                close(descriptor);
+                throw ls::error("Unable to lock the MAKO FG shader cache");
+            }
+            ++attempt;
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
         close(descriptor);
@@ -157,7 +165,8 @@ namespace {
             ";install=" + install + ";gpus=";
         for (const auto& gpu : gpus)
             identity += gpuText(gpu) + ",";
-        return identity + ";precisions=fp16,fp32;encodings=sdr-8-bit,hdr10-pq-packed,scrgb-linear";
+        return identity + ";precisions=fp16,fp32;encodings=sdr-8-bit,hdr10-pq-packed,scrgb-linear"
+            ";motion-boost=sdr-8-bit,scrgb-linear";
     }
 
     void openContext(const vk::Vulkan& vk, mako::backend::Instance& backend,
@@ -184,6 +193,16 @@ namespace {
             (destinationScope.release(), destinationFds),
             (syncScope.release(), syncFd), extent.width, extent.height,
             encoding, inverseFlowScale, false, false, ls::makoFgMotionPeriod(ls::MakoFgMode::Balanced));
+        // Opening the context builds Off. The first schedule builds the single
+        // enabled pipeline synchronously. Both HDR encodings use the same internal
+        // format, so one history-only schedule covers them without rendering HDR.
+        if (encoding == FrameEncoding::Sdr8 || encoding == FrameEncoding::ScRgbLinear) {
+            backend.setFrameInput(context, {.motionBoost = static_cast<uint32_t>(ls::FgMotionBoost::Extreme)});
+            if (!generate) {
+                sync.signal(vk, 1);
+                backend.scheduleFrameHistory(context);
+            }
+        }
         if (generate) {
             const auto scene = mako::quality::makeImageQualityRegressionScene(
                 mako::quality::QualitySceneKind::Traffic, extent.width, extent.height, 0.0F, 1.0F, 0.5F);
@@ -245,7 +264,7 @@ int prepare_mako_fg::run(const Options& opts) {
         return 2;
     }
     try {
-        if (lockCache(*folder) < 0) {
+        if (lockCache(*folder, opts.force && opts.background) < 0) {
             log("operation=skipped reason=already-preparing");
             return 0;
         }

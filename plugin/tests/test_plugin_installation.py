@@ -52,7 +52,7 @@ class PluginInstallationTests(unittest.IsolatedAsyncioTestCase):
         plugin._stop_flatpak_vrr_monitor.assert_awaited_once()
         plugin._start_flatpak_vrr_monitor.assert_awaited_once()
         # A new release or Renderer prepares MAKO FG's shaders before the next game.
-        plugin.mako_fg_shader_service.start_preparation.assert_awaited_once()
+        plugin.mako_fg_shader_service.start_preparation.assert_awaited_once_with(after_install=True)
         self.assertEqual(
             result["flatpak_extensions_updated"], ["24.08", "25.08"]
         )

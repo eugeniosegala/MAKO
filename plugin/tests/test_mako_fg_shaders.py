@@ -164,6 +164,30 @@ class MakoFgShaderPreparationTests(unittest.TestCase):
         self.assertEqual(keywords["env"], {"PATH": "/usr/bin:/bin", "HOME": str(self.home)})
         self.assertTrue(keywords["start_new_session"])
 
+    def test_install_starts_new_cli_even_if_previous_build_is_preparing(self):
+        previous = self.bin / "mako-cli"
+        previous.touch()
+        current = self.home / "new" / "bin" / "mako-cli"
+        current.parent.mkdir(parents=True)
+        current.touch()
+        old_job, new_job = self._process(), self._process()
+        with patch.object(self.service, "_selected_renderer_bin_dir", side_effect=[self.bin, current.parent]), \
+                patch("asyncio.create_subprocess_exec", AsyncMock(side_effect=[old_job, new_job])) as start:
+            async def run():
+                await self.service.start_preparation()
+                old_report = self.service._report
+                result = await self.service.start_preparation(after_install=True)
+                await self.service.start_preparation()
+                await asyncio.gather(old_report, self.service._report)
+                return result
+            self.assertTrue(asyncio.run(run())["success"])
+        self.assertEqual([call.args for call in start.await_args_list], [
+            (str(previous), "prepare-mako-fg", "--background"),
+            (str(current), "prepare-mako-fg", "--background", "--force"),
+        ])
+        old_job.communicate.assert_awaited_once()
+        new_job.communicate.assert_awaited_once()
+
     def test_preparation_needs_an_installed_cli(self):
         with patch.object(self.service, "_selected_renderer_bin_dir", return_value=self.bin), \
                 patch("asyncio.create_subprocess_exec", AsyncMock()) as start:

@@ -450,10 +450,10 @@ install_payload() {
     flock -u "$installer_lock_fd"
     exec {installer_lock_fd}>&-
 
-    # Compile MAKO FG's GPU shaders while the notice is open, so the first game does not wait for
-    # them. The command returns at once when the shared cache already suits this release and driver.
+    # Prepare this installation even if another build with the same version
+    # was already prepared or is still finishing in the background.
     if [[ "${MAKO_INSTALLER_NO_LAUNCH:-0}" != "1" && -x "$install_prefix/bin/mako-cli" ]]; then
-        nohup "$install_prefix/bin/mako-cli" prepare-mako-fg --background </dev/null >/dev/null 2>&1 &
+        nohup "$install_prefix/bin/mako-cli" prepare-mako-fg --background --force </dev/null >/dev/null 2>&1 &
     fi
 
     notice "MAKO Renderer $version is installed. MAKO Renderer Configuration will open now.

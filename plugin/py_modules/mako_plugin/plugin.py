@@ -82,8 +82,8 @@ class Plugin:
 
         await self._stop_flatpak_vrr_monitor()
         await self._start_flatpak_vrr_monitor()
-        # A new MAKO FG release or Renderer prepares its shaders again before the next game.
-        await self.mako_fg_shader_service.start_preparation()
+        # A replacement ZIP can install new shaders under the same release number.
+        await self.mako_fg_shader_service.start_preparation(after_install=True)
 
         refresh = self.flatpak_service.refresh_installed_extensions()
         updated_versions = refresh.get("updated_versions", [])
