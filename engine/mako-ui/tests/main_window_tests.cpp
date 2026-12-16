@@ -120,6 +120,19 @@ int main(int argc, char** argv) {
         }
         problems << QStringLiteral("Missing row for %1").arg(descriptionKey);
     };
+    // Each switch reveals its own child, independently of the other section.
+    for (bool enabled : {false, true, false}) {
+        backend.enableZinkUpdated(enabled);
+        backend.frameGenerationRefreshThresholdUpdated(enabled ? 0 : backend.getFrameGenerationRefreshThresholdPreset());
+        QCoreApplication::processEvents();
+        checkRow("enableZinkDesc", true);
+        checkRow("zinkGamescopeCompositionDesc", enabled);
+        checkRow("forceAlsaAudioDesc", true);
+        checkRow("refreshRateGuardDesc", true);
+        checkRow("refreshRateThresholdDesc", !enabled);
+    }
+    backend.frameGenerationRefreshThresholdUpdated(0);
+    checkRow("refreshRateThresholdDesc", false);
     backend.frameGenerationProvisionedUpdated(true);
     backend.adaptiveTargetRefreshRateUpdated(false);
     for (const char* type : {"fixed", "partitioned", "adaptive", "fixed"}) {
@@ -157,7 +170,8 @@ int main(int argc, char** argv) {
     };
     for (const auto& [key, depth] : {std::pair{"frameGenerationTypeDesc", 0}, std::pair{"partitionedRealFpsDesc", 1},
              std::pair{"multiplierDesc", 1}, std::pair{"fractionalAdaptiveDesc", 1}, std::pair{"gpuHeadroomDesc", 0},
-             std::pair{"gpuHeadroomTradeoff", 1}, std::pair{"ultraPerformanceDesc", 0}})
+             std::pair{"gpuHeadroomTradeoff", 1}, std::pair{"ultraPerformanceDesc", 0},
+             std::pair{"zinkGamescopeCompositionDesc", 1}, std::pair{"refreshRateThresholdDesc", 1}})
         if (revealDepth(key) != depth)
             problems << QStringLiteral("%1 has reveal depth %2 instead of %3")
                 .arg(QString::fromLatin1(key)).arg(revealDepth(key)).arg(depth);

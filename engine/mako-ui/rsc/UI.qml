@@ -1636,9 +1636,9 @@ ApplicationWindow {
 
                 Group {
                     name: t.compatibilitySettings
-                    enabled: backend.available
 
                     GroupEntry {
+                        enabled: backend.available
                         title: t.gameSwapchainImages
                         description: t.gameSwapchainImagesDesc + "\n\n" + t.gameSwapchainImagesWarning
                         compactRestartMarker: true
@@ -1652,6 +1652,7 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        enabled: backend.available
                         title: t.mailboxPresentation
                         description: t.mailboxPresentationDesc + "\n\n" + t.mailboxPresentationWarning
                         compactRestartMarker: true
@@ -1665,50 +1666,7 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: t.refreshRateGuard
-                        description: t.refreshRateGuardDesc
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            checked: backend.frame_generation_refresh_threshold > 0
-                            onToggled: backend.frame_generation_refresh_threshold = checked
-                                ? backend.frame_generation_refresh_threshold_preset
-                                : 0
-                        }
-                    }
-
-                    GroupEntry {
-                        visible: backend.frame_generation_refresh_threshold > 0
-                        title: t.refreshRateThreshold
-                        description: t.refreshRateThresholdDesc
-                        revealDepth: 1
-
-                        SpinBox {
-                            Layout.alignment: Qt.AlignRight
-                            from: 1
-                            to: backend.maximum_frame_generation_refresh_threshold
-                            editable: true
-
-                            value: backend.frame_generation_refresh_threshold
-                            textFromValue: function (value) {
-                                return value + " Hz";
-                            }
-                            valueFromText: function (text) {
-                                var parsed = parseInt(text);
-                                return isNaN(parsed) ? 1 : Math.max(
-                                    1,
-                                    Math.min(
-                                        backend.maximum_frame_generation_refresh_threshold,
-                                        parsed
-                                    )
-                                );
-                            }
-                            onValueModified: backend.frame_generation_refresh_threshold = value
-                        }
-                    }
-
-                    GroupEntry {
+                        enabled: backend.available
                         title: t.dynamicCadence
                         description: t.dynamicCadenceDesc
 
@@ -1722,6 +1680,7 @@ ApplicationWindow {
 
                     GroupEntry {
                         visible: backend.dynamic_cadence_recovery
+                        enabled: backend.available
                         title: t.dynamicCadenceProbeInterval
                         description: t.dynamicCadenceProbeIntervalDesc
                         revealDepth: 1
@@ -1739,6 +1698,45 @@ ApplicationWindow {
                             }
                             displayText: currentIndex >= 0 ? Number(Number(model[currentIndex]).toFixed(2)) + t.secondsSuffix : Number(backend.dynamic_cadence_probe_interval_seconds.toFixed(2)) + t.secondsSuffix
                             onActivated: backend.dynamic_cadence_probe_interval_seconds = Number(model[index])
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.enableZink
+                        description: t.enableZinkDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.enable_zink
+                            onToggled: backend.enable_zink = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.enable_zink
+                        title: t.zinkGamescopeComposition
+                        description: t.zinkGamescopeCompositionDesc
+                        revealDepth: 1
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            objectName: "zinkGamescopeComposition"
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.zink_gamescope_composition
+                            onToggled: backend.zink_gamescope_composition = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.forceAlsaAudio
+                        description: t.forceAlsaAudioDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.force_alsa_audio
+                            onToggled: backend.force_alsa_audio = checked
                         }
                     }
                 }
@@ -1901,41 +1899,48 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: t.enableZink
-                        description: t.enableZinkDesc
-                        compactRestartMarker: true
+                        enabled: backend.available
+                        title: t.refreshRateGuard
+                        description: t.refreshRateGuardDesc
 
                         CheckBox {
                             Layout.alignment: Qt.AlignRight
-                            checked: backend.enable_zink
-                            onToggled: backend.enable_zink = checked
+
+                            checked: backend.frame_generation_refresh_threshold > 0
+                            onToggled: backend.frame_generation_refresh_threshold = checked
+                                ? backend.frame_generation_refresh_threshold_preset
+                                : 0
                         }
                     }
 
                     GroupEntry {
-                        visible: backend.enable_zink
-                        title: t.zinkGamescopeComposition
-                        description: t.zinkGamescopeCompositionDesc
+                        visible: backend.frame_generation_refresh_threshold > 0
+                        enabled: backend.available
+                        title: t.refreshRateThreshold
+                        description: t.refreshRateThresholdDesc
                         revealDepth: 1
-                        compactRestartMarker: true
 
-                        CheckBox {
-                            objectName: "zinkGamescopeComposition"
+                        SpinBox {
                             Layout.alignment: Qt.AlignRight
-                            checked: backend.zink_gamescope_composition
-                            onToggled: backend.zink_gamescope_composition = checked
-                        }
-                    }
+                            from: 1
+                            to: backend.maximum_frame_generation_refresh_threshold
+                            editable: true
 
-                    GroupEntry {
-                        title: t.forceAlsaAudio
-                        description: t.forceAlsaAudioDesc
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.force_alsa_audio
-                            onToggled: backend.force_alsa_audio = checked
+                            value: backend.frame_generation_refresh_threshold
+                            textFromValue: function (value) {
+                                return value + " Hz";
+                            }
+                            valueFromText: function (text) {
+                                var parsed = parseInt(text);
+                                return isNaN(parsed) ? 1 : Math.max(
+                                    1,
+                                    Math.min(
+                                        backend.maximum_frame_generation_refresh_threshold,
+                                        parsed
+                                    )
+                                );
+                            }
+                            onValueModified: backend.frame_generation_refresh_threshold = value
                         }
                     }
                 }

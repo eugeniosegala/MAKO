@@ -71,6 +71,7 @@ Turn on **Enable Frame-gen (Restart)** before launching. Choose `0x` or move Par
 | **Steady Base Cap** | Adaptive only, and the default there. Initially caps real FPS at half the target for even, whole-number cadence; may reduce responsiveness. Turning on **Fractional Adaptive** turns it off and keeps more real frames, but delivery may feel less even. |
 | **Real Frame Priority** | Low–Very High select a Fractional real-FPS cap; higher priority allows more real FPS. **Automatic** adds no priority cap. |
 | **Real FPS Limit** | Under **Advanced Settings** for all three types. Choose **Off** (default) or 1–1000 real FPS. Partitioned uses the lower of this limit and **Real FPS**. In Fractional Adaptive, a game holding 70 real FPS can reach a 100 FPS target with 30 generated FPS. Steady Base Cap or an explicit Real Frame Priority overrides the limit, as shown beside the control. |
+| **Auto-disable Frame Generation by Refresh Rate** | In **Advanced Settings**, turn this on to reveal **Refresh Rate Threshold**. At or below that display refresh rate, MAKO pauses generation and releases Adaptive caps. It uses Gamescope’s refresh rate or, for desktop X11 games, the rate of the game window’s display. **Real FPS Limit** and Partitioned’s **Real FPS** still apply. |
 | **Smooth Cadence** | Favours consistent delivery; compare on/off for responsiveness. |
 | **Gamescope VRR** | Follows Steam, or temporarily requests VRR on/off on a supported display during play. |
 
@@ -202,9 +203,10 @@ Under **Compatibility Settings**, keep defaults unless a game needs a change:
 
 - **Game Swapchain Images (Restart):** may help games that fail to start, with less generated-frame headroom.
 - **Mailbox Presentation (Restart):** may help games that hang or fail with Frame Generation; a newer frame can replace a generated frame, so smoothness and pacing may suffer.
-- **Auto-disable Frame Generation by Refresh Rate / Refresh Rate Threshold** pauses generation and releases Adaptive caps at or below the chosen display refresh. MAKO uses Gamescope’s refresh or, for desktop X11 games, the refresh of the game window’s display. **Real FPS Limit** and Partitioned’s **Real FPS** still apply.
 - **Dynamic Cadence Recovery:** off by default. Rechecks games that change native FPS by briefly reducing generated work; these checks can lower output FPS or cause hitches under sustained GPU load. Clears base caps and GPU Headroom, resets Real Frame Priority and switches Partitioned to Fixed. Enabling a cap, GPU Headroom or Partitioned, or changing priority, turns Recovery off.
 - **Cadence Probe Interval:** 0.1–3 seconds between recovery checks; default 2 seconds. Shorter intervals react sooner but can hitch more often.
+- **Enable Zink for OpenGL (Restart)** runs OpenGL games through Vulkan. Turn it on to reveal **Gamescope Composition (Restart)**.
+- **Force ALSA Audio (Restart)** can help with audio stutter or Zink compatibility. See [Native launch options](#native-launch-options) for how these settings apply across games.
 
 ## Applying changes
 
@@ -236,7 +238,7 @@ To let the executable choose the profile, add it under **Matched Processes** and
 
 The Arch package uses `/usr/bin/mako-launch`. For a terminal launch, replace `%command%` with the executable and arguments. Flatpak applications need [Flatpak preparation](FLATPAK-GUIDE.md).
 
-In **Advanced Settings**, **Enable HDR (Restart)**, **Enable Zink for OpenGL (Restart)** and **Force ALSA Audio (Restart)** apply globally to `mako-launch` games, as does [Disable Steam Overlay](#performance-and-device-selection). **Real FPS Limit**, **HDR Quality** and the **MAKO Overlay** controls are saved per profile and apply live.
+Zink, Gamescope Composition and ALSA are global launch options in **Compatibility Settings**. **Enable HDR (Restart)** in **Advanced Settings** and [Disable Steam Overlay](#performance-and-device-selection) also apply to all `mako-launch` games. **Real FPS Limit**, **Refresh Rate Threshold**, **HDR Quality** and the **MAKO Overlay** controls are saved per profile and apply live.
 
 **Enable Zink for OpenGL (Restart)** runs OpenGL through Vulkan. It also disables RADV display compression and requests Gamescope composition during supported Game Mode launches to address colour speckles and tearing. The helper restores its change after the game exits when ownership can still be verified. While Zink is on, **Gamescope Composition (Restart)** controls that request: on by default, or off to let Gamescope scan the game out directly, which uses less GPU but can bring back tearing or black bands on some displays. Like Zink, it applies to every `mako-launch` game, so check each Zink game after changing it. See [Zink launch compatibility](WSI-ISOLATION.md#zink-launch-compatibility) for requirements and limits.
 

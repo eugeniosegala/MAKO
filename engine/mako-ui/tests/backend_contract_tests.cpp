@@ -1426,36 +1426,39 @@ void test_feature_group_order_and_ownership() {
             compatibility_group.contains(QStringLiteral(
                 "onToggled: backend.mailbox_presentation_compatibility = checked")),
         "Compatibility Settings does not expose the restart-bound Mailbox presentation policy");
-    // The per-profile MAKO Overlay sits in Advanced Settings with HDR Quality,
-    // above the global launcher-only controls, which start with Zink.
-    // External Tools follows Advanced Settings.
-    const auto launch_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
-    require(launch_group_start > compatibility_group_start, "Advanced Settings must follow Compatibility Settings");
+    const auto zink = compatibility_group.indexOf(QStringLiteral("title: t.enableZink"));
+    const auto composition = compatibility_group.indexOf(QStringLiteral("title: t.zinkGamescopeComposition"));
+    const auto alsa = compatibility_group.indexOf(QStringLiteral("title: t.forceAlsaAudio"));
+    require(zink >= 0 && composition > zink && alsa > composition,
+        "Compatibility Settings must group Zink, Gamescope Composition and Force ALSA Audio in Decky order");
+
+    require(advanced_group_start > compatibility_group_start, "Advanced Settings must follow Compatibility Settings");
     const auto external_tools_start = qml.indexOf(QStringLiteral("name: t.externalTools"));
     const auto remote_play_start = qml.indexOf(QStringLiteral("name: t.remotePlay"));
-    require(external_tools_start > launch_group_start && external_tools_start < remote_play_start,
+    require(external_tools_start > advanced_group_start && external_tools_start < remote_play_start,
         "External Tools must follow Advanced Settings");
-    const auto global_controls = qml.indexOf(QStringLiteral("title: t.enableZink"), launch_group_start);
-    require(global_controls > launch_group_start && global_controls < external_tools_start,
-        "Advanced Settings must keep the global Zink control");
-    const QString profile_launch_controls = qml.mid(launch_group_start, global_controls - launch_group_start);
-    require(profile_launch_controls.contains(QStringLiteral("checked: backend.overlay")) &&
-            profile_launch_controls.contains(QStringLiteral("onToggled: backend.overlay = checked")),
-        "Advanced Settings does not expose the MAKO Overlay above its global controls");
-    require(profile_launch_controls.contains(QStringLiteral("visible: backend.overlay")) &&
-            profile_launch_controls.contains(QStringLiteral(
+    const QString advanced_group = qml.mid(advanced_group_start, external_tools_start - advanced_group_start);
+    const auto guard = advanced_group.indexOf(QStringLiteral("title: t.refreshRateGuard"));
+    const auto threshold = advanced_group.indexOf(QStringLiteral("title: t.refreshRateThreshold"));
+    require(guard > advanced_group.indexOf(QStringLiteral("title: t.overlayOpacity")) && threshold > guard,
+        "Advanced Settings must show the refresh rate guard and its threshold after the overlay controls");
+    require(advanced_group.contains(QStringLiteral("checked: backend.overlay")) &&
+            advanced_group.contains(QStringLiteral("onToggled: backend.overlay = checked")),
+        "Advanced Settings does not expose the MAKO Overlay");
+    require(advanced_group.contains(QStringLiteral("visible: backend.overlay")) &&
+            advanced_group.contains(QStringLiteral(
                 "[\"top-left\", \"top-center\", \"top-right\", \"center\", \"bottom-left\", "
                 "\"bottom-center\", \"bottom-right\"]")) &&
-            profile_launch_controls.contains(QStringLiteral(
+            advanced_group.contains(QStringLiteral(
                 "backend.overlay_position = values[index]")),
         "The overlay position must appear only while the overlay is enabled");
-    require(profile_launch_controls.contains(QStringLiteral("[\"small\", \"medium\", \"large\"]")) &&
-            profile_launch_controls.contains(QStringLiteral(
+    require(advanced_group.contains(QStringLiteral("[\"small\", \"medium\", \"large\"]")) &&
+            advanced_group.contains(QStringLiteral(
                 "onChoiceActivated: index => backend.overlay_size = values[index]")),
         "The overlay size must appear only while the overlay is enabled");
-    require(profile_launch_controls.contains(QStringLiteral(
+    require(advanced_group.contains(QStringLiteral(
                 "value: backend.overlay_opacity / 100")) &&
-            profile_launch_controls.contains(QStringLiteral(
+            advanced_group.contains(QStringLiteral(
                 "onUpdate: value => backend.overlay_opacity = Math.round(value * 100)")),
         "The overlay opacity must appear only while the overlay is enabled");
     require(qml.count(QStringLiteral("checked: backend.overlay")) == 1,
@@ -1577,6 +1580,7 @@ void test_save_lifetime() {
             "Zink must keep Gamescope composition by default");
         require(backend.setProperty("zink_gamescope_composition", false),
             "Zink composition property must be writable");
+        backend.frameGenerationRefreshThresholdUpdated(75);
         require(backend.setProperty("anti_lag", true), "Anti-Lag property must be writable");
         require(backend.getAntiLag(), "Anti-Lag must follow the selected profile");
         backend.enableVkBasaltUpdated(true);
@@ -1604,6 +1608,8 @@ void test_save_lifetime() {
             "UI timer did not save launcher settings");
         require(!ls::LaunchConfigFile(launchPath).settings().zink_gamescope_composition,
             "UI timer did not save the Zink direct-scanout choice");
+        require(ls::ConfigFile(configPath).profiles().front().frame_generation_refresh_threshold == 75,
+            "UI timer did not save the refresh rate threshold on the selected profile");
         require(ls::ConfigFile(configPath).profiles().front().anti_lag,
             "UI timer did not save the profile's Anti-Lag setting");
         const auto vkBasaltPath = directory.filePath(
