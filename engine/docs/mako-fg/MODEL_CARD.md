@@ -21,11 +21,16 @@ For non-commercial research and education, **you can [integrate MAKO FG into you
 
 MAKO FG is the open-weight frame generation model bundled with [**MAKO**](https://github.com/eugeniosegala/MAKO).
 
-MAKO FG V1.33 introduces **Spectral Edge v2** to reduce ghost trails behind moving characters and vehicles. It also helps keep details like roof tiles and fences steady during jumps and turns.
+### What's new in V1.33
 
-**Motion Boost** can make camera turns feel smoother and snappier at low frame rates. Take a game running at **30 FPS** on a Steam Deck set to **60 Hz**. At **2×**, MAKO FG adds one frame between each pair the game renders to reach **60 FPS**. Motion Boost softens moving detail in those generated frames to make each step less noticeable. The effect scales with the frame resolution. Off preserves the original output at every resolution. Higher levels trade more sharpness for smoothness. Motion Boost does not reduce input latency.
+- Spectral Edge v2 reduces ghost trails behind moving characters and vehicles. It also helps keep roof tiles and fences steady during jumps and turns.
+- Motion Boost softens moving detail in generated frames so camera turns can feel smoother at low frame rates. It does not reduce input latency.
+  - On a Steam Deck set to 60 Hz, 2× takes a game from 30 to 60 FPS. Motion Boost softens the frame MAKO FG adds between each pair the game renders.
+  - Higher levels trade sharpness for smoother motion. The effect scales with frame resolution. Off preserves the original output at every resolution.
 
-We [measured ghosting](#evaluation) in MAKO’s default **Balanced mode at 80% Flow Scale** across 511 generated frames from 55 scenes at 2×, 3× and 4×. We counted pixels just outside a character or vehicle where the generated frame showed a sharp edge but the original 720p render was smooth.
+### Ghosting
+
+We [measured ghosting](#evaluation) in MAKO’s default Balanced mode at 80% Flow Scale across 511 generated frames from 55 scenes at 2×, 3× and 4×. We counted pixels just outside a character or vehicle where the generated frame showed a sharp edge but the original 720p render was smooth.
 
 ### GPU performance
 
