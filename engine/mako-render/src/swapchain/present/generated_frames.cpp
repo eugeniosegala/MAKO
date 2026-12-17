@@ -600,9 +600,10 @@ VkResult Swapchain::presentGeneratedFrames(
             false, false, plan.scheduledGeneratedFrames.size()
         );
     }
-    this->reportAdaptiveDelivery(
-        plan, plan.scheduledGeneratedFrames.size()
-    );
+    if (this->adaptiveScheduler)
+        this->reportAdaptiveDelivery(plan, plan.scheduledGeneratedFrames.size());
+    else
+        this->fixedRefreshBudget.reportDelivery(batch.accepted);
     logSlowPresentBreakdown(
         this->diagnosticsState.contextId, this->frameState.realFrameIndex,
         this->frameState.sequenceIndex, presentWorkDuration,

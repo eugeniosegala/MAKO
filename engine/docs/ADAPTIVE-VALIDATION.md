@@ -143,6 +143,10 @@ Partitioned uses the Fixed display budget to fill the available output rate up t
 
 A real-frame limit rules out Fixed’s Smooth Cadence full-batch FIFO path and the [Zink source cap](#zink-fifo-pacing). Adaptive ignores `partitioned_real_fps`. Dynamic Cadence Recovery clears both real-frame limits along with the other caps.
 
+**Anti-Lag.** With a real-frame limit and a known output rate, Fixed and Partitioned account for a queue wait that can move ahead of MAKO’s acquire timer. When Anti-Lag is active, the budget checks the previous batch of accepted presents against the real-frame limit and recent source intervals. A long batch alone cannot keep earning another long batch. Shorter batches and sustained overruns let the budget follow a slower game. If source timing never changes from an exact whole multiple of the display period, timing alone cannot distinguish a faster game waiting on the queue from a slower game.
+
+To check this path, restart the game for each Anti-Lag setting, confirm `anti_lag_applied` in the log and compare sustained real and output FPS at the same cap. At 50 real FPS on 120 Hz with a 3× ceiling, expect about 2.4 outputs per real frame across many frames. Individual batches of two and three are normal.
+
 **Gamescope output limit.** While Partitioned is active, a positive Steam limit below the known refresh caps combined output. A limit at or below the effective real-frame limit leaves no room for generation. The refresh guard still uses display refresh. The saved multiplier and Real FPS setting stay unchanged. [Runtime status](RUNTIME-TRANSITIONS.md#context-records) reports the lower rate as `partitioned_output_limit_fps` separately from `display_refresh_hz`.
 
 | Surface and feedback | Source of the output limit |

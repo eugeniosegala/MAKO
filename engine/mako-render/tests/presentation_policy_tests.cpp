@@ -3871,17 +3871,27 @@ int main() {
             double realFps;
             double outputsPerFrame;
         };
-        const auto run = [&](const bool takeOutHold, const double limitFps, const double render) {
+        struct Queue {
+            uint32_t refreshHz{120};
+            size_t multiplier{3};
+            bool beforePresent{false};
+            bool antiLag{false};
+            bool partitioned{false};
+        };
+        const auto run = [&](const bool takeOutHold, const double limitFps, const double render,
+                const Queue queue = {}) {
             FixedRefreshBudget held;
-            const double vblank = 1.0 / 120.0, limit = 1.0 / limitFps;
+            const double vblank = 1.0 / queue.refreshHz, limit = 1.0 / limitFps;
             uint32_t noise = 1;
             double release = 0.0, queueTail = 0.0, wait = 0.0, measuredStart = 0.0;
             size_t outputs = 0, frames = 0;
             for (size_t frame = 0; frame < 1500; ++frame) {
-                const size_t generated = held.plan(start + ticks(release), 120, 2, false,
-                    ticks(takeOutHold ? wait : 0.0), takeOutHold ? limitFps : 0.0);
-                // One late frame takes all three outputs.
-                const size_t count = frame == 300 ? 3 : generated + 1;
+                const size_t generated = held.plan(start + ticks(release), queue.refreshHz,
+                    queue.multiplier - 1, false, ticks(takeOutHold && !queue.beforePresent ? wait : 0.0),
+                    takeOutHold ? limitFps : 0.0, queue.partitioned, queue.antiLag);
+                // One late frame takes every output.
+                const size_t count = frame == 300 ? queue.multiplier : generated + 1;
+                held.reportDelivery(count - 1);
                 queueTail = std::max(queueTail, release) + static_cast<double>(count) * vblank;
                 const double returned = std::max(release, queueTail - vblank);
                 wait = returned - release;
@@ -3909,6 +3919,54 @@ int main() {
         expect(std::abs(slowWith.realFps - slowWithout.realFps) < 0.5 &&
                 std::abs(slowWith.outputsPerFrame - slowWithout.outputsPerFrame) < 0.05,
             "a game too slow for its limit must keep following its real frame rate");
+
+        // Anti-Lag can move the queue wait ahead of MAKO's acquire timer.
+        // Keep the limit and Partitioned split active in the negative control.
+        const auto hidden = run(true, 50.0, 0.004, {120, 3, true, false, true});
+        expect(hidden.realFps < 42.0 && hidden.outputsPerFrame > 2.9,
+            "an unobserved queue hold must reproduce the whole-multiplier trap");
+        for (const bool partitioned : {false, true}) {
+            const auto high = run(true, 50.0, 0.004, {120, 3, true, true, partitioned});
+            const auto low = run(true, 50.0, 0.004, {90, 2, true, true, partitioned});
+            expect(high.realFps > 46.0 && std::abs(high.outputsPerFrame - 2.4) < 0.01,
+                "Anti-Lag must keep 50 on 120 Hz from locking to 3x");
+            expect(low.realFps > 46.0 && std::abs(low.outputsPerFrame - 1.8) < 0.01,
+                "Anti-Lag must keep 50 on 90 Hz from locking to 2x");
+            const auto observed = run(true, 50.0, 0.004, {120, 3, false, true, partitioned});
+            expect(std::abs(observed.outputsPerFrame - kept.outputsPerFrame) < 0.01,
+                "Anti-Lag must retain the split when MAKO already measured the hold");
+            const auto slower = run(true, 50.0, 0.024, {120, 3, true, true, partitioned});
+            expect(std::abs(slower.outputsPerFrame - slowWith.outputsPerFrame) < 0.05,
+                "a slower game must still earn a full batch with Anti-Lag");
+        }
+
+        // A fall in the actual source rate remains visible after a shorter
+        // batch. A later recovery must release the full multiplier again.
+        FixedRefreshBudget changing;
+        double now = 0.0;
+        const auto phase = [&](const double fps) {
+            size_t outputs = 0;
+            for (size_t frame = 0; frame < 400; ++frame) {
+                now += 1.0 / fps;
+                const size_t generated = changing.plan(start + ticks(now), 120, 2, false,
+                    {}, 50.0, true, true);
+                changing.reportDelivery(generated);
+                if (frame >= 100)
+                    outputs += generated + 1;
+            }
+            return static_cast<double>(outputs) / 300.0;
+        };
+        for (const double fps : {50.0, 45.0, 40.0, 50.0})
+            expect(std::abs(phase(fps) - 120.0 / fps) < 0.01,
+                "Anti-Lag must follow genuine source changes in both directions");
+        changing.reset();
+        expect(changing.plan(start, 120, 2, false, {}, 50.0, true, true) == 0,
+            "a reset must start a fresh Anti-Lag budget");
+        expect(changing.plan(start + 25ms, 120, 2, false, {}, 50.0, true, true) == 2,
+            "with no preceding delivery a 25 ms interval must count in full");
+        changing.reportDelivery(0);
+        expect(changing.plan(start + 50ms, 120, 2, false, {}, 50.0, true, true) == 2,
+            "undelivered generated frames must never discount the next interval");
     }
 
     // Partitioned fills the refresh at every split its sliders offer. Splits

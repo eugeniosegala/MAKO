@@ -2390,8 +2390,11 @@ namespace mako::layer {
                 const bool fullMultiplierCadence = false,
                 const std::chrono::steady_clock::duration ownQueueWait = {},
                 const double realFpsLimit = 0.0,
-                const bool fillToRefresh = false) {
+                const bool fillToRefresh = false,
+                const bool antiLagApplied = false) {
+            const size_t previousGenerated = std::exchange(this->deliveredGenerated, 0);
             if (!refreshHz || *refreshHz == 0 || maximumGeneratedFrames == 0) {
+                this->sourceIntervals = {};
                 this->lastRealFrame = now;
                 return maximumGeneratedFrames;
             }
@@ -2405,6 +2408,7 @@ namespace mako::layer {
             ).count();
             this->lastRealFrame = now;
             if (rawInterval <= 0.0 || rawInterval > 0.25) {
+                this->sourceIntervals = {};
                 this->smoothedIntervalSeconds = 0.0;
                 this->outputCredit = 0.0;
                 return 0;
@@ -2413,6 +2417,12 @@ namespace mako::layer {
                 const double held = std::max(
                     std::chrono::duration<double>(ownQueueWait).count(), 0.0);
                 rawInterval = std::max(rawInterval - held, 0.0);
+            }
+            if (antiLagApplied && realFpsLimit > 0.0 && !fullMultiplierCadence) {
+                rawInterval = this->antiLagSourceInterval(rawInterval, previousGenerated + 1,
+                    *refreshHz, realFpsLimit);
+            } else {
+                this->sourceIntervals = {};
             }
             if (this->smoothedIntervalSeconds == 0.0)
                 this->smoothedIntervalSeconds = rawInterval;
@@ -2461,14 +2471,46 @@ namespace mako::layer {
             return fullMultiplierCadence ? maximumGeneratedFrames : generated;
         }
 
+        // Only successful generated presents extend the previous real frame's batch.
+        void reportDelivery(const size_t generated) {
+            this->deliveredGenerated = generated;
+        }
+
         void reset() {
             this->lastRealFrame.reset();
+            this->deliveredGenerated = 0;
+            this->sourceIntervals = {};
             this->smoothedIntervalSeconds = 0.0;
             this->outputCredit = 0.0;
             this->outputCeiling = 0;
         }
 
     private:
+        // The one-frame queue can hold the game before it presents. With
+        // 50 real FPS on 120 Hz, a three-output batch can then make the next
+        // interval look like 25 ms and keep earning another three outputs.
+        // Use two independent intervals so one hitch cannot authorize this.
+        // Shorter batches still measure a genuine slowdown at full weight.
+        double antiLagSourceInterval(const double interval, const size_t previousOutputs,
+                const uint32_t refreshHz, const double limitFps) {
+            const double period = 1.0 / static_cast<double>(refreshHz);
+            const double batch = static_cast<double>(previousOutputs) * period;
+            const double supported = std::max(1.0 / limitFps,
+                std::min(this->sourceIntervals[0], this->sourceIntervals[1]));
+
+            // A delay over half a refresh beyond the batch is closer to
+            // the next output slot. Also accept a repeated overrun outside
+            // the 8% batch timing tolerance used by Adaptive.
+            const bool overrun = std::min(interval, this->sourceIntervals[0]) >
+                batch + 0.08 * period;
+            if (batch > supported + 1e-9 && interval <= batch + 0.5 * period && !overrun)
+                return std::min(interval, supported);
+
+            this->sourceIntervals[1] = this->sourceIntervals[0];
+            this->sourceIntervals[0] = interval;
+            return interval;
+        }
+
         /// The most outputs a real frame may take while the display fits
         /// about that many. Credit alone gives a source slightly faster than
         /// refresh/k an occasional extra output: at Fixed 3x a 60 FPS game on
@@ -2508,6 +2550,8 @@ namespace mako::layer {
         double smoothedIntervalSeconds{0.0};
         double outputCredit{0.0};
         size_t outputCeiling{0};
+        size_t deliveredGenerated{0};
+        std::array<double, 2> sourceIntervals{};
     };
 
     /// Share of one source interval the application spent inside MAKO's
