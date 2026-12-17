@@ -133,19 +133,19 @@ We measured average GPU time per generated frame on an **AMD Steam Machine** at 
     <tr>
       <th width="500">Resolution</th>
       <th width="900">Mode</th>
-      <th width="1300" align="right">V1.30 (ms/<wbr />frame)</th>
+      <th width="1300" align="right">V1.33 (ms/<wbr />frame)</th>
       <th width="1300" align="right">V1.34 (ms/<wbr />frame)</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>800p</td><td>Quality</td><td align="right">0.930</td><td align="right">0.773</td></tr>
-    <tr><td>800p</td><td>Balanced</td><td align="right">0.649</td><td align="right">0.624</td></tr>
-    <tr><td>800p</td><td>Performance</td><td align="right">0.629</td><td align="right">0.597</td></tr>
-    <tr><td>800p</td><td>Extra Performance</td><td align="right">0.481</td><td align="right">0.483</td></tr>
-    <tr><td>1440p</td><td>Quality</td><td align="right">2.402</td><td align="right">2.149</td></tr>
-    <tr><td>1440p</td><td>Balanced</td><td align="right">1.811</td><td align="right">1.825</td></tr>
-    <tr><td>1440p</td><td>Performance</td><td align="right">1.772</td><td align="right">1.757</td></tr>
-    <tr><td>1440p</td><td>Extra Performance</td><td align="right">1.407</td><td align="right">1.443</td></tr>
+    <tr><td>800p</td><td>Quality</td><td align="right">0.760</td><td align="right">0.773</td></tr>
+    <tr><td>800p</td><td>Balanced</td><td align="right">0.630</td><td align="right">0.624</td></tr>
+    <tr><td>800p</td><td>Performance</td><td align="right">0.586</td><td align="right">0.597</td></tr>
+    <tr><td>800p</td><td>Extra Performance</td><td align="right">0.475</td><td align="right">0.483</td></tr>
+    <tr><td>1440p</td><td>Quality</td><td align="right">2.083</td><td align="right">2.149</td></tr>
+    <tr><td>1440p</td><td>Balanced</td><td align="right">1.771</td><td align="right">1.825</td></tr>
+    <tr><td>1440p</td><td>Performance</td><td align="right">1.702</td><td align="right">1.757</td></tr>
+    <tr><td>1440p</td><td>Extra Performance</td><td align="right">1.429</td><td align="right">1.443</td></tr>
   </tbody>
 </table>
 
@@ -155,22 +155,22 @@ We measured average GPU time per generated frame on an **AMD Steam Machine** at 
   <thead>
     <tr>
       <th width="1600">Image quality (720p, Balanced, 80% Flow Scale)</th>
-      <th width="800" align="right">V1.30</th>
+      <th width="800" align="right">V1.33</th>
       <th width="800" align="right">V1.34</th>
       <th width="800" align="right">Change</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Ghost outline pixels (2×)</td><td align="right">8,077</td><td align="right">4,880</td><td align="right">-39.6%</td></tr>
-    <tr><td>Whole-frame RGB MAE (2×)</td><td align="right">4.401</td><td align="right">4.004</td><td align="right">-9.0%</td></tr>
-    <tr><td>Ghost outline pixels (3×)</td><td align="right">13,730</td><td align="right">8,352</td><td align="right">-39.2%</td></tr>
-    <tr><td>Whole-frame RGB MAE (3×)</td><td align="right">5.465</td><td align="right">4.988</td><td align="right">-8.7%</td></tr>
-    <tr><td>Ghost outline pixels (4×)</td><td align="right">23,403</td><td align="right">13,989</td><td align="right">-40.2%</td></tr>
-    <tr><td>Whole-frame RGB MAE (4×)</td><td align="right">6.715</td><td align="right">6.190</td><td align="right">-7.8%</td></tr>
-    <tr><td>Ghost outline pixels (all)</td><td align="right">45,210</td><td align="right">27,221</td><td align="right">-39.8%</td></tr>
-    <tr><td>Whole-frame RGB MAE (all)</td><td align="right">5.696</td><td align="right">5.222</td><td align="right">-8.3%</td></tr>
-    <tr><td>Player RGB MAE (all)</td><td align="right">3.059</td><td align="right">3.143</td><td align="right">+2.7%</td></tr>
-    <tr><td>HUD RGB MAE (all)</td><td align="right">3.576</td><td align="right">3.716</td><td align="right">+3.9%</td></tr>
+    <tr><td>Ghost outline pixels (2×)</td><td align="right">4,692</td><td align="right">4,880</td><td align="right">+4.0%</td></tr>
+    <tr><td>Whole-frame RGB MAE (2×)</td><td align="right">4.005</td><td align="right">4.004</td><td align="right">-0.0%</td></tr>
+    <tr><td>Ghost outline pixels (3×)</td><td align="right">8,291</td><td align="right">8,352</td><td align="right">+0.7%</td></tr>
+    <tr><td>Whole-frame RGB MAE (3×)</td><td align="right">4.993</td><td align="right">4.988</td><td align="right">-0.1%</td></tr>
+    <tr><td>Ghost outline pixels (4×)</td><td align="right">13,722</td><td align="right">13,989</td><td align="right">+1.9%</td></tr>
+    <tr><td>Whole-frame RGB MAE (4×)</td><td align="right">6.189</td><td align="right">6.190</td><td align="right">+0.0%</td></tr>
+    <tr><td>Ghost outline pixels (all)</td><td align="right">26,705</td><td align="right">27,221</td><td align="right">+1.9%</td></tr>
+    <tr><td>Whole-frame RGB MAE (all)</td><td align="right">5.224</td><td align="right">5.222</td><td align="right">-0.0%</td></tr>
+    <tr><td>Player RGB MAE (all)</td><td align="right">3.151</td><td align="right">3.143</td><td align="right">-0.3%</td></tr>
+    <tr><td>HUD RGB MAE (all)</td><td align="right">3.713</td><td align="right">3.716</td><td align="right">+0.1%</td></tr>
   </tbody>
 </table>
 
