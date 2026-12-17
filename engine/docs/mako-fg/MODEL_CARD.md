@@ -27,9 +27,9 @@ The model has 211 learned parameters (under 1 KB of weights). The runtime reuses
 
 MAKO FG is a free, non-commercial research project. Training used motion supervision from the open-source Practical-RIFE 4.25 lite model. The weights and GPU shaders are available for non-commercial research and education. The project distributes a prebuilt runtime and keeps its model, runtime and training source code private.
 
-### What's new in V1.33
+### What's new in V1.34
 
-**Spectral Edge v2** reduces ghost trails behind moving characters and vehicles and helps keep roof tiles and fences steady during jumps and turns. Across 55 scenes in Balanced mode, V1.33 produced [40.8% fewer pixels in ghost outlines](#quality) than V1.30. In one 800p driving scene at 4×, V1.33 used **37% less GPU time** for frame generation in Extra Performance. **Motion Boost** can make camera turns feel smoother at low frame rates by softening moving detail in generated frames.
+**2× Quality** can now save GPU time during steady turns with a mapped camera stick, including when generating 60 FPS from 30 FPS. When you release the stick or reverse direction, MAKO FG estimates motion from scratch. At 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans to reduce background wobble, even without mapped controls. Both changes apply to SDR games on SteamOS and Linux.
 
 ## Intended use
 
