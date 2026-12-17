@@ -32,7 +32,11 @@ The editor resolves two independent readings. Neither notification writes a prof
 | Display refresh | MAKO Renderer’s game display | While missing, match Steam’s primary or enabled display by current mode ID. Discard stale replies. Label the 120 Hz assumption if neither source reports a rate. | Edits to **Real FPS** or **Real FPS Limit** reserve a multiplier for the full display, up to 5×. |
 | Output limit | Steam’s active setting, including an explicit zero for Off | Use the running context’s `partitioned_output_limit_fps` only when the setting is unavailable. | A lower limit sizes the slider, initial split, ratio and bar. `base_fps_cap` restricts only real frames. |
 
-`registerSteamFrameLimit()` runs for the plugin lifetime. After Gamescope confirms support, the shared listener relays changes immediately. Every five seconds the relay checks for app changes, renews the reading and catches missed notifications. It retries an inconclusive startup query on at most two of those checks. While an RPC is pending, only the newest update is queued.
+[`steamDisplay.ts`](../src/api/steamDisplay.ts) uses Steam’s existing display store when available. To find the lazy display store or the `Gamescope.GetState#1` service, it checks module exports first. If the lookup misses, Decky Loader 4’s optional `findVar` searches module scope with the same predicate. Decky Loader 3 keeps the export lookup. A Gamescope reply must still confirm support for per-app refresh rates before MAKO Decky uses Steam’s limit.
+
+If the panel opens before the display store is available, it retries discovery up to twice at one-second intervals. A display notification supersedes a pending retry. Closing the panel or receiving the game’s refresh rate cancels discovery.
+
+`registerSteamFrameLimit()` runs for the plugin lifetime. After Gamescope confirms support, the shared listener relays changes immediately. Every five seconds the relay checks for app changes, renews the reading and catches missed notifications. It retries an inconclusive startup query on at most two of those checks, including when only the pre-launch preview is open. Only a running game publishes a limit to the backend. While an RPC is pending, only the newest update is queued.
 
 ## Model checks and status
 

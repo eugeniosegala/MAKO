@@ -121,6 +121,7 @@ namespace mako::ui {
         Q_PROPERTY(uint frame_generation_factor_index READ getFrameGenerationFactorIndex WRITE frameGenerationFactorIndexUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_enabled READ getScalingEnabled WRITE scalingEnabledUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool swapchain_image_count_compatibility READ getSwapchainImageCountCompatibility WRITE swapchainImageCountCompatibilityUpdated NOTIFY refreshUI)
+        Q_PROPERTY(bool extra_swapchain_image READ getExtraSwapchainImage WRITE extraSwapchainImageUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool mailbox_presentation_compatibility READ getMailboxPresentationCompatibility WRITE mailboxPresentationCompatibilityUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool anti_lag READ getAntiLag WRITE antiLagUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool overlay READ getOverlay WRITE overlayUpdated NOTIFY refreshUI)
@@ -571,6 +572,10 @@ namespace mako::ui {
                 ls::GameConfDefaults::swapchainImageCountCompatibility
             )
             return conf.swapchain_image_count_compatibility;
+        }
+        [[nodiscard]] bool getExtraSwapchainImage() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::extraSwapchainImage)
+            return conf.extra_swapchain_image;
         }
         [[nodiscard]] bool getMailboxPresentationCompatibility() const {
             VALIDATE_AND_GET_PROFILE(
@@ -1049,6 +1054,11 @@ namespace mako::ui {
         void swapchainImageCountCompatibilityUpdated(bool enabled) {
             VALIDATE_AND_GET_PROFILE()
             conf.swapchain_image_count_compatibility = enabled;
+            MARK_DIRTY()
+        }
+        void extraSwapchainImageUpdated(bool enabled) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.extra_swapchain_image = enabled;
             MARK_DIRTY()
         }
         void mailboxPresentationCompatibilityUpdated(bool enabled) {

@@ -169,7 +169,7 @@ The application must create a queue from a surface-supported family with both gr
 
 Unsupported shapes, formats, queues, protected presentation, shared-present modes, or managed multi-swapchain present batches fail closed before consuming application waits. Native real-frame presentation remains a fallback only when it preserves the application's image geometry; an active source/output split still needs a working scaler.
 
-Frame Generation normally reserves WSI images for the largest configured generated batch. The restart-only Game Swapchain Images compatibility option preserves the application's requested minimum instead; generated output can then be skipped under compositor pressure because no reserved image is guaranteed. [WSI isolation](WSI-ISOLATION.md) owns the presentation and image-count policy.
+Frame Generation normally reserves WSI images for the largest configured generated batch. With Scaling enabled, Game Swapchain Images preserves the application's minimum even if Extra Swapchain Image is selected. Generated output can then be skipped under compositor pressure because no reserved image is guaranteed. [WSI isolation](WSI-ISOLATION.md#presentation-and-swapchain-policy) owns the presentation and image-count policy.
 
 ## Configuration
 

@@ -53,7 +53,9 @@ export function registerSteamFrameLimit(): () => void {
         if (fps === lastFps && (!renewal || fps === null)) return;
         if (runningAppId() === appId) void publish(appId, fps);
       });
-    } else if (appId) {
+    } else {
+      // The preview can be the only listener while Steam is still starting.
+      // With no listener this does no lookup and publishes nothing.
       refreshSteamFrameLimit();
     }
   }

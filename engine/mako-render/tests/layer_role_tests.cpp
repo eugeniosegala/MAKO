@@ -111,7 +111,8 @@ int main() {
         splitLayerChainEnvironment.data(),
         legacyPostFrameGenerationSplitValue.data(), 1
     );
-    const auto legacyUpper = profileForLayer(exercisedProfile());
+    auto legacyUpper = profileForLayer(exercisedProfile());
+    legacyUpper.extra_swapchain_image = true;
     expect(legacyUpper.frame_generation_enabled && legacyUpper.adaptive,
         "the legacy upper split layer must retain frame generation");
     expect(!spatialScalingOwnedByLayer(),
@@ -120,6 +121,7 @@ int main() {
         "the legacy upper role must relay virtual capabilities through WSI");
     const auto legacyUpperContext = profileForLayerContext(legacyUpper);
     expect(!legacyUpperContext.scaling_enabled &&
+            !legacyUpperContext.extra_swapchain_image &&
             legacyUpperContext.scaling_method == ls::ScalingMethod::Native,
         "the legacy upper role must not allocate spatial resources");
     expect(!shouldRejectUnmatchedFixedSpatialCreate(true, false),

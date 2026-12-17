@@ -333,6 +333,8 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY": "游戏交换链图像（重启）",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "帧生成导致游戏无法启动时，保留最小交换链图像数可能解决问题。仅用于受影响的游戏。",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "当合成器没有可用图像时，生成帧可能会被跳过，从而在压力下降低流畅度或性能。",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "额外的交换链图像（重启）",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "额外请求一张图像以减少跳帧。仅在固定 2× 模式下且关闭缩放和 Mailbox 呈现时生效。如果游戏无法启动，请关闭此选项。",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox 呈现（重启）",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "帧生成导致游戏卡死或失败时，改用 Mailbox 而非 FIFO 队列呈现可能解决问题。仅用于受影响的游戏。",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "生成帧在显示前可能被更新的帧替换，从而降低流畅度或使帧间隔不均匀。",

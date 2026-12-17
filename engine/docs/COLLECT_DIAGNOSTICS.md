@@ -73,6 +73,7 @@ A short video or photo can show a visual problem. Record raw game frames only if
 
 ## Extra evidence for specific problems
 
+- **Game Swapchain Images.** Include the startup log after each restart. The compatibility line records the Extra Swapchain Image preference in `generated-headroom`. Compare `requested_min_images`, `provisioned_min_images` and `images` in `operation=swapchain-context-create` to see the game's minimum, MAKO's final request and the actual image count. Include the frame generation mode, scaling, Mailbox Presentation and any FPS limits.
 - **Comparing settings.** Use the same scene and game settings. Save one report per run and note what changed. For HDR sharpening, include the game and display resolutions. For VRR, include its setting, display refresh rate, Desktop or Gaming Mode, and Gamescope version when applicable.
 - **Partitioned frame generation.** Include **Real FPS**, **Real FPS Limit**, the display refresh and Steam’s frame limit. Note whether VRR was active. Compare the expected split with **Delivery** in the [MAKO Overlay](CONFIGURATION-REFERENCE.md#mako-overlay) and Steam’s displayed FPS.
 - **Zink colour or pacing.** Include the original launch log so support can see the startup colour record. For pacing, also note the Frame Generation Type (and Fractional Adaptive if on), Smooth Cadence, Real Frame Priority, Real FPS Limit and any other FPS caps. [Presentation records](WSI-ISOLATION.md#interpreting-presentation-records) and [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing)

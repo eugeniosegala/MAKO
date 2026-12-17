@@ -6,12 +6,19 @@ import {
   usePartitionedRefresh,
 } from "../../src/hooks/usePartitionedRefresh";
 
-const findModuleExport = vi.hoisted(() => vi.fn());
-const router = vi.hoisted(() => ({
-  MainRunningApp: undefined as { appid: number | string } | undefined,
-}));
+const decky = vi.hoisted(() => {
+  const findModuleExport = vi.fn();
+  return {
+    findModuleExport,
+    findVar: undefined as typeof findModuleExport | undefined,
+    Router: {
+      MainRunningApp: undefined as { appid: number | string } | undefined,
+    },
+  };
+});
+const { findModuleExport, Router: router } = decky;
 const publish = vi.hoisted(() => vi.fn());
-vi.mock("@decky/ui", () => ({ findModuleExport, Router: router }));
+vi.mock("@decky/ui", () => decky);
 vi.mock("../../src/api/makoApi", () => ({ setSteamFrameLimit: publish }));
 
 afterEach(() => {
@@ -21,6 +28,7 @@ afterEach(() => {
   router.MainRunningApp = undefined;
   publish.mockReset();
   findModuleExport.mockReset();
+  decky.findVar = undefined;
 });
 
 const display = (hz: unknown) => ({
@@ -114,7 +122,7 @@ test("unknown modes and display read failures never turn into a supported maximu
   expect(result.current).toBeNull();
 });
 
-test("can read Steam's lazy display store before display settings opens", async () => {
+test.each(["export", "scope"])("reads the lazy Steam display store from a module %s", async (source) => {
   const steam = installSteam();
   vi.stubGlobal("SystemDisplayManagerStore", undefined);
   steam.register.mockImplementation(() => {
@@ -124,15 +132,16 @@ test("can read Steam's lazy display store before display settings opens", async 
     Get: () => ({ GetState: async () => ({ displays: [display(90)] }) }),
     prototype: { GetState: vi.fn(), ClearModeOverride: vi.fn() },
   };
-  findModuleExport.mockImplementation((matches) =>
-    [class {}, store].find(matches),
-  );
+  const lookup = vi.fn((matches) => [class {}, store].find(matches));
+  if (source === "scope") decky.findVar = lookup;
+  else findModuleExport.mockImplementation(lookup);
   const { result } = renderHook(() => usePartitionedRefresh(null, true));
   await act(async () => {});
   expect(result.current).toBe(90);
+  expect(lookup).toHaveBeenCalledOnce();
 });
 
-function steamLimitStore() {
+function steamLimitStore(lookup = findModuleExport) {
   const settings = {
     gamescope_enable_app_target_framerate: true,
     gamescope_disable_framelimit: false,
@@ -158,12 +167,35 @@ function steamLimitStore() {
     GetStateHandler: { name: "Gamescope.GetState#1" },
     GetState,
   };
-  findModuleExport.mockImplementation((matches) =>
+  lookup.mockImplementation((matches) =>
     [{ GetState: vi.fn() }, service].find(matches),
   );
   const changed = () => register.mock.calls[0][0]();
   return { settings, changed, register, unregister, GetState, state, reply };
 }
+
+test("Decky 4 finds a scoped Gamescope service and follows the live Steam limit", async () => {
+  decky.findVar = vi.fn();
+  const steam = steamLimitStore(decky.findVar);
+  const panel = renderHook(() => usePartitionedOutputLimit(60, true));
+  await act(async () => {});
+  expect(panel.result.current).toBe(90);
+  steam.settings.gamescope_disable_framelimit = true;
+  await act(async () => steam.changed());
+  expect(panel.result.current).toBe(0);
+  expect(decky.findVar).toHaveBeenCalledOnce();
+  panel.unmount();
+  expect(steam.unregister).toHaveBeenCalledOnce();
+});
+
+test("a matching Gamescope export skips the module scope search", async () => {
+  decky.findVar = vi.fn();
+  steamLimitStore();
+  const panel = renderHook(() => usePartitionedOutputLimit(null, true));
+  await act(async () => {});
+  expect(panel.result.current).toBe(90);
+  expect(decky.findVar).not.toHaveBeenCalled();
+});
 
 test("relays only a running game's limit while the panel is closed and releases it on exit", async () => {
   vi.useFakeTimers();
@@ -384,4 +416,64 @@ test("hidden controls skip the Steam limit lookup and ignore a late Gamescope re
   await act(async () => finish(steam.reply));
   expect(result.current).toBeNull();
   expect(steam.register).not.toHaveBeenCalled();
+});
+
+test("an open preview recovers a late Gamescope service without publishing before launch", async () => {
+  vi.useFakeTimers();
+  decky.findVar = vi.fn();
+  const steam = steamLimitStore(decky.findVar);
+  decky.findVar.mockReturnValueOnce(undefined);
+  const stop = registerSteamFrameLimit();
+  const panel = renderHook(() => usePartitionedOutputLimit(60, true));
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(panel.result.current).toBe(60);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(panel.result.current).toBe(90);
+    expect(steam.register).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    panel.unmount();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(decky.findVar).toHaveBeenCalledTimes(2);
+    expect(steam.unregister).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+  }
+});
+
+test("a late display store updates the open preview without waiting for a mode change", async () => {
+  vi.useFakeTimers();
+  const steam = installSteam();
+  vi.stubGlobal("SystemDisplayManagerStore", undefined);
+  const panel = renderHook(() => usePartitionedRefresh(null, true));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(panel.result.current).toBeNull();
+  steam.getState.mockResolvedValue({ displays: [display(144)] });
+  vi.stubGlobal("SystemDisplayManagerStore", { GetState: steam.getState });
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(panel.result.current).toBe(144);
+  expect(steam.getState).toHaveBeenCalledOnce();
+  expect(steam.register).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+  panel.unmount();
+  expect(steam.unregister).toHaveBeenCalledOnce();
+});
+
+test("display discovery stops after bounded retries or as soon as Renderer takes over", async () => {
+  vi.useFakeTimers();
+  const steam = installSteam();
+  vi.stubGlobal("SystemDisplayManagerStore", undefined);
+  const panel = renderHook((hz: number | null) => usePartitionedRefresh(hz, true), {
+    initialProps: null as number | null,
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  expect(findModuleExport).toHaveBeenCalledTimes(3);
+  expect(vi.getTimerCount()).toBe(0);
+  panel.rerender(90);
+  panel.rerender(null);
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  panel.rerender(120);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(steam.unregister).toHaveBeenCalledTimes(2);
+  expect(panel.result.current).toBe(120);
 });

@@ -2019,6 +2019,8 @@ int main() {
             frameGenerationOnlyCreate.presentMode == VK_PRESENT_MODE_FIFO_KHR,
         "Ordered FG-only must restore the release-3.0 three-image plus two-output plus one-relief contract");
 
+    auto compatibleProfile = frameGenerationOnlyProfile;
+    compatibleProfile.swapchain_image_count_compatibility = true;
     VkSwapchainCreateInfoKHR compatibleFrameGenerationOnlyCreate{
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         .minImageCount = 3,
@@ -2027,9 +2029,9 @@ int main() {
     };
     const bool compatibleFrameGenerationOnlyTransport =
         applySwapchainCreateProvisioning(
-            frameGenerationOnlyProfile, 0,
+            compatibleProfile, 0,
             compatibleFrameGenerationOnlyCreate,
-            true, false, true, true
+            true, false, true
         );
     expect(compatibleFrameGenerationOnlyTransport &&
             compatibleFrameGenerationOnlyCreate.minImageCount == 3 &&
@@ -2042,6 +2044,46 @@ int main() {
                  VK_IMAGE_USAGE_TRANSFER_DST_BIT),
         "Explicit startup compatibility must preserve an FG-only application's image count without removing ordered transport or transfer usage");
 
+    const auto requestedImages = [](const ls::GameConf& settings,
+            uint32_t minimum = 3, uint32_t maximum = 0) {
+        VkSwapchainCreateInfoKHR info{
+            .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+            .minImageCount = minimum,
+            .presentMode = VK_PRESENT_MODE_MAILBOX_KHR,
+        };
+        expect(applySwapchainCreateProvisioning(
+                settings, maximum, info, true, false, true) &&
+                info.presentMode == VK_PRESENT_MODE_FIFO_KHR,
+            "Image count selection must keep the ordered FIFO transport");
+        return info.minImageCount;
+    };
+    auto extra = compatibleProfile;
+    extra.extra_swapchain_image = true;
+    expect(requestedImages(extra) == 4 && requestedImages(extra, 4) == 5 &&
+            requestedImages(extra, 3, 3) == 3 &&
+            requestedImages(extra, UINT32_MAX) == UINT32_MAX,
+        "Extra Swapchain Image must add one to the game minimum within surface and integer limits");
+    auto automatic = extra;
+    automatic.swapchain_image_count_compatibility = false;
+    expect(requestedImages(automatic) == frameGenerationOnlyCreate.minImageCount,
+        "A hidden extra image preference must leave automatic provisioning unchanged");
+    for (auto setting : {&ls::GameConf::adaptive, &ls::GameConf::scaling_enabled,
+            &ls::GameConf::mailbox_presentation_compatibility}) {
+        auto other = extra;
+        other.*setting = true;
+        expect(requestedImages(other) == 3,
+            "Adaptive, scaling and Mailbox must keep the game minimum");
+    }
+    auto other = extra;
+    other.partitioned_real_fps = 30;
+    expect(requestedImages(other) == 3, "Partitioned must keep the game minimum");
+    other = extra;
+    other.multiplier = 3;
+    expect(requestedImages(other) == 3, "Fixed 3x must keep the game minimum");
+    other = extra;
+    other.frame_generation_enabled = false;
+    expect(requestedImages(other) == 3, "Paused generation must keep the game minimum");
+
     VkSwapchainCreateInfoKHR compatibleCombinedCreate{
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         .minImageCount = 3,
@@ -2049,8 +2091,8 @@ int main() {
         .presentMode = VK_PRESENT_MODE_MAILBOX_KHR,
     };
     expect(applySwapchainCreateProvisioning(
-            combinedProfile, 0, compatibleCombinedCreate,
-            true, true, true, true
+            extra, 0, compatibleCombinedCreate,
+            true, true, true
         ) && compatibleCombinedCreate.minImageCount == 3 &&
             compatibleCombinedCreate.presentMode == VK_PRESENT_MODE_FIFO_KHR,
         "Explicit startup compatibility must preserve the same application image contract for combined FG and scaling");
@@ -2062,8 +2104,8 @@ int main() {
         .presentMode = VK_PRESENT_MODE_MAILBOX_KHR,
     };
     expect(!applySwapchainCreateProvisioning(
-            frameGenerationOnlyProfile, 0, compatibleNonOrderedCreate,
-            true, false, false, true
+            extra, 0, compatibleNonOrderedCreate,
+            true, false, false
         ) && compatibleNonOrderedCreate.minImageCount == 3 &&
             compatibleNonOrderedCreate.presentMode ==
                 VK_PRESENT_MODE_MAILBOX_KHR,
@@ -2076,7 +2118,7 @@ int main() {
     };
     static_cast<void>(applySwapchainCreateProvisioning(
         frameGenerationOnlyProfile, 0, directScalingCreate,
-        false, true, false, false, true));
+        false, true, false, true));
     expect((directScalingCreate.imageUsage & VK_IMAGE_USAGE_STORAGE_BIT) != 0,
         "A directly written scaled swapchain must request storage usage");
     VkSwapchainCreateInfoKHR directWithoutScalingCreate{
@@ -2086,7 +2128,7 @@ int main() {
     };
     static_cast<void>(applySwapchainCreateProvisioning(
         frameGenerationOnlyProfile, 0, directWithoutScalingCreate,
-        true, false, false, false, true));
+        true, false, false, true));
     expect((directWithoutScalingCreate.imageUsage & VK_IMAGE_USAGE_STORAGE_BIT) == 0,
         "Storage usage must never be added without active scaling");
     for (const auto method : {ls::ScalingMethod::Mako, ls::ScalingMethod::Ls1,

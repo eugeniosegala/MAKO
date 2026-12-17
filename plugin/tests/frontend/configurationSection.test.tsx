@@ -290,6 +290,7 @@ import { ShadersConfigurationGroup } from "../../src/components/settings/Shaders
 import {
   EXTERNAL_VULKAN_LAYER_MANGOHUD,
   EXTERNAL_VULKAN_LAYER_VKBASALT,
+  EXTRA_SWAPCHAIN_IMAGE,
   GAMESCOPE_WSI_COMPATIBILITY,
   MANGOHUD_COUNT_REAL_FRAMES,
   MAILBOX_PRESENTATION_COMPATIBILITY,
@@ -1486,13 +1487,18 @@ describe("Configuration controls", () => {
 
   test("exposes the explicit per-profile swapchain image compatibility policy", () => {
     const onConfigChange = vi.fn(async () => undefined);
-    const { container } = render(
+    const section = (parent: boolean, extra = getDefaults().extra_swapchain_image) => (
       <ConfigurationSection
-        config={getDefaults()}
+        config={{
+          ...getDefaults(),
+          swapchain_image_count_compatibility: parent,
+          extra_swapchain_image: extra,
+        }}
         onConfigChange={onConfigChange}
         onConfigUpdate={vi.fn(async () => undefined)}
-      />,
+      />
     );
+    const { container, rerender } = render(section(false));
 
     fireEvent.click(
       container.querySelector<HTMLButtonElement>(
@@ -1507,11 +1513,24 @@ describe("Configuration controls", () => {
         )
         .getAttribute("data-tone"),
     ).toBe("warning");
+    const label = "Extra Swapchain Image (Restart)";
+    expect(screen.queryByText(label)).toBeNull();
     fireEvent.click(screen.getByText("Game Swapchain Images (Restart)"));
     expect(onConfigChange).toHaveBeenCalledWith(
       SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY,
       true,
     );
+    rerender(section(true));
+    const toggle = screen.getByText(label).closest("button")!;
+    expect(toggle.dataset.checked).toBe("false");
+    fireEvent.click(toggle);
+    expect(onConfigChange).toHaveBeenLastCalledWith(EXTRA_SWAPCHAIN_IMAGE, true);
+    rerender(section(false, true));
+    expect(screen.queryByText(label)).toBeNull();
+    rerender(section(true, true));
+    expect(screen.getByText(label).closest("button")!.dataset.checked).toBe("true");
+    fireEvent.click(screen.getByText(label));
+    expect(onConfigChange).toHaveBeenLastCalledWith(EXTRA_SWAPCHAIN_IMAGE, false);
   });
 
   test("exposes the explicit per-profile Mailbox presentation compatibility policy", () => {

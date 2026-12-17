@@ -143,6 +143,8 @@ class LocalizationLanguageContractTests(unittest.TestCase):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         controls = {
             "CONFIG_BASE_FPS_CAP": "baseFpsCap",
+            "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "extraSwapchainImage",
+            "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "extraSwapchainImageDesc",
             "CONFIG_FLOW_SCALE": "flowScale",
             "CONFIG_MAKO_FG_MODE_QUALITY": "makoFgModeQuality",
             "CONFIG_MAKO_FG_MODE_BALANCED": "makoFgModeBalanced",

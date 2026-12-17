@@ -333,6 +333,8 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY": "Swapchain-Bilder des Spiels (Neustart)",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "Kann Startfehler mit Bilderzeugung beheben, indem das vom Spiel angeforderte Swapchain-Bildminimum beibehalten wird. Nur für betroffene Spiele verwenden.",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "Generierte Bilder können übersprungen werden, wenn dem Compositor kein freies Bild zur Verfügung steht, was unter Last die Laufruhe oder Leistung verringern kann.",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "Zusätzliches Swapchain-Bild (Neustart)",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Fordert ein zusätzliches Bild an, damit weniger Frames übersprungen werden. Gilt nur für „Fest 2×“ bei deaktivierter Skalierung und Mailbox-Präsentation. Ausschalten, falls das Spiel nicht startet.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox-Präsentation (Neustart)",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "Kann Spiele beheben, die mit Bilderzeugung hängen oder fehlschlagen, indem über Mailbox statt über die FIFO-Warteschlange präsentiert wird. Nur für betroffene Spiele verwenden.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "Ein neueres Bild kann ein generiertes Bild ersetzen, bevor es angezeigt wird, was die Laufruhe verringern oder das Timing ungleichmäßig machen kann.",

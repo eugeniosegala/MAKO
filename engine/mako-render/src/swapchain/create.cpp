@@ -105,7 +105,6 @@ bool layer::context_ModifySwapchainCreateInfo(const ls::GameConf& profile,
         profile, maxImages, createInfo,
         frameGenerationProvisioned, spatialScalingActive,
         orderedFrameGenerationTransport,
-        profile.swapchain_image_count_compatibility,
         directSpatialOutput
     );
 }

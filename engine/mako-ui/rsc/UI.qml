@@ -1652,6 +1652,21 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        visible: backend.swapchain_image_count_compatibility
+                        enabled: backend.available
+                        title: t.extraSwapchainImage
+                        description: t.extraSwapchainImageDesc
+                        compactRestartMarker: true
+                        revealDepth: 1
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.extra_swapchain_image
+                            onToggled: backend.extra_swapchain_image = checked
+                        }
+                    }
+
+                    GroupEntry {
                         enabled: backend.available
                         title: t.mailboxPresentation
                         description: t.mailboxPresentationDesc + "\n\n" + t.mailboxPresentationWarning

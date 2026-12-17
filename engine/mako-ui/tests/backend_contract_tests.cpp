@@ -299,6 +299,7 @@ void test_scaling_properties() {
     require_property(
         "swapchain_image_count_compatibility", "bool", true, false
     );
+    require_property("extra_swapchain_image", "bool", true, false);
     require_property(
         "mailbox_presentation_compatibility", "bool", true, false
     );
@@ -1422,6 +1423,13 @@ void test_feature_group_order_and_ownership() {
                 "onToggled: backend.swapchain_image_count_compatibility = checked")),
         "Compatibility Settings does not expose the restart-bound swapchain image policy");
     require(compatibility_group.contains(QStringLiteral(
+                "visible: backend.swapchain_image_count_compatibility")) &&
+            compatibility_group.contains(QStringLiteral(
+                "checked: backend.extra_swapchain_image")) &&
+            compatibility_group.contains(QStringLiteral(
+                "onToggled: backend.extra_swapchain_image = checked")),
+        "Extra Swapchain Image must be nested under Game Swapchain Images");
+    require(compatibility_group.contains(QStringLiteral(
                 "checked: backend.mailbox_presentation_compatibility")) &&
             compatibility_group.contains(QStringLiteral(
                 "onToggled: backend.mailbox_presentation_compatibility = checked")),
@@ -1511,7 +1519,7 @@ void test_compact_restart_markers() {
     QFile ui_file(QString::fromUtf8(MAKO_UI_QML_FILE));
     require(ui_file.open(QIODevice::ReadOnly), "MAKO UI QML could not be opened");
     const QString ui_qml = QString::fromUtf8(ui_file.readAll());
-    require(ui_qml.count(QStringLiteral("compactRestartMarker: true")) == 18,
+    require(ui_qml.count(QStringLiteral("compactRestartMarker: true")) == 19,
         "Every restart-bound Renderer control must opt into the compact marker");
 
     QFile entry_file(QString::fromUtf8(MAKO_UI_GROUP_ENTRY_QML_FILE));

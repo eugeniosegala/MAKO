@@ -388,6 +388,7 @@ namespace ls {
         static constexpr bool frameGenerationEnabled = true;
         static constexpr bool scalingEnabled = false;
         static constexpr bool swapchainImageCountCompatibility = false;
+        static constexpr bool extraSwapchainImage = false;
         static constexpr bool mailboxPresentationCompatibility = false;
         static constexpr bool antiLag = false;
         static constexpr ScalingMethod scalingMethod = ScalingMethod::Mako;
@@ -487,10 +488,12 @@ namespace ls {
         MakoFgMode mako_fg_mode{GameConfDefaults::makoFgMode};
         /// provision the scaling engine independently from frame synthesis
         bool scaling_enabled{GameConfDefaults::scalingEnabled};
-        /// preserve the application's requested swapchain image minimum
+        /// use the application's requested swapchain image minimum as the baseline
         bool swapchain_image_count_compatibility{
             GameConfDefaults::swapchainImageCountCompatibility
         };
+        /// optionally reserve one image above that minimum for Fixed 2x FIFO
+        bool extra_swapchain_image{GameConfDefaults::extraSwapchainImage};
         /// present ordered Frame Generation through MAILBOX instead of FIFO
         bool mailbox_presentation_compatibility{
             GameConfDefaults::mailboxPresentationCompatibility

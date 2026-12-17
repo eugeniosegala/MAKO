@@ -239,6 +239,8 @@ add_pattern "^($steam_timestamp_prefix)?([[:alpha:]_][[:alnum:]_]*[#@][0-9]+|[[]
 # swapchain metadata in every focused report so policy and slow-operation
 # records can be attributed without expanding the report to unrelated output.
 add_pattern "$renderer_prefix present diagnostics: operation=(launch-environment|process-identity|swapchain-context-create|instance-engine|application-acquire-budget)"
+# Pair the requested image policy with the counts actually accepted by Vulkan.
+add_pattern "$renderer_prefix Game Swapchain Images compatibility active:"
 # An expired Zink acquire window explains a game that was briefly unthrottled.
 add_pattern "$renderer_prefix application acquire budget wait expired"
 # A Zink FIFO backlog drain explains a deliberately held real frame, and the

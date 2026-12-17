@@ -305,7 +305,8 @@ int main() {
             requested.frame_generation_model = model == ls::FrameGenerationModel::MakoFg
                 ? ls::FrameGenerationModel::LosslessScaling : ls::FrameGenerationModel::MakoFg;
             requested.base_fps_cap = 30;
-            const auto projection = projectProcessStaticProfileForLiveUpdate(current, requested, true, false, false, false);
+            const auto projection = projectProcessStaticProfileForLiveUpdate(
+                current, requested, true, false, SwapchainImagePolicy::Automatic, false);
             expect(projection.restartRequired() && projection.frameGenerationModelPending &&
                 projection.runtimeProfile.frame_generation_model == model && projection.runtimeProfile.base_fps_cap == 30,
                 "Model changes wait for process restart; unrelated cap edits remain live");
@@ -378,7 +379,8 @@ int main() {
         expect(planProfileUpdate(current,modeRequest,3,true).appliedProfile.mako_fg_mode==current.mako_fg_mode,
             "A pending recreation must not rebuild the old context for a new mode");
         auto ultraRequest=modeRequest;ultraRequest.ultra_performance=true;
-        expect(projectProcessStaticProfileForLiveUpdate(current,ultraRequest,true,false,false,false)
+        expect(projectProcessStaticProfileForLiveUpdate(
+                current, ultraRequest, true, false, SwapchainImagePolicy::Automatic, false)
                 .runtimeProfile.mako_fg_mode==current.mako_fg_mode,
             "A pending Ultra Performance change must not partially mutate the backend");
         expect(planProfileUpdate(current,ultraRequest,3,true,false,true).appliedProfile.mako_fg_mode==
@@ -992,7 +994,7 @@ int main() {
     const auto staticProjection = projectProcessStaticProfileForLiveUpdate(
         current, staticRequest, current.frame_generation_provisioned,
         current.scaling_enabled,
-        current.swapchain_image_count_compatibility,
+        swapchainImagePolicy(current),
         current.mailbox_presentation_compatibility
     );
     expect(staticProjection.restartRequired() &&
@@ -1017,6 +1019,23 @@ int main() {
                     current.mailbox_presentation_compatibility &&
             staticProjection.runtimeProfile.target_fps == 120,
         "Process-static projection must retain construction fields and apply live policy");
+    for (const bool parent : {false, true}) {
+        for (const bool extra : {false, true}) {
+            ls::GameConf startup;
+            startup.swapchain_image_count_compatibility = parent;
+            startup.extra_swapchain_image = extra;
+            auto request = startup;
+            request.extra_swapchain_image = !extra;
+            request.base_fps_cap = 30;
+            const auto projected = projectProcessStaticProfileForLiveUpdate(
+                startup, request, true, false, swapchainImagePolicy(startup), false);
+            expect(projected.restartRequired() == parent &&
+                    projected.swapchainImageCountCompatibilityPending == parent &&
+                    swapchainImagePolicy(projected.runtimeProfile) == swapchainImagePolicy(startup) &&
+                    projected.runtimeProfile.base_fps_cap == 30,
+                "Only an enabled parent makes the extra image restart-bound, and caps stay live");
+        }
+    }
     auto scalingEngineRequest = current;
     scalingEngineRequest.scaling_enabled = !current.scaling_enabled;
     scalingEngineRequest.scaling_method = ls::ScalingMethod::Native;
@@ -1024,7 +1043,7 @@ int main() {
         projectProcessStaticProfileForLiveUpdate(
             current, scalingEngineRequest,
             current.frame_generation_provisioned, current.scaling_enabled,
-            current.swapchain_image_count_compatibility,
+            swapchainImagePolicy(current),
             current.mailbox_presentation_compatibility
         );
     expect(scalingEngineProjection.restartRequired() &&
@@ -1040,7 +1059,7 @@ int main() {
         scalingOnlyCurrent, current,
         scalingOnlyCurrent.frame_generation_provisioned,
         scalingOnlyCurrent.scaling_enabled,
-        scalingOnlyCurrent.swapchain_image_count_compatibility,
+        swapchainImagePolicy(scalingOnlyCurrent),
         scalingOnlyCurrent.mailbox_presentation_compatibility
     );
     expect(!liveEnableProjection.restartRequired() &&

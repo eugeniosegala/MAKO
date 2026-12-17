@@ -1,4 +1,4 @@
-import { findModuleExport } from "@decky/ui";
+import * as DeckyUI from "@decky/ui";
 import { detectedRefreshHz } from "../config/frameGenerationType";
 
 interface SteamDisplay {
@@ -50,6 +50,18 @@ interface SteamDisplayWindow {
   };
 }
 
+// Decky Loader 4 can also find Steam services that stay private to a module.
+// Decky Loader 3 and the pinned @decky/ui types only expose findModuleExport.
+function findSteamValue(
+  matches: Parameters<typeof DeckyUI.findModuleExport>[0],
+): unknown {
+  const exported = DeckyUI.findModuleExport(matches);
+  if (exported != null) return exported;
+  return "findVar" in DeckyUI && typeof DeckyUI.findVar === "function"
+    ? DeckyUI.findVar(matches)
+    : undefined;
+}
+
 // Steam retains the slider value when the limiter is disabled, and can
 // retain the Gamescope settings in Desktop Mode. Only use the same target
 // as the active Steam frame-limit control. Zero is an explicit "off".
@@ -85,7 +97,7 @@ function createLimitWatch() {
 
   const subscribe = async (request: symbol) => {
     if (!steam.settingsStore?.clientSettings) return;
-    const service = findModuleExport(
+    const service = findSteamValue(
       (value) =>
         value?.GetStateHandler?.name === "Gamescope.GetState#1" &&
         typeof value.GetState === "function",
@@ -154,7 +166,7 @@ export function refreshSteamFrameLimit() {
 function displayStore(steam: SteamDisplayWindow): DisplayStore | undefined {
   if (steam.SystemDisplayManagerStore) return steam.SystemDisplayManagerStore;
   if (!steam.SteamClient?.System?.DisplayManager?.GetState) return;
-  const store = findModuleExport(
+  const store = findSteamValue(
     (value) =>
       typeof value?.Get === "function" &&
       typeof value.prototype?.GetState === "function" &&
@@ -165,9 +177,13 @@ function displayStore(steam: SteamDisplayWindow): DisplayStore | undefined {
 
 async function currentRefreshHz(
   steam: SteamDisplayWindow,
-): Promise<number | null> {
+): Promise<number | null | undefined> {
   try {
-    const state = await displayStore(steam)?.GetState();
+    // Only a missing store warrants another lookup. An unknown mode is a
+    // completed reading and should wait for a display change.
+    const store = displayStore(steam);
+    if (!store) return undefined;
+    const state = await store.GetState();
     const displays = state?.displays;
     // A docked Deck can still list the internal panel. Match the active
     // mode of the primary output, never a supported maximum or an FPS cap.
@@ -188,24 +204,36 @@ export function watchSteamDisplayRefresh(
   const steam = globalThis as SteamDisplayWindow;
   let active = true;
   let revision = 0;
+  let retries = 2;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let registration: { unregister(): void } | undefined;
   const refresh = async () => {
     if (!active) return;
+    clearTimeout(retry);
     const request = ++revision;
     const hz = await currentRefreshHz(steam);
-    if (active && revision === request) onChange(hz);
+    if (!active || revision !== request) return;
+    if (hz === undefined && retries > 0) {
+      --retries;
+      retry = setTimeout(start, 1000);
+    }
+    onChange(hz ?? null);
   };
-  let registration: { unregister(): void } | undefined;
-  try {
-    registration =
-      steam.SteamClient?.System?.DisplayManager?.RegisterForStateChanges?.(
-        refresh,
-      );
-  } catch {
-    // The initial reading still works without change notifications.
+  function start() {
+    try {
+      registration ??=
+        steam.SteamClient?.System?.DisplayManager?.RegisterForStateChanges?.(
+          refresh,
+        );
+    } catch {
+      // The initial reading still works without change notifications.
+    }
+    void refresh();
   }
-  void refresh();
+  start();
   return () => {
     active = false;
+    clearTimeout(retry);
     registration?.unregister?.();
   };
 }

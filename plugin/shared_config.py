@@ -581,6 +581,13 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "location": "profile"
     },
 
+    "extra_swapchain_image": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": False,
+        "description": "request one extra image with Game Swapchain Images for unscaled Fixed 2x FIFO presentation",
+        "location": "profile"
+    },
+
     "mailbox_presentation_compatibility": {
         "fieldType": ConfigFieldType.BOOLEAN,
         "default": False,

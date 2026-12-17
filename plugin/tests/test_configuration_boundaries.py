@@ -437,6 +437,7 @@ performance_mode = true
             "scaling_supersampling": True,
             "scaling_sharpness": 0.7,
             "swapchain_image_count_compatibility": True,
+            "extra_swapchain_image": True,
             "mailbox_presentation_compatibility": True,
         }
 
@@ -452,6 +453,7 @@ performance_mode = true
         self.assertIn(
             "swapchain_image_count_compatibility = true", toml_content
         )
+        self.assertIn("extra_swapchain_image = true", toml_content)
         self.assertIn(
             "mailbox_presentation_compatibility = true", toml_content
         )
@@ -462,6 +464,7 @@ performance_mode = true
             "scaling_supersampling",
             "scaling_sharpness",
             "swapchain_image_count_compatibility",
+            "extra_swapchain_image",
             "mailbox_presentation_compatibility",
         ):
             with self.subTest(field=field):

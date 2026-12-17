@@ -231,6 +231,7 @@ export const HDR_QUALITY = "hdr_quality" as const;
 export const DISABLE_HDR_EXPOSURE = "disable_hdr_exposure" as const;
 export const GAMESCOPE_WSI_COMPATIBILITY = "gamescope_wsi_compatibility" as const;
 export const SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY = "swapchain_image_count_compatibility" as const;
+export const EXTRA_SWAPCHAIN_IMAGE = "extra_swapchain_image" as const;
 export const MAILBOX_PRESENTATION_COMPATIBILITY = "mailbox_presentation_compatibility" as const;
 export const EXTERNAL_VULKAN_LAYER = "external_vulkan_layer" as const;
 export const MANGOHUD_COUNT_REAL_FRAMES = "mangohud_count_real_frames" as const;
@@ -539,6 +540,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     default: false,
     description: "preserve the application's requested swapchain image minimum for games that cannot start with generated-output headroom"
   },
+  extra_swapchain_image: {
+    name: "extra_swapchain_image",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: false,
+    description: "request one extra image with Game Swapchain Images for unscaled Fixed 2x FIFO presentation"
+  },
   mailbox_presentation_compatibility: {
     name: "mailbox_presentation_compatibility",
     fieldType: ConfigFieldType.BOOLEAN,
@@ -680,6 +687,7 @@ export interface ConfigurationData {
   disable_hdr_exposure: boolean;
   gamescope_wsi_compatibility: boolean;
   swapchain_image_count_compatibility: boolean;
+  extra_swapchain_image: boolean;
   mailbox_presentation_compatibility: boolean;
   external_vulkan_layer: string;
   mangohud_count_real_frames: boolean;
@@ -754,6 +762,7 @@ export function getDefaults(): ConfigurationData {
     disable_hdr_exposure: true,
     gamescope_wsi_compatibility: false,
     swapchain_image_count_compatibility: false,
+    extra_swapchain_image: false,
     mailbox_presentation_compatibility: false,
     external_vulkan_layer: "",
     mangohud_count_real_frames: false,
@@ -821,6 +830,7 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     disable_hdr_exposure: ConfigFieldType.BOOLEAN,
     gamescope_wsi_compatibility: ConfigFieldType.BOOLEAN,
     swapchain_image_count_compatibility: ConfigFieldType.BOOLEAN,
+    extra_swapchain_image: ConfigFieldType.BOOLEAN,
     mailbox_presentation_compatibility: ConfigFieldType.BOOLEAN,
     external_vulkan_layer: ConfigFieldType.STRING,
     mangohud_count_real_frames: ConfigFieldType.BOOLEAN,

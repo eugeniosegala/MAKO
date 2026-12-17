@@ -8,6 +8,7 @@
 #include "mako-common/helpers/pointers.hpp"
 #include "mako-common/vulkan/vulkan.hpp"
 #include "gamescope_hdr_feedback.hpp"
+#include "profile_update.hpp"
 #include "runtime_transition.hpp"
 #include "runtime_health.hpp"
 #include "spatial_scaling_policy.hpp"
@@ -229,7 +230,7 @@ namespace mako::layer {
         bool frameGenerationInteropProvisionedAtStartup{false};
         bool fp16AtStartup{true};
         bool scalingEngineConfiguredAtStartup{false};
-        bool swapchainImageCountCompatibilityConfiguredAtStartup{false};
+        SwapchainImagePolicy startupImagePolicy{SwapchainImagePolicy::Automatic};
         bool mailboxPresentationCompatibilityConfiguredAtStartup{false};
 
         ls::lazy<backend::Instance> backend;

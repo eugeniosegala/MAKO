@@ -596,8 +596,7 @@ Root::Root() :
         this->active_profile->frame_generation_provisioned;
     this->scalingEngineConfiguredAtStartup =
         this->active_profile->scaling_enabled;
-    this->swapchainImageCountCompatibilityConfiguredAtStartup =
-        this->active_profile->swapchain_image_count_compatibility;
+    this->startupImagePolicy = swapchainImagePolicy(*this->active_profile);
     this->mailboxPresentationCompatibilityConfiguredAtStartup =
         this->active_profile->mailbox_presentation_compatibility;
 
@@ -627,10 +626,12 @@ Root::Root() :
                   << "; resources=active-policy"
                   << "; compatible_profile_reload=live\n";
     }
-    if (this->active_profile->swapchain_image_count_compatibility) {
+    if (this->startupImagePolicy != SwapchainImagePolicy::Automatic) {
         std::cerr << "MAKO Renderer: Game Swapchain Images compatibility "
                      "active: policy=application-minimum; lifetime=process; "
-                     "generated-headroom=disabled\n";
+                     "generated-headroom="
+                  << (this->startupImagePolicy == SwapchainImagePolicy::GameMinimumPlusOne
+                          ? "one-if-fixed-2x-fifo-unscaled" : "disabled") << '\n';
     }
     if (this->active_profile->mailbox_presentation_compatibility) {
         std::cerr << "MAKO Renderer: Mailbox Presentation compatibility "
@@ -774,7 +775,7 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
             *this->active_profile, *runtimeProfile,
             this->frameGenerationInteropProvisionedAtStartup,
             this->scalingEngineConfiguredAtStartup,
-            this->swapchainImageCountCompatibilityConfiguredAtStartup,
+            this->startupImagePolicy,
             this->mailboxPresentationCompatibilityConfiguredAtStartup
         );
         *runtimeProfile = std::move(projection.runtimeProfile);
@@ -805,10 +806,8 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
             scalingEnginePending = true;
             profileProcessRestartRequired = true;
         }
-        if (runtimeProfile->swapchain_image_count_compatibility !=
-                this->swapchainImageCountCompatibilityConfiguredAtStartup) {
-            runtimeProfile->swapchain_image_count_compatibility =
-                this->swapchainImageCountCompatibilityConfiguredAtStartup;
+        if (retainStartupSwapchainImagePolicy(
+                *runtimeProfile, this->startupImagePolicy)) {
             swapchainImageCountCompatibilityPending = true;
             profileProcessRestartRequired = true;
         }

@@ -1,6 +1,6 @@
 # MAKO FG on macOS
 
-**MAKO FG V1.33 is not available on macOS yet.** This guide covers the V1.30 Metal runtime. This download does not support Motion Boost.
+**MAKO FG V1.34 is not available on macOS yet.** This guide covers the V1.30 Metal runtime. This download does not support Motion Boost.
 
 [Download the V1.30 Metal ZIP](https://huggingface.co/eugeniosegala/MAKO-FG/resolve/54e08490e19b3dab3eb3391f7d28617a0b01d300/runtime/macos-arm64/MAKO-FG-macos-arm64.zip) from the [archived release files](https://huggingface.co/eugeniosegala/MAKO-FG/tree/54e08490e19b3dab3eb3391f7d28617a0b01d300/runtime/macos-arm64). The ZIP includes the model, a Metal helper that runs as an XPC service and a sample client.
 

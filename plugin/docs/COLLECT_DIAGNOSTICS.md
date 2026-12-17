@@ -59,6 +59,10 @@ Review the report and any attachments for personal information. Choose **MAKO De
 
 A short video or photo can show a visual problem. Record raw game frames only if support requests them. [Record test frames](../../engine/docs/MAKO-FG.md#record-test-frames)
 
+## Game Swapchain Images
+
+For skipped frames, compare the same scene with Extra Swapchain Image off and on. Restart the game after each change and keep the startup log for both runs. See the [swapchain image counts in MAKO Renderer diagnostics](../../engine/docs/COLLECT_DIAGNOSTICS.md#extra-evidence-for-specific-problems).
+
 ## GPU Headroom evidence
 
 Save separate reports with GPU Headroom Off and On in the same scene. Include the settings listed under [GPU Headroom evidence](../../engine/docs/COLLECT_DIAGNOSTICS.md#gpu-headroom-evidence).

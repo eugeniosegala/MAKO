@@ -45,6 +45,7 @@ frame_generation_provisioned = true
 frame_generation_enabled = true
 scaling_enabled = false
 swapchain_image_count_compatibility = false
+extra_swapchain_image = false
 mailbox_presentation_compatibility = false
 anti_lag = false
 scaling_method = 'mako'
@@ -109,6 +110,7 @@ ConfigFile::ConfigFile() {
         .scaling_enabled = GameConfDefaults::scalingEnabled,
         .swapchain_image_count_compatibility =
             GameConfDefaults::swapchainImageCountCompatibility,
+        .extra_swapchain_image = GameConfDefaults::extraSwapchainImage,
         .mailbox_presentation_compatibility =
             GameConfDefaults::mailboxPresentationCompatibility,
         .anti_lag = GameConfDefaults::antiLag,
@@ -453,6 +455,9 @@ namespace {
                 tbl["swapchain_image_count_compatibility"].value_or(
                     GameConfDefaults::swapchainImageCountCompatibility
                 ),
+            .extra_swapchain_image = tbl["extra_swapchain_image"].value_or(
+                GameConfDefaults::extraSwapchainImage
+            ),
             .mailbox_presentation_compatibility =
                 tbl["mailbox_presentation_compatibility"].value_or(
                     GameConfDefaults::mailboxPresentationCompatibility
@@ -593,6 +598,7 @@ namespace {
             "swapchain_image_count_compatibility",
             conf.swapchain_image_count_compatibility
         );
+        profile.insert("extra_swapchain_image", conf.extra_swapchain_image);
         profile.insert(
             "mailbox_presentation_compatibility",
             conf.mailbox_presentation_compatibility
@@ -683,6 +689,7 @@ namespace {
             .scaling_enabled = GameConfDefaults::scalingEnabled,
             .swapchain_image_count_compatibility =
                 GameConfDefaults::swapchainImageCountCompatibility,
+            .extra_swapchain_image = GameConfDefaults::extraSwapchainImage,
             .mailbox_presentation_compatibility =
                 GameConfDefaults::mailboxPresentationCompatibility,
             .anti_lag = GameConfDefaults::antiLag,
@@ -736,6 +743,8 @@ namespace {
             conf.swapchain_image_count_compatibility =
                 std::string(swapchain_image_count_compatibility) != "0";
         }
+        if (const char* extraImage = std::getenv("MAKO_EXTRA_SWAPCHAIN_IMAGE"))
+            conf.extra_swapchain_image = std::string(extraImage) != "0";
         const char* mailbox_presentation_compatibility =
             std::getenv("MAKO_MAILBOX_PRESENTATION_COMPATIBILITY");
         if (mailbox_presentation_compatibility) {

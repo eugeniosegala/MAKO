@@ -119,7 +119,6 @@ namespace mako::layer {
             const bool frameGenerationProvisioned,
             const bool spatialScalingActive,
             const bool orderedFrameGenerationTransport,
-            const bool swapchainImageCountCompatibility = false,
             const bool directSpatialOutput = false) {
         if (!frameGenerationProvisioned && !spatialScalingActive)
             return false;
@@ -143,7 +142,9 @@ namespace mako::layer {
                 // pool, while the replacement-prime and native-first paths
                 // protect its real frame without double-counting it. An enabled
                 // 1.0 scaler remains inactive and must preserve FG-only relief.
-                if (!swapchainImageCountCompatibility) {
+                const auto imagePolicy = swapchainImagePolicy(profile);
+                uint64_t additionalImages = 0;
+                if (imagePolicy == SwapchainImagePolicy::Automatic) {
                     const bool combinedScalingTopology =
                         spatialScalingActive ||
                         ls::spatialScalingMayActivate(profile);
@@ -151,13 +152,23 @@ namespace mako::layer {
                         orderedFrameGenerationTransport &&
                             !combinedScalingTopology
                         ? 1 : 0;
+                    additionalImages = generatedFrameCapacityForProfile(profile) +
+                        orderedFrameGenerationReliefImages;
+                } else if (imagePolicy == SwapchainImagePolicy::GameMinimumPlusOne &&
+                        orderedFrameGenerationTransport && !spatialScalingActive &&
+                        !profile.scaling_enabled && !profile.mailbox_presentation_compatibility &&
+                        profile.frame_generation_enabled && !profile.adaptive &&
+                        profile.partitioned_real_fps == 0 && profile.multiplier == 2) {
+                    // A single FIFO output can use bounded admission without
+                    // reserving the saved Adaptive capacity or a relief image.
+                    additionalImages = 1;
+                }
+                if (additionalImages != 0) {
                     createInfo.minImageCount = static_cast<uint32_t>(std::min(
                         static_cast<uint64_t>(
                             std::numeric_limits<uint32_t>::max()
                         ),
-                        static_cast<uint64_t>(createInfo.minImageCount) +
-                            generatedFrameCapacityForProfile(profile) +
-                            orderedFrameGenerationReliefImages
+                        createInfo.minImageCount + additionalImages
                     ));
                     if (maxImages && createInfo.minImageCount > maxImages)
                         createInfo.minImageCount = maxImages;

@@ -333,6 +333,8 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY": "Oyun Swapchain Görüntüleri (Yeniden başlat)",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "Oyunun istediği minimum swapchain görüntü sayısını koruyarak Kare Oluşturma ile yaşanan başlatma hatalarını düzeltebilir. Yalnızca etkilenen oyunlar için kullanın.",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "Görüntü birleştiricisinin yedek görüntüsü kalmadığında oluşturulan kareler atlanabilir. Bu durum, yük altında akıcılığı veya performansı azaltabilir.",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "Ek Swapchain Görüntüsü (Yeniden başlat)",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Atlanan kareleri azaltmak için bir ek görüntü ister. Yalnızca Sabit 2× modunda, ölçekleme ve Mailbox Sunumu kapalıyken geçerlidir. Oyun başlamazsa bu seçeneği kapatın.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox Sunumu (Yeniden başlat)",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "FIFO kuyruğu yerine Mailbox üzerinden sunarak Kare Oluşturma ile takılan veya başarısız olan oyunları düzeltebilir. Yalnızca etkilenen oyunlar için kullanın.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "Daha yeni bir kare, oluşturulan karenin yerini henüz gösterilmeden alabilir. Bu da akıcılığı azaltabilir veya kare aralıklarını düzensizleştirebilir.",

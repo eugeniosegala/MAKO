@@ -106,6 +106,30 @@ namespace mako::layer {
         return std::chrono::milliseconds(500);
     }
 
+    // The child preference can stay saved while Game Swapchain Images is off.
+    // Only a change to the effective image policy requires a process restart.
+    enum class SwapchainImagePolicy { Automatic, GameMinimum, GameMinimumPlusOne };
+
+    [[nodiscard]] inline SwapchainImagePolicy swapchainImagePolicy(
+            const ls::GameConf& profile) {
+        if (!profile.swapchain_image_count_compatibility)
+            return SwapchainImagePolicy::Automatic;
+        return profile.extra_swapchain_image
+            ? SwapchainImagePolicy::GameMinimumPlusOne
+            : SwapchainImagePolicy::GameMinimum;
+    }
+
+    [[nodiscard]] inline bool retainStartupSwapchainImagePolicy(
+            ls::GameConf& requested, const SwapchainImagePolicy startup) {
+        if (swapchainImagePolicy(requested) == startup)
+            return false;
+        requested.swapchain_image_count_compatibility =
+            startup != SwapchainImagePolicy::Automatic;
+        requested.extra_swapchain_image =
+            startup == SwapchainImagePolicy::GameMinimumPlusOne;
+        return true;
+    }
+
     struct ProcessStaticProfileProjection {
         ls::GameConf runtimeProfile;
         bool gpuSelectionPending{false};
@@ -135,7 +159,7 @@ namespace mako::layer {
             const ls::GameConf& requested,
             const bool frameGenerationProvisionedAtStartup,
             const bool scalingEngineConfiguredAtStartup,
-            const bool swapchainImageCountCompatibilityConfiguredAtStartup,
+            const SwapchainImagePolicy startupImagePolicy,
             const bool mailboxPresentationCompatibilityConfiguredAtStartup) {
         ProcessStaticProfileProjection projection{
             .runtimeProfile = requested,
@@ -148,9 +172,6 @@ namespace mako::layer {
                 current.ultra_performance,
             .scalingEnginePending = requested.scaling_enabled !=
                 scalingEngineConfiguredAtStartup,
-            .swapchainImageCountCompatibilityPending =
-                requested.swapchain_image_count_compatibility !=
-                    swapchainImageCountCompatibilityConfiguredAtStartup,
             .mailboxPresentationCompatibilityPending =
                 requested.mailbox_presentation_compatibility !=
                     mailboxPresentationCompatibilityConfiguredAtStartup,
@@ -175,10 +196,8 @@ namespace mako::layer {
             projection.runtimeProfile.scaling_enabled =
                 scalingEngineConfiguredAtStartup;
         }
-        if (projection.swapchainImageCountCompatibilityPending) {
-            projection.runtimeProfile.swapchain_image_count_compatibility =
-                swapchainImageCountCompatibilityConfiguredAtStartup;
-        }
+        projection.swapchainImageCountCompatibilityPending =
+            retainStartupSwapchainImagePolicy(projection.runtimeProfile, startupImagePolicy);
         if (projection.mailboxPresentationCompatibilityPending) {
             projection.runtimeProfile.mailbox_presentation_compatibility =
                 mailboxPresentationCompatibilityConfiguredAtStartup;

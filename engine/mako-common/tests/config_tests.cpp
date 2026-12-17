@@ -59,6 +59,7 @@ namespace {
             left.scaling_enabled == right.scaling_enabled &&
             left.swapchain_image_count_compatibility ==
                 right.swapchain_image_count_compatibility &&
+            left.extra_swapchain_image == right.extra_swapchain_image &&
             left.mailbox_presentation_compatibility ==
                 right.mailbox_presentation_compatibility &&
             left.anti_lag == right.anti_lag &&
@@ -628,6 +629,7 @@ frame_generation_model = "lossless-scaling"
 frame_generation_provisioned = false
 scaling_enabled = true
 swapchain_image_count_compatibility = true
+extra_swapchain_image = true
 mailbox_presentation_compatibility = true
 anti_lag = true
 scaling_method = "ls1"
@@ -664,6 +666,7 @@ int main() {
                 ls::GameConfDefaults::scalingEnabled &&
             defaults.swapchain_image_count_compatibility ==
                 ls::GameConfDefaults::swapchainImageCountCompatibility &&
+            !defaults.extra_swapchain_image &&
             defaults.mailbox_presentation_compatibility ==
                 ls::GameConfDefaults::mailboxPresentationCompatibility &&
             defaults.anti_lag == ls::GameConfDefaults::antiLag &&
@@ -879,6 +882,7 @@ int main() {
             config.get().profiles().front().scaling_enabled &&
             config.get().profiles().front()
                 .swapchain_image_count_compatibility &&
+            config.get().profiles().front().extra_swapchain_image &&
             config.get().profiles().front()
                 .mailbox_presentation_compatibility &&
             config.get().profiles().front().anti_lag &&
@@ -1431,6 +1435,7 @@ scaling_sharpness = 0.5
     setenv("MAKO_ULTRA_PERFORMANCE", "1", 1);
     setenv("MAKO_SCALING_ENABLED", "1", 1);
     setenv("MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY", "1", 1);
+    setenv("MAKO_EXTRA_SWAPCHAIN_IMAGE", "1", 1);
     setenv("MAKO_MAILBOX_PRESENTATION_COMPATIBILITY", "1", 1);
     setenv("MAKO_SCALING_METHOD", "native", 1);
     setenv("MAKO_SCALING_FACTOR", "2", 1);
@@ -1459,6 +1464,7 @@ scaling_sharpness = 0.5
             environmentConfig.get().profiles().front().scaling_enabled &&
             environmentConfig.get().profiles().front()
                 .swapchain_image_count_compatibility &&
+            environmentConfig.get().profiles().front().extra_swapchain_image &&
             environmentConfig.get().profiles().front()
                 .mailbox_presentation_compatibility &&
             environmentConfig.get().profiles().front().scaling_method ==
@@ -1477,6 +1483,7 @@ scaling_sharpness = 0.5
     unsetenv("MAKO_ULTRA_PERFORMANCE");
     unsetenv("MAKO_SCALING_ENABLED");
     unsetenv("MAKO_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY");
+    unsetenv("MAKO_EXTRA_SWAPCHAIN_IMAGE");
     unsetenv("MAKO_MAILBOX_PRESENTATION_COMPATIBILITY");
     unsetenv("MAKO_SCALING_METHOD");
     unsetenv("MAKO_SCALING_FACTOR");

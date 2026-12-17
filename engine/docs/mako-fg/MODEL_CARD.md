@@ -1,8 +1,8 @@
 <p align="center"><img src="mako-fg-banner.webp" width="100%" alt="MAKO FG: video frame interpolation model" /></p>
 
-# MAKO FG V1.33
+# MAKO FG V1.34
 
-**Model card · Version V1.33 (1.33)**
+**Model card · Version V1.34 (1.34)**
 
 For non-commercial research and education, **you can [integrate MAKO FG into your app](#outside-mako) without separate permission** under the [licence terms](#licence-and-terms). This includes open-source tools for games, videos and gameplay recordings.
 
@@ -43,7 +43,7 @@ The GPU timings below come from an AMD Steam Machine. Actual frame rates on Stea
 
 On macOS, the Metal runtime was tested offscreen on an M3 Pro (macOS 27.2.1) against the Linux runtime on 133 generated frames; some moving images differ in pixel values. Live gameplay, frame pacing and HDR display output are untested on macOS, and the gaming results below were measured on Linux.
 
-On macOS, the Metal runtime still runs MAKO FG V1.30; the V1.33 changes apply to Linux and SteamOS.
+On macOS, the Metal runtime still runs MAKO FG V1.30; the V1.34 changes apply to Linux and SteamOS.
 
 ### Out of scope
 
@@ -134,18 +134,18 @@ We measured average GPU time per generated frame on an **AMD Steam Machine** at 
       <th width="500">Resolution</th>
       <th width="900">Mode</th>
       <th width="1300" align="right">V1.30 (ms/<wbr />frame)</th>
-      <th width="1300" align="right">V1.33 (ms/<wbr />frame)</th>
+      <th width="1300" align="right">V1.34 (ms/<wbr />frame)</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>800p</td><td>Quality</td><td align="right">0.908</td><td align="right">0.760</td></tr>
-    <tr><td>800p</td><td>Balanced</td><td align="right">0.636</td><td align="right">0.630</td></tr>
-    <tr><td>800p</td><td>Performance</td><td align="right">0.614</td><td align="right">0.586</td></tr>
-    <tr><td>800p</td><td>Extra Performance</td><td align="right">0.480</td><td align="right">0.475</td></tr>
-    <tr><td>1440p</td><td>Quality</td><td align="right">2.352</td><td align="right">2.083</td></tr>
-    <tr><td>1440p</td><td>Balanced</td><td align="right">1.775</td><td align="right">1.771</td></tr>
-    <tr><td>1440p</td><td>Performance</td><td align="right">1.738</td><td align="right">1.702</td></tr>
-    <tr><td>1440p</td><td>Extra Performance</td><td align="right">1.380</td><td align="right">1.429</td></tr>
+    <tr><td>800p</td><td>Quality</td><td align="right">0.930</td><td align="right">0.773</td></tr>
+    <tr><td>800p</td><td>Balanced</td><td align="right">0.649</td><td align="right">0.624</td></tr>
+    <tr><td>800p</td><td>Performance</td><td align="right">0.629</td><td align="right">0.597</td></tr>
+    <tr><td>800p</td><td>Extra Performance</td><td align="right">0.481</td><td align="right">0.483</td></tr>
+    <tr><td>1440p</td><td>Quality</td><td align="right">2.402</td><td align="right">2.149</td></tr>
+    <tr><td>1440p</td><td>Balanced</td><td align="right">1.811</td><td align="right">1.825</td></tr>
+    <tr><td>1440p</td><td>Performance</td><td align="right">1.772</td><td align="right">1.757</td></tr>
+    <tr><td>1440p</td><td>Extra Performance</td><td align="right">1.407</td><td align="right">1.443</td></tr>
   </tbody>
 </table>
 
@@ -156,21 +156,21 @@ We measured average GPU time per generated frame on an **AMD Steam Machine** at 
     <tr>
       <th width="1600">Image quality (720p, Balanced, 80% Flow Scale)</th>
       <th width="800" align="right">V1.30</th>
-      <th width="800" align="right">V1.33</th>
+      <th width="800" align="right">V1.34</th>
       <th width="800" align="right">Change</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Ghost outline pixels (2×)</td><td align="right">8,022</td><td align="right">4,692</td><td align="right">-41.5%</td></tr>
-    <tr><td>Whole-frame RGB MAE (2×)</td><td align="right">4.400</td><td align="right">4.005</td><td align="right">-9.0%</td></tr>
-    <tr><td>Ghost outline pixels (3×)</td><td align="right">13,516</td><td align="right">8,291</td><td align="right">-38.7%</td></tr>
-    <tr><td>Whole-frame RGB MAE (3×)</td><td align="right">5.464</td><td align="right">4.993</td><td align="right">-8.6%</td></tr>
-    <tr><td>Ghost outline pixels (4×)</td><td align="right">23,591</td><td align="right">13,722</td><td align="right">-41.8%</td></tr>
-    <tr><td>Whole-frame RGB MAE (4×)</td><td align="right">6.714</td><td align="right">6.189</td><td align="right">-7.8%</td></tr>
-    <tr><td>Ghost outline pixels (all)</td><td align="right">45,129</td><td align="right">26,705</td><td align="right">-40.8%</td></tr>
-    <tr><td>Whole-frame RGB MAE (all)</td><td align="right">5.696</td><td align="right">5.224</td><td align="right">-8.3%</td></tr>
-    <tr><td>Player RGB MAE (all)</td><td align="right">3.061</td><td align="right">3.151</td><td align="right">+2.9%</td></tr>
-    <tr><td>HUD RGB MAE (all)</td><td align="right">3.574</td><td align="right">3.713</td><td align="right">+3.9%</td></tr>
+    <tr><td>Ghost outline pixels (2×)</td><td align="right">8,077</td><td align="right">4,880</td><td align="right">-39.6%</td></tr>
+    <tr><td>Whole-frame RGB MAE (2×)</td><td align="right">4.401</td><td align="right">4.004</td><td align="right">-9.0%</td></tr>
+    <tr><td>Ghost outline pixels (3×)</td><td align="right">13,730</td><td align="right">8,352</td><td align="right">-39.2%</td></tr>
+    <tr><td>Whole-frame RGB MAE (3×)</td><td align="right">5.465</td><td align="right">4.988</td><td align="right">-8.7%</td></tr>
+    <tr><td>Ghost outline pixels (4×)</td><td align="right">23,403</td><td align="right">13,989</td><td align="right">-40.2%</td></tr>
+    <tr><td>Whole-frame RGB MAE (4×)</td><td align="right">6.715</td><td align="right">6.190</td><td align="right">-7.8%</td></tr>
+    <tr><td>Ghost outline pixels (all)</td><td align="right">45,210</td><td align="right">27,221</td><td align="right">-39.8%</td></tr>
+    <tr><td>Whole-frame RGB MAE (all)</td><td align="right">5.696</td><td align="right">5.222</td><td align="right">-8.3%</td></tr>
+    <tr><td>Player RGB MAE (all)</td><td align="right">3.059</td><td align="right">3.143</td><td align="right">+2.7%</td></tr>
+    <tr><td>HUD RGB MAE (all)</td><td align="right">3.576</td><td align="right">3.716</td><td align="right">+3.9%</td></tr>
   </tbody>
 </table>
 

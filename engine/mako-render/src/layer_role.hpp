@@ -180,6 +180,10 @@ namespace mako::layer {
     [[nodiscard]] inline ls::GameConf profileForLayerContext(
             ls::GameConf profile) {
         if (!spatialScalingOwnedByLayer()) {
+            // A legacy upper role still has scaling below it. Dropping the
+            // local scaler must not make the unscaled FIFO option eligible.
+            if (profile.scaling_enabled)
+                profile.extra_swapchain_image = false;
             profile.scaling_enabled = false;
             profile.scaling_method = ls::ScalingMethod::Native;
             profile.scaling_factor = ls::GameConfDefaults::scalingFactor;
