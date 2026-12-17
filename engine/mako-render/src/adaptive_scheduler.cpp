@@ -602,6 +602,9 @@ void AdaptiveScheduler::reportNativeFramePresented() {
     // Every other real frame of an 80 + 40 mix is planned alone. Without
     // its one-output batch, the batch lock could never cover a mixed window.
     this->state.fifoHeldSource.previousBatchOutputs = 1;
+    // A mixed trial can schedule a real frame alone during queue
+    // turnover. Count it only when this exact plan requested zero.
+    this->state.efficiencyProbe.recordSampleDelivery({});
     // A frame planned alone is also a complete delivery. A Fractional 2x
     // trial from a native rate near the target presents most real frames
     // this way; without counting them, its target sample could never be
@@ -617,16 +620,7 @@ void AdaptiveScheduler::reportGeneratedFrameDelivery(
         delivery.acceptedForPresentation + 1;
     if (this->state.ramp.evaluationAt)
         this->state.ramp.targetDeliveryReports++;
-    auto& efficiency = this->state.efficiencyProbe;
-    if (efficiency.sampling) {
-        const size_t expected = efficiency.mixedSample
-            ? efficiency.mixedRequested : efficiency.testedLimit;
-        efficiency.sampleComplete = efficiency.sampleComplete &&
-            !efficiency.deliveryObserved && expected > 0 &&
-            delivery.requested == expected &&
-            delivery.acceptedForPresentation == expected;
-        efficiency.deliveryObserved = true;
-    }
+    this->state.efficiencyProbe.recordSampleDelivery(delivery);
     auto& rescue = this->state.rescue;
     if (rescue.verificationUntil && rescue.pendingGeneratedFrames > 0) {
         rescue.deliveryHealthy = rescue.deliveryHealthy &&

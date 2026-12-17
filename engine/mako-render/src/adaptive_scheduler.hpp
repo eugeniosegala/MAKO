@@ -1232,6 +1232,18 @@ namespace mako::layer {
                 size_t mixedOutputs{0};
                 size_t finalMixedOutputs{0};
 
+                void recordSampleDelivery(const GeneratedFrameDelivery delivery) {
+                    if (!this->sampling)
+                        return;
+                    const size_t expected = this->mixedSample
+                        ? this->mixedRequested : this->testedLimit;
+                    this->sampleComplete = this->sampleComplete &&
+                        !this->deliveryObserved &&
+                        delivery.requested == expected &&
+                        delivery.acceptedForPresentation == expected;
+                    this->deliveryObserved = true;
+                }
+
                 void resetEvaluation() {
                     this->eligibleSince.reset();
                     this->belowTargetSince.reset();

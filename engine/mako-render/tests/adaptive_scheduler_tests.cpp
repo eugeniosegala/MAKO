@@ -4618,6 +4618,49 @@ namespace {
             "queue turnover qualified 2x or skipped the independent mixed sample");
     }
 
+    void testFractionalSmoothRealOnlyDelivery() {
+        enum class Report { Complete, Missing, Duplicate, Unplanned };
+        for (const auto report : {Report::Complete, Report::Missing,
+                Report::Duplicate, Report::Unplanned}) {
+            Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, 2s, 120, true, false, false, true, true);
+            harness.start();
+            harness.runAtFps(40.0, 20s);
+            size_t trialFrames = 0;
+            size_t realOnly = 0;
+            for (size_t i = 0; i < 400; ++i) {
+                const bool trial = harness.scheduler.snapshot()
+                    .efficiencyProbeGenerationLimit.has_value();
+                if (trial)
+                    ++trialFrames;
+                // A brief overshoot while the queue drains calls for one
+                // real-only batch before the source settles at 50 FPS.
+                harness.now += trialFrames == 0 ? 25ms : trialFrames <= 15
+                    ? 17500us : trialFrames <= 26 ? 15ms : 20ms;
+                const auto plan = harness.scheduler.planFrame(harness.now, false,
+                    std::nullopt, std::nullopt, std::nullopt, 0.0, std::nullopt,
+                    trialFrames == 0 ? 5ms : 0ms);
+                if (plan.size() == 0 && trial) {
+                    ++realOnly;
+                    if (report != Report::Missing)
+                        harness.scheduler.reportNativeFramePresented();
+                    if (report == Report::Duplicate)
+                        harness.scheduler.reportNativeFramePresented();
+                } else if (report == Report::Unplanned && trial && trialFrames == 32) {
+                    harness.scheduler.reportNativeFramePresented();
+                } else {
+                    harness.scheduler.reportGeneratedFrameDelivery({plan.size(), plan.size()});
+                }
+            }
+            require(realOnly > 0 &&
+                    harness.diagnostics.contains("adaptive-efficiency-probe-fractional") ==
+                        (report == Report::Complete) &&
+                    harness.diagnostics.count("adaptive-efficiency-probe-rejected") ==
+                        (report == Report::Complete ? 1u : 2u),
+                "mixed delivery must match each planned batch exactly once");
+        }
+    }
+
     void testFractionalSmoothRejectsUnprovenRecovery() {
         enum class Fault { Burst, Missing, Partial, Fence, Cap };
         for (const auto fault : {Fault::Burst, Fault::Missing, Fault::Partial,
@@ -10212,6 +10255,7 @@ int main() {
         {"FIFO-held recovery is Adaptive only", testFifoHeldSourceRecoveryIsAdaptiveOnly},
         {"Fractional Smooth Cadence rechecks a held multiplier", testFractionalSmoothRechecksHeldCadence},
         {"Fractional Smooth Cadence measures queue turnover separately", testFractionalSmoothQueueTurnover},
+        {"Fractional Smooth Cadence checks real-only delivery", testFractionalSmoothRealOnlyDelivery},
         {"Fractional Smooth Cadence rejects unproven recoveries", testFractionalSmoothRejectsUnprovenRecovery},
         {"Fractional 2x held source probes native cadence", testFractionalTwoXHeldSourceProbesNative},
         {"Fractional held probe needs held evidence", testFractionalHeldSourceProbeNeedsHeldEvidence},
