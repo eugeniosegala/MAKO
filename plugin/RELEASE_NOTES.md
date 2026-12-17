@@ -19,5 +19,5 @@
 
 Includes [everything in 5.8](https://github.com/eugeniosegala/MAKO/releases/tag/plugin-v5.8.0).
 
-- **Decky Loader 4.0** compatibility fixes help MAKO detect the SteamOS refresh rate and frame limit more reliably.
-- **MAKO FG V1.34** can save GPU time during steady turns with a mapped stick in 2× Quality. Extra Performance helps reduce wobble after sudden camera stops. Both improvements apply to SDR games.
+- **Compatibility:** SteamOS and Decky Loader 4.0. MAKO now detects the refresh rate and frame limit more reliably.
+- **MAKO FG:** V1.34 can save GPU time during steady turns with a mapped stick in 2× Quality. Extra Performance helps reduce wobble after sudden camera stops. Both improvements apply to SDR games.
