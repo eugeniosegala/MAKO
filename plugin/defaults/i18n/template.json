@@ -334,7 +334,7 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "May fix startup failures with Frame Generation by keeping the game's requested swapchain image minimum. Use only for affected games.",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "Generated frames may be skipped when the compositor has no spare image, which can reduce smoothness or performance under pressure.",
   "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "Extra Swapchain Image (Restart)",
-  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Requests one extra image to reduce skipped frames. Only applies to Fixed 2× with Scaling and Mailbox Presentation off. Turn off if the game fails to start.",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Requests one more image to reduce skips in Fixed mode. Use 2× with Scaling off, or 2×–5× with a Real FPS Limit and Scaling off or set to Native Resolution. Keep Mailbox Presentation off. Disable this option if the game fails to start.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox Presentation (Restart)",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "May fix games that hang or fail with Frame Generation by presenting through Mailbox instead of the FIFO queue. Use only for affected games.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "A newer frame can replace a generated frame before it is shown, which can reduce smoothness or make pacing uneven.",

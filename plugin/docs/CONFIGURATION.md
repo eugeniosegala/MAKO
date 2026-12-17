@@ -223,7 +223,7 @@ Keep defaults unless a game needs a change. These controls are under **Tweaks**,
 | **Cadence Probe Interval** | 0.1–3 seconds between recovery checks; default 2 seconds. Shorter intervals react sooner but can hitch more often. |
 | **Gamescope WSI (Restart)** | Coloured or pixelated motion artifacts in supported 64-bit host Gamescope games. |
 | **Game Swapchain Images (Restart)** | Games that fail to start with MAKO; may reduce generated-frame availability. |
-| **Extra Swapchain Image (Restart)** | Appears under Game Swapchain Images when enabled. Off by default. If Fixed 2× skips frames with Scaling and Mailbox Presentation off, try requesting one image above the game's minimum. Turn it off if the game no longer starts. |
+| **Extra Swapchain Image (Restart)** | Appears under Game Swapchain Images when enabled. Off by default. Try one additional image if Fixed mode skips frames. Keep Mailbox Presentation off. Use 2× with Scaling off, or set a Real FPS Limit for 2×–5× with Scaling off or set to Native Resolution. Turn it off if the game no longer starts. |
 | **Mailbox Presentation (Restart)** | Games that hang or fail with Frame Generation's FIFO presentation; generated frames can be replaced before they are shown, which may reduce smoothness. |
 | **Disable MAKO Renderer on Next Launch** | Temporarily bypassing the Renderer for troubleshooting. |
 | **Disable Steam Deck Mode (Restart)** | Exposing settings hidden by a game's handheld mode. |

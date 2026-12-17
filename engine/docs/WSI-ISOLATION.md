@@ -230,7 +230,9 @@ Ordered delivery acquires and presents generated images one at a time in Fixed a
 
 **Game Swapchain Images (Restart)** is the per-profile escape hatch for games that reject MAKO's normal reservation. By default it preserves the application's requested minimum on the first managed create and every replacement. With no reserved headroom, synthetic output can be skipped when the compositor has no free image.
 
-**Extra Swapchain Image (Restart)** is an optional child of Game Swapchain Images. With both toggles on, each ordered FIFO swapchain created for active Fixed 2× with scaling and Mailbox Presentation off requests the application's minimum plus one. This allows a bounded wait for one generated image if the driver returns enough images. The normal surface maximum and retry at the original minimum still apply. All other modes keep the game's minimum while the parent is on. With the parent off, MAKO ignores the saved child preference and uses normal provisioning.
+**Extra Swapchain Image (Restart)** requests one image above the game's minimum when Game Swapchain Images and Frame Generation are on and presentation uses ordered FIFO with Mailbox Presentation off. Unscaled Fixed 2× qualifies with or without a cap. With a positive Real FPS Limit, Fixed 2× through 5× qualify with Scaling off or Native Resolution selected. An effective MAKO Scaler override, including Ultra Performance with Scaling enabled, does not qualify. Adaptive and Partitioned keep the game's minimum.
+
+The request adds one image per swapchain regardless of the multiplier. The surface maximum and retry at the original minimum still apply. If the returned pool cannot cover a generated batch, MAKO checks availability without waiting and prioritizes the real frame. Higher multipliers can still skip generated frames. With Game Swapchain Images off, MAKO ignores the saved child preference and uses normal provisioning.
 
 Both toggles default to off, are selected per profile at process start and have no executable or runtime heuristics. A live multiplier or mode change keeps the existing image pool until swapchain recreation.
 

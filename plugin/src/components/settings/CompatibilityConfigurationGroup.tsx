@@ -238,7 +238,7 @@ export function CompatibilityConfigurationGroup({
                   }
                   description={t(
                     "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC",
-                    "Requests one extra image to reduce skipped frames. Only applies to Fixed 2× with Scaling and Mailbox Presentation off. Turn off if the game fails to start.",
+                    "Requests one more image to reduce skips in Fixed mode. Use 2× with Scaling off, or 2×–5× with a Real FPS Limit and Scaling off or set to Native Resolution. Keep Mailbox Presentation off. Disable this option if the game fails to start.",
                   )}
                   checked={config.extra_swapchain_image}
                   onChange={(value) => onConfigChange(EXTRA_SWAPCHAIN_IMAGE, value)}

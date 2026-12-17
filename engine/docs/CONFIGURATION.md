@@ -202,7 +202,7 @@ Select **Crop & Stretch** in **Effects**, then open **Customize shaders**. Crop 
 Under **Compatibility Settings**, keep defaults unless a game needs a change:
 
 - **Game Swapchain Images (Restart):** may help games that fail to start, with less generated-frame headroom.
-    - **Extra Swapchain Image (Restart)** appears when Game Swapchain Images is on. It is off by default. If Fixed 2× skips frames with Scaling and Mailbox Presentation off, try requesting one image above the game's minimum. Turn it off if the game no longer starts.
+    - **Extra Swapchain Image (Restart)** appears when Game Swapchain Images is on. It is off by default. Try one additional image if Fixed mode skips frames. Keep Mailbox Presentation off. Use 2× with Scaling off, or set a Real FPS Limit for 2×–5× with Scaling off or set to Native Resolution. Turn it off if the game no longer starts.
 - **Mailbox Presentation (Restart):** may help games that hang or fail with Frame Generation; a newer frame can replace a generated frame, so smoothness and pacing may suffer.
 - **Dynamic Cadence Recovery:** off by default. Rechecks games that change native FPS by briefly reducing generated work; these checks can lower output FPS or cause hitches under sustained GPU load. Clears base caps and GPU Headroom, resets Real Frame Priority and switches Partitioned to Fixed. Enabling a cap, GPU Headroom or Partitioned, or changing priority, turns Recovery off.
 - **Cadence Probe Interval:** 0.1–3 seconds between recovery checks; default 2 seconds. Shorter intervals react sooner but can hitch more often.

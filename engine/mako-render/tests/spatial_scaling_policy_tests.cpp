@@ -2045,14 +2045,14 @@ int main() {
         "Explicit startup compatibility must preserve an FG-only application's image count without removing ordered transport or transfer usage");
 
     const auto requestedImages = [](const ls::GameConf& settings,
-            uint32_t minimum = 3, uint32_t maximum = 0) {
+            uint32_t minimum = 3, uint32_t maximum = 0, bool scalingActive = false) {
         VkSwapchainCreateInfoKHR info{
             .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
             .minImageCount = minimum,
             .presentMode = VK_PRESENT_MODE_MAILBOX_KHR,
         };
         expect(applySwapchainCreateProvisioning(
-                settings, maximum, info, true, false, true) &&
+                settings, maximum, info, true, scalingActive, true) &&
                 info.presentMode == VK_PRESENT_MODE_FIFO_KHR,
             "Image count selection must keep the ordered FIFO transport");
         return info.minImageCount;
@@ -2079,7 +2079,48 @@ int main() {
     expect(requestedImages(other) == 3, "Partitioned must keep the game minimum");
     other = extra;
     other.multiplier = 3;
-    expect(requestedImages(other) == 3, "Fixed 3x must keep the game minimum");
+    expect(requestedImages(other) == 3, "Uncapped Fixed 3x must keep the game minimum");
+
+    for (size_t multiplier = ls::GameConfLimits::minimumMultiplier;
+            multiplier <= ls::GameConfLimits::maximumMultiplier; ++multiplier) {
+        auto capped = extra;
+        capped.multiplier = multiplier;
+        capped.base_fps_cap = 45;
+        expect(requestedImages(capped, 4) == 5 &&
+                requestedImages(capped, 4, 4) == 4,
+            "Capped Fixed must reserve just one optional image within the surface limit");
+        capped.scaling_enabled = true;
+        capped.scaling_method = ls::ScalingMethod::Native;
+        expect(requestedImages(capped, 4, 0, true) == 5,
+            "Capped Fixed Native Resolution must allow one extra ordered image");
+        capped.base_fps_cap = 0;
+        expect(requestedImages(capped, 4, 0, true) == 4,
+            "Uncapped Native Resolution must keep the game minimum");
+    }
+
+    auto capped = extra;
+    capped.multiplier = 3;
+    capped.base_fps_cap = 45;
+    for (auto setting : {&ls::GameConf::adaptive, &ls::GameConf::mailbox_presentation_compatibility,
+            &ls::GameConf::extra_swapchain_image, &ls::GameConf::frame_generation_enabled}) {
+        auto excluded = capped;
+        excluded.*setting = !(excluded.*setting);
+        expect(requestedImages(excluded, 4) == 4,
+            "The real FPS cap must not bypass the Fixed mode, FIFO and opt-in requirements");
+    }
+    capped.partitioned_real_fps = 45;
+    expect(requestedImages(capped, 4) == 4,
+        "A second real FPS cap must not make Partitioned eligible");
+    capped.partitioned_real_fps = 0;
+    capped.scaling_enabled = true;
+    capped.scaling_method = ls::ScalingMethod::Mako;
+    expect(requestedImages(capped, 4, 0, true) == 4,
+        "Capped Fixed must preserve the game minimum with MAKO Scaler");
+    capped.scaling_method = ls::ScalingMethod::Native;
+    capped.ultra_performance = true;
+    expect(requestedImages(capped, 4, 0, true) == 4,
+        "An effective scaler override must not qualify as Native Resolution");
+
     other = extra;
     other.frame_generation_enabled = false;
     expect(requestedImages(other) == 3, "Paused generation must keep the game minimum");

@@ -334,7 +334,7 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "Pode corrigir falhas no arranque com geração de fotogramas ao manter o mínimo de imagens de swapchain pedido pelo jogo. Use apenas nos jogos afetados.",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "Os fotogramas gerados podem ser ignorados quando o compositor não tem uma imagem livre, o que pode reduzir a fluidez ou o desempenho sob pressão.",
   "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "Imagem extra de swapchain (Reiniciar)",
-  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Pede mais uma imagem para reduzir a perda de fotogramas. Só se aplica ao modo Fixo 2× com Dimensionamento e Apresentação Mailbox desativados. Desative se o jogo não arrancar.",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Pede mais uma imagem para reduzir a perda de fotogramas no modo Fixo. Use 2× sem escala ou 2×–5× com Limite de FPS reais e escala desligada ou em Resolução nativa. Mantenha a Apresentação Mailbox desligada. Desative esta opção se o jogo não arrancar.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Apresentação Mailbox (Reiniciar)",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "Pode corrigir jogos que bloqueiam ou falham com geração de fotogramas ao apresentar via Mailbox em vez da fila FIFO. Use apenas nos jogos afetados.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "Um fotograma mais recente pode substituir um fotograma gerado antes de ser mostrado, o que pode reduzir a fluidez ou tornar o ritmo irregular.",

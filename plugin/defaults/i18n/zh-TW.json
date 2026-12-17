@@ -334,7 +334,7 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "當影格生成導致遊戲無法啟動時，保留最小交換鏈影像數可能可以解決問題。僅用於受影響的遊戲。",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "當合成器沒有可用影像時，生成的影格可能會被跳過，進而在高負載下降低流暢度或效能。",
   "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "額外的交換鏈影像（需重啟）",
-  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "多要求一張影像以減少跳幀。僅在固定 2× 模式下且關閉空間縮放與 Mailbox 呈現時生效。若遊戲無法啟動，請關閉此選項。",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "在固定模式下多要求一張影像以減少跳幀。關閉縮放時適用於 2×。設定真實 FPS 上限後，關閉縮放或選擇原生解析度時適用於 2×–5×。請保持 Mailbox 呈現關閉。若遊戲無法啟動，請關閉此選項。",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox 呈現（需重啟）",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "當影格生成導致遊戲卡死或閃退時，改用 Mailbox 取代 FIFO 佇列呈現可能可以解決。僅用於受影響的遊戲。",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "生成的影格在顯示前可能會被較新的影格取代，進而降低流暢度或造成影格間隔不均。",

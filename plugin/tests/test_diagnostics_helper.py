@@ -49,7 +49,7 @@ MAKO Renderer: Gamescope application HDR feedback stabilized: active=1; contexts
 MAKO Renderer: Gamescope presentation feedback initialized: vrr_enabled=1; vrr_capable=1; vrr_active=1; allow_tearing=0
 MAKO Renderer: present diagnostics: operation=gamescope-identity state=unidentified display=:0 resolver=current-display-selected gamescope_pid_found=0 server_id_found=0 root_gamescope_properties=2:GAMESCOPE_FOCUSED_APP,GAMESCOPE_VRR_ENABLED env_gamescope_wayland_display=0 env_enable_gamescope_wsi=0 env_steam_gamescope_hdr_supported=0 env_steam_gamepad_ui=1 env_steam_deck=1 xdg_current_desktop=gamescope
 MAKO Renderer: offscreen X11 presentation window: window=2560x1440; top_level=1x1
-MAKO Renderer: Game Swapchain Images compatibility active: policy=application-minimum; lifetime=process; generated-headroom=one-if-fixed-2x-fifo-unscaled
+MAKO Renderer: Game Swapchain Images compatibility active: policy=application-minimum; lifetime=process; generated-headroom=one-if-eligible-fixed-fifo
 MAKO Renderer: present diagnostics: operation=swapchain-context-create context=1 pid=4242 swapchain=1234 width=1280 height=800 application_width=854 application_height=532 frame_generation_width=1280 frame_generation_height=800 spatial_pipeline=pre-frame-generation images=3 format=64 color_space=1000104008 present_mode=2 ordered_transport=1 active_contexts=1 inserted=1 live_profile_recreation=guarded-maintenance1-one-shot
 MAKO Renderer: present diagnostics: operation=application-acquire-budget swapchain=1234 engine=zink requested_images=3 provisioned_images=6 surface_min_images=3 window=1
 MAKO Renderer: application acquire budget wait expired; acquiring without it swapchain=1234 window=1
@@ -793,7 +793,7 @@ class DiagnosticsHelperTests(unittest.TestCase):
                     self.assertIn("steam_overlay_hook_loaded=0", result.stdout)
                     self.assertIn("steam_overlay_vulkan_loaded=0", result.stdout)
                     self.assertIn("operation=swapchain-context-create", result.stdout)
-                    self.assertIn("generated-headroom=one-if-fixed-2x-fifo-unscaled", result.stdout)
+                    self.assertIn("generated-headroom=one-if-eligible-fixed-fifo", result.stdout)
                     self.assertIn("operation=instance-engine engine=mesa zink", result.stdout)
                     self.assertIn("operation=application-acquire-budget", result.stdout)
                     self.assertIn("application acquire budget wait expired", result.stdout)

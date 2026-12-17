@@ -492,7 +492,7 @@ namespace ls {
         bool swapchain_image_count_compatibility{
             GameConfDefaults::swapchainImageCountCompatibility
         };
-        /// optionally reserve one image above that minimum for Fixed 2x FIFO
+        /// optionally reserve one image above that minimum for eligible Fixed FIFO modes
         bool extra_swapchain_image{GameConfDefaults::extraSwapchainImage};
         /// present ordered Frame Generation through MAILBOX instead of FIFO
         bool mailbox_presentation_compatibility{

@@ -19,5 +19,7 @@
 
 Includes [everything in 5.8](https://github.com/eugeniosegala/MAKO/releases/tag/plugin-v5.8.0).
 
-- **Compatibility:** SteamOS and Decky Loader 4.0. MAKO now detects the refresh rate and frame limit more reliably.
-- **MAKO FG:** V1.34 can save GPU time during steady turns with a mapped stick in 2× Quality. Extra Performance helps reduce wobble after sudden camera stops. Both improvements apply to SDR games.
+- **SteamOS and Decky Loader 4.0:** More reliable refresh rate and Steam frame limit detection.
+- **Frame pacing:** Anti-Lag works more reliably with Partitioned and capped Fixed. Adaptive can resume fractional splits after slowdowns with Smooth Cadence on.
+- **Game Swapchain Images:** Try [Extra Swapchain Image](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#compatibility-and-external-tools) if unscaled Fixed 2× or capped Fixed 2×–5× skips frames.
+- **MAKO FG V1.34 (SDR):** Better protection against bright patches during turns. 2× Quality can save GPU time on steady turns with a mapped stick. 2×–3× Extra Performance helps reduce wobble after sudden stops.

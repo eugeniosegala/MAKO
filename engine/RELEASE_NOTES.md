@@ -19,5 +19,7 @@
 
 Includes [everything in 5.8](https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.8.0).
 
-- **Game Swapchain Images:** **Extra Swapchain Image** can help if **Fixed 2×** skips frames on SteamOS. Keep Scaling and Mailbox Presentation off when trying it.
-- **MAKO FG:** V1.34 can save GPU time during steady turns with a mapped stick in 2× Quality. Extra Performance helps reduce wobble after sudden camera stops. Both improvements apply to SDR games.
+- **Anti-Lag:** Partitioned and capped Fixed now maintain fractional splits more reliably.
+- **Adaptive:** Smooth Cadence can resume fractional splits as real FPS recovers.
+- **Extra Swapchain Image:** Can reduce skipped frames in unscaled Fixed 2× and capped Fixed 2×–5× with Scaling off or set to Native Resolution. Keep Mailbox Presentation off.
+- **MAKO FG V1.34 (SDR):** Better protection against bright patches during turns. 2× Quality can save GPU time on steady turns with a mapped stick. 2×–3× Extra Performance helps reduce wobble after sudden stops.

@@ -334,7 +334,7 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "フレーム生成で起動できないゲームでは、要求されたスワップチェーン画像の最小数を保つと改善する場合があります。該当ゲームのみ使用してください。",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "コンポジターに空き画像がない場合は生成フレームがスキップされ、高負荷時の滑らかさやパフォーマンスが低下することがあります。",
   "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "スワップチェーン画像を追加（再起動）",
-  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "フレームの欠落を減らすため、画像を1枚追加で要求します。スケーリングとMailbox表示が両方オフの固定2×モードでのみ有効です。ゲームが起動しない場合はオフにしてください。",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "固定モードでのフレーム抜けを減らすため、画像を1枚追加で要求します。2×ではスケーリングをオフにします。実FPS制限を設定すると、スケーリングがオフまたはネイティブ解像度の場合に2×～5×で使えます。Mailbox表示はオフにしてください。ゲームが起動しない場合はこの設定をオフにしてください。",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox表示（再起動）",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "フレーム生成でフリーズや起動失敗が起きるゲームでは、FIFOキューの代わりにMailboxで表示すると改善する場合があります。該当ゲームのみ使用してください。",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "生成フレームが表示される前に新しいフレームに置き換えられることがあり、滑らかさが低下したりフレーム間隔が不均一になったりする場合があります。",

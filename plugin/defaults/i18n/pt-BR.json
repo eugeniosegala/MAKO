@@ -334,7 +334,7 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "Pode corrigir falhas na abertura com Geração de Quadros ao manter o mínimo de imagens de swapchain pedido pelo jogo. Use só nos jogos afetados.",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "Quadros gerados podem ser ignorados quando o compositor não tem uma imagem livre, o que pode reduzir a fluidez ou o desempenho sob pressão.",
   "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "Imagem extra de swapchain (Reiniciar)",
-  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Solicita uma imagem a mais para reduzir a perda de quadros. Só se aplica ao modo Fixo 2× com Escalonamento e Apresentação Mailbox desativados. Desative se o jogo não iniciar.",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "Solicita mais uma imagem para reduzir perdas de quadros no modo Fixo. Use 2× sem escala ou 2×–5× com Limite de FPS reais e escala desativada ou em Resolução nativa. Mantenha a Apresentação Mailbox desativada. Desative esta opção se o jogo não iniciar.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Apresentação Mailbox (Reiniciar)",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "Pode corrigir jogos que travam ou falham com Geração de Quadros ao apresentar via Mailbox em vez da fila FIFO. Use só nos jogos afetados.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "Um quadro mais novo pode substituir um quadro gerado antes de ser exibido, o que pode reduzir a fluidez ou deixar o ritmo de quadros irregular.",

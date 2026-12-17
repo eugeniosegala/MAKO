@@ -631,7 +631,7 @@ Root::Root() :
                      "active: policy=application-minimum; lifetime=process; "
                      "generated-headroom="
                   << (this->startupImagePolicy == SwapchainImagePolicy::GameMinimumPlusOne
-                          ? "one-if-fixed-2x-fifo-unscaled" : "disabled") << '\n';
+                          ? "one-if-eligible-fixed-fifo" : "disabled") << '\n';
     }
     if (this->active_profile->mailbox_presentation_compatibility) {
         std::cerr << "MAKO Renderer: Mailbox Presentation compatibility "

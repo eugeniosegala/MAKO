@@ -334,7 +334,7 @@
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_DESC": "프레임 생성 때문에 시작하지 못하는 게임에서 요청한 스왑체인 이미지 최소 수를 유지하면 해결될 수 있습니다. 해당 게임에서만 사용하세요.",
   "CONFIG_SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY_WARNING": "컴포지터에 여유 이미지가 없으면 생성 프레임을 건너뛸 수 있으며, 부하가 높을 때 부드러움이나 성능이 저하될 수 있습니다.",
   "CONFIG_EXTRA_SWAPCHAIN_IMAGE": "추가 스왑체인 이미지 (재시작)",
-  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "프레임 누락을 줄이기 위해 이미지를 한 장 더 요청합니다. 스케일링과 Mailbox 표시를 모두 끈 고정 2× 모드에서만 적용됩니다. 게임이 시작되지 않으면 끄세요.",
+  "CONFIG_EXTRA_SWAPCHAIN_IMAGE_DESC": "고정 모드에서 프레임 누락을 줄이기 위해 이미지를 한 장 더 요청합니다. 2×에서는 스케일링을 끄세요. 실제 FPS 제한을 설정하면 스케일링을 끄거나 네이티브 해상도를 선택해 2×–5×를 쓸 수 있습니다. Mailbox 표시는 꺼 두세요. 게임이 시작되지 않으면 이 옵션을 끄세요.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY": "Mailbox 표시 (재시작)",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_DESC": "프레임 생성 때문에 멈추거나 실패하는 게임에서 FIFO 대기열 대신 Mailbox로 표시하면 해결될 수 있습니다. 해당 게임에서만 사용하세요.",
   "CONFIG_MAILBOX_PRESENTATION_COMPATIBILITY_WARNING": "생성 프레임이 표시되기 전에 더 새로운 프레임으로 대체될 수 있어 부드러움이 떨어지거나 프레임 간격이 고르지 않을 수 있습니다.",

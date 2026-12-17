@@ -544,7 +544,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "extra_swapchain_image",
     fieldType: ConfigFieldType.BOOLEAN,
     default: false,
-    description: "request one extra image with Game Swapchain Images for unscaled Fixed 2x FIFO presentation"
+    description: "request one extra FIFO image with Game Swapchain Images for unscaled Fixed 2x or capped Fixed with scaling off or Native Resolution"
   },
   mailbox_presentation_compatibility: {
     name: "mailbox_presentation_compatibility",

@@ -109,6 +109,20 @@ namespace mako::layer {
         return returnedImages - requestedMinImages;
     }
 
+    // One optional image per swapchain, independent of the multiplier.
+    // Larger batches still use nonblocking admission when headroom is tight.
+    [[nodiscard]] inline bool extraSwapchainImageEligible(
+            const ls::GameConf& profile, const bool spatialScalingActive) {
+        if (!profile.frame_generation_enabled || profile.adaptive ||
+                profile.partitioned_real_fps || profile.mailbox_presentation_compatibility)
+            return false;
+        const bool unscaled = !profile.scaling_enabled && !spatialScalingActive;
+        const bool nativeResolution = profile.scaling_enabled &&
+            ls::effectiveScalingMethod(profile) == ls::ScalingMethod::Native;
+        return (unscaled && profile.multiplier == 2) ||
+            (profile.base_fps_cap > 0 && (unscaled || nativeResolution));
+    }
+
     /// Apply only the WSI mutations justified by resources provisioned on the
     /// application device. Standalone scaling needs transfer usage, but must
     /// not reserve FG images or change the application's present mode. A
@@ -155,12 +169,8 @@ namespace mako::layer {
                     additionalImages = generatedFrameCapacityForProfile(profile) +
                         orderedFrameGenerationReliefImages;
                 } else if (imagePolicy == SwapchainImagePolicy::GameMinimumPlusOne &&
-                        orderedFrameGenerationTransport && !spatialScalingActive &&
-                        !profile.scaling_enabled && !profile.mailbox_presentation_compatibility &&
-                        profile.frame_generation_enabled && !profile.adaptive &&
-                        profile.partitioned_real_fps == 0 && profile.multiplier == 2) {
-                    // A single FIFO output can use bounded admission without
-                    // reserving the saved Adaptive capacity or a relief image.
+                        orderedFrameGenerationTransport &&
+                        extraSwapchainImageEligible(profile, spatialScalingActive)) {
                     additionalImages = 1;
                 }
                 if (additionalImages != 0) {
