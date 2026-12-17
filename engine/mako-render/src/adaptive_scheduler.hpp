@@ -1221,6 +1221,16 @@ namespace mako::layer {
                 // A held target-clock trial remeasures the source. It never
                 // qualifies a constant cadence; Smooth Cadence may do so later.
                 bool fifoHeldSource{false};
+                // A failed unheld trial may be retried once if the queue
+                // subsequently starts holding a qualified Fractional cadence.
+                size_t retryOnHoldLimit{0};
+                bool fractionalHold{false};
+                // Confirm a partial recovery on the ordinary target clock.
+                // Retain the accepted constant cadence for immediate rollback.
+                bool mixedSample{false};
+                size_t mixedRequested{0};
+                size_t mixedOutputs{0};
+                size_t finalMixedOutputs{0};
 
                 void resetEvaluation() {
                     this->eligibleSince.reset();
@@ -1231,6 +1241,15 @@ namespace mako::layer {
                     this->baselineBaseFps = 0.0;
                     this->settlingGraceUsed = false;
                     this->fifoHeldSource = false;
+                    this->fractionalHold = false;
+                    this->resetSample();
+                }
+
+                void resetSample() {
+                    this->mixedSample = false;
+                    this->mixedRequested = 0;
+                    this->mixedOutputs = 0;
+                    this->finalMixedOutputs = 0;
                     this->sampling = false;
                     this->sampleComplete = true;
                     this->deliveryObserved = false;
@@ -1245,6 +1264,7 @@ namespace mako::layer {
                 void reset() {
                     this->resetEvaluation();
                     this->headroomRequestUntil.reset();
+                    this->retryOnHoldLimit = 0;
                     this->retryAt.fill(std::nullopt);
                     this->rejections.fill(0);
                     this->heldTrialAt.fill(std::nullopt);

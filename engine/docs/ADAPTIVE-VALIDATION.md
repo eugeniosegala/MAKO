@@ -325,6 +325,14 @@ Above a mean of 2×, the scheduler can test the next lower integer multiplier. T
 
 The first eligible trial at a multiplier needs two seconds of evidence. Another within 60 seconds needs five. Without a qualified constant cadence, the trial lets queued output retire, then measures one second of raw source intervals with complete generated delivery after the initial 250 ms check. Acceptance restarts the target clock at the measured rate while retaining the validated higher workload for a later slow scene. With a qualified cadence, the ordinary lower-load probe keeps its acceptance criteria. Rejection uses the [lower-load retry ladder](#lower-load-probe-retries). A game with its own catch-up limiter can look faster during a short trial, which is why projected headroom alone cannot justify a lower multiplier.
 
+##### Returning from a held Smooth Cadence multiplier
+
+With uncapped Fractional Adaptive and Smooth Cadence, an earlier lower-load rejection can outlive the slow scene. Once a qualified 3×–5× cadence starts holding the source, one fresh FIFO trial may run during that retry delay. The one-second window must show a single batch size near the accepted multiplier, at least 10% of source time waiting on queued output and at most 5% waiting on the render fence. The same two-second hold and repeat limits apply. Explicit source caps, Steady, GPU Headroom caps, Dynamic Cadence Recovery and HDR transport keep their existing policies.
+
+For example, 40 real FPS fills 120 Hz at 3×. A game that recovers to 50 real FPS can fill the same display at an average of 2.4×. If the lower integer trial falls short despite at least a 10% source gain and complete delivery, MAKO measures the ordinary fractional plan for a fresh second. Both that second and its final half-second must retain the source gain and deliver at least 98% of target. The sample excludes the preceding integer trial even when queued frames initially made 2× look sustainable. If the first mixed sample falls short of target while the source gain and complete delivery persist, one final fresh second is allowed. The previous multiplier remains available for rollback. An unsuccessful held trial restores the previous cadence and respects its retry delay.
+
+A successful return logs `adaptive-efficiency-probe-fractional`. Its `generated_limit` and `projected_output_fps` fields describe the lower integer trial. At 50 real FPS the 2× projection is 100 FPS. Check the following `adaptive-plan` windows and presentation counts for the actual mixed output.
+
 ##### Fractional native probe
 
 At a held 2× or lighter plan, Fractional can briefly present real frames alone. The ordinary confirmation threshold is the lower of 125% of the measured real rate and 95% of target. The held rate must be below it, and any explicit Real Frame Priority or manual cap must permit it. Either of the following signals can start a probe after two seconds of qualifying hold evidence.

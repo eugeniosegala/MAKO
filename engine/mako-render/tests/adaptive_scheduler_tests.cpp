@@ -4078,6 +4078,7 @@ namespace {
         double lateWaitShare{0.0};
         size_t generatedFrames{0};
         size_t heldProbes{0};
+        size_t fractionalRecoveries{0};
         size_t acceptedProbes{0};
         size_t rejectedProbes{0};
         size_t otherProbes{0};
@@ -4399,6 +4400,8 @@ namespace {
                     ++result.otherProbes;
             } else if (event.operation == "adaptive-efficiency-probe-accepted") {
                 ++result.acceptedProbes;
+            } else if (event.operation == "adaptive-efficiency-probe-fractional") {
+                ++result.fractionalRecoveries;
             } else if (event.operation == "adaptive-efficiency-probe-rejected") {
                 ++result.rejectedProbes;
             } else if (event.operation == "fractional-held-lift") {
@@ -4528,6 +4531,7 @@ namespace {
             " output=" + std::to_string(run.lateOutputFps) +
             " wait_share=" + std::to_string(run.lateWaitShare) +
             " held_probes=" + std::to_string(run.heldProbes) +
+            " fractional_recoveries=" + std::to_string(run.fractionalRecoveries) +
             " accepted=" + std::to_string(run.acceptedProbes) +
             " rejected=" + std::to_string(run.rejectedProbes) +
             " native_probes=" + std::to_string(run.nativeProbes) +
@@ -4560,6 +4564,102 @@ namespace {
                 ? heavyFps : recoveredFps;
             return fps / jitter;
         };
+    }
+
+    void testFractionalSmoothRechecksHeldCadence() {
+        // At 40 real FPS, 3x fills 120 Hz and an ordinary 2x trial fails.
+        // When the game recovers, the FIFO can still hold the source at 40.
+        auto profile = heldSourceProfile(false, true);
+        profile.target_fps = 120;
+        for (const bool vrr : {false, true}) {
+            for (const double recovered : {40.0, 50.0, 60.0}) {
+                const auto run = runDirectFifoHeldSource(profile,
+                    [recovered](const double t) {
+                        return t < 16.0 ? 50.0 : t < 29.0 ? 40.0 : recovered;
+                    }, 44.0, 39.0, true, std::nullopt, 120, vrr);
+                require(run.otherProbes == 1 && run.rejectedProbes == 1 &&
+                        run.heldProbes == (recovered == 40.0 ? 0u : 1u) &&
+                        run.fractionalRecoveries == (recovered == 50.0 ? 1u : 0u) &&
+                        run.acceptedProbes == (recovered == 60.0 ? 1u : 0u) &&
+                        std::abs(run.lateBaseFps - recovered) < 1.0 &&
+                        run.lateOutputFps >= 117.6 && run.lateOutputFps < 122.0,
+                    "held 3x did not select the proven cadence: " +
+                        describeHeldSourceRun(run));
+            }
+        }
+    }
+
+    void testFractionalSmoothQueueTurnover() {
+        Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
+            false, 2s, 120, true, false, false, true, true);
+        harness.start();
+        harness.runAtFps(40.0, 20s);
+        size_t trialFrames = 0;
+        for (size_t i = 0; i < 400; ++i) {
+            const bool trial = harness.scheduler.snapshot()
+                .efficiencyProbeGenerationLimit.has_value();
+            // The queued frames first drain at 60 FPS. The application
+            // itself can sustain 50, so 2x must fail the final half-second.
+            if (trial)
+                ++trialFrames;
+            const auto interval = trialFrames == 0 ? 25000us
+                : trialFrames <= 30 ? 16667us : 20000us;
+            harness.now += interval;
+            const auto plan = harness.scheduler.planFrame(harness.now, false,
+                std::nullopt, std::nullopt, std::nullopt, 0.0, std::nullopt,
+                trialFrames == 0 ? 5ms : 0ms);
+            harness.scheduler.reportGeneratedFrameDelivery({plan.size(), plan.size()});
+        }
+        require(trialFrames >= 110 &&
+                harness.diagnostics.count("adaptive-efficiency-probe-fractional") == 1 &&
+                !harness.diagnostics.contains("adaptive-efficiency-probe-accepted") &&
+                !harness.scheduler.snapshot().stableCadenceLimit &&
+                harness.scheduler.validatedGenerationLimit() == 2,
+            "queue turnover qualified 2x or skipped the independent mixed sample");
+    }
+
+    void testFractionalSmoothRejectsUnprovenRecovery() {
+        enum class Fault { Burst, Missing, Partial, Fence, Cap };
+        for (const auto fault : {Fault::Burst, Fault::Missing, Fault::Partial,
+                Fault::Fence, Fault::Cap}) {
+            Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, 2s, 120, true, false, false, true, true,
+                fault == Fault::Cap ? 50.0 : 0.0);
+            harness.start();
+            harness.runAtFps(40.0, 20s);
+            require(harness.diagnostics.count("adaptive-efficiency-probe-rejected") == 1,
+                "precondition: 2x was not rejected in the slow scene");
+
+            // A sustained queue wait provides new evidence during the retry
+            // delay. During the trial either the rise lasts only half a second
+            // or one generated batch in the mixed sample is incomplete.
+            size_t trialFrames = 0;
+            for (size_t i = 0; i < 800; ++i) {
+                const bool trial = harness.scheduler.snapshot()
+                    .efficiencyProbeGenerationLimit.has_value();
+                const bool faster = trial && (fault != Fault::Burst || trialFrames < 30);
+                harness.now += faster ? 20ms : 25ms;
+                const auto plan = harness.scheduler.planFrame(harness.now, false,
+                    std::nullopt, std::nullopt, std::nullopt, 0.0, std::nullopt,
+                    trial ? 0ms : 5ms, 0ms, fault == Fault::Fence ? 3ms : 0ms);
+                if (trial)
+                    ++trialFrames;
+                const bool interrupt = trial && trialFrames == 25;
+                if (!interrupt || fault != Fault::Missing)
+                    harness.scheduler.reportGeneratedFrameDelivery({
+                        plan.size(), interrupt && fault == Fault::Partial ? 0 : plan.size(),
+                    });
+            }
+            const bool blocked = fault == Fault::Fence || fault == Fault::Cap;
+            require((blocked ? trialFrames == 0 : trialFrames > 50) &&
+                    harness.diagnostics.count("adaptive-efficiency-probe") ==
+                        (blocked ? 1u : 2u) &&
+                    harness.diagnostics.count("adaptive-efficiency-probe-rejected") ==
+                        (blocked ? 1u : 2u) &&
+                    !harness.diagnostics.contains("adaptive-efficiency-probe-fractional") &&
+                    harness.scheduler.snapshot().stableCadenceLimit == 2,
+                "an unproven recovery released 3x or bypassed the retry delay repeatedly");
+        }
     }
 
     void testFractionalTwoXHeldSourceProbesNative() {
@@ -10110,6 +10210,9 @@ int main() {
         {"FIFO-held partial recovery backs off", testFifoHeldSourcePartialRecoveryBacksOff},
         {"FIFO-held trigger is target-clock only", testFifoHeldSourceScopesToTargetClock},
         {"FIFO-held recovery is Adaptive only", testFifoHeldSourceRecoveryIsAdaptiveOnly},
+        {"Fractional Smooth Cadence rechecks a held multiplier", testFractionalSmoothRechecksHeldCadence},
+        {"Fractional Smooth Cadence measures queue turnover separately", testFractionalSmoothQueueTurnover},
+        {"Fractional Smooth Cadence rejects unproven recoveries", testFractionalSmoothRejectsUnprovenRecovery},
         {"Fractional 2x held source probes native cadence", testFractionalTwoXHeldSourceProbesNative},
         {"Fractional held probe needs held evidence", testFractionalHeldSourceProbeNeedsHeldEvidence},
         {"Fractional held probe backs off", testFractionalHeldSourceProbeBacksOff},
