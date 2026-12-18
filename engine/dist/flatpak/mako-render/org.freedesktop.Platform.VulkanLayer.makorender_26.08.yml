@@ -14,7 +14,20 @@ sdk-extensions:
   - org.freedesktop.Sdk.Compat.i386
   - org.freedesktop.Sdk.Extension.toolchain-i386
 
+# Ship stripped layers like the native archive (cmake --install --strip): the
+# SDK compiles with debug info, which statically linked SPIRV-Tools inflates
+# to tens of megabytes per library. Build-only headers stay out as well.
+no-debuginfo: true
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib64/cmake
+  - /share/pkgconfig
+  - /lib/pkgconfig
+  - /lib64/pkgconfig
+
 build-options:
+  strip: true
   cxxflags: -I/usr/lib/extensions/vulkan/makorender/include
   prefix: /usr/lib/extensions/vulkan/makorender
   append-path: /usr/lib/sdk/llvm22/bin
