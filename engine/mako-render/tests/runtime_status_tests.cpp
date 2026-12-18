@@ -96,7 +96,7 @@ int main() {
     requested.adaptive_target_refresh_rate = true;
     requested.hdr_quality = ls::HdrQuality::Performance;
     requested.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
-    requested.lsfg_model = ls::LsfgModel::Next;
+    requested.lsfg_model = ls::LsfgModel::Lsfg4;
 
     const mako::layer::RuntimeStatusRecord record{
         .phase = mako::layer::RuntimeApplicationPhase::Draining,
@@ -133,10 +133,10 @@ int main() {
     expect(json.find("\"schema_version\":5") != std::string::npos,
         "schema version missing");
     {
-        // Editors map LSFG Next by reading both model fields per snapshot.
+        // Editors map LSFG 4 by reading both model fields per snapshot.
         const auto appliedAt = json.find("\"applied\":");
         expect(appliedAt != std::string::npos &&
-                json.find("\"frame_generation_model\":\"lossless-scaling\",\"lsfg_model\":\"lsfg-next\"") < appliedAt &&
+                json.find("\"frame_generation_model\":\"lossless-scaling\",\"lsfg_model\":\"lsfg-4\"") < appliedAt &&
                 json.find("\"lsfg_model\":\"lsfg-3.1\"", appliedAt) != std::string::npos,
             "requested and applied snapshots must name their LSFG model");
     }

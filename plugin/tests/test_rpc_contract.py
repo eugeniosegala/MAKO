@@ -153,7 +153,7 @@ class RpcContractTests(unittest.TestCase):
             frontend,
         )
         choices = (PLUGIN_ROOT / "src/config/frameGenerationModelChoice.ts").read_text()
-        for value, constant in zip(LSFG_MODEL_VALUES, ("LSFG_MODEL_3_1", "LSFG_MODEL_NEXT")):
+        for value, constant in zip(LSFG_MODEL_VALUES, ("LSFG_MODEL_3_1", "LSFG_MODEL_4")):
             self.assertIn(f'export const {constant} = "{value}";', choices)
 
     def test_runtime_status_accepts_an_optional_running_app(self):

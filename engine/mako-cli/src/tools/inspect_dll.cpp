@@ -18,7 +18,7 @@ namespace {
     // The Lossless Scaling Steam branch to suggest when the selected model
     // fails its check or its shaders are untested. MAKO Decky and the Qt app
     // show this name; neither decides it. LSFG 3.1 points at the branch that
-    // keeps the tested DLL; LSFG Next exists only in newer builds, so its
+    // keeps the tested DLL; LSFG 4 exists only in newer builds, so its
     // advice is Lossless Scaling's default branch.
     constexpr std::string_view recommendedBranch = "lsfg-vk";
     constexpr std::string_view defaultBranch = "public";
@@ -53,8 +53,8 @@ namespace {
             const std::filesystem::path& dll,
             const mako::backend::ModelCompatibility& status,
             const ls::LsfgModel model) {
-        if (model == ls::LsfgModel::Next) {
-            // An untested LSFG Next is already in a newer build; only a
+        if (model == ls::LsfgModel::Lsfg4) {
+            // An untested LSFG 4 is already in a newer build; only a
             // missing one can come from leaving a beta branch.
             if (status.compatible || ls::losslessScalingSteamBranch(dll) == defaultBranch)
                 return std::nullopt;
@@ -127,7 +127,7 @@ int mako::cli::inspect_dll::run(const Options& options) {
         printStatus("LSFG 3.1 FP32 Performance", inspection.lsfgFp32Performance);
         printStatus("LSFG 3.1 FP16 Quality", inspection.lsfgFp16Quality);
         printStatus("LSFG 3.1 FP16 Performance", inspection.lsfgFp16Performance);
-        printStatus("LSFG Next", inspection.lsfgNext);
+        printStatus("LSFG 4", inspection.lsfg4);
         printStatus("LS1 Quality resources", inspection.ls1Quality);
         printStatus("LS1 Performance resources", inspection.ls1Performance);
         printStatus("LS1 Quality translation", qualityTranslation);

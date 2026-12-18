@@ -46,8 +46,8 @@ namespace mako::backend {
         ModelCompatibility lsfgFp32Performance;
         ModelCompatibility lsfgFp16Quality;
         ModelCompatibility lsfgFp16Performance;
-        /// LSFG Next at FP32; absent from every DLL until MAKO recognises it.
-        ModelCompatibility lsfgNext;
+        /// LSFG 4 at FP32; absent from every DLL until MAKO recognises it.
+        ModelCompatibility lsfg4;
         ModelCompatibility ls1Quality;
         ModelCompatibility ls1Performance;
         std::vector<ModelFingerprintStatus> fingerprints;

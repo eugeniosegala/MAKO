@@ -27,14 +27,14 @@ const untested = status(true, null, false, "lsfg-vk");
 const unverified = status(null, "inspection-unavailable");
 const dllUnavailable = status(false, "dll-unavailable", null, "lsfg-vk");
 const failed = (
-  family: "lsfg" | "lsfg-next" | "ls1",
+  family: "lsfg" | "lsfg-4" | "ls1",
   advice: string | null = "lsfg-vk",
 ) =>
   status(false, `${family}-unavailable`, null, advice);
 const none = {
   missing: false,
   incompatible: false,
-  lsfgNextUnavailable: false,
+  lsfg4Unavailable: false,
   untested: false,
   unverified: false,
   branchAdvice: null,
@@ -175,24 +175,24 @@ test("nothing is reported while checks are disabled", () => {
   expect(result.current).toEqual({ frameGeneration: none, scaling: none });
 });
 
-test("LSFG Next that this Lossless Scaling version lacks has its own warning and the default-branch tip", () => {
-  const next = config({ lsfg_model: "lsfg-next" });
+test("LSFG 4 that this Lossless Scaling version lacks has its own warning and the default-branch tip", () => {
+  const next = config({ lsfg_model: "lsfg-4" });
   const { result } = mount({
     config: next,
-    lsfg: failed("lsfg-next", "public"),
+    lsfg: failed("lsfg-4", "public"),
     ls1: passed,
   });
   expect(result.current.frameGeneration).toEqual({
     ...none,
-    lsfgNextUnavailable: true,
+    lsfg4Unavailable: true,
     branchAdvice: "public",
   });
   expect(result.current.scaling).toEqual(none);
 });
 
-test("LSFG Next shares the LSFG missing, untested and unverified notices", () => {
-  const next = config({ lsfg_model: "lsfg-next" });
-  const missing = mount({ config: next, dllMissing: true, lsfg: failed("lsfg-next") });
+test("LSFG 4 shares the LSFG missing, untested and unverified notices", () => {
+  const next = config({ lsfg_model: "lsfg-4" });
+  const missing = mount({ config: next, dllMissing: true, lsfg: failed("lsfg-4") });
   expect(missing.result.current.frameGeneration).toEqual({ ...none, missing: true });
   const tested = mount({ config: next, lsfg: status(true, null, false, null) });
   expect(tested.result.current.frameGeneration).toEqual({ ...none, untested: true });
@@ -201,11 +201,11 @@ test("LSFG Next shares the LSFG missing, untested and unverified notices", () =>
     ...none,
     unverified: true,
   });
-  // LSFG Next saved behind MAKO FG raises nothing.
+  // LSFG 4 saved behind MAKO FG raises nothing.
   const hidden = mount({
-    config: config({ lsfg_model: "lsfg-next", frame_generation_model: "mako-fg" }),
+    config: config({ lsfg_model: "lsfg-4", frame_generation_model: "mako-fg" }),
     dllMissing: true,
-    lsfg: failed("lsfg-next", "public"),
+    lsfg: failed("lsfg-4", "public"),
   });
   expect(hidden.result.current.frameGeneration).toEqual(none);
 });

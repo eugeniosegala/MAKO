@@ -782,16 +782,16 @@ void testLines() {
     expect(contains(lines, "Note|LSFG 3.1 unavailable > MAKO FG") &&
             contains(lines, "Note|Changes wait for a resolution change"),
         "a model fallback and a pending recreation are explained");
-    status.lsfgModel = ls::LsfgModel::Next;
+    status.lsfgModel = ls::LsfgModel::Lsfg4;
     lines = overlayLines(status, metrics);
-    expect(contains(lines, "Note|LSFG Next unavailable > MAKO FG"),
-        "an LSFG Next fallback names the model that could not start");
+    expect(contains(lines, "Note|LSFG 4 unavailable > MAKO FG"),
+        "an LSFG 4 fallback names the model that could not start");
     status.modelPending = ls::FrameGenerationModel::LosslessScaling;
     status.pendingLsfgModel = ls::LsfgModel::Lsfg31;
     lines = overlayLines(status, metrics);
-    expect(contains(lines, "Note|LSFG Next unavailable > MAKO FG") &&
+    expect(contains(lines, "Note|LSFG 4 unavailable > MAKO FG") &&
             contains(lines, "Note|LSFG 3.1 starts after a game restart"),
-        "LSFG 3.1 chosen after an LSFG Next fallback waits for a restart");
+        "LSFG 3.1 chosen after an LSFG 4 fallback waits for a restart");
     status = activeStatus();
     status.modelPending = ls::FrameGenerationModel::LosslessScaling;
     status.restartPending = true;
@@ -835,10 +835,10 @@ void testLines() {
         "a paused Lossless Scaling model is identified without a delivery row");
     {
         auto next = status;
-        next.lsfgModel = ls::LsfgModel::Next;
+        next.lsfgModel = ls::LsfgModel::Lsfg4;
         next.lighterModel = false;
-        expect(contains(overlayLines(next, Metrics{}), "Frame Gen|LSFG Next · paused"),
-            "LSFG Next is named without the LSFG 3.1 Performance variant");
+        expect(contains(overlayLines(next, Metrics{}), "Frame Gen|LSFG 4 · paused"),
+            "LSFG 4 is named without the LSFG 3.1 Performance variant");
     }
     expect(contains(lines, "FPS|0  real frames only") && contains(lines, "Timing|waiting for frames"),
         "an empty history waits for frames");

@@ -29,7 +29,7 @@ ApplicationWindow {
     visible: true
     ModelComboBox {
         objectName: "model_picker"
-        model: ["MAKO FG", "LSFG 3.1 Quality", "LSFG 3.1 Performance", "LSFG Next"]
+        model: ["MAKO FG", "LSFG 3.1 Quality", "LSFG 3.1 Performance", "LSFG 4"]
         property int savedSelection: 1
         property int writes: 0
         selectionIndex: savedSelection

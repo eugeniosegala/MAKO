@@ -82,9 +82,9 @@ class ConfigurationBoundaryTests(unittest.TestCase):
 
     def test_lsfg_model_selection(self):
         self.assertEqual(ConfigurationManager.validate_config({})["lsfg_model"], "lsfg-3.1")
-        for model in ("lsfg-3.1", "lsfg-next"):
+        for model in ("lsfg-3.1", "lsfg-4"):
             self.assertEqual(ConfigurationManager.validate_config({"lsfg_model": model})["lsfg_model"], model)
-        for invalid in ("", "lsfg-4", "LSFG 3.1", "lsfg 3.1", 3.1, True):
+        for invalid in ("", "lsfg-5", "LSFG 3.1", "lsfg 3.1", 3.1, True):
             with self.subTest(invalid=invalid), self.assertRaises((ValueError, TypeError)):
                 ConfigurationManager.validate_config({"lsfg_model": invalid})
 
@@ -187,7 +187,7 @@ class ConfigurationBoundaryTests(unittest.TestCase):
 [[profile]]
 name = "saved"
 frame_generation_model = "lossless-scaling"
-lsfg_model = "lsfg-next"
+lsfg_model = "lsfg-4"
 [profile.handheld]
 frame_generation_model = "mako-fg"
 [profile.docked]
@@ -195,9 +195,9 @@ performance_mode = true
 lsfg_model = "lsfg-3.1"
 ''')
         self.assertEqual(data["profiles"]["saved"]["frame_generation_model"], "lossless-scaling")
-        self.assertEqual(data["profiles"]["saved"]["lsfg_model"], "lsfg-next")
+        self.assertEqual(data["profiles"]["saved"]["lsfg_model"], "lsfg-4")
         self.assertEqual(data["power_profiles"]["saved"]["handheld"]["frame_generation_model"], "mako-fg")
-        self.assertEqual(data["power_profiles"]["saved"]["handheld"]["lsfg_model"], "lsfg-next")
+        self.assertEqual(data["power_profiles"]["saved"]["handheld"]["lsfg_model"], "lsfg-4")
         self.assertEqual(data["power_profiles"]["saved"]["docked"]["frame_generation_model"], "lossless-scaling")
         self.assertEqual(data["power_profiles"]["saved"]["docked"]["lsfg_model"], "lsfg-3.1")
         saved = ConfigurationManager.generate_toml_content_multi_profile(data)

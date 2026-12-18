@@ -329,7 +329,7 @@ void Backend::refreshLosslessScaling() {
     }
     const bool changed = missing != m_lossless_scaling_missing;
     const auto previousLsfgState = m_lsfg_inspection.state;
-    const auto previousLsfgNextState = m_lsfg_next_inspection.state;
+    const auto previousLsfg4State = m_lsfg_4_inspection.state;
     const auto previousLs1State = m_ls1_inspection.state;
     m_lossless_scaling_missing = missing;
     // Saved choices never change here: a missing, failed or untested model
@@ -337,7 +337,7 @@ void Backend::refreshLosslessScaling() {
     // and the choice resumes once a later check passes.
     if (isValidProfileIndex()) updateModelInspectionKeys();
     if (changed || previousLsfgState != m_lsfg_inspection.state ||
-        previousLsfgNextState != m_lsfg_next_inspection.state ||
+        previousLsfg4State != m_lsfg_4_inspection.state ||
         previousLs1State != m_ls1_inspection.state)
         emit refreshUI();
     m_model_inspection_timer.start();

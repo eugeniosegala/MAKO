@@ -423,23 +423,28 @@ namespace {
                 LsfgLane::SpirvFp32,
             "native shader sets misreported their source lane");
 
-        // LSFG Next is recognised in no DLL yet. Asking for it never borrows
+        // Translated generation stays format-less so the registry can patch
+        // its RGBA8, RGBA16F and packed 10-bit copies (Lossless Scaling 3.3
+        // ships no SPIR-V, so this is the only LSFG 3.1 route there).
+        require(detail::lsfgStorageImageFormat(256U) == 0U,
+            "translated LSFG generation fixed a storage format");
+        // LSFG 4 is recognised in no DLL yet. Asking for it never borrows
         // the LSFG 3.1 tables, and LSFG 3.1 keeps loading from the same DLL.
         const DllResourceArchive complete{.resources = nativeResources};
         for (const bool fp16 : {false, true}) {
             bool rejected = false;
             try {
                 static_cast<void>(loadLsfgShaderSet(complete, "synthetic.dll", fp16,
-                    std::nullopt, ls::LsfgModel::Next));
+                    std::nullopt, ls::LsfgModel::Lsfg4));
             } catch (const ls::error& error) {
-                rejected = std::string(error.what()).find("LSFG Next") != std::string::npos;
+                rejected = std::string(error.what()).find("LSFG 4") != std::string::npos;
             }
-            require(rejected, "LSFG Next was served from another model's resources");
+            require(rejected, "LSFG 4 was served from another model's resources");
             require(loadLsfgShaderSet(complete, "synthetic.dll", fp16).fp16 == fp16,
-                "a missing LSFG Next disturbed LSFG 3.1");
+                "a missing LSFG 4 disturbed LSFG 3.1");
         }
-        requireFailure([&] { static_cast<void>(resolveLsfgNextModelResources(complete)); },
-            "LSFG Next resolved without a known resource table");
+        requireFailure([&] { static_cast<void>(resolveLsfg4ModelResources(complete)); },
+            "LSFG 4 resolved without a known resource table");
     }
 
     void addLs1Table(Resources& resources, const int64_t offset) {

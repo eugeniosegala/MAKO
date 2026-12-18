@@ -7,7 +7,7 @@ import type {
   RuntimeStatusResult,
 } from "../api/makoApi";
 import {
-  LSFG_MODEL_NEXT,
+  LSFG_MODEL_4,
   type FrameGenerationModelChoice,
 } from "../config/frameGenerationModelChoice";
 import { detectedRefreshHz, partitionedEffectiveRealFps } from "../config/frameGenerationType";
@@ -209,8 +209,8 @@ export function runtimeScalingUiState(
     frameGenerationModel: appliedFrameProfile
       ? appliedFrameProfile.frame_generation_model === "mako-fg"
         ? "mako-fg"
-        : appliedFrameProfile.lsfg_model === LSFG_MODEL_NEXT
-          ? "lsfg-next"
+        : appliedFrameProfile.lsfg_model === LSFG_MODEL_4
+          ? "lsfg-4"
           : appliedFrameProfile.effective_performance_mode
             ? "lsfg-performance"
             : "lsfg-quality"

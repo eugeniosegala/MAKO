@@ -33,12 +33,12 @@ QString fileIdentity(const QString& path) {
 
 }
 
-bool Backend::lsfgNextSelected() const {
-    return isValidProfileIndex() && editingProfile().lsfg_model == ls::LsfgModel::Next;
+bool Backend::lsfg4Selected() const {
+    return isValidProfileIndex() && editingProfile().lsfg_model == ls::LsfgModel::Lsfg4;
 }
 
 const Backend::ModelInspection& Backend::lsfgInspection() const {
-    return lsfgNextSelected() ? m_lsfg_next_inspection : m_lsfg_inspection;
+    return lsfg4Selected() ? m_lsfg_4_inspection : m_lsfg_inspection;
 }
 
 bool Backend::inspectionShown(const ModelInspection& inspection) const {
@@ -63,14 +63,14 @@ bool Backend::isLs1Missing() const {
 }
 
 bool Backend::isLsfgIncompatible() const {
-    return !m_lossless_scaling_missing && losslessFrameGenerationShown() && !lsfgNextSelected() &&
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() && !lsfg4Selected() &&
         m_lsfg_inspection.state == ModelInspectionState::Unavailable;
 }
 
-// LSFG Next runs only when Lossless.dll contains it; otherwise MAKO FG runs.
-bool Backend::isLsfgNextUnavailable() const {
-    return !m_lossless_scaling_missing && losslessFrameGenerationShown() && lsfgNextSelected() &&
-        m_lsfg_next_inspection.state == ModelInspectionState::Unavailable;
+// LSFG 4 runs only when Lossless.dll contains it; otherwise MAKO FG runs.
+bool Backend::isLsfg4Unavailable() const {
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() && lsfg4Selected() &&
+        m_lsfg_4_inspection.state == ModelInspectionState::Unavailable;
 }
 
 bool Backend::isLs1Incompatible() const {
@@ -89,7 +89,7 @@ bool Backend::isLs1Untested() const {
 }
 
 QString Backend::lsfgBranchAdvice() const {
-    return isLsfgIncompatible() || isLsfgNextUnavailable() || isLsfgUntested()
+    return isLsfgIncompatible() || isLsfg4Unavailable() || isLsfgUntested()
         ? lsfgInspection().branchAdvice : QString{};
 }
 
@@ -144,9 +144,9 @@ void Backend::updateModelInspectionKeys() {
     QStringList fg{QStringLiteral("--lsfg")};
     if (!getAllowFP16()) fg.append(QStringLiteral("--no-fp16"));
     update(m_lsfg_inspection, fg);
-    // Only LSFG Next names its model, so older inspectors still check LSFG 3.1.
-    fg << QStringLiteral("--lsfg-model") << QString::fromUtf8(ls::lsfgModelName(ls::LsfgModel::Next));
-    update(m_lsfg_next_inspection, fg);
+    // Only LSFG 4 names its model, so older inspectors still check LSFG 3.1.
+    fg << QStringLiteral("--lsfg-model") << QString::fromUtf8(ls::lsfgModelName(ls::LsfgModel::Lsfg4));
+    update(m_lsfg_4_inspection, fg);
     // Retain the checked LS1 variant after the player picks another method so
     // reselecting a failed choice warns at once, until its DLL, sharpness, or
     // inspector changes.
@@ -179,7 +179,7 @@ void Backend::inspectSelectedModels() {
         return inspectionShown(inspection) && (inspection.state == ModelInspectionState::Unchecked ||
             (inspection.state == ModelInspectionState::Unknown && now() - inspection.checkedAt >= 30000));
     };
-    auto* const fg = lsfgNextSelected() ? &m_lsfg_next_inspection : &m_lsfg_inspection;
+    auto* const fg = lsfg4Selected() ? &m_lsfg_4_inspection : &m_lsfg_inspection;
     auto* const target = needsCheck(*fg) ? fg : needsCheck(m_ls1_inspection) ? &m_ls1_inspection : nullptr;
     if (!target) return;
     auto& inspection = *target;

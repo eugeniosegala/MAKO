@@ -437,7 +437,7 @@ describe("authoritative live status", () => {
 
   test.each([
     ["lsfg-quality", "LSFG 3.1 Q"],
-    ["lsfg-next", "LSFG Next"],
+    ["lsfg-4", "LSFG 4"],
   ] as const)("names the applied %s model in the compact live card", (model, label) => {
     window.SP_REACT = React;
     render(

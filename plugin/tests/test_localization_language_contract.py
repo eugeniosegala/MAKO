@@ -94,7 +94,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "CAS", "DLS", "FXAA", "SMAA", "DPX / Cineon",
             "Technicolor", "Technicolor 2", "MAKO Scaler", "MAKO Renderer",
             "MAKO + DeckyFG", "Lossless Scaling", "Gamescope VRR", "FPS", "FPS)",
-            "LSFG Next",
+            "LSFG 4",
         }
         # These words have the same spelling in English and the target language.
         same_spelling = {
@@ -195,7 +195,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "CONFIG_FG_MODEL_DESC": "fgModelDesc",
             "CONFIG_FG_MODEL_LSFG_QUALITY": "fgModelLsfgQuality",
             "CONFIG_FG_MODEL_LSFG_PERFORMANCE": "fgModelLsfgPerformance",
-            "CONFIG_FG_MODEL_LSFG_NEXT": "fgModelLsfgNext",
+            "CONFIG_FG_MODEL_LSFG_4": "fgModelLsfg4",
         }
         for language, catalog in renderer.items():
             source = DECKY_I18N_ROOT / ("template.json" if language == "en" else f"{language}.json")
@@ -215,7 +215,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "MODEL_WARNING_LSFG_UNTESTED": "losslessLsfgUntested",
             "MODEL_WARNING_LS1_UNTESTED": "losslessLs1Untested",
             "MODEL_WARNING_BRANCH_TIP": "losslessBranchTip",
-            "MODEL_WARNING_LSFG_NEXT_UNAVAILABLE": "losslessLsfgNextUnavailable",
+            "MODEL_WARNING_LSFG_4_UNAVAILABLE": "losslessLsfg4Unavailable",
             "MODEL_WARNING_BRANCH_TIP_PUBLIC": "losslessBranchTipPublic",
         }
         for language, catalog in renderer.items():

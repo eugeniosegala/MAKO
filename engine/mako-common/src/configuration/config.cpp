@@ -193,7 +193,7 @@ namespace {
     }
     LsfgModel lsfgModelFromString(const std::string& value) {
         const auto model = lsfgModelFromName(value);
-        if (!model) throw ls::error("lsfg_model must be 'lsfg-3.1' or 'lsfg-next'");
+        if (!model) throw ls::error("lsfg_model must be 'lsfg-3.1' or 'lsfg-4'");
         return *model;
     }
     MakoFgMode makoFgModeFromString(const std::string& value) {
@@ -765,8 +765,8 @@ namespace {
         }
         if (const char* model = std::getenv("MAKO_FRAME_GENERATION_MODEL"))
             conf.frame_generation_model = frameGenerationModelFromString(model);
-        if (const char* model = std::getenv("MAKO_LSFG_MODEL"))
-            conf.lsfg_model = lsfgModelFromString(model);
+        if (std::getenv("MAKO_LSFG_MODEL"))
+            conf.lsfg_model = lsfgModelFromEnvironment();
         if (const char* mode = std::getenv("MAKO_FG_MODE"))
             conf.mako_fg_mode = makoFgModeFromString(mode);
         const char* scaling_method = std::getenv("MAKO_SCALING_METHOD");
@@ -1153,4 +1153,9 @@ GameConf ls::profileForPowerSource(const GameConf& profile, const PowerSource so
     result.active_in = profile.active_in;
     result.power_profiles.clear();
     return result;
+}
+
+ls::LsfgModel ls::lsfgModelFromEnvironment() {
+    const char* value = std::getenv("MAKO_LSFG_MODEL");
+    return value ? lsfgModelFromString(value) : LsfgModel::Lsfg31;
 }

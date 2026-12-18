@@ -226,7 +226,8 @@ int benchmark::run(const Options& opts, const i18n::Language language) {
             ) {
                 return opts.gpu.value_or(gpu_name) == gpu_name;
             },
-            dll, opts.allow_fp16, ls::makoFgPackageOverride()
+            dll, opts.allow_fp16, ls::makoFgPackageOverride(), std::nullopt,
+            ls::lsfgModelFromEnvironment()
         };
         if (opts.profile_hdr10 && !mako.supportsPackedHdr10Transport())
             throw ls::error("Packed HDR10 profiling is unsupported on the selected backend device");

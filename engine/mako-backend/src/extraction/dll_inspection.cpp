@@ -118,9 +118,9 @@ mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
         .lsfgFp32Performance = lsfg(false, true),
         .lsfgFp16Quality = lsfg(true, false),
         .lsfgFp16Performance = lsfg(true, true),
-        .lsfgNext = inspectCapability([&archive, &dll] {
+        .lsfg4 = inspectCapability([&archive, &dll] {
             static_cast<void>(loadLsfgShaderSet(*archive, dll, false,
-                std::nullopt, ls::LsfgModel::Next));
+                std::nullopt, ls::LsfgModel::Lsfg4));
         }),
         .ls1Quality = ls1(Ls1Mode::Quality),
         .ls1Performance = ls1(Ls1Mode::Performance),

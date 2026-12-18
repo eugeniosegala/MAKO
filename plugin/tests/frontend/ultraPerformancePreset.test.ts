@@ -7,14 +7,14 @@ import {
 } from "../../src/config/ultraPerformancePreset";
 
 const lsfg = { ...getDefaults(), frame_generation_model: "lossless-scaling" };
-const lsfgNext = { ...lsfg, lsfg_model: "lsfg-next" };
+const lsfg4 = { ...lsfg, lsfg_model: "lsfg-4" };
 
 describe("Ultra Performance preset", () => {
   test("locks each model at its own Flow Scale", () => {
     expect(ultraPerformanceFlowScale(getDefaults())).toBe(0.6);
     expect(ultraPerformanceFlowScale(lsfg)).toBe(0.7);
     // The LSFG rule covers every Lossless Scaling model.
-    expect(ultraPerformanceFlowScale(lsfgNext)).toBe(0.7);
+    expect(ultraPerformanceFlowScale(lsfg4)).toBe(0.7);
   });
 
   test("applies its forced restart-only values atomically", () => {

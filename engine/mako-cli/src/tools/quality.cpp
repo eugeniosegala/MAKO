@@ -448,7 +448,8 @@ namespace {
             [&gpu](const std::string& name,
                     std::pair<const std::string&, const std::string&>,
                     const std::optional<std::string>&) { return name == gpu; },
-            dll.value_or(std::filesystem::path{}), opts.allow_fp16, package};
+            dll.value_or(std::filesystem::path{}), opts.allow_fp16, package, std::nullopt,
+            ls::lsfgModelFromEnvironment()};
         auto& context = backend.openContext(
             (sourceScope.release(), std::pair{sourceFds[0], sourceFds[1]}),
             (destinationScope.release(), destinationFds),
@@ -635,7 +636,8 @@ int quality::run(const Options& opts) {
                     const std::optional<std::string>&) {
                 return selectedGpu == gpuName;
             },
-            dll->string(), opts.allow_fp16, ls::makoFgPackageOverride()
+            dll->string(), opts.allow_fp16, ls::makoFgPackageOverride(), std::nullopt,
+            ls::lsfgModelFromEnvironment()
         };
         if (opts.hdr10 && !halfFloat && !backend.supportsPackedHdr10Transport())
             throw ls::error("Packed HDR10 quality is unsupported on this device");
@@ -1378,7 +1380,8 @@ int quality::runCombined(const CombinedOptions& opts) {
                     const std::optional<std::string>&) {
                 return selectedGpu == gpuName;
             },
-            dll->string(), opts.allow_fp16, ls::makoFgPackageOverride()
+            dll->string(), opts.allow_fp16, ls::makoFgPackageOverride(), std::nullopt,
+            ls::lsfgModelFromEnvironment()
         };
         mako::backend::Context& context = backend.openContext(
             (sourceScope.release(), std::pair{sourceFds[0], sourceFds[1]}),

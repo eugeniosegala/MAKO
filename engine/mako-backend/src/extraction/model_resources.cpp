@@ -211,11 +211,11 @@ mako::backend::ModelResourceSelection mako::backend::resolveLsfgModelResources(
     });
 }
 
-mako::backend::ModelResourceSelection mako::backend::resolveLsfgNextModelResources(
+mako::backend::ModelResourceSelection mako::backend::resolveLsfg4ModelResources(
         const DllResourceArchive& archive) {
     static_cast<void>(archive);
-    throw ls::error("LSFG Next is not in this Lossless Scaling DLL: "
-        "this MAKO build recognises no LSFG Next resource table");
+    throw ls::error("LSFG 4 is not in this Lossless Scaling DLL: "
+        "this MAKO build recognises no LSFG 4 resource table");
 }
 
 mako::backend::ModelResourceSelection mako::backend::resolveLsfgDxbcModelResources(

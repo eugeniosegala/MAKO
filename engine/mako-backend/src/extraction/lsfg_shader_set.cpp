@@ -36,9 +36,9 @@ mako::backend::LsfgShaderSet mako::backend::loadLsfgShaderSet(
         const DllResourceArchive& archive, const std::filesystem::path& dll,
         const bool fp16, const std::optional<bool> performance,
         const ls::LsfgModel model) {
-    if (model == ls::LsfgModel::Next) {
-        static_cast<void>(resolveLsfgNextModelResources(archive));
-        throw ls::error("LSFG Next resources were found, but this MAKO build has no LSFG Next graph");
+    if (model == ls::LsfgModel::Lsfg4) {
+        static_cast<void>(resolveLsfg4ModelResources(archive));
+        throw ls::error("LSFG 4 resources were found, but this MAKO build has no LSFG 4 graph");
     }
     try {
         return {.selection = resolveLsfgModelResources(archive, fp16, performance),

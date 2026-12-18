@@ -522,21 +522,21 @@ int main(int argc, char** argv) {
             !activate(entryPicker("scaling_method"), 2) || backend.getScalingMethod() != QStringLiteral("ls1"))
         problems << QStringLiteral("LSFG or LS1 could not be selected without Lossless Scaling");
     noticeShows("fg_model", makoFgNotice({strings.value(QStringLiteral("losslessLsfgMissing")).toString()}));
-    // LSFG Next is a model of its own without LSFG 3.1's lighter variant, which
+    // LSFG 4 is a model of its own without LSFG 3.1's lighter variant, which
     // stays saved for LSFG 3.1, and warns like it while Lossless Scaling is missing.
     auto* fgModel = entryPicker("fg_model");
     QString nextLabel;
     if (!fgModel || !QMetaObject::invokeMethod(fgModel, "textAt", Q_RETURN_ARG(QString, nextLabel), Q_ARG(int, 1)) ||
-            nextLabel != strings.value(QStringLiteral("fgModelLsfgNext")).toString() || !activate(fgModel, 1) ||
-            backend.getLsfgModel() != QStringLiteral("lsfg-next") ||
+            nextLabel != strings.value(QStringLiteral("fgModelLsfg4")).toString() || !activate(fgModel, 1) ||
+            backend.getLsfgModel() != QStringLiteral("lsfg-4") ||
             backend.getFrameGenerationModel() != QStringLiteral("lossless-scaling") || backend.getPerformanceMode() ||
             fgModel->property("currentIndex").toInt() != 1)
-        problems << QStringLiteral("LSFG Next could not be selected from the model picker");
+        problems << QStringLiteral("LSFG 4 could not be selected from the model picker");
     noticeShows("fg_model", makoFgNotice({strings.value(QStringLiteral("losslessLsfgMissing")).toString()}));
     backend.lsfgModelUpdated(QStringLiteral("lsfg-3.1"));
     QCoreApplication::processEvents();
     if (!backend.getPerformanceMode() || fgModel->property("currentIndex").toInt() != 3)
-        problems << QStringLiteral("LSFG Next changed the saved LSFG 3.1 Performance choice");
+        problems << QStringLiteral("LSFG 4 changed the saved LSFG 3.1 Performance choice");
     if (!activate(fgModel, 1) || !activate(fgModel, 2) || backend.getLsfgModel() != QStringLiteral("lsfg-3.1") ||
             backend.getPerformanceMode() || fgModel->property("currentIndex").toInt() != 2)
         problems << QStringLiteral("LSFG 3.1 Quality did not select the LSFG 3.1 model");

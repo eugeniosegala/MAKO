@@ -248,7 +248,7 @@ class ConfigurationManager:
         validated["frame_generation_model"] = model
         lsfg_model = validated["lsfg_model"].strip().lower()
         if lsfg_model not in LSFG_MODEL_VALUES:
-            raise ValueError("lsfg_model must be 'lsfg-3.1' or 'lsfg-next'")
+            raise ValueError("lsfg_model must be 'lsfg-3.1' or 'lsfg-4'")
         validated["lsfg_model"] = lsfg_model
         mako_fg_mode = validated["mako_fg_mode"].strip().lower()
         if mako_fg_mode not in MAKO_FG_MODE_VALUES:

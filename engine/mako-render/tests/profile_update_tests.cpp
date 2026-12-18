@@ -323,7 +323,7 @@ int main() {
         ls::GameConf lsfg31;
         lsfg31.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
         auto next = lsfg31;
-        next.lsfg_model = ls::LsfgModel::Next;
+        next.lsfg_model = ls::LsfgModel::Lsfg4;
         next.base_fps_cap = 30;
         const auto projection = projectProcessStaticProfileForLiveUpdate(
             lsfg31, next, true, false, SwapchainImagePolicy::Automatic, false);
@@ -340,23 +340,23 @@ int main() {
         auto makoFg = lsfg31;
         makoFg.frame_generation_model = ls::FrameGenerationModel::MakoFg;
         auto makoFgNext = makoFg;
-        makoFgNext.lsfg_model = ls::LsfgModel::Next;
+        makoFgNext.lsfg_model = ls::LsfgModel::Lsfg4;
         expect(!projectProcessStaticProfileForLiveUpdate(makoFg, makoFgNext, true, false,
                     SwapchainImagePolicy::Automatic, false).frameGenerationModelPending &&
                 !planProfileUpdate(makoFg, makoFgNext, 2, true, false, true).decision.processRestartDeferred &&
                 !backendProfileChangePending(makoFg, makoFgNext),
             "An unused LSFG model choice never restarts MAKO FG");
-        // LSFG Next fell back at startup: the backend profile runs MAKO FG and
+        // LSFG 4 fell back at startup: the backend profile runs MAKO FG and
         // keeps the saved LSFG model. Asking for it again is not pending;
         // choosing LSFG 3.1 instead waits for a restart.
         auto fellBack = next;
         fellBack.frame_generation_model = ls::FrameGenerationModel::MakoFg;
         expect(!backendProfileChangePending(fellBack, next, ls::FrameGenerationModel::LosslessScaling),
-            "The LSFG Next that could not start stayed pending forever");
+            "The LSFG 4 that could not start stayed pending forever");
         auto chooseLsfg31 = next;
         chooseLsfg31.lsfg_model = ls::LsfgModel::Lsfg31;
         expect(backendProfileChangePending(fellBack, chooseLsfg31, ls::FrameGenerationModel::LosslessScaling),
-            "LSFG 3.1 chosen after an LSFG Next fallback was not retained as pending");
+            "LSFG 3.1 chosen after an LSFG 4 fallback was not retained as pending");
         expect(!ls::effectivePerformanceMode(next) && ls::effectivePerformanceMode([&] {
                 auto performance = lsfg31;
                 performance.performance_mode = true;

@@ -65,7 +65,7 @@ namespace mako::ui {
         Q_PROPERTY(bool lsfg_missing READ isLsfgMissing NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_missing READ isLs1Missing NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_incompatible READ isLsfgIncompatible NOTIFY refreshUI)
-        Q_PROPERTY(bool lsfg_next_unavailable READ isLsfgNextUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_4_unavailable READ isLsfg4Unavailable NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_incompatible READ isLs1Incompatible NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_unverified READ isLsfgUnverified NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_unverified READ isLs1Unverified NOTIFY refreshUI)
@@ -226,8 +226,8 @@ namespace mako::ui {
         [[nodiscard]] bool isLs1Missing() const;
         /// The selected LSFG 3.1 failed its check.
         [[nodiscard]] bool isLsfgIncompatible() const;
-        /// The selected LSFG Next is not in this Lossless.dll.
-        [[nodiscard]] bool isLsfgNextUnavailable() const;
+        /// The selected LSFG 4 is not in this Lossless.dll.
+        [[nodiscard]] bool isLsfg4Unavailable() const;
         [[nodiscard]] bool isLs1Incompatible() const;
         /// The visible selection's check could not finish; the choice is unchanged.
         [[nodiscard]] bool isLsfgUnverified() const;
@@ -1483,7 +1483,7 @@ namespace mako::ui {
         };
         // Each LSFG model keeps its own result, so switching between them warns at once.
         ModelInspection m_lsfg_inspection;
-        ModelInspection m_lsfg_next_inspection;
+        ModelInspection m_lsfg_4_inspection;
         ModelInspection m_ls1_inspection;
         QString m_model_dll_path;
         QString m_model_cli;
@@ -1496,7 +1496,7 @@ namespace mako::ui {
         void inspectSelectedModels();
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
-        [[nodiscard]] bool lsfgNextSelected() const;
+        [[nodiscard]] bool lsfg4Selected() const;
         /// The result for the edited profile's LSFG model.
         [[nodiscard]] const ModelInspection& lsfgInspection() const;
         [[nodiscard]] bool inspectionShown(const ModelInspection& inspection) const;

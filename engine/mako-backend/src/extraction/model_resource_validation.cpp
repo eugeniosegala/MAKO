@@ -447,7 +447,11 @@ uint32_t mako::backend::detail::lsfgStorageImageFormat(const uint32_t logicalId)
         return 15U; // SPIR-V R8
     if (logicalId == 262U || logicalId == 266U || logicalId == 274U)
         return 2U; // SPIR-V Rgba16f
-    return 4U; // SPIR-V Rgba8 (generation's HDR copy is patched by the registry)
+    // Generation stays format-less like the native model: the registry patches
+    // its RGBA8, RGBA16F and packed 10-bit copies from that one source.
+    if (logicalId == 256U)
+        return 0U; // SPIR-V Unknown
+    return 4U; // SPIR-V Rgba8
 }
 
 std::span<const mako::backend::detail::LsfgShaderSpec>

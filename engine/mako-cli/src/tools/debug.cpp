@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "debug.hpp"
+#include "mako-common/configuration/config.hpp"
 #include "i18n.hpp"
 #include "mako-backend/mako.hpp"
 #include "mako-common/helpers/errors.hpp"
@@ -168,7 +169,8 @@ int debug::run(const Options& opts, const i18n::Language language) {
             ) {
                 return opts.gpu.value_or(gpu_name) == gpu_name;
             },
-            dll, opts.allow_fp16, ls::makoFgPackageOverride()
+            dll, opts.allow_fp16, ls::makoFgPackageOverride(), std::nullopt,
+            ls::lsfgModelFromEnvironment()
         };
         mako::backend::Context& mako_ctx = mako.openContext(
             (sourceScope.release(), std::pair{srcfds[0], srcfds[1]}),

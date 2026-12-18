@@ -336,7 +336,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
                 QStringLiteral("LSFG 3.1 Quality") &&
             english.value(QStringLiteral("fgModelLsfgPerformance")).toString() ==
                 QStringLiteral("LSFG 3.1 Performance") &&
-            english.value(QStringLiteral("fgModelLsfgNext")).toString() == QStringLiteral("LSFG Next"),
+            english.value(QStringLiteral("fgModelLsfg4")).toString() == QStringLiteral("LSFG 4"),
         "English LSFG model labels do not match Decky");
     require(english.value(QStringLiteral("losslessBranchTipPublic")).toString().contains(QStringLiteral("opt out")) &&
             !english.value(QStringLiteral("losslessBranchTipPublic")).toString().contains(QStringLiteral("{branch}")),

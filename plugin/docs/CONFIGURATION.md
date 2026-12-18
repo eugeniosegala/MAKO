@@ -31,11 +31,11 @@ For [Heroic](LAUNCHERS.md#heroic) and [Lutris](LAUNCHERS.md#lutris), set the wra
 
 ## Lossless Scaling availability
 
-**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG 3.1 Quality, LSFG 3.1 Performance, LSFG Next, LS1 Quality and LS1 Performance.
+**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG 3.1 Quality, LSFG 3.1 Performance, LSFG 4, LS1 Quality and LS1 Performance.
 
-Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#spatial-scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If your Lossless Scaling version does not include LSFG Next, its own warning says so while MAKO FG runs instead. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**. For LSFG Next, MAKO may instead suggest opting out of a beta branch there to return to the default version.
+Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#spatial-scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If your Lossless Scaling version does not include LSFG 4, its own warning says so while MAKO FG runs instead. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**. For LSFG 4, MAKO may instead suggest opting out of a beta branch there to return to the default version.
 
-Restart the game to switch to or from MAKO FG or LSFG Next. Decky still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
+Restart the game to switch to or from MAKO FG or LSFG 4. Decky still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
 
 ## Profiles
 
@@ -121,9 +121,9 @@ If **Live Status** reports unavailable presentation or output looks unchanged de
 
 ## Frame Generation Model
 
-Select **MAKO FG**, **LSFG Next**, **LSFG 3.1 Quality**, or **LSFG 3.1 Performance** under **Frame Generation Model (Restart)** on the **Frame-gen** tab. MAKO FG is the default unless the profile saves an LSFG model, including selections saved by older editors. The choice is saved per game and per power mode. Switching to or from MAKO FG or LSFG Next requires a game restart; switching between LSFG 3.1 Quality and LSFG 3.1 Performance applies live.
+Select **MAKO FG**, **LSFG 4**, **LSFG 3.1 Quality**, or **LSFG 3.1 Performance** under **Frame Generation Model (Restart)** on the **Frame-gen** tab. MAKO FG is the default unless the profile saves an LSFG model, including selections saved by older editors. The choice is saved per game and per power mode. Switching to or from MAKO FG or LSFG 4 requires a game restart; switching between LSFG 3.1 Quality and LSFG 3.1 Performance applies live.
 
-**LSFG Next** is the Lossless Scaling frame generation model after LSFG 3.1. It runs only when your Lossless Scaling version includes it; otherwise MAKO FG runs instead and a warning appears above the picker. Choosing LSFG Next keeps your LSFG 3.1 Quality or Performance choice for later. The name LSFG Next may change in a later release; your saved choice is kept.
+**LSFG 4** is the Lossless Scaling frame generation model after LSFG 3.1. It runs only when your Lossless Scaling version includes it; otherwise MAKO FG runs instead and a warning appears above the picker. Choosing LSFG 4 keeps your LSFG 3.1 Quality or Performance choice for later.
 
 **MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](../../engine/docs/MAKO-FG.md#mako-fg-mode)
 
@@ -249,7 +249,7 @@ For the game's profile, open **Tweaks**, keep **Gamescope WSI** off and turn on 
 
 | Timing | Common settings |
 | --- | --- |
-| **Restart** | Enabling Frame Generation, Scaling, or Shaders; switching to or from MAKO FG or LSFG Next; Ultra Performance; FP16; DLL path; GPU; Anti-Lag; launcher compatibility controls |
+| **Restart** | Enabling Frame Generation, Scaling, or Shaders; switching to or from MAKO FG or LSFG 4; Ultra Performance; FP16; DLL path; GPU; Anti-Lag; launcher compatibility controls |
 | **Live** | Most Frame Generation controls; switching between LSFG 3.1 Quality and LSFG 3.1 Performance; scaling method, sharpness and Anti-Alias Before Scaling; Flow Scale; shader selections and adjustments; MAKO Overlay visibility, style, position, size and opacity |
 | **May wait for resolution change or restart** | Scale Factor, Quality Supersampling, and changes needing more Frame Generation capacity |
 

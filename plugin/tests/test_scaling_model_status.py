@@ -221,36 +221,36 @@ class ScalingModelStatusTests(unittest.TestCase):
         self.assertTrue(self.check()["compatible"])
         self.assertEqual(self.runner.call_count, 5)
 
-    def test_lsfg_next_names_its_model_and_keeps_its_own_cache_slot(self):
+    def test_lsfg_4_names_its_model_and_keeps_its_own_cache_slot(self):
         check_fg = self.service.check_frame_generation_model
         self.assertTrue(check_fg(str(self.dll), True)["compatible"])
         self.assertEqual(self.runner.call_args.args[0][-1:], ["--lsfg"])
         self.assertTrue(check_fg(str(self.dll), True, "lsfg-3.1")["compatible"])
         self.assertEqual(self.runner.call_count, 1)
         self.runner.return_value = self.reply(False, tested=None, branch_advice="public")
-        self.assertEqual(check_fg(str(self.dll), True, "lsfg-next"), {
-            "compatible": False, "reason": "lsfg-next-unavailable",
+        self.assertEqual(check_fg(str(self.dll), True, "lsfg-4"), {
+            "compatible": False, "reason": "lsfg-4-unavailable",
             "tested": None, "branch_advice": "public",
         })
         self.assertEqual(self.runner.call_args.args[0][-3:],
-                         ["--lsfg", "--lsfg-model", "lsfg-next"])
-        check_fg(str(self.dll), False, "lsfg-next")
+                         ["--lsfg", "--lsfg-model", "lsfg-4"])
+        check_fg(str(self.dll), False, "lsfg-4")
         self.assertEqual(self.runner.call_args.args[0][-4:],
-                         ["--lsfg", "--no-fp16", "--lsfg-model", "lsfg-next"])
-        # LSFG 3.1 keeps its own cached result beside LSFG Next.
+                         ["--lsfg", "--no-fp16", "--lsfg-model", "lsfg-4"])
+        # LSFG 3.1 keeps its own cached result beside LSFG 4.
         self.assertTrue(check_fg(str(self.dll), True)["compatible"])
         self.assertEqual(self.runner.call_count, 3)
-        self.assertEqual(set(self.service._model_cache), {"lsfg", "lsfg-next"})
+        self.assertEqual(set(self.service._model_cache), {"lsfg", "lsfg-4"})
 
-    def test_lsfg_next_against_an_older_inspector_is_unverified(self):
+    def test_lsfg_4_against_an_older_inspector_is_unverified(self):
         self.runner.return_value = SimpleNamespace(returncode=2, stdout="unknown option --lsfg-model")
         self.assertEqual(
-            self.service.check_frame_generation_model(str(self.dll), True, "lsfg-next"),
+            self.service.check_frame_generation_model(str(self.dll), True, "lsfg-4"),
             {"compatible": None, "reason": "inspection-unavailable", "tested": None, "branch_advice": None},
         )
 
     def test_unknown_lsfg_models_cannot_become_cli_options(self):
-        for model in ("", "LSFG 3.1", "lsfg-4", "--help", None, 1):
+        for model in ("", "LSFG 3.1", "lsfg-5", "--help", None, 1):
             with self.subTest(model=model):
                 self.assertEqual(
                     self.service.check_frame_generation_model(str(self.dll), True, model)["reason"],

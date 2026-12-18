@@ -39,7 +39,7 @@ namespace mako::backend {
     /// Require the selected model and precision. Experimental builds may
     /// convert a supported FP32 graph when native FP16 is absent. Both runtime
     /// and preflight use this setup-only owner; resources never leave memory.
-    /// LSFG Next throws until MAKO recognises its resources and has its graph;
+    /// LSFG 4 throws until MAKO recognises its resources and has its graph;
     /// LSFG 3.1 never depends on it.
     [[nodiscard]] LsfgShaderSet loadLsfgShaderSet(
         const DllResourceArchive& archive, const std::filesystem::path& dll,

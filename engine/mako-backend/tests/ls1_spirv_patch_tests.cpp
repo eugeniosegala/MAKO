@@ -109,6 +109,19 @@ namespace {
         }
     }
 
+    // LSFG generation is translated format-less, then specialised to the
+    // RGBA8, RGBA16F and packed 10-bit outputs from that one source.
+    void testFormatLessGenerationSpecialisesThreeWays() {
+        auto source = shaderWords();
+        mako::backend::detail::patchStorageImageFormat(source, 0U);
+        for (const uint32_t format : {4U, 2U, 11U}) {
+            auto copy = source;
+            mako::backend::detail::patchStorageImageFormat(copy, format);
+            require(readWord(copy, 17) == format,
+                "format-less generation did not take its output format");
+        }
+    }
+
     void testMissingExtendedFormatCapabilityFailsClosed() {
         auto shader = shaderWithoutPatchableCapability();
         try {
@@ -128,6 +141,7 @@ int main() {
         testRgba8Patch();
         testExtendedFormatPatch();
         testLsfgFormats();
+        testFormatLessGenerationSpecialisesThreeWays();
         testUnknownFormatKeepsWriteWithoutFormat();
         testMissingExtendedFormatCapabilityFailsClosed();
     } catch (const std::exception& error) {

@@ -29,11 +29,11 @@ namespace mako::backend {
         const DllResourceArchive& archive, bool fp16,
         std::optional<bool> performance = std::nullopt);
 
-    /// LSFG Next, the Lossless Scaling model after LSFG 3.1. Its resource
+    /// LSFG 4, the Lossless Scaling model after LSFG 3.1. Its resource
     /// table and shader contract are not known yet, so no DLL provides it and
     /// this always throws; the Renderer then runs MAKO FG. Once its contract is
     /// known, recognise its table here (beside, never instead of, LSFG 3.1).
-    [[nodiscard]] ModelResourceSelection resolveLsfgNextModelResources(
+    [[nodiscard]] ModelResourceSelection resolveLsfg4ModelResources(
         const DllResourceArchive& archive);
 
     /// DirectX fallback requires exact SM5.0 reflection even at canonical IDs.
