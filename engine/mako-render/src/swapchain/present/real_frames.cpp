@@ -338,7 +338,8 @@ void Swapchain::submitSourceCopy(const PresentInvocation& invocation,
     this->frameState.sequenceIndex++;
     commandBuffer.submit(invocation.vk,
         invocation.waitSemaphores, VK_NULL_HANDLE, 0,
-        {}, this->syncSemaphore->handle(), sourceTimelineValue
+        {}, this->syncSemaphore->handle(), sourceTimelineValue,
+        VK_NULL_HANDLE, invocation.queue
     );
     logSlowPresentOperation(
         "submit-source-copy", this->frameState.realFrameIndex,
@@ -355,7 +356,7 @@ void Swapchain::finishOriginalFrameCopy(const PresentInvocation& invocation,
         std::span{&previousCopy, previousCopy != VK_NULL_HANDLE ? 1u : 0u},
         this->syncSemaphore->handle(), timelineValue,
         std::array{this->presentReadyByImage.at(invocation.imageIndex).handle()},
-        VK_NULL_HANDLE, 0, this->renderFence->handle()
+        VK_NULL_HANDLE, 0, this->renderFence->handle(), invocation.queue
     );
     this->frameState.renderFenceInFlight = true;
 }

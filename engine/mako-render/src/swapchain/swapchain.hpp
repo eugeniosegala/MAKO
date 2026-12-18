@@ -221,6 +221,14 @@ namespace mako::layer {
         void observeApplicationLayerShare(std::optional<double> share) {
             this->applicationLayerShare = share;
         }
+        /// A direct queue fallback skips the source copy. Rebuild history
+        /// before interpolating again, even after a single skipped source.
+        void observeNativeQueueFallback() {
+            if (!this->frameState.backendSourceCadence)
+                return;
+            this->frameState.backendSourceCadence.reset();
+            this->ensureHistoryWarmup(true);
+        }
         /// Time the last present held the application for self-paced
         /// source-interval spacing, which its layer share leaves out.
         [[nodiscard]] std::chrono::steady_clock::duration takeSpacingHold() {

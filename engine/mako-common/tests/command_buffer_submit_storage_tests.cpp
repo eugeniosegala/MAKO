@@ -161,6 +161,10 @@ namespace {
             *pool = fakeHandle<VkCommandPool>(1); return VK_SUCCESS;
         };
         df.DestroyCommandPool = [](VkDevice, VkCommandPool, const VkAllocationCallbacks*) {};
+        df.AllocateCommandBuffers = [](VkDevice, const VkCommandBufferAllocateInfo*, VkCommandBuffer* cmd) {
+            *cmd = fakeHandle<VkCommandBuffer>(1); return VK_SUCCESS;
+        };
+        df.FreeCommandBuffers = [](VkDevice, VkCommandPool, uint32_t, const VkCommandBuffer*) {};
         df.CreatePipelineCache = [](VkDevice, const VkPipelineCacheCreateInfo*,
                 const VkAllocationCallbacks*, VkPipelineCache* cache) {
             *cache = fakeHandle<VkPipelineCache>(1); return VK_SUCCESS;
@@ -209,6 +213,29 @@ namespace {
             fakeHandle<VkPhysicalDevice>(1), fi, df, 0, true};
     }
 
+    void testPresentationQueueSubmission() {
+        const auto vk = makeVulkan();
+        const vk::CommandBuffer copy(vk);
+        const std::array commands{copy.handle()};
+        const std::array waits{fakeHandle<VkSemaphore>(20)};
+        const auto timeline = fakeHandle<VkSemaphore>(40);
+        expected = {commands, waits, VK_NULL_HANDLE, 0, {}, timeline, 71};
+        expectedFence = VK_NULL_HANDLE;
+        submitResult = VK_SUCCESS;
+        queueCalls = 0;
+        // Queue 0 may have a simultaneous submit on a different thread.
+        // The presentation queue can change even within one family.
+        for (const auto queue : {fakeHandle<VkQueue>(11), vk.queue(), fakeHandle<VkQueue>(12)}) {
+            expectedQueue = queue;
+            copy.submit(vk, waits, VK_NULL_HANDLE, 0, {}, timeline, 71, VK_NULL_HANDLE, queue);
+        }
+        bool rejected = false;
+        try {
+            copy.submit(vk, waits, VK_NULL_HANDLE, 0, {}, timeline, 71, VK_NULL_HANDLE, VK_NULL_HANDLE);
+        } catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected && queueCalls == 3, "missing present queue fell back to queue zero");
+    }
+
     void testOrderedCommandSubmission() {
         const auto vk = makeVulkan();
         const std::array commands{fakeHandle<VkCommandBuffer>(1),
@@ -255,6 +282,7 @@ int main() {
         testInlineTimelineComposition();
         testOverflowAndEmptyComposition();
         testTimelineOnlyComposition();
+        testPresentationQueueSubmission();
         testOrderedCommandSubmission();
     } catch (const std::exception& error) {
         std::cerr << "Command submit storage test failed: "

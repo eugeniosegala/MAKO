@@ -221,7 +221,7 @@ namespace {
         command.end(vk);
         command.submit(
             vk, {}, VK_NULL_HANDLE, 0,
-            {}, sync.handle(), signalValue
+            {}, sync.handle(), signalValue, VK_NULL_HANDLE, vk.queue()
         );
         return command;
     }
@@ -280,7 +280,7 @@ namespace {
         const vk::Fence completion{vk};
         command.submit(
             vk, {}, waitTimelineSemaphore, waitValue,
-            {}, VK_NULL_HANDLE, 0, completion.handle()
+            {}, VK_NULL_HANDLE, 0, completion.handle(), vk.queue()
         );
         if (!completion.wait(vk))
             throw ls::error("timed out while reading the quality image");
@@ -811,7 +811,7 @@ int quality::runSpatial(const SpatialOptions& opts) {
         const vk::Fence scalingComplete{vk};
         command.submit(
             vk, {}, VK_NULL_HANDLE, 0,
-            {}, VK_NULL_HANDLE, 0, scalingComplete.handle()
+            {}, VK_NULL_HANDLE, 0, scalingComplete.handle(), vk.queue()
         );
         if (!scalingComplete.wait(vk))
             throw ls::error("timed out while running spatial quality regression");

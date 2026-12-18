@@ -299,6 +299,8 @@ void CommandBuffer::submit(const vk::Vulkan& vk,
         const std::span<const VkSemaphore> signalSemaphores,
         VkSemaphore signalTimelineSemaphore, uint64_t signalValue,
         VkFence fence, const VkQueue queue) const {
+    if (queue == VK_NULL_HANDLE)
+        throw std::invalid_argument("Command-buffer submission needs an explicit queue");
     submitCommands(vk, {&*this->commandBuffer, 1},
         waitSemaphores, waitTimelineSemaphore, waitValue,
         signalSemaphores, signalTimelineSemaphore, signalValue, fence, queue);

@@ -1210,7 +1210,7 @@ namespace {
             }
 
             // Queue handles are stable for the device lifetime. Register
-            // every ordinary queue the application requested so scaling can
+            // every ordinary queue the application requested so MAKO can
             // submit only on the exact presentation queue, which the
             // application synchronizes for the present call (or the driver
             // does for internally synchronized queues), and only with a
@@ -3376,10 +3376,36 @@ namespace {
             }
         }
 
+        // The application synchronizes the exact queue passed to present.
+        // Another queue in the same family may be busy on a submit thread.
+        // If this queue cannot execute our command pool, keep the native
+        // frame and its original waits. A scaled image still needs its
+        // mandatory scaling pass and the stricter check below.
+        const bool nativeQueueFallback = [queue, info] {
+            if (info->swapchainCount != 1)
+                return false;
+            const auto swapchain = info->pSwapchains[0];
+            const auto mapping = instance_info->swapchains.find(swapchain);
+            if (mapping == instance_info->swapchains.end())
+                return false;
+            const auto& vk = mapping->second.get();
+            if (queue == vk.queue())
+                return false;
+            const auto identity = instance_info->queueIdentities.find(queue);
+            if (identity != instance_info->queueIdentities.end() &&
+                    identity->second.device == vk.dev() &&
+                    identity->second.familyIndex == vk.queueFamilyIndex())
+                return false;
+            const auto metadata = instance_info->swapchainInfos.find(swapchain);
+            return metadata != instance_info->swapchainInfos.end() &&
+                !metadata->second.spatialScalingActive;
+        }();
+
         if (instance_info->scalingSurfaces) {
             for (uint32_t i = 0; i < info->swapchainCount; ++i) {
                 const auto metadata = instance_info->swapchainInfos.find(info->pSwapchains[i]);
-                if (instance_info->nativeSwapchains.contains(info->pSwapchains[i]) &&
+                if ((nativeQueueFallback ||
+                        instance_info->nativeSwapchains.contains(info->pSwapchains[i])) &&
                         metadata != instance_info->swapchainInfos.end()) {
                     const auto prepared = instance_info->scalingSurfaces->preparePresent(
                         metadata->second.surface, info->pSwapchains[i]);
@@ -3408,7 +3434,7 @@ namespace {
         // exactly as the application supplied them.
         for (size_t i = 0; i < info->swapchainCount; ++i) {
             const auto swapchain = info->pSwapchains[i];
-            if (!instance_info->nativeSwapchains.contains(swapchain))
+            if (!nativeQueueFallback && !instance_info->nativeSwapchains.contains(swapchain))
                 continue;
 
             const auto mapping = instance_info->swapchains.find(swapchain);
@@ -3417,6 +3443,8 @@ namespace {
                     *info, 0, VK_ERROR_INITIALIZATION_FAILED);
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
+            if (nativeQueueFallback)
+                layer_info->root.observeNativeQueueFallback(swapchain);
             const VkResult nativeResult =
                 mapping->second.get().df().QueuePresentKHR(queue, info);
             for (uint32_t j = 0; j < info->swapchainCount; ++j) {

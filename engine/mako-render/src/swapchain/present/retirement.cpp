@@ -410,7 +410,8 @@ VkResult Swapchain::retireAcquiredImagesAndPresent(const PresentInvocation& invo
             std::array{this->presentReadyByImage.at(acquiredImageIndices[i]).handle(),
                 last ? originalReady : pass.copyComplete.handle()},
             VK_NULL_HANDLE, 0,
-            last ? this->renderFence->handle() : VK_NULL_HANDLE
+            last ? this->renderFence->handle() : VK_NULL_HANDLE,
+            invocation.queue
         );
     }
     this->frameState.renderFenceInFlight = true;

@@ -473,7 +473,8 @@ VkResult Swapchain::presentGeneratedFrames(
             this->syncSemaphore->handle(),
             this->frameState.backendTimelineIndex,
             signalSemaphores, VK_NULL_HANDLE, 0,
-            last ? this->renderFence->handle() : VK_NULL_HANDLE
+            last ? this->renderFence->handle() : VK_NULL_HANDLE,
+            invocation.queue
         );
         if (last)
             this->frameState.renderFenceInFlight = true;

@@ -299,6 +299,8 @@ The real application's present ID remains on its real image. Waits retain the dr
 
 Multiple Vulkan instance handles can coexist, but Renderer interception still uses one active dispatch domain per process. Applications must externally synchronize access to each `VkQueue` unless the queue was created for internal synchronization. See [swapchain and queue requirements](SCALING.md#swapchain-and-queue-requirements).
 
+Frame Generation submits source, history, generated-image and recovery copies on the exact queue passed to `vkQueuePresentKHR`. The game may be using queue 0 concurrently, even when both queues belong to the same family. A registered queue from the command pool’s device and family can run those copies. On an unregistered or incompatible queue, an unscaled frame goes directly to the lower layer with the original waits. Since this skips the source copy, MAKO rebuilds temporal history when compatible presentation resumes. Switching between compatible queues preserves history. Active spatial scaling retains its queue 0 requirement and rejects unsupported queues before consuming waits. Bypassing the scaler would expose an incomplete image.
+
 Multiple swapchains can exist. MAKO rejects a `VkPresentInfoKHR` batch with more than one swapchain if it manages any entry. The Renderer cannot yet distribute shared binary waits and per-swapchain extension arrays safely across those entries.
 
 Do not claim general multi-instance, multi-queue, or multi-swapchain-batch support until the state is instance/queue-owned and real-hardware coverage exists.

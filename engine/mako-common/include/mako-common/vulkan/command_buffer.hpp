@@ -100,14 +100,15 @@ namespace vk {
         /// @param signalTimelineSemaphore the timeline semaphore to signal
         /// @param signalValue the value to signal
         /// @param fence optional fence to signal on completion
+        /// @param queue externally synchronized submission queue. During
+        /// presentation this must be the queue passed to vkQueuePresentKHR.
         /// @throws ls::vulkan_error on failure
         void submit(const vk::Vulkan& vk,
             std::span<const VkSemaphore> waitSemaphores,
             VkSemaphore waitTimelineSemaphore, uint64_t waitValue,
             std::span<const VkSemaphore> signalSemaphores,
             VkSemaphore signalTimelineSemaphore, uint64_t signalValue,
-            VkFence fence = VK_NULL_HANDLE,
-            VkQueue queue = VK_NULL_HANDLE) const;
+            VkFence fence, VkQueue queue) const;
 
         /// Submit a nonempty sequence under one synchronization boundary.
         /// Commands must contain the dependencies required between them.
