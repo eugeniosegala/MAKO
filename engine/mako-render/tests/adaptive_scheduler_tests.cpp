@@ -5238,6 +5238,94 @@ namespace {
         }
     }
 
+    void testFractionalHeldTwoXMeasurementNoise() {
+        // GTA V Enhanced, 18 December 2026: Fractional at a 120 FPS target
+        // on 120 Hz Gaming Mode with a 3x ceiling and Smooth Cadence off.
+        // MAKO's queue held the game at 60 real FPS: each frame waited about
+        // 8.1 ms in generated-image acquires and none on prior GPU work. Its
+        // one-second windows averaged 1.998-2.003 outputs per real frame,
+        // so a strict 2x check passed fewer than half of them and the
+        // native probe came 11-15 seconds late or not at all. That spread
+        // must start the probe as promptly as exact timing.
+        using namespace std::chrono;
+        const auto interval = [](const double seconds) {
+            return duration_cast<TimePoint::duration>(
+                duration<double>(seconds));
+        };
+        const auto run = [&](const std::function<double(size_t)>& heldInterval,
+                const double queueWaitSeconds) {
+            Harness harness(120, 3, false, AdaptiveRecoveryPolicy::OrderedSdr,
+                false, 2s, 120, true, false, false, true, true);
+            harness.start();
+            auto& scheduler = harness.scheduler;
+            const auto fence = interval(0.00001);
+            // Generation settles at 2x on a 60 FPS game, then a 45 FPS
+            // scene validates 3x, as GTA V's did before its holds.
+            const auto heavyFrom = harness.now + 6s;
+            const auto heldFrom = harness.now + 18s;
+            std::optional<double> probeAfter;
+            for (size_t frame = 0; harness.now < heldFrom + 30s; ++frame) {
+                const bool heavy = harness.now >= heavyFrom &&
+                    harness.now < heldFrom;
+                const double seconds = heavy ? 1.0 / 45.0
+                    : heldInterval(frame);
+                harness.now += interval(seconds);
+                const bool held = harness.now >= heldFrom;
+                const auto plan = scheduler.planFrame(harness.now, false,
+                    std::nullopt, std::nullopt, std::nullopt, 0.0,
+                    std::nullopt,
+                    interval(held ? queueWaitSeconds : 0.0),
+                    TimePoint::duration::zero(), fence);
+                if (plan.empty())
+                    scheduler.reportNativeFramePresented();
+                else
+                    scheduler.reportGeneratedFrameDelivery(
+                        {plan.size(), plan.size()});
+                if (held && scheduler.snapshot().nativeCadenceProbeActive) {
+                    probeAfter = duration<double>(
+                        harness.now - heldFrom).count();
+                    break;
+                }
+            }
+            require(scheduler.snapshot().validatedGenerationLimit == 2,
+                "the heavy scene did not validate 3x before the hold");
+            size_t heldProbes = 0;
+            for (const auto& probe : harness.diagnostics.nativeProbes)
+                heldProbes += probe.operation == "dynamic-cadence-probe-start" &&
+                    probe.reason == "fifo-held-source";
+            require(!probeAfter || heldProbes == 1,
+                "a held 2x started its native probe for another reason");
+            return probeAfter;
+        };
+        const double pair = 2.0 / 120.0;
+        // Exact display timing remains the control.
+        const auto exact = run([&](size_t) { return pair; }, 0.0081);
+        require(exact && *exact <= 5.0,
+            "the exact held 2x control no longer probes promptly");
+        // GTA V's spread: windows alternate just above and below 2x. A
+        // window at or below 2x starts the hold and the next continues it.
+        const double framesPerWindow = 60.0;
+        const auto straddling = run([&](const size_t frame) {
+            const bool above = (static_cast<size_t>(
+                static_cast<double>(frame) / framesPerWindow) % 2) == 0;
+            return pair * (above ? 1.0012 : 0.9990);
+        }, 0.0081);
+        require(straddling && *straddling <= *exact + 1.0,
+            "measurement noise around 2x delayed the held-source probe");
+        // At 2.05 outputs per real frame the source falls short of the
+        // 2x rung, so the lower-rung trial, not the native probe, owns it.
+        const auto lowerRung = run([&](size_t) { return pair * 1.025; },
+            0.0081);
+        require(!lowerRung,
+            "a held source below the 2x rung started a native probe");
+        // Without queue waits only batch timing remains, which a game's own
+        // limit just below half refresh matches too: it keeps the strict
+        // bound, so a 59.94 FPS limiter never starts a native probe.
+        const auto limiter = run([](size_t) { return 1.0 / 59.94; }, 0.0);
+        require(!limiter,
+            "a game at its own 59.94 FPS limit started a native probe");
+    }
+
     void testFractionalLiveGamescopeRefresh() {
         // The applied target is constant. Real frames wait in ordered
         // present for two outputs, with no private acquire wait. Only
@@ -10554,6 +10642,7 @@ int main() {
         {"Fractional held probe backs off", testFractionalHeldSourceProbeBacksOff},
         {"capped Fractional held probe stays below its cap", testCappedFractionalHeldSourceProbesBelowCap},
         {"Fractional respects self-paced half refresh", testFractionalSelfPacedHalfRefresh},
+        {"Fractional held 2x tolerates measurement noise", testFractionalHeldTwoXMeasurementNoise},
         {"Fractional follows live Gamescope refresh", testFractionalLiveGamescopeRefresh},
         {"Game Mode batch-locked held source probes native", testGameModeBatchLockedHeldSourceProbesNative},
         {"Fractional held lift raises a mixed cadence", testFractionalHeldLiftRaisesMixedCadence},

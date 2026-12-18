@@ -283,6 +283,13 @@ namespace {
     // A window qualifies on its mean interval only at a single batch size:
     // its mean outputs per real frame must sit this close to an integer.
     constexpr double adaptiveFractionalHeldAverageOutputTolerance = 0.05;
+    // A source that MAKO's queue holds at exactly half refresh plans two
+    // outputs per real frame only on average: GTA V's held 60 FPS windows at
+    // a 120 FPS target measured 1.998-2.003, so a strict bound broke its
+    // hold evidence on more than half of them. The lower-rung held trial
+    // starts only above about 2.04 (98% of target at 2x), so this margin
+    // stays below it and the two releases never share a window.
+    constexpr double adaptiveFractionalHeldTwoXOutputTolerance = 0.02;
     // A display-held game's interval is its batch plus the change in its own
     // frame time, so the running difference spans about 2-3 deviations; a
     // self-paced game at the same mean drifts like a random walk, typically
@@ -3268,9 +3275,20 @@ AdaptiveScheduler::advanceFractionalHeldSourceTrigger(const TimePoint now,
         trigger.heldSince.reset();
         return false;
     }
+    const bool queueHeld = this->queueProjectsNativeRecovery();
+    const auto locks = this->heldBatchLocks();
+    // Only a window at or below a 2x mean starts the hold. Once it has
+    // started, a window within the noise of that mean continues it only
+    // when the game both waited in MAKO's queue and repeated its previous
+    // batch. Either signal alone keeps the strict bound: a catch-up limiter
+    // can wait in the queue, and a game limited just below half refresh
+    // matches every batch.
     const bool atOrBelowTwoX = stable.limit
         ? *stable.limit == 1
-        : held.meanOutputsPerRealFrame <= 2.0 + 1e-6;
+        : held.meanOutputsPerRealFrame <= 2.0 + 1e-6 ||
+            (queueHeld && locks.previousBatch && trigger.heldSince &&
+             held.meanOutputsPerRealFrame <=
+                2.0 + adaptiveFractionalHeldTwoXOutputTolerance);
     const bool headroomCapped = headroomSourceCapFps > 0.0 &&
         std::isfinite(headroomSourceCapFps);
     const double confirmFps = this->fractionalHeldSourceConfirmFps(
@@ -3278,11 +3296,9 @@ AdaptiveScheduler::advanceFractionalHeldSourceTrigger(const TimePoint now,
     const double sourceCapFps = this->config.fractionalSourceCapFps;
     const bool roomBelowCap = sourceCapFps <= 0.0 ||
         sourceCapFps >= confirmFps;
-    const bool queueHeld = this->queueProjectsNativeRecovery();
     // On a single-size cadence a game whose lead lets it repeat an earlier
     // batch is held exactly as one repeating the previous batch; a mix with
     // that lock is the held lift's to release in smaller steps.
-    const auto locks = this->heldBatchLocks();
     const bool laggedLocked = locks.laggedBatch && !held.mixedBatches;
     // A display-paced game whose own frame time jitters by more than the
     // interval tolerance can still average exactly one batch per real frame
