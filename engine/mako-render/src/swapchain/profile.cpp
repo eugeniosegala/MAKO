@@ -72,6 +72,7 @@ bool Swapchain::resetGenerationScheduler(
                 ),
             .antiLagApplied = antiLagApplied(),
             .displayRefreshFps = this->gamescopeRefreshHz,
+            .desktopRefreshFps = this->desktopRefreshHz,
             .recoveryPolicy = this->privateOrderedTransport
                 ? AdaptiveRecoveryPolicy::OrderedSdr
                 : AdaptiveRecoveryPolicy::ConservativeHdr,
@@ -871,6 +872,11 @@ void Swapchain::updateGamescopeRefreshRate(
             this->recoveryState.historyWarmupRemaining =
                 AdaptiveScheduler::historyWarmupFrameCount();
         }
+    } else if (generationIsEnabled && this->adaptiveScheduler) {
+        // Fractional still needs the display period for recovery when
+        // Smooth Cadence is off and the applied target stayed the same.
+        this->adaptiveScheduler->updateGamescopeRefreshRate(
+            refreshUpdateNow, refreshHz);
     }
     if (present_diagnostics::enabled()) {
         std::cerr << "MAKO Renderer: present diagnostics: "

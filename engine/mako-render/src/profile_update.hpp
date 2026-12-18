@@ -514,8 +514,7 @@ namespace mako::layer {
 
     /// Outside Gamescope, the refresh the Gamescope-fed rules see: RandR's
     /// rate only while the refresh guard pauses generation at or below its
-    /// threshold, so while generation runs every other desktop policy keeps
-    /// its no-feedback behaviour.
+    /// threshold. Fractional's desktop 2x check reads RandR separately.
     [[nodiscard]] inline std::optional<uint32_t> desktopRefreshGuard(
             const ls::GameConf& profile, const std::optional<uint32_t> desktopRefreshHz) noexcept {
         return desktopRefreshHz && profile.frame_generation_refresh_threshold > 0 &&

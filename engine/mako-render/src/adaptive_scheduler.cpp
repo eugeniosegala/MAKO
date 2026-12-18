@@ -252,10 +252,11 @@ namespace {
     // 25 Nov. Each such re-lock delays the next held probe by 60, 120, then
     // 300 seconds; a recovery that holds clears the count.
     constexpr auto adaptiveFractionalHeldRelockWindow = std::chrono::seconds(45);
-    // Re-locks and rejected held-source native probes share this ladder.
-    constexpr auto adaptiveFractionalHeldFirstRetryDelay = std::chrono::seconds(60);
-    constexpr auto adaptiveFractionalHeldSecondRetryDelay = std::chrono::seconds(120);
-    constexpr auto adaptiveFractionalHeldMaximumRetryDelay = std::chrono::seconds(300);
+    // Re-locks, rejected held-source probes and a desktop 2x step that
+    // may have found a game-side limiter share the longer retry delays.
+    constexpr auto adaptiveFractionalHeldRetryDelay(const size_t failures) {
+        return std::chrono::seconds(failures == 0 ? 60 : failures == 1 ? 120 : 300);
+    }
     constexpr double adaptiveEfficiencyProbeSettlingMinimumTargetRatio = 0.90;
     constexpr double adaptiveEfficiencyProbeSevereDeficitTargetRatio = 0.75;
     constexpr double adaptiveEfficiencyProbeSettlingMinimumBaseRiseRatio = 1.20;
@@ -311,7 +312,7 @@ namespace {
     constexpr auto adaptiveFractionalHeldProbeFreeResetDuration =
         std::chrono::seconds(5);
     constexpr double adaptiveFractionalHeldProbeFreeMaximumLockedShare = 0.50;
-    // Each held mixed window raises the planned real rate by this share of
+    // Each qualifying window raises the planned real rate by this share of
     // the measured rate. Three intervals that outlast their batch within one
     // step show the source cannot follow it; each such miss can cost one
     // repeated refresh, so the next lift waits progressively longer.
@@ -492,6 +493,12 @@ AdaptiveScheduler::AdaptiveScheduler(AdaptiveSchedulerConfig config,
         config(config),
         diagnostics(diagnostics ? diagnostics : &nullDiagnostics),
         diagnosticsActive(this->diagnostics->enabled()) {
+    // Only uncapped Fractional can use desktop timing to test a 2x hold.
+    if (config.displayRefreshFps || !this->fractionalHeldSourceProbeEnabled() ||
+            config.stableCadence || config.fractionalSourceCapFps > 0.0 ||
+            !adaptiveTargetMatchesRefresh(
+                config.targetFps, config.desktopRefreshFps))
+        this->config.desktopRefreshFps.reset();
     this->state.historyWarmup.remaining = adaptiveHistoryWarmupFrames;
     if (this->config.targetFps < ls::GameConfLimits::minimumTargetFps ||
             this->config.targetFps > ls::GameConfLimits::maximumTargetFps) {
@@ -1537,12 +1544,8 @@ AdaptiveScheduler::advanceStableCadence(
             if (accepted && heldTrigger.recoveredAt) {
                 if (now - *heldTrigger.recoveredAt <=
                         adaptiveFractionalHeldRelockWindow) {
-                    heldTrigger.relocks++;
-                    const auto delay = heldTrigger.relocks == 1
-                        ? adaptiveFractionalHeldFirstRetryDelay
-                        : heldTrigger.relocks == 2
-                            ? adaptiveFractionalHeldSecondRetryDelay
-                            : adaptiveFractionalHeldMaximumRetryDelay;
+                    const auto delay = adaptiveFractionalHeldRetryDelay(
+                        heldTrigger.relocks++);
                     heldTrigger.retryAt = now + delay;
                     this->diagnostics->stableCadence(
                         "fractional-held-probe-relocked",
@@ -1709,16 +1712,14 @@ AdaptiveScheduler::observeFifoHeldSource(
                 adaptiveFractionalHeldLiftMinimumLayerShare)
             evidence.layerHeldFrames++;
     }
-    const uint32_t refreshHz = this->config.displayRefreshFps.value_or(0);
-    if (refreshHz > 0 && previousBatchOutputs) {
-        const double refreshPeriod = 1.0 / static_cast<double>(refreshHz);
-        const double batchSeconds = refreshPeriod *
-            static_cast<double>(*previousBatchOutputs);
-        const double tolerance =
-            refreshPeriod * adaptiveBatchLockedIntervalTolerance;
+    const uint32_t refreshHz = this->config.displayRefreshFps.value_or(
+        this->config.desktopRefreshFps.value_or(0));
+    const double refreshPeriod = refreshHz > 0
+        ? 1.0 / static_cast<double>(refreshHz) : 0.0;
+    const double batchSeconds = refreshPeriod *
+        static_cast<double>(previousBatchOutputs.value_or(0));
+    if (batchSeconds > 0.0) {
         evidence.batchFrames++;
-        if (std::abs(rawIntervalSeconds - batchSeconds) <= tolerance)
-            evidence.batchLockedFrames++;
         const double phaseStep = rawIntervalSeconds - batchSeconds;
         evidence.phaseSeconds += phaseStep;
         evidence.phaseMinimumSeconds =
@@ -1726,6 +1727,14 @@ AdaptiveScheduler::observeFifoHeldSource(
         evidence.phaseMaximumSeconds =
             std::max(evidence.phaseMaximumSeconds, evidence.phaseSeconds);
         evidence.phaseSquaredSeconds += phaseStep * phaseStep;
+    }
+    // Only a compositor refresh qualifies a mixed batch lock, whole-refresh
+    // placement or a per-interval shortfall against the previous batch.
+    if (this->config.displayRefreshFps && batchSeconds > 0.0) {
+        const double tolerance =
+            refreshPeriod * adaptiveBatchLockedIntervalTolerance;
+        if (std::abs(rawIntervalSeconds - batchSeconds) <= tolerance)
+            evidence.batchLockedFrames++;
         for (size_t lag = 0; lag < evidence.earlierBatchOutputs.size(); ++lag) {
             const size_t outputs = evidence.earlierBatchOutputs[lag];
             if (outputs > 0 && std::abs(rawIntervalSeconds - refreshPeriod *
@@ -1780,11 +1789,12 @@ AdaptiveScheduler::observeFifoHeldSource(
         static_cast<double>(evidence.frames);
     evidence.handoff = evidence.handoffObserved;
     // Most of the window must have a known previous batch to judge it.
-    evidence.batchLockedShare = evidence.batchFrames * 10 >= evidence.frames * 9
+    const bool batchTiming = evidence.batchFrames * 10 >= evidence.frames * 9;
+    evidence.batchLockedShare = batchTiming
         ? static_cast<double>(evidence.batchLockedFrames) /
             static_cast<double>(evidence.batchFrames)
         : 0.0;
-    evidence.laggedLockedShare = evidence.batchFrames * 10 >= evidence.frames * 9
+    evidence.laggedLockedShare = batchTiming
         ? static_cast<double>(std::ranges::max(evidence.laggedLockedFrames)) /
             static_cast<double>(evidence.batchFrames)
         : 0.0;
@@ -1799,11 +1809,11 @@ AdaptiveScheduler::observeFifoHeldSource(
         ? std::optional{evidence.layerShareSum /
             static_cast<double>(evidence.layerFrames)}
         : std::nullopt;
-    evidence.quantizedShare = evidence.batchFrames * 10 >= evidence.frames * 9
+    evidence.quantizedShare = batchTiming
         ? static_cast<double>(evidence.quantizedFrames) /
             static_cast<double>(evidence.batchFrames)
         : 0.0;
-    if (evidence.batchFrames * 10 >= evidence.frames * 9 && refreshHz > 0) {
+    if (batchTiming && refreshHz > 0) {
         const double deviation = std::sqrt(evidence.phaseSquaredSeconds /
             static_cast<double>(evidence.batchFrames));
         evidence.phaseLocked = evidence.phaseMaximumSeconds -
@@ -1813,6 +1823,24 @@ AdaptiveScheduler::observeFifoHeldSource(
                     static_cast<double>(refreshHz));
     } else {
         evidence.phaseLocked = false;
+    }
+    // A desktop game may wait for an earlier frame to reach the display,
+    // outside MAKO's acquires. Count delivered pairs even when the planner
+    // estimates slightly more than two outputs. A phase miss costs a window
+    // of evidence. Losing the cadence or waiting on GPU work clears it.
+    if (this->config.desktopRefreshFps && !evidence.capHeld && !evidence.handoff &&
+            evidence.batchSizeFrames[1] * 10 > evidence.frames * 9 &&
+            evidence.renderFenceShare <=
+                adaptiveBatchLockedMaximumRenderFenceShare &&
+            std::abs(evidence.meanOutputsPerRealFrame - 2.0) <=
+                adaptiveFractionalHeldAverageOutputTolerance &&
+            std::abs(1.0 / evidence.heldBaseFps - 2.0 * refreshPeriod) <=
+                adaptiveBatchLockedIntervalTolerance * refreshPeriod) {
+        evidence.desktopTwoXSeconds = evidence.phaseLocked
+            ? evidence.desktopTwoXSeconds + evidence.windowSeconds
+            : std::max(0.0, evidence.desktopTwoXSeconds - evidence.windowSeconds);
+    } else {
+        evidence.desktopTwoXSeconds = 0.0;
     }
     evidence.phaseSeconds = 0.0;
     evidence.phaseMinimumSeconds = 0.0;
@@ -1876,9 +1904,11 @@ void AdaptiveScheduler::endFractionalHeldLift(const TimePoint now,
     // Only a lift the source followed to its own rate clears the back-off;
     // a pause, probe or accepted cadence leaves it unchanged.
     if (operation == "fractional-held-lift-rejected") {
-        const size_t delay = std::min(lift.consecutiveFailures,
-            adaptiveFractionalHeldLiftRetryDelays.size() - 1);
-        lift.retryAt = now + adaptiveFractionalHeldLiftRetryDelays[delay];
+        const auto delay = lift.laggedChain && this->config.desktopRefreshFps
+            ? adaptiveFractionalHeldRetryDelay(lift.consecutiveFailures)
+            : adaptiveFractionalHeldLiftRetryDelays[std::min(lift.consecutiveFailures,
+                adaptiveFractionalHeldLiftRetryDelays.size() - 1)];
+        lift.retryAt = now + delay;
         lift.consecutiveFailures++;
     } else if (operation == "fractional-held-lift-settled") {
         lift.consecutiveFailures = 0;
@@ -1906,10 +1936,9 @@ void AdaptiveScheduler::setFractionalIntervalPlacement(const bool active,
 MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
         const TimePoint now, const FifoHeldObservation observation,
         const double headroomSourceCapFps) {
-    // Mixed Fractional cadences only: an integer cadence places every
-    // generated frame evenly, and the native probe and lower-rung trial own
-    // its release. Probes, Smooth Cadence's accepted rung and a GPU Headroom
-    // cap, a deliberate source limit, end a lift.
+    // Mixed Fractional cadences and a desktop 2x hold can try a small
+    // step. Probes, Smooth Cadence's accepted rung and a GPU Headroom cap
+    // end a lift.
     auto& lift = this->state.fractionalHeldLift;
     const auto& held = this->state.fifoHeldSource;
     const double targetFps = static_cast<double>(this->config.targetFps);
@@ -1946,7 +1975,11 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
             // limiter's catch-up burst can pass one before the game falls
             // back, and that shortfall repeats refreshes until the window
             // ends.
-            if (rateFps < lift.baselineFps * (lift.laggedChain
+            // Desktop 2x has no measured lag lock. Require a prompt rise
+            // there too, limiting repeats if the game enabled its own cap.
+            const bool lagLocked = lift.laggedChain &&
+                !this->config.desktopRefreshFps;
+            if (rateFps < lift.baselineFps * (lagLocked
                     ? 1.0 : adaptiveFractionalHeldLiftMinimumRiseRatio)) {
                 this->endFractionalHeldLift(now,
                     "fractional-held-lift-rejected", rateFps,
@@ -1977,9 +2010,17 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     const bool layerHeld = gpuIdle &&
         this->config.fractionalSourceCapFps > 0.0 &&
         held.layerHeldShare >= adaptiveBatchLockedMinimumShare;
+    // A game limited to half refresh can look identical. Require native
+    // evidence of room for the first step and verify each rise at the
+    // measured rate, without switching generation off for a native probe.
+    const bool desktopLift = !queueHeld && held.phaseLocked &&
+        held.desktopTwoXSeconds >= std::chrono::duration<double>(
+            adaptiveFractionalHeldAverageHoldDuration).count() &&
+        this->state.fractionalHeldProbe.provenNativeBaseFps >=
+            held.heldBaseFps * (1.0 + adaptiveFractionalHeldLiftStepRatio);
     const bool heldWindow = !held.capHeld && !held.handoff &&
-        held.mixedBatches &&
-        (queueHeld || batchLocked || laggedLocked || layerHeld);
+        (desktopLift || (held.mixedBatches &&
+            (queueHeld || batchLocked || laggedLocked || layerHeld)));
     // A mix on whole refresh periods that MAKO does not hold follows its
     // measured intervals; a held one is the lift's to release. A held game's
     // intervals repeat MAKO's previous batch; a display-paced one's land on
@@ -2001,8 +2042,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
         ? "refresh-paced-mix"
         : heldWindow ? "held"
         : !held.mixedBatches ? "integer-cadence" : "unquantized");
-    if (!queueHeld && !layerHeld && lockedShare <=
-            adaptiveFractionalHeldProbeFreeMaximumLockedShare) {
+    if (!queueHeld && !layerHeld && held.desktopTwoXSeconds <= 0.0 &&
+            lockedShare <= adaptiveFractionalHeldProbeFreeMaximumLockedShare) {
         if (!lift.freeSince)
             lift.freeSince = now;
         if (now - *lift.freeSince >=
@@ -2013,7 +2054,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     } else {
         lift.freeSince.reset();
     }
-    // A lag-locked game that followed its step may still be paced by MAKO
+    // A display-paced game that followed its step may still be paced by MAKO
     // where its own frame time fits the long batches, or where the mix has
     // narrowed to one batch size on its way up; keep stepping while it
     // follows.
@@ -2022,7 +2063,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     const bool continueChain = followedChain && !heldWindow &&
         !held.capHeld && !held.handoff;
     if (lift.offerFps > 0.0 && lift.laggedChain && !followedChain) {
-        // A lag-locked game that stays held without reaching its step would
+        // A display-paced game still held below its step would
         // otherwise be offered the same step every window, each planning
         // fewer outputs than its unchanged rate needs.
         this->endFractionalHeldLift(now, "fractional-held-lift-rejected",
@@ -2054,7 +2095,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
                 held.heldBaseFps, "ceiling");
         return;
     }
-    const bool laggedChain = followedChain ||
+    const bool laggedChain = desktopLift || followedChain ||
         (laggedLocked && !batchLocked && !queueHeld && !layerHeld);
     lift.retryAt.reset();
     lift.clearOffer();
@@ -2067,7 +2108,8 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     lift.batchLockedStep = batchLocked && !laggedChain;
     this->diagnostics->stableCadence("fractional-held-lift", 0,
         held.heldBaseFps, offerFps,
-        laggedChain ? "lag-locked" : batchLocked ? "batch-locked"
+        laggedChain && this->config.desktopRefreshFps ? "desktop-2x"
+            : laggedChain ? "lag-locked" : batchLocked ? "batch-locked"
             : layerHeld ? "layer-held" : "queue-held");
 }
 
@@ -2900,23 +2942,14 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
                 // Mean batch timing has its own ladder; interval evidence
                 // and the free-scene reset keep theirs.
                 auto& trigger = this->state.fractionalHeldProbe;
-                trigger.averageRetryAt = now + (trigger.averageRejections == 0
-                    ? adaptiveFractionalHeldFirstRetryDelay
-                    : trigger.averageRejections == 1
-                        ? adaptiveFractionalHeldSecondRetryDelay
-                        : adaptiveFractionalHeldMaximumRetryDelay);
-                trigger.averageRejections++;
+                trigger.averageRetryAt = now + adaptiveFractionalHeldRetryDelay(
+                    trigger.averageRejections++);
                 if (probe.displayPaced)
                     this->state.fifoHeldSource.reset();
             } else if (probe.fifoHeldSource) {
                 auto& trigger = this->state.fractionalHeldProbe;
-                const auto retryDelay = trigger.consecutiveRejections == 0
-                    ? adaptiveFractionalHeldFirstRetryDelay
-                    : trigger.consecutiveRejections == 1
-                        ? adaptiveFractionalHeldSecondRetryDelay
-                        : adaptiveFractionalHeldMaximumRetryDelay;
-                trigger.retryAt = now + retryDelay;
-                trigger.consecutiveRejections++;
+                trigger.retryAt = now + adaptiveFractionalHeldRetryDelay(
+                    trigger.consecutiveRejections++);
                 // A game whose intervals repeat MAKO's batches pays repeated
                 // refreshes for each rejected probe, so only that rejection
                 // holds the back-off through its own cap. A source that only
@@ -3240,7 +3273,23 @@ AdaptiveScheduler::advanceFractionalHeldSourceTrigger(const TimePoint now,
             adaptiveBatchLockedIntervalTolerance /
                 static_cast<double>(refreshHz) &&
         trigger.provenNativeBaseFps >= averageConfirmFps;
-    const bool intervalLocked = laggedLocked || locks.previousBatch;
+    // At 2x a game's own half-refresh limit also matches every batch.
+    // When it already ran at that rate before generation and spends
+    // little time in MAKO, timing alone cannot establish a hold. A real
+    // queue wait or a previously faster native rate still allows recovery.
+    const bool selfPacedPair = !this->config.stableCadence &&
+        sourceCapFps <= 0.0 && !held.mixedBatches &&
+        adaptiveTargetMatchesRefresh(this->config.targetFps,
+            this->config.displayRefreshFps) &&
+        std::abs(held.meanOutputsPerRealFrame - 2.0) <=
+            adaptiveFractionalHeldAverageOutputTolerance &&
+        held.meanLayerShare &&
+        *held.meanLayerShare < adaptiveNativeCadenceCappedLayerShare &&
+        trigger.provenNativeBaseFps > 0.0 &&
+        std::abs(refreshHz / trigger.provenNativeBaseFps - 2.0) <=
+            adaptiveBatchLockedIntervalTolerance;
+    const bool intervalLocked = !selfPacedPair &&
+        (laggedLocked || locks.previousBatch);
     const bool heldWindow = held.complete && !held.capHeld &&
         held.heldBaseFps < confirmFps && atOrBelowTwoX && !headroomCapped &&
         roomBelowCap;
@@ -3774,13 +3823,40 @@ AdaptiveScheduler::Clock::duration AdaptiveScheduler::stableRearmDuration() {
     return adaptiveStableRearmDuration;
 }
 
+void AdaptiveScheduler::updateGamescopeRefreshRate(const TimePoint now,
+        const std::optional<uint32_t> refreshHz) {
+    if (this->config.displayRefreshFps == refreshHz)
+        return;
+    this->config.displayRefreshFps = refreshHz;
+    if (!this->fractionalHeldSourceProbeEnabled())
+        return;
+    // A report can arrive after generation started or disappear mid-probe.
+    // Keep the validated rung and target clock. Only comparisons against
+    // the old display period need fresh observations.
+    auto& probe = this->state.nativeCadenceProbe;
+    if (probe.active && probe.fifoHeldSource && !probe.settledCost &&
+            this->state.fractionalHeldProbe.batchLocked)
+        probe.reset();
+    this->resetHeldSourceTiming(now, "gamescope-refresh-change");
+}
+
+void AdaptiveScheduler::resetHeldSourceTiming(const TimePoint now,
+        const std::string_view reason) {
+    this->state.fifoHeldSource.reset();
+    this->state.fractionalHeldProbe.heldSince.reset();
+    this->state.fractionalHeldProbe.freeSince.reset();
+    // Timing changes end a lift without rejecting it or erasing backoff.
+    this->endFractionalHeldLift(now, "fractional-held-lift-ended",
+        0.0, reason);
+    this->setFractionalIntervalPlacement(false, reason);
+}
+
 void AdaptiveScheduler::resetTiming(
         const std::chrono::steady_clock::time_point now) {
     this->cancelPacedLoadValidation("timing-reset");
     this->state.ramp.resetPacingObservation();
     this->cancelRescueMeasurement("timing-reset");
     this->state.ramp.lowerLoadSample.reset();
-    this->state.fifoHeldSource.reset();
     this->state.cadence.lastRealFrame = now;
     this->state.ramp.targetSampleComplete = false;
     this->state.cadence.smoothedIntervalSeconds = 0.0;
@@ -3798,12 +3874,7 @@ void AdaptiveScheduler::resetTiming(
     this->state.ramp.targetDeficitSince.reset();
     this->state.outputPlanner.resetTargetClock();
     this->state.nativeCadenceProbe.reset();
-    this->state.fractionalHeldProbe.heldSince.reset();
-    this->state.fractionalHeldProbe.freeSince.reset();
-    // A pause or discontinuity ends a lift; it keeps any retry delay.
-    this->endFractionalHeldLift(now, "fractional-held-lift-ended",
-        0.0, "timing-reset");
-    this->setFractionalIntervalPlacement(false, "timing-reset");
+    this->resetHeldSourceTiming(now, "timing-reset");
     this->state.nearTargetNativePreference.resetCandidate();
     this->state.nearTargetNativePreference.resetNativeSample();
     // Fresh timing/history does not prove that a rejected lower workload now

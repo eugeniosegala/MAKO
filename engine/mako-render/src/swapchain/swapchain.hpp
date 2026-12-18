@@ -311,8 +311,8 @@ namespace mako::layer {
         }
         /// Outside Gamescope the refresh guard pauses generation at or below
         /// its threshold on RandR's rate. Only that paused state publishes the
-        /// rate to the Gamescope-fed rules, so while generation runs every
-        /// other desktop policy keeps its no-feedback behaviour.
+        /// rate to the Gamescope-fed rules. Fractional's desktop 2x check
+        /// receives the rate separately.
         [[nodiscard]] std::optional<uint32_t> desktopGuardRefreshHz(
                 const ls::GameConf& profile) const {
             return desktopRefreshGuard(profile, this->desktopRefreshHz);
@@ -626,7 +626,8 @@ namespace mako::layer {
         bool privateOrderedTransport{false};
         std::optional<uint32_t> gamescopeRefreshHz;
         /// The display's refresh from RandR outside Gamescope, read once at
-        /// creation; only a real-FPS limit's refresh budget uses it.
+        /// creation for Fixed budgeting, refresh matching, the refresh
+        /// guard and Fractional's desktop 2x check.
         std::optional<uint32_t> desktopRefreshHz;
         GamescopePresentationFeedback gamescopePresentationFeedback;
         FixedRefreshBudget fixedRefreshBudget;

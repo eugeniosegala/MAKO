@@ -334,7 +334,8 @@ namespace {
                 const bool qualifyTargetNativeCadence = false,
                 const bool fifoHeldSourceRecovery = false,
                 const double fractionalSourceCapFps = 0.0,
-                const bool antiLagApplied = false) :
+                const bool antiLagApplied = false,
+                const std::optional<uint32_t> desktopRefreshFps = std::nullopt) :
             scheduler(
                 AdaptiveSchedulerConfig{
                     .targetFps = targetFps,
@@ -353,6 +354,7 @@ namespace {
                         dynamicCadenceProbeInterval,
                     .antiLagApplied = antiLagApplied,
                     .displayRefreshFps = displayRefreshFps,
+                    .desktopRefreshFps = desktopRefreshFps,
                     .recoveryPolicy = recoveryPolicy,
                 },
                 &this->diagnostics
@@ -4108,6 +4110,7 @@ namespace {
         double lateMotionStdDevMs{0.0};
         // Fractional held-lift steps and their outcomes.
         size_t lifts{0};
+        size_t desktopLifts{0};
         size_t liftsRejected{0};
         size_t liftsSettled{0};
         size_t intervalPlacements{0};
@@ -4147,7 +4150,8 @@ namespace {
             const std::optional<uint32_t> displayRefreshHz = std::nullopt,
             const bool reportLayerShare = false,
             const bool releaseOnDisplay = false,
-            const double generatedGpuSeconds = 0.0) {
+            const double generatedGpuSeconds = 0.0,
+            const std::optional<uint32_t> desktopRefreshFps = std::nullopt) {
         using Clock = AdaptiveScheduler::Clock;
         const auto at = [](const double seconds) {
             return TimePoint{} + std::chrono::duration_cast<Clock::duration>(
@@ -4175,7 +4179,7 @@ namespace {
                 policy->targetFps, knownRefreshHz),
             policy->qualifyTargetNativeCadence,
             fifoHeldSourceRecovery.value_or(policy->fifoHeldSourceRecovery),
-            policy->fractionalSourceCapFps);
+            policy->fractionalSourceCapFps, false, desktopRefreshFps);
         harness.start();
         RealFramePacer pacer;
         SmoothCadenceBaseCap integerCap;
@@ -4406,6 +4410,8 @@ namespace {
                 ++result.rejectedProbes;
             } else if (event.operation == "fractional-held-lift") {
                 ++result.lifts;
+                if (event.reason == "desktop-2x")
+                    ++result.desktopLifts;
             } else if (event.operation == "fractional-held-lift-rejected") {
                 ++result.liftsRejected;
             } else if (event.operation == "fractional-held-lift-settled") {
@@ -4545,6 +4551,7 @@ namespace {
             " repeats=" + std::to_string(run.lateRepeats) +
             " motion_sd=" + std::to_string(run.lateMotionStdDevMs) +
             " lifts=" + std::to_string(run.lifts) +
+            " desktop_lifts=" + std::to_string(run.desktopLifts) +
             " lift_rejected=" + std::to_string(run.liftsRejected) +
             " lift_settled=" + std::to_string(run.liftsSettled) +
             " interval_placements=" + std::to_string(run.intervalPlacements);
@@ -4851,6 +4858,86 @@ namespace {
                 describeHeldSourceRun(long_));
     }
 
+    void testFractionalDesktopTwoXRecovery() {
+        // The game waits for the frame three places back to display. Private
+        // acquires are free, even when MAKO's pairs hold it at half refresh.
+        auto profile = heldSourceProfile(false);
+        profile.target_fps = 120;
+        const auto run = [](const ls::GameConf& settings,
+                const double recovered, const std::optional<uint32_t> desktopHz,
+                const double fenceShare = 0.0, const size_t lead = 3,
+                const double heavy = 55.0) {
+            return runDirectFifoHeldSource(settings,
+                twoXHeldSourceScenario(recovered, heavy), 90.0, 45.0, true,
+                std::nullopt, std::nullopt, false, false, false,
+                [fenceShare](double) { return fenceShare; }, lead, 0.0,
+                AdaptiveRecoveryPolicy::OrderedSdr, 120, true, true, 0.0015,
+                desktopHz);
+        };
+        for (const double fps : {70.0, 90.0, 100.0}) {
+            const auto unknown = run(profile, fps, std::nullopt);
+            require(std::abs(unknown.lateBaseFps - 60.0) < 0.5 &&
+                    unknown.lateWaitShare < 0.01 && unknown.lifts == 0,
+                "desktop control did not reproduce the 2x hold: " +
+                    describeHeldSourceRun(unknown));
+            const auto released = run(profile, fps, 120);
+            require(released.desktopLifts > 0 && released.nativeProbes == 0 &&
+                    released.lateBaseFps > fps * 0.90 &&
+                    released.lateOutputFps > 119.5 && released.lateRepeats == 0 &&
+                    released.lateHandoffShare == 0.0 && released.intervalPlacements == 0,
+                "desktop Fractional failed to lift a 2x hold: " +
+                    describeHeldSourceRun(released));
+        }
+        // With two frames in flight an isolated longer batch can break
+        // phase for one window while the plan still delivers mostly pairs.
+        const auto jitter = run(profile, 90.0, 120, 0.0, 2, 60.0);
+        require(jitter.desktopLifts > 0 && jitter.lateBaseFps > 70.0 &&
+                jitter.lateOutputFps > 119.5,
+            "occasional phase misses pinned desktop Fractional at 2x: " +
+                describeHeldSourceRun(jitter));
+
+        auto smooth = profile;
+        smooth.adaptive_stable_cadence = true;
+        auto capped = profile;
+        capped.base_fps_cap = 80;
+        for (const auto& guarded : {run(smooth, 100.0, 120),
+                run(capped, 100.0, 120), run(profile, 100.0, 90),
+                run(profile, 100.0, 120, 0.07)}) {
+            require(guarded.desktopLifts == 0 && guarded.nativeProbes == 0 &&
+                    std::abs(guarded.lateBaseFps - 60.0) < 0.5,
+                "desktop timing overrode a cap, policy or timing guard: " +
+                    describeHeldSourceRun(guarded));
+        }
+    }
+
+    void testFractionalDesktopTwoXLimiter() {
+        auto profile = heldSourceProfile(false);
+        profile.target_fps = 120;
+        for (const bool initiallyFaster : {false, true}) {
+            const auto run = [&](const std::optional<uint32_t> desktopHz) {
+                return runDirectFifoHeldSource(profile,
+                    [initiallyFaster](const double now) {
+                        return initiallyFaster && now < 10.0 ? 100.0 : 60.0;
+                    }, 630.0, 10.0, true, std::nullopt, std::nullopt, false,
+                    false, false, {}, 3, 0.0, AdaptiveRecoveryPolicy::OrderedSdr,
+                    120, true, true, 0.0, desktopHz);
+            };
+            // Switching on the game's limiter can itself repeat refreshes.
+            // Count only the extra repeats a rejected step costs.
+            const auto control = run(std::nullopt);
+            const auto limited = run(120);
+            require((initiallyFaster ? limited.desktopLifts > 0 : limited.lifts == 0) &&
+                    limited.lifts <= 5 && limited.liftsRejected == limited.lifts &&
+                    limited.nativeProbes == 0 &&
+                    limited.lateRepeats <= control.lateRepeats + 3 * limited.lifts &&
+                    std::abs(limited.lateBaseFps - control.lateBaseFps) < 0.05 &&
+                    limited.lateOutputFps >= control.lateOutputFps - 0.2,
+                "a desktop game at its own cap kept losing refreshes: " +
+                    describeHeldSourceRun(limited) + " control: " +
+                    describeHeldSourceRun(control));
+        }
+    }
+
     void testFractionalHeldSourceProbeNeedsHeldEvidence() {
         // A genuinely slow source waits on nothing: no native frame is spent.
         for (const double fps : {29.0, 30.0, 31.0, 33.0}) {
@@ -4998,6 +5085,113 @@ namespace {
                         run.lateRepeats <= 2 * run.nativeProbes,
                     "rejected probes of a source at the held rate started "
                         "held lifts: " + describeHeldSourceRun(run));
+            }
+        }
+    }
+
+    void testFractionalSelfPacedHalfRefresh() {
+        // A game rendering at half refresh before FG can keep that rate
+        // through a change of reported Hz. Its two-output batches then
+        // match every real interval, even though MAKO is not holding it.
+        for (const uint32_t hz : {60U, 90U, 120U}) {
+            const auto run = [&](bool changeRefresh, bool fasterStart,
+                    bool queueWait) {
+                Harness harness(hz, 3, false, AdaptiveRecoveryPolicy::OrderedSdr,
+                    false, 2s, hz, true, false, false, true, true);
+                harness.start();
+                auto& scheduler = harness.scheduler;
+                const auto interval = [](double fps) {
+                    return std::chrono::duration_cast<TimePoint::duration>(
+                        std::chrono::duration<double>(1.0 / fps));
+                };
+                const auto halfRate = interval(hz * 0.5);
+                if (changeRefresh)
+                    scheduler.updateGamescopeRefreshRate(harness.now, hz * 3 / 4);
+                const auto restore = harness.now + 12s;
+                const auto slow = harness.now + 6s;
+                bool restored = false;
+                while (harness.now < restore + 15s) {
+                    if (!restored && harness.now >= restore) {
+                        scheduler.updateGamescopeRefreshRate(harness.now, hz);
+                        restored = true;
+                    }
+                    harness.now += fasterStart && harness.now < slow
+                        ? interval(hz * 0.75) : halfRate;
+                    const bool waiting = queueWait && restored;
+                    const auto plan = scheduler.planFrame(harness.now, false,
+                        std::nullopt, std::nullopt, std::nullopt, 0.0,
+                        waiting ? 0.3 : 0.05,
+                        waiting ? halfRate / 4 : TimePoint::duration::zero());
+                    if (plan.empty())
+                        scheduler.reportNativeFramePresented();
+                    else
+                        scheduler.reportGeneratedFrameDelivery({plan.size(), plan.size()});
+                    if (scheduler.snapshot().nativeCadenceProbeActive)
+                        return true;
+                    if (restored && !fasterStart && !queueWait)
+                        require(plan.size() == 1,
+                            "half-refresh delivery lost its generated frame");
+                }
+                return false;
+            };
+            require(!run(true, false, false) && !run(false, false, false),
+                "a self-paced half-refresh source triggered a native probe");
+            require(run(true, true, false),
+                "half-refresh timing hid a previously faster source");
+            require(run(true, false, true),
+                "half-refresh timing hid a measured queue wait");
+        }
+    }
+
+    void testFractionalLiveGamescopeRefresh() {
+        // The applied target is constant. Real frames wait in ordered
+        // present for two outputs, with no private acquire wait. Only
+        // the current Gamescope rate can identify this batch lock.
+        for (const uint32_t hz : {60U, 90U, 120U}) {
+            const auto interval = std::chrono::duration_cast<TimePoint::duration>(
+                std::chrono::duration<double>(2.0 / hz));
+            for (const auto other : {std::optional<uint32_t>{},
+                    std::optional<uint32_t>{72}}) {
+                Harness harness(hz, 3, false, AdaptiveRecoveryPolicy::OrderedSdr,
+                    false, 2s, other, true, false, false, true, true);
+                harness.start();
+                auto& scheduler = harness.scheduler;
+                const auto reachesProbe = [&](const size_t frames) {
+                    for (size_t i = 0; i < frames; ++i) {
+                        harness.now += interval;
+                        const auto plan = scheduler.planFrame(harness.now, false,
+                            std::nullopt, std::nullopt, std::nullopt, 0.0,
+                            1.0, TimePoint::duration::zero());
+                        scheduler.reportGeneratedFrameDelivery({
+                            plan.size(), plan.size()});
+                        if (scheduler.snapshot().nativeCadenceProbeActive)
+                            return true;
+                    }
+                    return false;
+                };
+                require(!reachesProbe(6 * hz),
+                    "missing or mismatched refresh authorized a held probe");
+                const auto before = scheduler.snapshot();
+                scheduler.updateGamescopeRefreshRate(harness.now, hz);
+                const auto after = scheduler.snapshot();
+                require(before.validatedGenerationLimit == 1 &&
+                        after.validatedGenerationLimit == before.validatedGenerationLimit &&
+                        after.smoothedBaseFps == before.smoothedBaseFps &&
+                        after.targetOutputClockActive == before.targetOutputClockActive &&
+                        !scheduler.historyWarmupActive(),
+                    "a refresh report restarted the unchanged Fractional plan");
+                require(reachesProbe(3 * hz),
+                    "late Gamescope refresh did not reach held-source recovery");
+                scheduler.updateGamescopeRefreshRate(harness.now, hz);
+                require(scheduler.snapshot().nativeCadenceProbeActive,
+                    "an identical report interrupted a held probe");
+                scheduler.updateGamescopeRefreshRate(harness.now, other);
+                require(!scheduler.snapshot().nativeCadenceProbeActive &&
+                        !reachesProbe(3 * hz),
+                    "held recovery retained stale refresh timing");
+                scheduler.updateGamescopeRefreshRate(harness.now, hz);
+                require(!reachesProbe(hz / 2) && reachesProbe(3 * hz),
+                    "reconnected feedback must collect a fresh timing window");
             }
         }
     }
@@ -10258,9 +10452,13 @@ int main() {
         {"Fractional Smooth Cadence checks real-only delivery", testFractionalSmoothRealOnlyDelivery},
         {"Fractional Smooth Cadence rejects unproven recoveries", testFractionalSmoothRejectsUnprovenRecovery},
         {"Fractional 2x held source probes native cadence", testFractionalTwoXHeldSourceProbesNative},
+        {"Fractional releases a desktop 2x hold", testFractionalDesktopTwoXRecovery},
+        {"Fractional respects a desktop game limiter", testFractionalDesktopTwoXLimiter},
         {"Fractional held probe needs held evidence", testFractionalHeldSourceProbeNeedsHeldEvidence},
         {"Fractional held probe backs off", testFractionalHeldSourceProbeBacksOff},
         {"capped Fractional held probe stays below its cap", testCappedFractionalHeldSourceProbesBelowCap},
+        {"Fractional respects self-paced half refresh", testFractionalSelfPacedHalfRefresh},
+        {"Fractional follows live Gamescope refresh", testFractionalLiveGamescopeRefresh},
         {"Game Mode batch-locked held source probes native", testGameModeBatchLockedHeldSourceProbesNative},
         {"Fractional held lift raises a mixed cadence", testFractionalHeldLiftRaisesMixedCadence},
         {"Fractional held lift releases a lag-locked mix", testFractionalHeldLiftReleasesLagLockedMix},

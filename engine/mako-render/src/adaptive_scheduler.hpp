@@ -73,6 +73,9 @@ namespace mako::layer {
         // owner; never a persisted setting.
         bool antiLagApplied{false};
         std::optional<uint32_t> displayRefreshFps;
+        // X11 RandR can identify a display-paced 2x hold. It cannot authorize
+        // a Gamescope pacing handoff or change mixed-frame placement.
+        std::optional<uint32_t> desktopRefreshFps;
         AdaptiveRecoveryPolicy recoveryPolicy{
             AdaptiveRecoveryPolicy::ConservativeHdr
         };
@@ -257,6 +260,10 @@ namespace mako::layer {
             std::optional<Clock::duration> renderFenceWait = std::nullopt);
 
         void resetTiming(TimePoint now);
+        // For a retained scheduler. Changes to the target or Smooth
+        // Cadence qualification still rebuild it at the presentation owner.
+        void updateGamescopeRefreshRate(TimePoint now,
+            std::optional<uint32_t> refreshHz);
         // A released Headroom cap is fresh evidence that the old paced source
         // rate may be self-limiting. Request one existing lower-load trial;
         // acceptance still requires sustained target-rate delivery.
@@ -444,6 +451,7 @@ namespace mako::layer {
             double settledBaseFps) const;
         [[nodiscard]] double fractionalHeldLiftOutputsPerRealFrame(
             double desiredOutputsPerRealFrame) const;
+        void resetHeldSourceTiming(TimePoint now, std::string_view reason);
         void endFractionalHeldLift(TimePoint now, std::string_view operation,
             double measuredBaseFps, std::string_view reason);
         void setFractionalIntervalPlacement(bool active,
@@ -564,6 +572,9 @@ namespace mako::layer {
                 // At least two batch sizes each paced a tenth of the
                 // window's frames: a mixed cadence such as 80 + 40.
                 bool mixedBatches{false};
+                // A desktop game can wait for its earlier frame to reach
+                // scanout, leaving no private acquire wait to measure.
+                double desktopTwoXSeconds{0.0};
                 // Share of the window's frames that spent nearly all of their
                 // interval inside MAKO's calls; 0 when most did not report.
                 double layerHeldShare{0.0};
@@ -936,12 +947,6 @@ namespace mako::layer {
                 size_t relocks{0};
             } fractionalHeldProbe;
 
-            // While MAKO's own presents hold a mixed Fractional cadence, its
-            // batches set the source's frame times, so generated frames land
-            // in the shorter intervals. Each held window raises the planned
-            // real rate one step until the source stops following; the mix
-            // then comes from the game's own rate. A step the source cannot
-            // follow ends the lift and delays the next one.
             struct SettledRungCost {
                 // Native rate Fractional Automatic's first generated rung was
                 // accepted against, or that a held-source probe last proved;
@@ -983,6 +988,9 @@ namespace mako::layer {
                 }
             } settledRungCost;
 
+            // MAKO's batches can hold a mixed Fractional plan or a desktop
+            // 2x cadence. Each step raises the planned real rate until the
+            // game stops following. A failed step delays the next attempt.
             struct FractionalHeldLift {
                 // Planned real rate; zero when no lift is active.
                 double offerFps{0.0};
@@ -992,9 +1000,9 @@ namespace mako::layer {
                 // other steps judge the rate the game reaches after a
                 // queued burst.
                 bool batchLockedStep{false};
-                // Started on a lag lock: the game follows an earlier batch,
-                // so each step it follows offers the next even once its own
-                // frame time loosens that lock.
+                // With a lag lock or desktop 2x hold the game can wait on an
+                // earlier batch. Offer the next step while its rate follows
+                // even once the original lock disappears.
                 bool laggedChain{false};
                 size_t shortfalls{0};
                 size_t stepFrames{0};
