@@ -219,7 +219,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-MAKO FG V1.33 introduces Spectral Edge v2 to soften trailing outlines. All four modes can now stabilize repeating details during jumps, braking and turns at 2× through 5× when motion and frame timing are reliable. With a compatible MAKO FG runtime, optional Motion Boost can make turns look smoother at low frame rates by softening moving detail in generated frames.
+MAKO FG V1.34 helps reduce bright patches around moving characters at low frame rates. In SDR games on SteamOS and Linux, 2× Quality can save GPU time during steady turns with a mapped camera stick. Extra Performance helps reduce wobble after sudden camera stops at 2× and 3×.
 
 ## Files and integrity
 
