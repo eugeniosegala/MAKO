@@ -16,7 +16,7 @@ namespace mako::backend {
 
     using TranslatedLsfgShaders = std::map<uint32_t, std::vector<uint8_t>>;
 
-    /// The DLL resource table a shader set was read from. Experimental FP16
+    /// The DLL resource table a shader set was read from. FP16
     /// conversion keeps the lane of its FP32 source.
     enum class LsfgLane : uint8_t {
         SpirvFp32,
@@ -36,7 +36,7 @@ namespace mako::backend {
             bool performance) const;
     };
 
-    /// Require the selected model and precision. Experimental builds may
+    /// Require the selected model and precision. Converter builds may
     /// convert a supported FP32 graph when native FP16 is absent. Both runtime
     /// and preflight use this setup-only owner; resources never leave memory.
     /// LSFG 4 throws until MAKO recognises its resources and has its graph;

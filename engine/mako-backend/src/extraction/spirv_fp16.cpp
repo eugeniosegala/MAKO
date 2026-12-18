@@ -3,7 +3,7 @@
 #include "spirv_fp16.hpp"
 #include "mako-common/helpers/errors.hpp"
 
-#ifdef MAKO_EXPERIMENTAL_LSFG_FP16
+#ifdef MAKO_LSFG_FP16_CONVERSION
 #include <spirv-tools/optimizer.hpp>
 #include <spirv/unified1/spirv.hpp11>
 
@@ -74,7 +74,7 @@ namespace {
         spvDiagnosticDestroy(diagnostic);
         spvContextDestroy(context);
         if (status != SPV_SUCCESS)
-            throw ls::error(sourceName + ": experimental FP16 dependency analysis failed");
+            throw ls::error(sourceName + ": FP16 dependency analysis failed");
 
         // Translated shaders can keep coordinates in private/function memory.
         // Following an OpLoad's pointer alone misses the arithmetic stored there.
@@ -186,8 +186,8 @@ namespace {
 }
 #endif
 
-bool mako::backend::detail::experimentalLsfgFp16Available() {
-#ifdef MAKO_EXPERIMENTAL_LSFG_FP16
+bool mako::backend::detail::lsfgFp16ConversionAvailable() {
+#ifdef MAKO_LSFG_FP16_CONVERSION
     return true;
 #else
     return false;
@@ -198,7 +198,7 @@ mako::backend::detail::ConvertedFp16Shader
 mako::backend::detail::convertLsfgShaderToFp16(
         const std::span<const uint8_t> source,
         const ShaderResourceContract& contract, const std::string& sourceName) {
-#ifdef MAKO_EXPERIMENTAL_LSFG_FP16
+#ifdef MAKO_LSFG_FP16_CONVERSION
     static_cast<void>(validateSpirvComputeShader(source, contract, sourceName));
     std::vector<uint32_t> words(source.size() / sizeof(uint32_t));
     std::memcpy(words.data(), source.data(), source.size());
@@ -214,7 +214,7 @@ mako::backend::detail::convertLsfgShaderToFp16(
     options.set_preserve_bindings(true);
     std::vector<uint32_t> relaxed;
     if (!optimizer.Run(words.data(), words.size(), &relaxed, options))
-        throw ls::error(sourceName + ": experimental FP16 preparation failed validation");
+        throw ls::error(sourceName + ": FP16 preparation failed validation");
     preserveExactInputs(relaxed, sourceName);
     spvtools::Optimizer converter(SPV_ENV_VULKAN_1_1);
     converter.SetMessageConsumer([](auto, const char*, const spv_position_t&, const char*) {});
@@ -223,7 +223,7 @@ mako::backend::detail::convertLsfgShaderToFp16(
     converter.RegisterPerformancePasses(true);
     std::vector<uint32_t> result;
     if (!converter.Run(relaxed.data(), relaxed.size(), &result, options))
-        throw ls::error(sourceName + ": experimental FP16 conversion failed validation");
+        throw ls::error(sourceName + ": FP16 conversion failed validation");
     spvtools::SpirvTools validator(SPV_ENV_VULKAN_1_1);
     validator.SetMessageConsumer([](auto, const char*, const spv_position_t&, const char*) {});
     if (!validator.Validate(result))
@@ -236,6 +236,6 @@ mako::backend::detail::convertLsfgShaderToFp16(
 #else
     static_cast<void>(source);
     static_cast<void>(contract);
-    throw ls::error(sourceName + ": experimental FP16 conversion is not built");
+    throw ls::error(sourceName + ": FP16 conversion is not built");
 #endif
 }

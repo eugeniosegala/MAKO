@@ -11,14 +11,14 @@
 
 namespace mako::backend::detail {
 
-    [[nodiscard]] bool experimentalLsfgFp16Available();
+    [[nodiscard]] bool lsfgFp16ConversionAvailable();
 
     struct ConvertedFp16Shader {
         std::vector<uint8_t> bytes;
         bool hasHalfArithmetic{false};
     };
 
-    /// Experimental setup-only conversion. Descriptor interfaces and image
+    /// Setup-only conversion. Descriptor interfaces and image
     /// formats stay intact; float operations eligible for relaxation become
     /// explicit half arithmetic. Neither inputs nor outputs leave memory.
     [[nodiscard]] ConvertedFp16Shader convertLsfgShaderToFp16(

@@ -41,9 +41,22 @@ target_link_libraries(mako-backend
 set_target_properties(mako-backend PROPERTIES
     CXX_VISIBILITY_PRESET hidden)
 
-if(MAKO_EXPERIMENTAL_LSFG_FP16)
+if(MAKO_LSFG_FP16_CONVERSION)
+    # Lossless Scaling 3.3 ships LSFG only as DirectX shaders, so FP16 needs
+    # this converter. The pinned sources come from the prepare script unless
+    # a packager (Flatpak) supplies them offline.
+    if(NOT MAKO_LSFG_FP16_TOOLS_SOURCE)
+        execute_process(
+            COMMAND "${PROJECT_SOURCE_DIR}/scripts/prepare-lsfg-fp16-tools.sh"
+            OUTPUT_VARIABLE prepared_tools OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE prepare_result)
+        if(NOT prepare_result EQUAL 0)
+            message(FATAL_ERROR "scripts/prepare-lsfg-fp16-tools.sh failed; pass MAKO_LSFG_FP16_TOOLS_SOURCE or MAKO_LSFG_FP16_CONVERSION=OFF")
+        endif()
+        set(MAKO_LSFG_FP16_TOOLS_SOURCE "${prepared_tools}" CACHE PATH "" FORCE)
+    endif()
     if(NOT EXISTS "${MAKO_LSFG_FP16_TOOLS_SOURCE}/include/spirv-tools/optimizer.hpp")
-        message(FATAL_ERROR "Prepare SPIRV-Tools with scripts/prepare-lsfg-fp16-tools.sh and set MAKO_LSFG_FP16_TOOLS_SOURCE")
+        message(FATAL_ERROR "MAKO_LSFG_FP16_TOOLS_SOURCE does not contain the pinned SPIRV-Tools source")
     endif()
     set(SPIRV_SKIP_TESTS ON CACHE BOOL "" FORCE)
     set(SPIRV_SKIP_EXECUTABLES ON CACHE BOOL "" FORCE)
@@ -60,7 +73,7 @@ if(MAKO_EXPERIMENTAL_LSFG_FP16)
         target_link_libraries(mako-backend PRIVATE
             "-Wl,--exclude-libs,libSPIRV-Tools-opt.a:libSPIRV-Tools.a")
     endif()
-    target_compile_definitions(mako-backend PRIVATE MAKO_EXPERIMENTAL_LSFG_FP16=1)
+    target_compile_definitions(mako-backend PRIVATE MAKO_LSFG_FP16_CONVERSION=1)
     install(FILES "${MAKO_LSFG_FP16_TOOLS_SOURCE}/LICENSE"
         DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/mako-render/spirv-tools")
     install(FILES "${MAKO_LSFG_FP16_TOOLS_SOURCE}/external/spirv-headers/LICENSE"
@@ -88,11 +101,11 @@ if(BUILD_TESTING)
     target_include_directories(mako-frame-color-policy-tests PRIVATE src include
         $<TARGET_PROPERTY:mako-common,INTERFACE_INCLUDE_DIRECTORIES>)
     add_test(NAME backend-frame-color-policy COMMAND mako-frame-color-policy-tests)
-    if(MAKO_EXPERIMENTAL_LSFG_FP16)
+    if(MAKO_LSFG_FP16_CONVERSION)
         add_executable(mako-backend-fp16-conversion-tests "tests/spirv_fp16_tests.cpp")
         target_include_directories(mako-backend-fp16-conversion-tests PRIVATE src)
         target_link_libraries(mako-backend-fp16-conversion-tests PRIVATE mako-backend SPIRV-Tools-opt)
-        add_test(NAME backend-experimental-lsfg-fp16 COMMAND mako-backend-fp16-conversion-tests)
+        add_test(NAME backend-lsfg-fp16-conversion COMMAND mako-backend-fp16-conversion-tests)
     endif()
     add_executable(mako-independent-dispatch-tests "tests/independent_dispatch_tests.cpp")
     target_include_directories(mako-independent-dispatch-tests PRIVATE src)

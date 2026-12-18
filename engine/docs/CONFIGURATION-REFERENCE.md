@@ -65,7 +65,7 @@ Known launchers and helpers stay inactive while their child games can match. The
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `dll` | Automatic | Optional absolute path to `Lossless.dll`. Only the optional Lossless Scaling frame generation model and LS1 require it; MAKO FG, MAKO Scaler, Native Resolution, and Shaders do not. |
-| `allow_fp16` | `true` | Selects FP16 arithmetic for supported LSFG models and MAKO Scaler. MAKO FG uses half-precision storage with FP32 arithmetic, except that its motion search compares pixels in half precision on GPUs with FP16 arithmetic. Set `false` for FP32, including when an LSFG model lacks native FP16. LS1 always uses FP32. Requires restart; Ultra Performance respects this choice. [Experimental source builds](BUILDING-FROM-SOURCE.md#experimental-forced-lsfg-fp16) have separate limits. |
+| `allow_fp16` | `true` | Selects FP16 arithmetic for supported LSFG models and MAKO Scaler. MAKO FG uses half-precision storage with FP32 arithmetic, except that its motion search compares pixels in half precision on GPUs with FP16 arithmetic. An LSFG model without native FP16 shaders, as in Lossless Scaling 3.3, is [converted to FP16](BUILDING-FROM-SOURCE.md#lsfg-fp16-conversion). Set `false` for FP32. LS1 always uses FP32. Requires restart; Ultra Performance respects this choice. |
 
 ## Profile settings
 

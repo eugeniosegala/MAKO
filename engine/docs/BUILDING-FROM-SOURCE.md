@@ -25,7 +25,7 @@ Install:
 
 - Build tools such as `git` and `curl`
 - A C++ compiler that supports C++20 or later
-- CMake 3.15 or newer for the commands below, which use [`cmake --install`](https://cmake.org/cmake/help/v3.15/release/3.15.html#command-line); installing a staged [MAKO FG](#mako-fg) release requires 3.19 or newer, and the optional forced-FP16 build requires 3.22.1 or newer
+- CMake 3.15 or newer for the commands below, which use [`cmake --install`](https://cmake.org/cmake/help/v3.15/release/3.15.html#command-line); installing a staged [MAKO FG](#mako-fg) release requires 3.19 or newer, and the default [LSFG FP16 conversion](#lsfg-fp16-conversion) requires 3.22.1 or newer
 - Ninja (recommended; other CMake generators may work)
 - Vulkan headers and loader development files
 - X11 and XCB headers (`libx11`, `libxcb`, and `xorgproto` on Arch/SteamOS)
@@ -136,23 +136,15 @@ The 32-bit tree defaults to the 64-bit tree's path with `-32` appended, normally
 
 Set `MAKO_BUILD_JOBS=4` to limit parallelism on a memory-constrained Deck, `MAKO_BUILD_DIR=/path/to/build` to relocate the incremental development tree, or `CXX` to choose another compiler than `clang++`. `--help` lists every option.
 
-### Experimental forced LSFG FP16
+### LSFG FP16 conversion
 
-For visual testing of an FP32-only LSFG model, build a separate native candidate with the existing FP16 setting controlling conversion:
+Every Renderer build converts LSFG models that ship without native FP16 shaders, as Lossless Scaling 3.3 does, when the FP16 setting is on. CMake builds the optimizer from checksum-pinned official SPIRV-Tools `33e02568181e3312f49a3cf33df470bf96ef293a` and its matching SPIRV-Headers `2a611a970fdbc41ac2e3e328802aed9985352dca`, which `scripts/prepare-lsfg-fp16-tools.sh` downloads into `build/cache/lsfg-fp16-tools/` unless `MAKO_LSFG_FP16_TOOLS_SOURCE` names a prepared source directory. The Flatpak manifests carry the same archives as offline sources, and `scripts/check-lsfg-fp16-tools-pins.py` keeps them equal to the script's pins. The optimizer is linked statically for each architecture, with no additional runtime library or executable requirement, and requires CMake 3.22.1 or newer. `-DMAKO_LSFG_FP16_CONVERSION=OFF` builds without it; an FP16 request then needs native FP16 shaders.
 
-```bash
-./scripts/build-steamos-dev.sh --experimental-lsfg-fp16 --with-32-bit \
-    --build-dir build/lsfg-fp16-experimental \
-    --build-32-dir build/lsfg-fp16-experimental-32 --jobs 4
-```
+There is no additional UI or runtime toggle. With FP16 on, native FP16 takes priority; otherwise a supported native FP32 or translated DirectX graph is converted once and cached in memory, and the Renderer logs `LSFG fp16=converted` with the number of converted stages. With FP16 off, the ordinary FP32 path remains selected. Conversion requires valid SPIR-V, preserved descriptor contracts, and actual half arithmetic. It cannot manufacture support for an unknown model layout or an unsupported GPU. Shader inputs, converted modules, and model resources never leave process memory.
 
-This build requires CMake 3.22.1 or newer. `scripts/prepare-lsfg-fp16-tools.sh` downloads checksum-pinned official SPIRV-Tools `33e02568181e3312f49a3cf33df470bf96ef293a` and its matching SPIRV-Headers `2a611a970fdbc41ac2e3e328802aed9985352dca` into `build/cache/lsfg-fp16-tools/`. The optimizer is linked statically for each architecture, with no additional runtime library or executable requirement. Direct CMake builds can use `-DMAKO_EXPERIMENTAL_LSFG_FP16=ON -DMAKO_LSFG_FP16_TOOLS_SOURCE=PATH` with the prepared source directory. Ordinary development and release builds leave conversion disabled by default; the build fingerprint identifies experimental binaries explicitly.
+Translated shaders keep their registers in `Private` variables that are copied with `OpCopyMemory` and in-bounds access chains. The converter first rewrites those into plain loads, stores and access chains, moves the registers to function scope and promotes them to SSA values; without that step every half operation is wrapped in FP32 conversions and FP16 runs no faster than FP32. Conversion keeps shared mipmap preparation (logical stage 255) and final image reconstruction (logical stage 256) at FP32 and converts the remaining arithmetic to FP16. Sampling coordinates, LODs, offsets, and bit-pattern calculations retain FP32, including dependencies passed through shader memory; rounding them before expanding back to FP32 corrupts motion estimates. Do not hide a conversion error with a brightness multiplier.
 
-There is no additional UI or runtime toggle. With FP16 on, native FP16 takes priority; otherwise a supported native FP32 or translated DirectX graph is converted once and cached in memory. With FP16 off, the ordinary FP32 path remains selected. Conversion requires valid SPIR-V, preserved descriptor contracts, and actual half arithmetic. It cannot manufacture support for an unknown model layout or an unsupported GPU. Shader inputs, converted modules, and model resources never leave process memory.
-
-Forced conversion remains unqualified for game image quality and reports `experimental_fp16=forced; quality=unqualified`. Earlier blanket conversion failed moving-edge checks; precision protection corrected the tested procedural failures. Compare brightness, motion edges, ghosting, flicker, and fine detail against FP32 and real-frame passthrough in actual games. Compilation, procedural checks, and Vulkan validation do not establish game quality. Building does not update installed components; use the deployment workflow only when requested.
-
-The forced path keeps shared mipmap preparation (logical stage 255) and final image reconstruction (logical stage 256) at their original FP32 precision and converts eligible feature arithmetic to FP16. Sampling coordinates, LODs, offsets, and bit-pattern calculations retain FP32, including dependencies passed through shader memory; rounding them before expanding back to FP32 corrupts motion estimates. Protection is conservative across writes to one variable and stops at sampled feature values, so some feature stages remain entirely FP32. The tested beta graph contains 28 stages with actual half arithmetic; this is reported from each converted graph rather than assumed from its size. This mixed precision avoids the observed beta brightness loss and procedural motion errors without modifying a DLL's native FP16 model. Do not hide a conversion error with a brightness multiplier.
+On Navi 33, LSFG 3.1 converted from Lossless Scaling 3.3 takes about 1.52 ms per frame at the default benchmark against 1.41 ms for the native FP16 shaders of 3.2.2 and 3.4 ms at FP32, and MAKO Gym render quality stays within about 3% of native FP16 on every case. Re-measure both after changing the conversion rules: stage counts alone do not establish performance or quality.
 
 ## Flatpak extension builds
 

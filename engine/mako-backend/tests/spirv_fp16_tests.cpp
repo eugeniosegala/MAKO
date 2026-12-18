@@ -195,7 +195,7 @@ namespace {
     }
 
     void tests() {
-        require(detail::experimentalLsfgFp16Available(), "converter absent in experimental build");
+        require(detail::lsfgFp16ConversionAvailable(), "converter absent from an FP16 conversion build");
         const detail::ShaderResourceContract contract{2, 1, 1, 1};
         const auto original = shader(contract);
         const auto converted = detail::convertLsfgShaderToFp16(original, contract, "synthetic");

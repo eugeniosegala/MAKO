@@ -29,6 +29,9 @@ modules:
     # Configure outside the source tree: CMake's files there would mark the
     # build fingerprint dirty. Git ignores engine/_flatpak_build.
     builddir: true
+    build-options:
+      env:
+        FORCED_BUILD_VERSION_DESCRIPTION: 33e02568181e3312f49a3cf33df470bf96ef293a
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
@@ -37,6 +40,7 @@ modules:
       - -DBUILD_TESTING=OFF
       - -DMAKO_REQUIRE_NATIVE_PACKAGE_HEADERS=ON
       - -DMAKO_REQUIRE_FG=ON
+      - -DMAKO_LSFG_FP16_TOOLS_SOURCE=/run/build/mako/thirdparty/lsfg-fp16-tools
       - -DMAKO_BUILD_VK_LAYER=ON
       - -DMAKO_BUILD_UI=OFF
       - -DMAKO_BUILD_CLI=OFF
@@ -47,6 +51,18 @@ modules:
         path: ../../../..
         skip:
           - engine/build
+      # LSFG FP16 conversion: the pins of engine/scripts/prepare-lsfg-fp16-tools.sh
+      # (checked by engine/scripts/check-lsfg-fp16-tools-pins.py).
+      - type: archive
+        url: https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/33e02568181e3312f49a3cf33df470bf96ef293a
+        archive-type: tar-gzip
+        sha256: 44d1005880c583fc00a0fb41c839214c68214b000ea8dcb54d352732fee600ff
+        dest: thirdparty/lsfg-fp16-tools
+      - type: archive
+        url: https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/2a611a970fdbc41ac2e3e328802aed9985352dca
+        archive-type: tar-gzip
+        sha256: c2225a49c3d7efa5c4f4ce4a6b42081e6ea3daca376f3353d9d7c2722d77a28a
+        dest: thirdparty/lsfg-fp16-tools/external/spirv-headers
 
   - name: mako-32bit
     buildsystem: cmake-ninja
@@ -57,6 +73,7 @@ modules:
       env:
         CC: i686-unknown-linux-gnu-gcc
         CXX: i686-unknown-linux-gnu-g++
+        FORCED_BUILD_VERSION_DESCRIPTION: 33e02568181e3312f49a3cf33df470bf96ef293a
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DCMAKE_CXX_COMPILER=i686-unknown-linux-gnu-g++
@@ -64,6 +81,7 @@ modules:
       - -DBUILD_TESTING=OFF
       - -DMAKO_REQUIRE_NATIVE_PACKAGE_HEADERS=ON
       - -DMAKO_REQUIRE_FG=ON
+      - -DMAKO_LSFG_FP16_TOOLS_SOURCE=/run/build/mako-32bit/thirdparty/lsfg-fp16-tools
       - -DMAKO_BUILD_VK_LAYER=ON
       - -DMAKO_BUILD_UI=OFF
       - -DMAKO_BUILD_CLI=OFF
@@ -75,3 +93,15 @@ modules:
         path: ../../../..
         skip:
           - engine/build
+      # LSFG FP16 conversion: the pins of engine/scripts/prepare-lsfg-fp16-tools.sh
+      # (checked by engine/scripts/check-lsfg-fp16-tools-pins.py).
+      - type: archive
+        url: https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/33e02568181e3312f49a3cf33df470bf96ef293a
+        archive-type: tar-gzip
+        sha256: 44d1005880c583fc00a0fb41c839214c68214b000ea8dcb54d352732fee600ff
+        dest: thirdparty/lsfg-fp16-tools
+      - type: archive
+        url: https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/2a611a970fdbc41ac2e3e328802aed9985352dca
+        archive-type: tar-gzip
+        sha256: c2225a49c3d7efa5c4f4ce4a6b42081e6ea3daca376f3353d9d7c2722d77a28a
+        dest: thirdparty/lsfg-fp16-tools/external/spirv-headers

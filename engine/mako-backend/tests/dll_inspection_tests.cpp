@@ -374,10 +374,10 @@ namespace {
         const DllResourceArchive archive{.resources = resources};
         requireFailure([&] { static_cast<void>(loadLsfgShaderSet(archive, "synthetic.dll", true)); },
             "an FP16 request silently selected a DirectX FP32 fallback");
-        require(calls() == beforeFp16 + (detail::experimentalLsfgFp16Available() ? 48U : 0U),
+        require(calls() == beforeFp16 + (detail::lsfgFp16ConversionAvailable() ? 48U : 0U),
             "FP16 failure did not follow the configured conversion policy");
         // The fixture emits structurally reflected, semantically invalid
-        // SPIR-V. Experimental conversion must reject it, without caching a
+        // SPIR-V. FP16 conversion must reject it, without caching a
         // purported FP16 success. Its validated FP32 translation remains cached.
         const DllResourceArchive fp32Archive{.resources = resources};
         const auto begin = calls();

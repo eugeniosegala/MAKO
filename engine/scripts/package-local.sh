@@ -284,6 +284,12 @@ build32_dir="$build_root/build32"
 install_dir="$build_root/target"
 mkdir -p "$(dirname "$output_path")"
 
+# LSFG FP16 conversion links the pinned optimizer statically into the layer.
+lsfg_fp16_tools_source="$("$repo_root/scripts/prepare-lsfg-fp16-tools.sh")"
+read -r optimizer_project optimizer_commit < "$lsfg_fp16_tools_source/.mako-source-pin"
+# Source archives lack .git; keep the optimizer from reporting MAKO's commit.
+export FORCED_BUILD_VERSION_DESCRIPTION="$optimizer_commit"
+
 build_testing=ON
 if [[ "${MAKO_RELEASE_SKIP_TESTS:-0}" == "1" ]]; then
     build_testing=OFF
@@ -296,6 +302,7 @@ cmake -S "$repo_root" -B "$build64_dir" -G Ninja \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_TESTING="$build_testing" \
     -DMAKO_REQUIRE_NATIVE_PACKAGE_HEADERS=ON \
+    -DMAKO_LSFG_FP16_TOOLS_SOURCE="$lsfg_fp16_tools_source" \
     -DMAKO_REQUIRE_FG=ON \
     -DMAKO_BUILD_VK_LAYER=ON \
     -DMAKO_BUILD_UI=ON \
@@ -329,6 +336,7 @@ if [[ "$build_32_bit" == true ]]; then
         -DCMAKE_INSTALL_LIBDIR=lib32 \
         -DBUILD_TESTING=OFF \
         -DMAKO_REQUIRE_NATIVE_PACKAGE_HEADERS=ON \
+    -DMAKO_LSFG_FP16_TOOLS_SOURCE="$lsfg_fp16_tools_source" \
         -DMAKO_REQUIRE_FG=ON \
         -DMAKO_BUILD_VK_LAYER=ON \
         -DMAKO_BUILD_UI=OFF \

@@ -74,7 +74,6 @@ deploy_engine_32=false
 deploy_ui=false
 deploy_flatpaks=false
 reload_plugin=false
-experimental_lsfg_fp16=false
 action_selected=false
 development_copies=()
 
@@ -98,7 +97,6 @@ Options:
   --flatpaks              Deploy Decky plus Flatpak runtimes $flatpak_runtime_summary.
   --e2e                   Deploy Decky, both host layers, and all Flatpak runtime bundles.
   --all                   Deploy frontend, backend, and engine.
-  --experimental-lsfg-fp16 Build the native forced-FP16 experiment; uses the existing FP16 toggle.
   --reload                Reload only this plugin through Decky after deployment.
   --plugin-dir PATH       Installed Decky plugin directory.
   --engine-repo PATH      MAKO Renderer source directory for --engine.
@@ -164,9 +162,6 @@ while (($#)); do
       reload_plugin=true
       action_selected=true
       ;;
-    --experimental-lsfg-fp16)
-      experimental_lsfg_fp16=true
-      ;;
     --plugin-dir)
       if (($# < 2)); then
         echo "--plugin-dir requires a path" >&2
@@ -195,13 +190,6 @@ while (($#)); do
   esac
   shift
 done
-
-if [[ "$experimental_lsfg_fp16" == true ]] &&
-    { [[ "$deploy_engine" == false && "$deploy_engine_32" == false ]] ||
-      [[ "$deploy_flatpaks" == true ]]; }; then
-  echo "Experimental LSFG FP16 deployment requires a native Renderer scope without Flatpak builds." >&2
-  exit 2
-fi
 
 if [[ "$action_selected" == false ]]; then
   deploy_frontend=true
@@ -464,9 +452,6 @@ if [[ "$deploy_engine" == true || "$deploy_engine_32" == true ]]; then
 
   engine_build_args=()
   [[ "$deploy_ui" == true ]] && engine_build_args+=(--with-ui)
-  if [[ "$experimental_lsfg_fp16" == true ]]; then
-    engine_build_args+=(--experimental-lsfg-fp16)
-  fi
   if [[ "$deploy_engine" == true && "$deploy_engine_32" == true ]]; then
     engine_build_args+=(--with-32-bit)
   elif [[ "$deploy_engine_32" == true ]]; then

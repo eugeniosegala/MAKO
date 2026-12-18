@@ -84,7 +84,7 @@ mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
                     .reason = "DirectX fallback uses FP32; FP16 is unavailable"};
             return ModelCompatibility{.compatible = true,
                 .reason = shaders.convertedFp16Stages
-                    ? "Experimental forced FP16 (image quality unqualified)"
+                    ? "FP16 converted from FP32 shaders"
                     : (shaders.translated ? "DirectX translation (FP32)" : "")};
         } catch (const std::exception& error) {
             return ModelCompatibility{.compatible = false, .reason = error.what()};

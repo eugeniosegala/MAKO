@@ -80,11 +80,8 @@ option(MAKO_BUILD_CLI          "Build the command line interface"  ON)
 option(MAKO_INSTALL_DEVELOP    "Install development libraries and headers"      OFF)
 option(MAKO_INSTALL_XDG_FILES  "Install the application icon and desktop files" OFF)
 option(MAKO_ENABLE_SANITIZERS  "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-option(MAKO_EXPERIMENTAL_LSFG_FP16 "Convert FP32-only LSFG models when the existing FP16 setting is enabled (quality unqualified)" OFF)
-set(MAKO_LSFG_FP16_TOOLS_SOURCE "" CACHE PATH "Pinned SPIRV-Tools source prepared by scripts/prepare-lsfg-fp16-tools.sh")
-if(MAKO_EXPERIMENTAL_LSFG_FP16)
-    string(APPEND MAKO_BUILD_FINGERPRINT ".experimental-lsfg-fp16")
-endif()
+option(MAKO_LSFG_FP16_CONVERSION "Convert LSFG models without native FP16 shaders when the FP16 setting is enabled" ON)
+set(MAKO_LSFG_FP16_TOOLS_SOURCE "" CACHE PATH "Pinned SPIRV-Tools source; empty runs scripts/prepare-lsfg-fp16-tools.sh")
 option(MAKO_REQUIRE_NATIVE_PACKAGE_HEADERS "Require the shared package Vulkan header baseline" OFF)
 set(MAKO_VULKAN_HEADERS_INCLUDE_DIR "" CACHE PATH "Optional Vulkan-Headers include directory for direct builds")
 if(MAKO_VULKAN_HEADERS_INCLUDE_DIR)
@@ -196,6 +193,10 @@ if(BUILD_TESTING AND UNIX)
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-flatpak-vulkan-headers.py")
     set_tests_properties(flatpak-vulkan-headers-freshness
         flatpak-vulkan-headers-contract PROPERTIES LABELS "portable-policy")
+    add_test(NAME flatpak-lsfg-fp16-tools-pins
+        COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-lsfg-fp16-tools-pins.py")
+    set_tests_properties(flatpak-lsfg-fp16-tools-pins PROPERTIES LABELS "portable-policy")
 
     add_test(NAME vkbasalt-release-contract
         COMMAND "${MAKO_PYTHON3_EXECUTABLE}"

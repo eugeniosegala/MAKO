@@ -46,7 +46,7 @@ mako::backend::LsfgShaderSet mako::backend::loadLsfgShaderSet(
             .sourceLane = fp16 ? LsfgLane::SpirvFp16 : LsfgLane::SpirvFp32};
     } catch (const ls::error& nativeError) {
         if (fp16) {
-            if (!detail::experimentalLsfgFp16Available())
+            if (!detail::lsfgFp16ConversionAvailable())
                 throw ls::error(std::string("LSFG FP16 requested but unavailable; "
                     "select FP32 or a DLL with a supported native FP16 model: ") +
                     nativeError.what());
@@ -95,7 +95,7 @@ mako::backend::LsfgShaderSet mako::backend::loadLsfgShaderSet(
                     .convertedFp16Stages = found->second.convertedFp16Stages,
                     .sourceLane = source.sourceLane};
             } catch (const std::exception& error) {
-                throw ls::error(std::string("LSFG experimental FP16 fallback failed: ") + error.what());
+                throw ls::error(std::string("LSFG FP16 conversion failed: ") + error.what());
             }
         }
         try {

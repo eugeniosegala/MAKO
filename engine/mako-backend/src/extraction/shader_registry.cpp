@@ -92,7 +92,7 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
     const bool splitOutputs = selection.fp16 && !selection.translated &&
         splitOutputPipelinesSupported(vk);
     if (selection.convertedFp16Stages)
-        std::clog << "MAKO Renderer: LSFG experimental_fp16=forced; quality=unqualified; "
+        std::clog << "MAKO Renderer: LSFG fp16=converted; "
             << "converted_stages=" << selection.convertedFp16Stages << '\n';
     // patch the generate shader
     std::vector<uint8_t> generate_data = getShaderSource(256, false, archive, selection);
