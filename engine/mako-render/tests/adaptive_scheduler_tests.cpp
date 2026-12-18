@@ -4910,6 +4910,101 @@ namespace {
         }
     }
 
+    void testFractionalDesktopQueuedPair() {
+        // GTA V Enhanced on a 120 Hz desktop started below 63 real FPS,
+        // reached 82 with FG on, then spent about 8 ms per pair acquiring
+        // generated images. A rejected native probe left pairs filling FIFO
+        // for nearly a minute. Model that queue at several refresh rates.
+        enum class Scene { recovered, nativeRecovery, neverFaster, limited, gpuBusy, weakWait };
+        for (const uint32_t hz : {60U, 90U, 120U, 144U}) {
+            const auto run = [hz](const Scene scene, const bool desktop) {
+                Harness harness(hz, 3, false, AdaptiveRecoveryPolicy::OrderedSdr,
+                    false, 2s, std::nullopt, true, false, false, true, true,
+                    0.0, false, desktop ? std::optional{hz} : std::nullopt);
+                harness.start();
+                auto& scheduler = harness.scheduler;
+                const auto start = harness.now;
+                const auto tick = std::chrono::duration_cast<TimePoint::duration>(
+                    1s / static_cast<double>(hz));
+                auto ready = start;
+                int outputs = 1;
+                HeldSourceRun result;
+                while (harness.now < start + 60s) {
+                    const auto elapsed = harness.now - start;
+                    const bool queued = elapsed >= 12s;
+                    // In the second recovery case only the first native probe
+                    // sees the faster game. The next probe fails before the
+                    // source recovers, so its one-minute delay is in force.
+                    const bool faster = scene == Scene::nativeRecovery
+                        ? (elapsed < 17s && scheduler.snapshot().nativeCadenceProbeActive) ||
+                            elapsed >= 22s
+                        : scene != Scene::neverFaster && ((elapsed >= 7s && !queued) ||
+                            (elapsed >= 18s && scene != Scene::limited));
+                    const double fps = elapsed < 7s ? 62.5 : faster ? 82.0 : 60.0;
+                    const auto work = std::chrono::duration_cast<TimePoint::duration>(
+                        1s * (120.0 / hz / fps));
+                    // The game can work two refresh periods ahead. Once FIFO
+                    // fills, each output must retire before another can enter.
+                    ready = std::max(ready, harness.now - 2 * tick) + work;
+                    harness.now = queued ? std::max(ready, harness.now + outputs * tick)
+                        : harness.now + work;
+                    const auto wait = queued && outputs == 2
+                        ? (scene == Scene::weakWait ? tick / 4 : tick * 95 / 100)
+                        : TimePoint::duration::zero();
+                    const auto fence = scene == Scene::gpuBusy ? tick / 5 : 5us;
+                    const auto plan = scheduler.planFrame(harness.now, false,
+                        std::nullopt, std::nullopt, std::nullopt, 0.0, 0.88,
+                        wait, TimePoint::duration::zero(), fence);
+                    if (plan.empty())
+                        scheduler.reportNativeFramePresented();
+                    else
+                        scheduler.reportGeneratedFrameDelivery({plan.size(), plan.size()});
+                    outputs = 1 + static_cast<int>(plan.size());
+                    if (harness.now >= start + 30s) {
+                        result.lateBaseFps += 1.0 / 30.0;
+                        result.lateOutputFps += outputs / 30.0;
+                    }
+                }
+                for (const auto& event : harness.diagnostics.events) {
+                    result.desktopLifts += event.operation == "fractional-held-lift" &&
+                        event.reason == "desktop-queue-2x";
+                    result.liftsRejected += event.operation == "fractional-held-lift-rejected";
+                }
+                for (const auto& probe : harness.diagnostics.nativeProbes) {
+                    result.nativeProbes += probe.operation == "dynamic-cadence-probe-start";
+                    result.nativeRecovered += probe.operation == "dynamic-cadence-recovered";
+                    result.nativeRejected += probe.operation == "dynamic-cadence-probe-rejected";
+                }
+                return result;
+            };
+
+            const auto control = run(Scene::recovered, false);
+            require(control.nativeRejected == 1 && control.desktopLifts == 0 &&
+                    std::abs(control.lateBaseFps - hz * 0.5) < 0.1,
+                "control did not hold pairs after a rejection: " + describeHeldSourceRun(control));
+            const auto released = run(Scene::recovered, true);
+            require(released.nativeProbes == 1 && released.nativeRejected == 1 &&
+                    released.desktopLifts > 0 && released.lateBaseFps > hz * 0.63 &&
+                    released.lateOutputFps > hz - 0.5,
+                "queued pairs held a faster desktop game: " + describeHeldSourceRun(released));
+            const auto relocked = run(Scene::nativeRecovery, true);
+            require(relocked.nativeRecovered == 1 && relocked.nativeRejected == 1 &&
+                    relocked.desktopLifts > 0 && relocked.lateBaseFps > hz * 0.63 &&
+                    relocked.lateOutputFps > hz - 0.5,
+                "a native recovery was lost on return to pairs: " + describeHeldSourceRun(relocked));
+            for (const auto guard : {Scene::neverFaster, Scene::gpuBusy, Scene::weakWait}) {
+                const auto guarded = run(guard, true);
+                require(guarded.desktopLifts == 0,
+                    "desktop queue step lacked evidence: " + describeHeldSourceRun(guarded));
+            }
+            const auto limited = run(Scene::limited, true);
+            require(limited.desktopLifts == 1 && limited.liftsRejected == 1 &&
+                    std::abs(limited.lateBaseFps - hz * 0.5) < 0.1 &&
+                    limited.lateOutputFps > hz - 0.1,
+                "a game-side limit retriggered a queue step: " + describeHeldSourceRun(limited));
+        }
+    }
+
     void testFractionalDesktopTwoXLimiter() {
         auto profile = heldSourceProfile(false);
         profile.target_fps = 120;
@@ -10453,6 +10548,7 @@ int main() {
         {"Fractional Smooth Cadence rejects unproven recoveries", testFractionalSmoothRejectsUnprovenRecovery},
         {"Fractional 2x held source probes native cadence", testFractionalTwoXHeldSourceProbesNative},
         {"Fractional releases a desktop 2x hold", testFractionalDesktopTwoXRecovery},
+        {"Fractional releases queued desktop pairs", testFractionalDesktopQueuedPair},
         {"Fractional respects a desktop game limiter", testFractionalDesktopTwoXLimiter},
         {"Fractional held probe needs held evidence", testFractionalHeldSourceProbeNeedsHeldEvidence},
         {"Fractional held probe backs off", testFractionalHeldSourceProbeBacksOff},

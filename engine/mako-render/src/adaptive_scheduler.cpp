@@ -1828,7 +1828,12 @@ AdaptiveScheduler::observeFifoHeldSource(
     // outside MAKO's acquires. Count delivered pairs even when the planner
     // estimates slightly more than two outputs. A phase miss costs a window
     // of evidence. Losing the cadence or waiting on GPU work clears it.
-    if (this->config.desktopRefreshFps && !evidence.capHeld && !evidence.handoff &&
+    const bool desktop = this->config.desktopRefreshFps &&
+        !this->config.displayRefreshFps && !evidence.capHeld && !evidence.handoff;
+    if (desktop)
+        evidence.fastestDesktopSourceFps = std::max(evidence.fastestDesktopSourceFps,
+            evidence.heldBaseFps);
+    if (desktop &&
             evidence.batchSizeFrames[1] * 10 > evidence.frames * 9 &&
             evidence.renderFenceShare <=
                 adaptiveBatchLockedMaximumRenderFenceShare &&
@@ -1839,8 +1844,14 @@ AdaptiveScheduler::observeFifoHeldSource(
         evidence.desktopTwoXSeconds = evidence.phaseLocked
             ? evidence.desktopTwoXSeconds + evidence.windowSeconds
             : std::max(0.0, evidence.desktopTwoXSeconds - evidence.windowSeconds);
+        // An acquire blocked inside MAKO is direct evidence, even when
+        // occasional missed refreshes break the phase match. Require the
+        // same projected gain as the native probe for every window.
+        evidence.desktopQueueSeconds = this->queueProjectsNativeRecovery()
+            ? evidence.desktopQueueSeconds + evidence.windowSeconds : 0.0;
     } else {
         evidence.desktopTwoXSeconds = 0.0;
+        evidence.desktopQueueSeconds = 0.0;
     }
     evidence.phaseSeconds = 0.0;
     evidence.phaseMinimumSeconds = 0.0;
@@ -1865,6 +1876,12 @@ AdaptiveScheduler::observeFifoHeldSource(
     evidence.frames = 0;
     evidence.handoffObserved = false;
     return observation;
+}
+
+bool AdaptiveScheduler::queueProjectsNativeRecovery() const {
+    const auto& held = this->state.fifoHeldSource;
+    return held.waitShare >= adaptiveFifoHeldSourceMinimumWaitShare &&
+        held.unheldBaseFps >= this->fractionalHeldSourceConfirmFps(held.heldBaseFps);
 }
 
 AdaptiveScheduler::HeldBatchLocks AdaptiveScheduler::heldBatchLocks() const {
@@ -1949,6 +1966,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
         !this->state.nearTargetNativePreference.active &&
         !(headroomSourceCapFps > 0.0 && std::isfinite(headroomSourceCapFps));
     if (!eligible) {
+        this->state.fifoHeldSource.desktopQueueSeconds = 0.0;
         this->endFractionalHeldLift(now, "fractional-held-lift-ended",
             held.heldBaseFps, "ineligible");
         this->setFractionalIntervalPlacement(false, "ineligible");
@@ -2010,14 +2028,20 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     const bool layerHeld = gpuIdle &&
         this->config.fractionalSourceCapFps > 0.0 &&
         held.layerHeldShare >= adaptiveBatchLockedMinimumShare;
-    // A game limited to half refresh can look identical. Require native
-    // evidence of room for the first step and verify each rise at the
-    // measured rate, without switching generation off for a native probe.
-    const bool desktopLift = !queueHeld && held.phaseLocked &&
-        held.desktopTwoXSeconds >= std::chrono::duration<double>(
-            adaptiveFractionalHeldAverageHoldDuration).count() &&
-        this->state.fractionalHeldProbe.provenNativeBaseFps >=
-            held.heldBaseFps * (1.0 + adaptiveFractionalHeldLiftStepRatio);
+    // A full queue can keep delivering pairs throughout a rejected native
+    // probe's cooldown. A previous faster source window, even with FG on,
+    // justifies a small step here. Phase timing alone still needs a native
+    // baseline. Neither path shortens the native probe's retry delay.
+    constexpr double holdSeconds = std::chrono::duration<double>(
+        adaptiveFractionalHeldAverageHoldDuration).count();
+    const double nativeFps = this->state.fractionalHeldProbe.provenNativeBaseFps;
+    const double stepRatio = 1.0 + adaptiveFractionalHeldLiftStepRatio;
+    const bool desktopQueueLift = held.desktopQueueSeconds >= holdSeconds &&
+        std::max(nativeFps, held.fastestDesktopSourceFps) >=
+            std::max(held.heldBaseFps, targetFps * 0.5) * stepRatio;
+    const bool desktopLift = desktopQueueLift || (!queueHeld && held.phaseLocked &&
+        held.desktopTwoXSeconds >= holdSeconds &&
+        nativeFps >= held.heldBaseFps * stepRatio);
     const bool heldWindow = !held.capHeld && !held.handoff &&
         (desktopLift || (held.mixedBatches &&
             (queueHeld || batchLocked || laggedLocked || layerHeld)));
@@ -2088,7 +2112,7 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     if (this->config.fractionalSourceCapFps > 0.0)
         ceilingFps = std::min(ceilingFps, this->config.fractionalSourceCapFps);
     const double offerFps = std::min(ceilingFps,
-        held.heldBaseFps * (1.0 + adaptiveFractionalHeldLiftStepRatio));
+        held.heldBaseFps * stepRatio);
     if (offerFps <= held.heldBaseFps * 1.01) {
         if (continueChain)
             this->endFractionalHeldLift(now, "fractional-held-lift-settled",
@@ -2097,18 +2121,22 @@ MAKO_ADAPTIVE_STAGE_INLINE void AdaptiveScheduler::advanceFractionalHeldLift(
     }
     const bool laggedChain = desktopLift || followedChain ||
         (laggedLocked && !batchLocked && !queueHeld && !layerHeld);
+    const bool desktopQueueChain = desktopQueueLift ||
+        (followedChain && lift.desktopQueueChain);
     lift.retryAt.reset();
     lift.clearOffer();
     lift.offerFps = offerFps;
     lift.baselineFps = held.heldBaseFps;
     lift.laggedChain = laggedChain;
+    lift.desktopQueueChain = desktopQueueChain;
     // A lagged game's intervals follow an earlier batch, so only its rate
     // can show whether it followed the step, even on a single-size cadence
     // where every batch also matches the previous one.
     lift.batchLockedStep = batchLocked && !laggedChain;
     this->diagnostics->stableCadence("fractional-held-lift", 0,
         held.heldBaseFps, offerFps,
-        laggedChain && this->config.desktopRefreshFps ? "desktop-2x"
+        desktopQueueChain ? "desktop-queue-2x"
+            : laggedChain && this->config.desktopRefreshFps ? "desktop-2x"
             : laggedChain ? "lag-locked" : batchLocked ? "batch-locked"
             : layerHeld ? "layer-held" : "queue-held");
 }
@@ -3037,6 +3065,9 @@ AdaptiveScheduler::advanceNativeCadenceProbe(
         // Later held-source evidence must come from the rebased plan.
         probe.fifoHeldSource = false;
         this->state.fifoHeldSource.reset();
+        if (heldProbe && this->config.desktopRefreshFps &&
+                !this->config.displayRefreshFps)
+            this->state.fifoHeldSource.fastestDesktopSourceFps = recoveredBaseFps;
         this->state.fractionalHeldProbe.heldSince.reset();
         this->state.fractionalHeldProbe.consecutiveRejections = 0;
         this->state.fractionalHeldProbe.rejectedBaseFps = 0.0;
@@ -3232,6 +3263,11 @@ AdaptiveScheduler::advanceFractionalHeldSourceTrigger(const TimePoint now,
     auto& trigger = this->state.fractionalHeldProbe;
     const auto& held = this->state.fifoHeldSource;
     const auto& stable = this->state.stableCadence;
+    // Let the measured step finish before starting another native probe.
+    if (this->state.fractionalHeldLift.desktopQueueChain) {
+        trigger.heldSince.reset();
+        return false;
+    }
     const bool atOrBelowTwoX = stable.limit
         ? *stable.limit == 1
         : held.meanOutputsPerRealFrame <= 2.0 + 1e-6;
@@ -3242,9 +3278,7 @@ AdaptiveScheduler::advanceFractionalHeldSourceTrigger(const TimePoint now,
     const double sourceCapFps = this->config.fractionalSourceCapFps;
     const bool roomBelowCap = sourceCapFps <= 0.0 ||
         sourceCapFps >= confirmFps;
-    const bool queueHeld =
-        held.waitShare >= adaptiveFifoHeldSourceMinimumWaitShare &&
-        held.unheldBaseFps >= confirmFps;
+    const bool queueHeld = this->queueProjectsNativeRecovery();
     // On a single-size cadence a game whose lead lets it repeat an earlier
     // batch is held exactly as one repeating the previous batch; a mix with
     // that lock is the held lift's to release in smaller steps.

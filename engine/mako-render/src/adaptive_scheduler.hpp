@@ -440,6 +440,7 @@ namespace mako::layer {
             bool laggedBatch{false};
             double share{0.0};
         };
+        [[nodiscard]] bool queueProjectsNativeRecovery() const;
         [[nodiscard]] HeldBatchLocks heldBatchLocks() const;
         [[nodiscard]] inline bool advanceFractionalHeldSourceTrigger(
             TimePoint now, double headroomSourceCapFps);
@@ -575,6 +576,11 @@ namespace mako::layer {
                 // A desktop game can wait for its earlier frame to reach
                 // scanout, leaving no private acquire wait to measure.
                 double desktopTwoXSeconds{0.0};
+                // Direct queue waits have their own consecutive windows.
+                // A completed source window or a successful native probe
+                // can show room for a step while this timing history lasts.
+                double desktopQueueSeconds{0.0};
+                double fastestDesktopSourceFps{0.0};
                 // Share of the window's frames that spent nearly all of their
                 // interval inside MAKO's calls; 0 when most did not report.
                 double layerHeldShare{0.0};
@@ -1004,6 +1010,8 @@ namespace mako::layer {
                 // earlier batch. Offer the next step while its rate follows
                 // even once the original lock disappears.
                 bool laggedChain{false};
+                // A native probe would interrupt this queue-backed step.
+                bool desktopQueueChain{false};
                 size_t shortfalls{0};
                 size_t stepFrames{0};
                 size_t rateFrames{0};
@@ -1019,6 +1027,7 @@ namespace mako::layer {
                     this->baselineFps = 0.0;
                     this->batchLockedStep = false;
                     this->laggedChain = false;
+                    this->desktopQueueChain = false;
                     this->shortfalls = 0;
                     this->stepFrames = 0;
                     this->rateFrames = 0;
