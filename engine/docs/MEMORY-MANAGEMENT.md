@@ -61,7 +61,7 @@ Each application-image spatial pass reuses its recorded commands when the applic
 
 ### Model scratch lifetimes
 
-The scratch, dispatch and cached model-command details in the following subsections describe LSFG. MAKO FG owns its model resources and scheduling in its separate runtime.
+The scratch, dispatch and cached model-command details in the following subsections describe LSFG 3.1. MAKO FG owns its model resources and scheduling in its separate runtime. LSFG 4 (`shaderchains/lsfg4.*`) allocates its own images from the same context pool, zeroes them once at context creation, and sizes its own descriptor pool from the passes it records. Its forward and backward motion chains, feature levels and second sink use separate scratch so they can run as independent dispatch batches. It never borrows LSFG 3.1 chain images, and the context's LSFG 3.1-sized descriptor pool then serves only colour conversion.
 
 The shared 4×4 black image supplies zero prior motion to the first refinement stages. Context initialization explicitly clears it once and makes the transfer writes visible to compute sampling before the context can run. A layout transition from `UNDEFINED` does not initialize pixels; allocating new device memory must never substitute for the clear. Other model intermediates are written by their owning passes before use.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare public, pinned optimizer sources for the experimental LSFG build.
+# Prepare public, pinned optimizer sources for the LSFG FP16 conversion.
 set -euo pipefail
 
 engine_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

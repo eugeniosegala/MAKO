@@ -113,6 +113,14 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
         .model = model,
     };
     if (model == ls::LsfgModel::Lsfg4) {
+        // Every LSFG 4 stage writes format-less. Check the graph's own formats
+        // at startup so an unsuitable GPU takes the MAKO FG fallback; a
+        // context still checks its exchange formats when it opens.
+        for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_SFLOAT,
+                VK_FORMAT_R16_SFLOAT, VK_FORMAT_R8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT})
+            if (!vk.supportsStorageImageWriteWithoutFormat(format))
+                throw ls::error("LSFG 4 needs format-less storage writes, which this GPU "
+                    "lacks for format " + std::to_string(static_cast<int>(format)));
         registry.lsfg4Stages.reserve(detail::lsfg4ShaderSpecs().size());
         for (const auto& spec : detail::lsfg4ShaderSpecs())
             registry.lsfg4Stages.emplace_back(vk,
