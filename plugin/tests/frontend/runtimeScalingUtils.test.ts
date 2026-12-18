@@ -62,6 +62,35 @@ const status = (contexts: RuntimeContextState[]): RuntimeStatusResult => ({
 });
 
 describe("runtime scaling availability", () => {
+  test("only takes the Partitioned limit from the running frame-generation context", () => {
+    const fg = {
+      ...context,
+      display_refresh_hz: 90,
+      partitioned_output_limit_fps: 45,
+      applied: { ...context.applied, adaptive: false, partitioned_real_fps: 30 },
+    };
+    const spatial = { ...fg, role: "spatial-scaling" as const, partitioned_output_limit_fps: 20 };
+    expect(runtimeScalingUiState(status([fg, spatial]), "game")).toMatchObject({
+      partitionedOutputLimitFps: 45, displayRefreshHz: 90, frameGenerationRealFps: 30,
+    });
+    const capped = { ...fg, applied: { ...fg.applied, partitioned_real_fps: 60, base_fps_cap: 50 } };
+    expect(runtimeScalingUiState(status([capped]), "game").frameGenerationRealFps).toBe(45);
+    expect(runtimeScalingUiState(status([{ ...capped, partitioned_output_limit_fps: null }]), "game")
+      .frameGenerationRealFps).toBe(50);
+    expect(runtimeScalingUiState(status([context, spatial]), "game").partitionedOutputLimitFps).toBeNull();
+  });
+
+  test("uses the game's other refresh reading when frame generation has none", () => {
+    const spatial = { ...context, role: "spatial-scaling" as const, display_refresh_hz: 90 };
+    for (const display_refresh_hz of [null, 0, 1, 1001]) {
+      const result = status([{ ...context, display_refresh_hz }, spatial]);
+      expect(runtimeScalingUiState(result, "game").displayRefreshHz).toBe(90);
+    }
+    const result = status([spatial, { ...context, display_refresh_hz: 60 }]);
+    expect(runtimeScalingUiState(result, "game").displayRefreshHz).toBe(60);
+    expect(runtimeScalingUiState(status([context]), "game").displayRefreshHz).toBeNull();
+  });
+
   const hdrResizeContext = {
     ...context,
     requested: { ...context.requested, scaling_enabled: false },
@@ -339,6 +368,71 @@ describe("runtime scaling availability", () => {
       scalingActivationSupported: true,
       requestedFactor: 2,
       inactiveReason: "variable-surface-memory-budget",
+    });
+  });
+
+  test("names a multiplier that waits for room in the game's swapchain", () => {
+    const waiting = {
+      ...context,
+      pending: {
+        ...context.pending,
+        swapchain_recreation: true,
+        frame_generation_policy: {
+          adaptive: false,
+          multiplier: 5,
+          partitioned_real_fps: 0,
+        },
+      },
+      applied: { ...context.applied, adaptive: false, multiplier: 4 },
+    };
+    expect(runtimeScalingUiState(status([waiting]), "game")).toMatchObject({
+      frameGenerationMode: "fixed",
+      frameGenerationRealFps: null,
+      frameGenerationMultiplier: 4,
+      frameGenerationPending: false,
+      frameGenerationPolicyPending: {
+        adaptive: false,
+        multiplier: 5,
+        partitioned_real_fps: 0,
+      },
+    });
+    // Renderers before 5.8.0 publish no waiting policy.
+    expect(
+      runtimeScalingUiState(status([context]), "game")
+        .frameGenerationPolicyPending,
+    ).toBeNull();
+  });
+
+  test("reports a running Partitioned split, not Fixed", () => {
+    const partitioned = {
+      ...context,
+      applied: {
+        ...context.applied,
+        adaptive: false,
+        frame_generation_enabled: true,
+        partitioned_real_fps: 50,
+        multiplier: 3,
+      },
+    };
+    expect(runtimeScalingUiState(status([partitioned]), "game")).toMatchObject({
+      frameGenerationMode: "partitioned",
+      frameGenerationRealFps: 50,
+      frameGenerationMultiplier: 3,
+    });
+    // Adaptive keeps any saved Real FPS but does not apply it.
+    expect(
+      runtimeScalingUiState(
+        status([
+          {
+            ...partitioned,
+            applied: { ...partitioned.applied, adaptive: true },
+          },
+        ]),
+        "game",
+      ),
+    ).toMatchObject({
+      frameGenerationMode: "adaptive",
+      frameGenerationRealFps: null,
     });
   });
 

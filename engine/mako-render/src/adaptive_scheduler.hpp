@@ -56,7 +56,7 @@ namespace mako::layer {
         // except that Fractional may probe native cadence from a held 2x
         // without Dynamic Cadence Recovery.
         bool fifoHeldSourceRecovery{false};
-        // Fractional's explicit Real Frame Priority or manual Base FPS Cap;
+        // Fractional's explicit Real Frame Priority or manual Real FPS Limit;
         // 0 without one. Derived by the presentation owner.
         double fractionalSourceCapFps{0.0};
         bool dynamicCadenceRecovery{
@@ -1194,6 +1194,9 @@ namespace mako::layer {
                 // interruptions, independently of experiments at other rungs.
                 std::array<std::optional<TimePoint>,
                     GeneratedFramePlan::capacity> retryAt{};
+                // Consecutive rejections at each tested rung since its last
+                // acceptance; each lengthens the next retry by one step.
+                std::array<size_t, GeneratedFramePlan::capacity> rejections{};
                 // Start of the latest held-source trial at each tested rung.
                 std::array<std::optional<TimePoint>,
                     GeneratedFramePlan::capacity> heldTrialAt{};
@@ -1243,6 +1246,7 @@ namespace mako::layer {
                     this->resetEvaluation();
                     this->headroomRequestUntil.reset();
                     this->retryAt.fill(std::nullopt);
+                    this->rejections.fill(0);
                     this->heldTrialAt.fill(std::nullopt);
                 }
             } efficiencyProbe;

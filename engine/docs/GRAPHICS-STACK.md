@@ -131,13 +131,15 @@ sequenceDiagram
     Layer-->>Game: Return, after pacing to any frame cap
 ```
 
-Fixed mode keeps one multiplier, such as 2× with one generated frame per real frame, while Adaptive varies generation toward a target FPS up to a maximum multiplier; see [Adaptive validation](ADAPTIVE-VALIDATION.md). [Spatial scaling](SCALING.md) owns how the enlarged size is chosen, and the [lifecycle guide](LIFECYCLE.md) follows a swapchain from creation to retirement.
+The [Frame Generation mode](CONFIGURATION.md#frame-generation) determines how many frames MAKO requests. Fixed uses the selected multiplier, subject to the display budget. Adaptive varies generation toward a target FPS up to a maximum multiplier. [Partitioned](ADAPTIVE-VALIDATION.md#real-frame-limits-and-partitioned) caps real FPS and fills the available output rate up to the saved multiplier. A lower Steam frame limit can leave no room for generated frames.
+
+[Spatial scaling](SCALING.md) explains how MAKO chooses the output size. The [lifecycle guide](LIFECYCLE.md) follows a swapchain from creation to retirement.
 
 ## Variations
 
 The drawing shows a Proton game in Game Mode. Other cases swap or remove shells:
 
-- **Desktop Mode:** KDE Plasma uses KWin in shell 2. A Plasma Wayland session uses Xwayland for X11 clients; a Plasma X11 session uses an X server directly. MAKO still works as a Vulkan layer, but without Gamescope it has no private Wayland connection, HDR, refresh and VRR feedback, or Steam focus feedback. MAKO Decky's panel exists only in Game Mode; the Qt app from the standalone Renderer archive edits the same profiles.
+- **Desktop Mode:** KDE Plasma uses KWin in shell 2. A Plasma Wayland session uses Xwayland for X11 clients; a Plasma X11 session uses an X server directly. MAKO still works as a Vulkan layer, but without Gamescope it has no private Wayland connection, HDR, live refresh and VRR feedback, or Steam focus feedback. For X11 games, MAKO reads the display's refresh rate through RandR when the swapchain is created. MAKO Decky's panel exists only in Game Mode; the Qt app from the standalone Renderer archive edits the same profiles.
 - **Native Linux game:** shells 7 and 12 disappear, and shell 6 appears only when Steam runs the game in a runtime container. The game calls Vulkan itself, or uses OpenGL, which MAKO reaches only through its optional Zink setting. A native Wayland game skips Xwayland in shell 3.
 - **Standalone Renderer:** `mako-launch` replaces `mako-run` in shell 5, and the Qt app takes MAKO Decky's place as the settings tool.
 - **Heroic and Lutris:** the launcher takes Steam's place in shell 4, and `mako-run` becomes its per-game wrapper or command prefix in shell 5. See [launcher setup](../../plugin/docs/LAUNCHERS.md).
@@ -158,7 +160,7 @@ Rows follow the drawing from the outside in.
 | 2 | **KDE Plasma and KWin** | SteamOS Desktop Mode. KWin is Plasma's compositor; in a Wayland session, Xwayland serves X11 programs. | MAKO works here as an ordinary Vulkan layer, without Gamescope's feedback or the private connection. |
 | 3 | **X11** | A Linux window-system protocol. An X server owns the windows, and clients draw into them. | MAKO sees X11 Vulkan surfaces when Proton uses Wine's X11 driver. It also reads Gamescope's state from X11 root-window properties. |
 | 3 | **Xwayland** | An X11 server that runs as a client of a Wayland compositor, so X11 programs keep working under Wayland. | Proton windows using Wine’s X11 driver reach Gamescope or a Wayland desktop compositor through Xwayland. |
-| 4 | **Steam client** | Valve's launcher. In Game Mode its interface runs inside Gamescope. It starts each game from the command in its launch options. | `mako-run %command%` in the launch options is how MAKO enters a Steam launch. |
+| 4 | **Steam client** | Valve's launcher. In Game Mode its interface runs inside Gamescope. It starts each game from the command in its launch options. | The [MAKO Decky launch option](../../plugin/README.md#install-and-use) runs `mako-run` before Steam’s game command. |
 | 4 | **Decky Loader** | A plugin loader that adds panels to Steam's Game Mode Quick Access Menu. A plugin can also run a Python backend. | Hosts MAKO Decky and its Python backend. |
 | 6 | **Steam Linux Runtime** | Modern Proton releases use Steam's `pressure-vessel` container runtimes for a stable set of Linux libraries. A game's Vulkan loader can come from that runtime. See [Valve's Steam Runtime guide](https://github.com/ValveSoftware/steam-runtime#readme). | The launcher environment passes into the container. Older runtime loaders treat implicit layers differently. See [default managed launch](WSI-ISOLATION.md#default-managed-launch). |
 | 7 | **Proton** | Valve's compatibility tool for Windows games uses Wine with DXVK and VKD3D-Proton. | In this example MAKO sees Vulkan calls from a Wine game with an X11 window. The launchers apply a workaround for affected Proton 8 and 9 games. See [Wine offscreen windows](WSI-ISOLATION.md#wine-offscreen-windows). |

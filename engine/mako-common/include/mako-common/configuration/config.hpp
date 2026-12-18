@@ -116,6 +116,71 @@ namespace ls {
         return std::nullopt;
     }
 
+    /// Optional control that turns the game camera, read by MAKO FG beside the frames.
+    enum class FgCameraInput : uint8_t { Off, RightStick, LeftStick, Mouse };
+
+    [[nodiscard]] constexpr const char* fgCameraInputName(FgCameraInput value) noexcept {
+        switch (value) {
+            case FgCameraInput::Off: return "off";
+            case FgCameraInput::RightStick: return "right-stick";
+            case FgCameraInput::LeftStick: return "left-stick";
+            case FgCameraInput::Mouse: return "mouse";
+        }
+        return "off";
+    }
+
+    [[nodiscard]] constexpr std::optional<FgCameraInput> fgCameraInputFromName(std::string_view value) noexcept {
+        if (value == "off") return FgCameraInput::Off;
+        if (value == "right-stick") return FgCameraInput::RightStick;
+        if (value == "left-stick") return FgCameraInput::LeftStick;
+        if (value == "mouse") return FgCameraInput::Mouse;
+        return std::nullopt;
+    }
+
+    /// Optional control that moves the player character, read by MAKO FG beside the frames.
+    enum class FgMovementInput : uint8_t { Off, LeftStick, RightStick, Wasd, Arrows };
+
+    [[nodiscard]] constexpr const char* fgMovementInputName(FgMovementInput value) noexcept {
+        switch (value) {
+            case FgMovementInput::Off: return "off";
+            case FgMovementInput::LeftStick: return "left-stick";
+            case FgMovementInput::RightStick: return "right-stick";
+            case FgMovementInput::Wasd: return "wasd";
+            case FgMovementInput::Arrows: return "arrows";
+        }
+        return "off";
+    }
+
+    [[nodiscard]] constexpr std::optional<FgMovementInput> fgMovementInputFromName(std::string_view value) noexcept {
+        if (value == "off") return FgMovementInput::Off;
+        if (value == "left-stick") return FgMovementInput::LeftStick;
+        if (value == "right-stick") return FgMovementInput::RightStick;
+        if (value == "wasd") return FgMovementInput::Wasd;
+        if (value == "arrows") return FgMovementInput::Arrows;
+        return std::nullopt;
+    }
+
+    /// Live MAKO FG setting. Values are shared with the host's Schedule request.
+    enum class FgMotionBoost : uint8_t { Off = 0, Medium = 1, Strong = 2, Extreme = 3 };
+
+    [[nodiscard]] constexpr const char* fgMotionBoostName(FgMotionBoost value) noexcept {
+        switch (value) {
+            case FgMotionBoost::Off: return "off";
+            case FgMotionBoost::Medium: return "medium";
+            case FgMotionBoost::Strong: return "strong";
+            case FgMotionBoost::Extreme: return "extreme";
+        }
+        return "off";
+    }
+
+    [[nodiscard]] constexpr std::optional<FgMotionBoost> fgMotionBoostFromName(std::string_view value) noexcept {
+        if (value == "off") return FgMotionBoost::Off;
+        if (value == "medium" || value == "mild") return FgMotionBoost::Medium;
+        if (value == "strong") return FgMotionBoost::Strong;
+        if (value == "extreme") return FgMotionBoost::Extreme;
+        return std::nullopt;
+    }
+
     /// Screen edge for the horizontal MAKO Overlay bar.
     enum class OverlayBarPosition : uint8_t { Top, Bottom };
 
@@ -341,10 +406,12 @@ namespace ls {
         static constexpr float scalingFactor = 1.5F;
         static constexpr bool scalingSupersampling = false;
         static constexpr float scalingSharpness = 0.8F;
+        static constexpr bool scalingAntiAliasing = false;
         static constexpr HdrQuality hdrQuality = HdrQuality::Performance;
         static constexpr uint32_t frameGenerationRefreshThreshold = 0;
         static constexpr uint32_t baseFpsCap = 0;
         static constexpr uint32_t gpuHeadroomPercent = 0;
+        static constexpr uint32_t partitionedRealFps = 0;
         static constexpr bool adaptive = false;
         static constexpr bool adaptiveAutoBaseFpsCap = true;
         static constexpr AdaptiveFractionalRealFramePriority
@@ -370,6 +437,9 @@ namespace ls {
         static constexpr OverlayPosition overlayPosition = OverlayPosition::TopLeft;
         static constexpr OverlaySize overlaySize = OverlaySize::Medium;
         static constexpr uint32_t overlayOpacity = 100;
+        static constexpr FgCameraInput fgCameraInput = FgCameraInput::Off;
+        static constexpr FgMovementInput fgMovementInput = FgMovementInput::Off;
+        static constexpr FgMotionBoost fgMotionBoost = FgMotionBoost::Off;
     };
 
     /// ranges accepted by the Renderer configuration parser
@@ -448,6 +518,8 @@ namespace ls {
         bool scaling_supersampling{GameConfDefaults::scalingSupersampling};
         /// normalized scaler sharpening strength
         float scaling_sharpness{GameConfDefaults::scalingSharpness};
+        /// anti-alias the source with SMAA before MAKO Scaler reconstructs it
+        bool scaling_anti_aliasing{GameConfDefaults::scalingAntiAliasing};
         /// Select full precision, compact buffers, or approximate HDR10 generation.
         HdrQuality hdr_quality{GameConfDefaults::hdrQuality};
         /// pause synthesis at or below a confirmed refresh rate; zero disables it
@@ -458,6 +530,9 @@ namespace ls {
         uint32_t base_fps_cap{GameConfDefaults::baseFpsCap};
         /// soft GPU utilization reserve: 0 (off), 5, 10, 15 or 20 percent
         uint32_t gpu_headroom_percent{GameConfDefaults::gpuHeadroomPercent};
+        /// Partitioned's real FPS outside Adaptive: another real-frame limit, the lower of it and base_fps_cap
+        /// applies, and generation fills the display refresh up to the multiplier; zero is Fixed
+        uint32_t partitioned_real_fps{GameConfDefaults::partitionedRealFps};
         /// dynamically vary the generated-frame count toward a target framerate
         bool adaptive{GameConfDefaults::adaptive};
         /// cap Adaptive's real-frame input to half its target for even 2x cadence
@@ -503,6 +578,12 @@ namespace ls {
         OverlaySize overlay_size{GameConfDefaults::overlaySize};
         /// Opacity of the complete MAKO Overlay in percent
         uint32_t overlay_opacity{GameConfDefaults::overlayOpacity};
+        /// Optional camera control MAKO FG reads to time motion analysis; off reads no input
+        FgCameraInput fg_camera_input{GameConfDefaults::fgCameraInput};
+        /// Optional character movement control MAKO FG reads beside the camera control
+        FgMovementInput fg_movement_input{GameConfDefaults::fgMovementInput};
+        /// Optional directional smoothing on generated frames. Independent of mapped controls.
+        FgMotionBoost fg_motion_boost{GameConfDefaults::fgMotionBoost};
         /// Optional handheld/docked settings, in that order. Identity stays shared.
         std::vector<GameConf> power_profiles;
     };
@@ -535,6 +616,15 @@ namespace ls {
         return profile.scaling_enabled && profile.ultra_performance
             ? ScalingMethod::Mako
             : profile.scaling_method;
+    }
+
+    /// Anti-aliasing is a MAKO Scaler stage. A saved choice stays dormant
+    /// under Native Resolution and LS1, including MAKO Scaler running as
+    /// their fallback, so changing it there rebuilds nothing.
+    [[nodiscard]] constexpr bool effectiveScalingAntiAliasing(
+            const GameConf& profile) noexcept {
+        return profile.scaling_anti_aliasing &&
+            effectiveScalingMethod(profile) == ScalingMethod::Mako;
     }
 
     /// Whether this method requires user-supplied licensed model resources.

@@ -110,21 +110,22 @@ class MakoFgShaderService(BaseService):
         )
         return status
 
-    async def start_preparation(self) -> MakoFgShaderPreparationResponse:
+    async def start_preparation(self, *, after_install: bool = False) -> MakoFgShaderPreparationResponse:
         """Prepare the shaders in the background when needed.
 
-        The command returns at once when the record already matches the
-        installed release, GPU and driver, and when another preparation holds
-        the cache. It continues if Decky Loader stops this backend.
+        Startup reuses a matching record. After installation the new CLI
+        waits for any previous writer and prepares its own shaders even for
+        a same-version replacement. It can outlive the Decky backend.
         """
-        if self._preparation is not None and self._preparation.returncode is None:
+        if not after_install and self._preparation is not None and self._preparation.returncode is None:
             return {"success": True, "error": None}
         cli = self._selected_renderer_bin_dir() / CLI_FILENAME
+        arguments = (*PREPARE_ARGUMENTS, "--force") if after_install else PREPARE_ARGUMENTS
         try:
             if not cli.is_file() or self.user_home.stat().st_uid != os.geteuid():
                 return {"success": False, "error": "MAKO Renderer is not installed"}
             self._preparation = await asyncio.create_subprocess_exec(
-                str(cli), PREPARE_COMMAND, *PREPARE_ARGUMENTS,
+                str(cli), PREPARE_COMMAND, *arguments,
                 # Only HOME, as a game Steam starts has, so both resolve the
                 # same shared cache.
                 env={"PATH": "/usr/bin:/bin", "HOME": str(self.user_home)},

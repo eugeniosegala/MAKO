@@ -184,6 +184,7 @@ test("uses localized restart markers only for process-start controls", async () 
     uk: "(перезапуск)",
     zh: "（重启）",
     "zh-TW": "（需重啟）",
+    tr: "(Yeniden başlat)",
   };
   const processStartKeys = [
     "CONFIG_ENABLE_HDR",
@@ -210,7 +211,8 @@ test("uses localized restart markers only for process-start controls", async () 
     "CONFIG_FRAME_GENERATION_REFRESH_GUARD",
     "CONFIG_DISABLE_MAKO_NEXT_LAUNCH",
     "FIXED_MULTIPLIER",
-    "ADAPTIVE_TITLE",
+    "FRAME_GENERATION_TYPE",
+    "PARTITIONED_REAL_FPS",
     "ADAPTIVE_TARGET_FPS",
     "ADAPTIVE_MAX_MULTIPLIER",
   ];
@@ -232,6 +234,32 @@ test("uses localized restart markers only for process-start controls", async () 
       assert.ok(
         !translations[language][key].includes(marker),
         `${language}.${key} incorrectly includes ${marker}`,
+      );
+    }
+  }
+});
+
+test("marks the mapped MAKO FG controls with a localized optional tag", async () => {
+  const { translations } = await auditI18n(pluginDirectory);
+  const optionalMarkers = {
+    template: "(Optional)",
+    de: "(Optional)",
+    es: "(Opcional)",
+    ja: "（任意）",
+    ko: "(선택 사항)",
+    ru: "(необязательно)",
+    "pt-BR": "(Opcional)",
+    "pt-PT": "(Opcional)",
+    uk: "(необов’язково)",
+    zh: "（可选）",
+    "zh-TW": "（選用）",
+    tr: "(İsteğe bağlı)",
+  };
+  for (const [language, marker] of Object.entries(optionalMarkers)) {
+    for (const key of ["CONFIG_FG_CAMERA_INPUT", "CONFIG_FG_MOVEMENT_INPUT"]) {
+      assert.ok(
+        translations[language][key].endsWith(marker),
+        `${language}.${key} is missing ${marker}`,
       );
     }
   }

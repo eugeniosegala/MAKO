@@ -131,6 +131,31 @@ namespace {
         expect(failed, message);
     }
 
+    VKAPI_ATTR void VKAPI_CALL mockInstanceFunction() {}
+
+    // A loader built without unknown-function support, such as the one
+    // Chromium bundles, returns null when a layer's instance-level
+    // vkGetDeviceProcAddr lookup reaches its terminator.
+    VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL terminatorWithoutDeviceLookup(
+            VkInstance, const char* name) {
+        if (std::string_view(name) == "vkGetDeviceProcAddr")
+            return nullptr;
+        return &mockInstanceFunction;
+    }
+
+    void testLayerInstanceWithoutDeviceLookup() {
+        const auto instance = fakeHandle<VkInstance>();
+        const auto layer = vk::initVulkanInstanceFuncs(
+            instance, &terminatorWithoutDeviceLookup, true);
+        expect(!layer.GetDeviceProcAddr && layer.CreateDevice &&
+                layer.GetPhysicalDeviceSurfaceSupportKHR,
+            "a layer instance must not require vkGetDeviceProcAddr from the instance chain");
+        expectLoadingFailure([instance] {
+            static_cast<void>(vk::initVulkanInstanceFuncs(
+                instance, &terminatorWithoutDeviceLookup, false));
+        }, "MAKO's own instance must still require vkGetDeviceProcAddr");
+    }
+
     void testStorageWriteFormatSupport() {
         for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM,
                 VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32,
@@ -293,6 +318,8 @@ namespace {
 }
 
 int main() {
+    testLayerInstanceWithoutDeviceLookup();
+
     expect(!vk::selectOptionalDeviceFeatures(false, false).robustImageAccess2,
         "robust image access must remain disabled when unsupported");
     expect(!vk::selectOptionalDeviceFeatures(false, true).robustImageAccess2,

@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <iterator>
 #include <array>
+#include <utility>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -189,16 +190,17 @@ public:
     void scheduleFrames() override {
         Request request{};request.op=Schedule;request.count=uint32_t(capacity);
         for(size_t i=0;i<capacity;i++)request.times[i]=float(i+1)/float(capacity+1);
-        call(request);
+        attachInput(request);call(request);
     }
     void scheduleFrames(std::span<const float> times,std::chrono::nanoseconds interval) override {
         if(times.size()>maxOutputs)throw error("Too many MAKO FG output timestamps");
         Request request{};request.op=Schedule;request.count=uint32_t(times.size());request.interval=seconds(interval);
-        std::copy(times.begin(),times.end(),request.times);call(request);
+        std::copy(times.begin(),times.end(),request.times);attachInput(request);call(request);
     }
     void scheduleFrameHistory(std::chrono::nanoseconds interval) override {
-        Request request{};request.op=Schedule;request.interval=seconds(interval);call(request);
+        Request request{};request.op=Schedule;request.interval=seconds(interval);attachInput(request);call(request);
     }
+    void setFrameInput(const FrameInput& input) override {pendingInput=input;}
     bool waitForIdle(uint64_t ns) const override {
         // A lost host has no work left, and every gate that waits for idle must be able to continue.
         if(lost())return true;
@@ -218,7 +220,25 @@ public:
         result.timestampPeriodNs=p.period;result.timestampValidBits=p.validBits;return result;
     }
 private:
-    void call(const Request& request) const {Reply reply;call(request,reply);}
+    // One summary per real-frame interval: it goes with the next request that advances the context. Without a mapped
+    // control the input fields stay zero.
+    void attachInput(Request& request) {
+        const auto input=std::exchange(pendingInput,FrameInput{});
+        // Schedule does not use Open's width. Protocol 3 hosts without Motion Boost ignore it.
+        request.width=input.motionBoost;
+        if(!input.flags||request.count>inputSlot)return;
+        request.period=int32_t(input.flags);
+        request.times[inputSlot]=input.camera[0];request.times[inputSlot+1]=input.camera[1];
+        request.times[inputSlot+2]=input.movement[0];request.times[inputSlot+3]=input.movement[1];
+    }
+    void call(const Request& request) const {
+        Reply reply;call(request,reply);
+        if(request.op==Schedule && request.width && reply.second!=request.width && !boostWarning) {
+            boostWarning=true;
+            std::cerr<<"MAKO Renderer: Motion Boost unavailable with this MAKO FG host or model. Continuing with Off.\n";
+        }
+    }
+    mutable bool boostWarning=false;
     // After a lost reply a late answer would pair with the wrong request, so this context stays failed.
     void call(const Request& request,Reply& reply) const {
         if(lost())throw error("MAKO FG host stopped responding");
@@ -230,6 +250,7 @@ private:
     int socket{-1};
     uint32_t analysisWidth{},analysisHeight{};
     std::shared_ptr<HostLink> link;
+    FrameInput pendingInput;
 };
 // Every MAKO exchange encoding, numbered as the host expects.
 int32_t fgEncoding(FrameEncoding encoding) {
@@ -252,17 +273,12 @@ const char* encodingName(FrameEncoding encoding) {
     }
     return "unknown";
 }
-// One 64-bit program serves every game. It installs in mako-fg/ beside the 64-bit Renderer library: lib/ beside a tool's
-// bin/ or a native lib32/, and lib64/ above a Flatpak extension's lib/i386-linux-gnu/. Those two come first so that the
-// 32-bit program an earlier build left in lib32/mako-fg/ cannot take over from the current one.
+// One 64-bit program serves every game. ls::makoFgHostProgram finds it beside this module, the layer library or a tool.
 std::filesystem::path hostProgram() {
-    if(const char* value=std::getenv("MAKO_FG_HOST");value&&*value)return value;
     Dl_info info{};std::error_code problem;std::filesystem::path self;
     if(dladdr(reinterpret_cast<void*>(&hostProgram),&info)!=0&&info.dli_fname)self=std::filesystem::canonical(info.dli_fname,problem);
     if(self.empty())self=std::filesystem::read_symlink("/proc/self/exe",problem);
-    const auto directory=self.parent_path();
-    for(const auto& candidate:{directory.parent_path()/"lib/mako-fg/mako-fg-host",directory.parent_path().parent_path()/"lib64/mako-fg/mako-fg-host",directory/"mako-fg/mako-fg-host"})
-        if(std::filesystem::is_regular_file(candidate,problem))return candidate;
+    if(auto program=ls::makoFgHostProgram(self.parent_path()))return *program;
     throw error("MAKO FG is not installed: mako-fg-host is missing");
 }
 // Mesa variables that choose where and how a process caches compiled shaders. Steam sets them per game.

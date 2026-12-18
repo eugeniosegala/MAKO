@@ -4,7 +4,7 @@ Install `mako-renderer-bin` for a system-wide MAKO Renderer on writable x86_64 A
 
 ## Contents
 
-The package includes the CLI, launcher, Qt UI, diagnostics helper, Remote Play and Gamescope helpers, and 64-bit/32-bit Vulkan layers under `/usr`. Use pacman to manage these files; the user-local archive installer is not included. Maintainers can find the [payload layout and checks](../../docs/BUILDING-FROM-SOURCE.md#arch-package-maintenance) in the build guide.
+The package includes the CLI, launcher, Qt UI, diagnostics helper, Remote Play and Gamescope helpers, MAKO FG, and 64-bit/32-bit Vulkan layers under `/usr`. Use pacman to manage these files; the user-local archive installer is not included. Maintainers can find the [payload layout and checks](../../docs/BUILDING-FROM-SOURCE.md#arch-package-maintenance) in the build guide.
 
 ## Install the release package
 
@@ -22,36 +22,36 @@ sudo pacman -U "$HOME/Downloads/mako-renderer-bin-X.Y.Z-1-x86_64.pkg.tar.zst"
 
 If pacman reports `could not find or read package`, check that the file exists at the path you supplied and that its filename matches exactly. Download it again if it was deleted or the download did not finish. Reinstalling after removal uses the same steps.
 
-Pacman verifies the package database transaction, installs the declared dependencies, owns every installed path, and runs the non-mutating coexistence report. The GitHub release records the package's SHA-256 in its release notes and the repository's release metadata.
+Pacman verifies the package database transaction, installs the declared dependencies, owns every installed path, and runs the non-mutating coexistence report. GitHub shows the package's SHA-256 digest beside the release asset, and the repository's release metadata in `plugin/package.json` records the same value.
 
 ### Configure and launch
 
-Installing the package does not activate MAKO for every game. Open **MAKO Renderer Configuration** from the application menu or run:
-
-```bash
-mako-ui
-```
-
-Create or select a game profile and configure Frame Generation, Scaling, and/or Shaders. Only the optional Lossless Scaling frame generation model and LS1 scaling require a lawful user-supplied `Lossless.dll`; MAKO FG, the open MAKO Scaler, and bundled shaders do not. LS1 and DirectX-only LSFG models additionally need the optional `vkd3d` dependency, plus `lib32-vkd3d` for 32-bit games. Native SPIR-V LSFG models do not need the translator. Native Steam Remote Play and the per-game Gamescope VRR and Zink composition overrides run Python helpers, so they need the optional `python` dependency. For a native Steam or Proton game, add this under **Steam Properties > General > Launch Options**:
+Open **MAKO Renderer Configuration** with `/usr/bin/mako-ui`. Follow the [native game setup](../../README.md#native-steam-or-proton-game) and copy the complete launch option from **Profile Matching Saved**. For automatic matching without Shaders or MangoHud, use this command in **Steam Properties > General > Launch Options**.
 
 ```text
 /usr/bin/mako-launch %command%
 ```
 
-Use the absolute `/usr/bin` path so a separate `~/.local/bin/mako-launch` cannot shadow the pacman-owned launcher. Flatpak games additionally require the matching MAKO Flatpak runtime extension and application preparation described in the [Flatpak guide](../../docs/FLATPAK-GUIDE.md).
+The absolute path selects the pacman installation even if you have a user-local copy. [Flatpak games](../../docs/FLATPAK-GUIDE.md) also need a matching runtime extension and app permissions.
 
-Use the complete launch option shown by `/usr/bin/mako-ui` when shaders or an explicit profile are selected.
+| Optional feature | Additional requirements |
+| --- | --- |
+| LS1 and LSFG | A licensed `Lossless.dll`. LS1 and DirectX-only LSFG models need `vkd3d` for 64-bit games or `lib32-vkd3d` for 32-bit games. Native SPIR-V LSFG models need no translator. |
+| Native Steam Remote Play, Gamescope VRR and Zink composition overrides | `python` |
+| Zink for 32-bit OpenGL games | `lib32-mesa` |
+
+MAKO FG, MAKO Scaler and bundled shaders work without Lossless Scaling.
 
 ## Build from the tracked recipe
 
-To reproduce the package from the official archive instead, build and install from this directory:
+To build and install the package from the official archive, start in the repository root.
 
 ```bash
 cd engine/dist/arch
 makepkg -si
 ```
 
-`makepkg` downloads the release archive, verifies `sha256sums`, and repackages the extracted payload. The package does not run a compiler.
+`makepkg` downloads the release archive, verifies `sha256sums`, and repackages the extracted payload. No compiler is required for this step.
 
 ## Build the complete local Renderer artifact set
 
@@ -89,7 +89,7 @@ Use `/usr/bin/mako-launch` and `/usr/bin/mako-ui` explicitly to select this pack
 
 Profiles, settings, and runtime state live in `~/.config/mako-render` (`conf.toml`, `profile-metadata.json`, `profile-wrapper-settings.json`, and `runtime-state/`). They belong to the user and are never installed, replaced, or removed by this package.
 
-Because both delivery paths share that directory, do not run two different MAKO Renderer versions against one `~/.config/mako-render`: a user-local install and this package would migrate the same profiles with different engine versions. Use explicit launchers to choose an installation and keep Renderer releases/builds aligned before editing their shared profiles.
+Keep the [system and user-local versions aligned](#coexistence-with-mako-decky-and-other-user-local-installs) to avoid migrating these profiles with different Renderer versions.
 
 ## Updating for a new release
 
@@ -101,7 +101,7 @@ The release workflow publishes packages on GitHub, not the AUR. AUR publication 
 
 ## Verification
 
-The package is checked against the host archive's checksums, required files, architectures, dependencies and Vulkan manifests. MAKO FG's separate 64-bit host uses the `libmvec.so.1` library from the required `glibc` package. The native Remote Play SDR helper is the only reviewed ELF under `/usr/share`; it retains the same 64-bit and dependency checks as the host tools. The installed checksum manifest is `/usr/share/doc/mako-renderer-bin/MAKO-Renderer-install-manifest.txt`. See [maintainer verification](../../docs/BUILDING-FROM-SOURCE.md#verification) for the complete contract.
+The package is checked against the host archive's checksums, required files, architectures, dependencies and Vulkan manifests. The native Remote Play SDR helper is the only reviewed ELF under `/usr/share`; it retains the same 64-bit and dependency checks as the host tools. The installed checksum manifest is `/usr/share/doc/mako-renderer-bin/MAKO-Renderer-install-manifest.txt`. See [maintainer verification](../../docs/BUILDING-FROM-SOURCE.md#verification) for the complete contract.
 
 ## Links
 

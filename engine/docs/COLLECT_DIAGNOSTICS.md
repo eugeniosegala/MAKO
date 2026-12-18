@@ -36,15 +36,15 @@ Start the game, reproduce the issue once, note what happened and fully exit. Col
 
 ## 3. Save the report
 
-In Desktop Mode, open Konsole and run:
+Open a terminal, such as Konsole in SteamOS Desktop Mode, and run:
 
 ```bash
 mako-diagnostics --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
 ```
 
-Open `MAKO-diagnostics.txt` on your Desktop and check the `MAKO Renderer diagnostics source:` line. If Konsole cannot find the helper, use `~/.local/bin/mako-diagnostics`.
+If the terminal cannot find the helper, repeat the command with `~/.local/bin/mako-diagnostics`. Open `MAKO-diagnostics.txt` on your Desktop and check the `MAKO Renderer diagnostics source:` line. A saved MAKO Decky log takes priority over Steam logs, even if you just ran a standalone game.
 
-If the source belongs to another session, or you launched outside Steam, use `--log` with the log for this run. For the terminal example, run:
+If the source belongs to another session or you launched outside Steam, select this run’s log with `--log`. For the terminal launch in step 1, use the saved session log.
 
 ```bash
 mako-diagnostics --log "$HOME/Desktop/MAKO-renderer-session.log" --lines 5000 all > "$HOME/Desktop/MAKO-diagnostics.txt" 2>&1
@@ -74,11 +74,12 @@ A short video or photo can show a visual problem. Record raw game frames only if
 ## Extra evidence for specific problems
 
 - **Comparing settings.** Use the same scene and game settings. Save one report per run and note what changed. For HDR sharpening, include the game and display resolutions. For VRR, include its setting, display refresh rate, Desktop or Gaming Mode, and Gamescope version when applicable.
-- **Zink colour or pacing.** Include the original launch log so support can see the startup colour record. For pacing, also note Fixed or Fractional Adaptive mode, Smooth Cadence, Real Frame Priority and any FPS caps. [Presentation records](WSI-ISOLATION.md#interpreting-presentation-records) and [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing)
+- **Partitioned frame generation.** Include **Real FPS**, **Real FPS Limit**, the display refresh and Steam’s frame limit. Note whether VRR was active. Compare the expected split with **Delivery** in the [MAKO Overlay](CONFIGURATION-REFERENCE.md#mako-overlay) and Steam’s displayed FPS.
+- **Zink colour or pacing.** Include the original launch log so support can see the startup colour record. For pacing, also note the Frame Generation Type (and Fractional Adaptive if on), Smooth Cadence, Real Frame Priority, Real FPS Limit and any other FPS caps. [Presentation records](WSI-ISOLATION.md#interpreting-presentation-records) and [Zink FIFO pacing](ADAPTIVE-VALIDATION.md#zink-fifo-pacing)
 - **Model startup.** If MAKO FG asks for the game’s GPU, clear the profile’s **GPU** override and restart. Include the original startup log if the selected Lossless Scaling model falls back to MAKO FG. [Model selection and fallback](MAKO-FG.md)
 - **Rolling recording.** Include the Decky notification if a save was refused. The `errors` preset picks up recorder startup failures and out-of-memory stops. Use `all` and include the start of the run for the ring’s memory budget and frame capacity.
 - **Loader or compositor.** If support requests Vulkan loader details, prepend `VK_LOADER_DEBUG=error,warn,layer` to the launch options and use `--lines 200000` to include startup. Support may also request the separate Gamescope system journal.
 
 ## GPU Headroom evidence
 
-Collect the same scene with GPU Headroom Off and On. Include the reserve, Fixed or Adaptive mode, multiplier ceiling and any game FPS cap. Utilization covers the whole GPU, so brief readings can still reach 100%. [GPU Headroom fields and controller states](WSI-ISOLATION.md#interpreting-presentation-records)
+Collect the same scene with GPU Headroom Off and On. Include the reserve, Frame Generation Type, multiplier or ceiling, Real FPS Limit and any in-game FPS cap. Utilization covers the whole GPU, so brief readings can still reach 100%. [GPU Headroom fields and controller states](WSI-ISOLATION.md#interpreting-presentation-records)

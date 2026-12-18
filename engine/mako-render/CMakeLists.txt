@@ -21,7 +21,9 @@ set(LAYER_SOURCES
     "src/x11_presentation_target.cpp")
 
 set(ADAPTIVE_SOURCE "src/adaptive_scheduler.cpp")
-set(SPATIAL_SCALER_SOURCE "src/spatial_scaler.cpp")
+set(SPATIAL_SCALER_SOURCE
+    "src/spatial_scaler.cpp"
+    "src/spatial_anti_aliasing.cpp")
 set(COLOR_PIPELINE_SOURCE "src/color_pipeline.cpp")
 
 # Keep explicit target membership while detecting a newly added implementation
@@ -187,7 +189,7 @@ if(BUILD_TESTING)
     # cannot drift when another policy test is added.
     add_custom_target(mako-portable-policy-test-binaries)
     add_dependencies(mako-portable-policy-test-binaries mako-power-source-monitor-tests
-        mako-profile-metadata-tests)
+        mako-profile-metadata-tests mako-input-device-access-tests)
     function(mako_register_portable_policy_test target test_name)
         add_dependencies(mako-portable-policy-test-binaries ${target})
         set_tests_properties(${test_name} PROPERTIES
@@ -299,6 +301,17 @@ if(BUILD_TESTING)
     mako_register_portable_policy_test(
         mako-generated-frame-plan-tests generated-frame-plan)
 
+    add_executable(mako-fg-input-monitor-tests
+        "tests/fg_input_monitor_tests.cpp")
+    target_include_directories(mako-fg-input-monitor-tests
+        PRIVATE "src"
+        PRIVATE "../mako-common/include"
+        PRIVATE "../mako-backend/include")
+    add_test(NAME fg-input-monitor
+        COMMAND mako-fg-input-monitor-tests)
+    mako_register_portable_policy_test(
+        mako-fg-input-monitor-tests fg-input-monitor)
+
     add_executable(mako-runtime-transition-tests
         "tests/runtime_transition_tests.cpp")
     target_include_directories(mako-runtime-transition-tests
@@ -400,6 +413,7 @@ if(BUILD_TESTING)
                 "$<TARGET_FILE_DIR:mako-surface-client-fixture>/libX11-xcb.so.1")
         add_executable(mako-gamescope-scaling-surface-tests
             "tests/gamescope_scaling_surface_tests.cpp"
+            "src/x11_presentation_target.cpp"
             "src/present_diagnostics.cpp"
             "src/gamescope_scaling_surface.cpp")
         target_include_directories(mako-gamescope-scaling-surface-tests

@@ -297,6 +297,7 @@ class PluginLifecycleTests(unittest.TestCase):
             plugin._flatpak_vrr_monitor = process
             shortcut = asyncio.create_task(never_reaped())
             plugin._frame_recording_shortcut = shortcut
+            plugin.runtime_state_service = SimpleNamespace(release_steam_frame_limit=Mock())
             plugin.remote_play_service = SimpleNamespace(restore_before_uninstall=Mock())
             # Real file work, so offloading it to a thread would have to suspend.
             cleanup = Mock(side_effect=lambda: time.sleep(0.05))
@@ -314,6 +315,7 @@ class PluginLifecycleTests(unittest.TestCase):
             await asyncio.sleep(0)
             self.assertTrue(shortcut.cancelled())
             self.assertIsNone(plugin._frame_recording_shortcut)
+            plugin.runtime_state_service.release_steam_frame_limit.assert_called_once()
             plugin.remote_play_service.restore_before_uninstall.assert_not_called()
             self.assertEqual(cleanup.called, shutdown == "_uninstall")
 

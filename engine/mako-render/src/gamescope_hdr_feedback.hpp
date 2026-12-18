@@ -318,6 +318,11 @@ namespace mako::layer {
         GamescopeHdrFeedbackReader(GamescopeHdrFeedbackReader&&) noexcept;
         GamescopeHdrFeedbackReader& operator=(GamescopeHdrFeedbackReader&&) noexcept;
 
+        // Only Partitioned needs the per-app reading. The existing monitor
+        // samples it alongside verified Gamescope feedback, never in present.
+        using SteamLimitReader = std::optional<uint32_t> (*)(uint32_t appId);
+        void setSteamLimitReader(SteamLimitReader reader) noexcept;
+
         /// Return the latest sample collected by the background monitor.
         [[nodiscard]] std::optional<bool> sample() const;
 

@@ -46,6 +46,12 @@ Swapchain::LiveStatusFacts Swapchain::liveStatusFacts() const {
                 this->info.applicationExtent.height
         )
         : 1.0;
+    // A queued one-shot recreation applies the multiplier within a second; name it only while it still waits.
+    facts.frameGenerationPolicyPending = this->liveProfileResourceRecreation.armed()
+        ? std::nullopt
+        : pendingFrameGenerationPolicy(
+            this->runtimeStatusState.requestedProfile, this->profile,
+            this->runtimeStatusState.swapchainRecreationPending || this->runtimeStatusState.processRestartPending);
     facts.supersamplingActive = this->spatialScaler &&
         this->profile.scaling_supersampling &&
         this->info.gamescopePresentationTarget &&
@@ -107,6 +113,7 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
     }
 
     const auto facts = this->liveStatusFacts();
+    const auto& policyPending = facts.frameGenerationPolicyPending;
     RuntimeStatusRecord record{
         .phase = phase,
         .reason = std::string(reason),
@@ -122,6 +129,12 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
                 ? std::optional<std::string_view>{"offscreen-x11-window"}
                 : std::nullopt,
         .gpuHeadroomState = this->gpuHeadroomResult.state,
+        // Publish only a plausible rate; MAKO Decky reads anything else as unknown.
+        .displayRefreshHz = [&]() -> std::optional<uint32_t> {
+            const auto refreshHz = this->displayTargetRefreshHz();
+            return refreshHz && *refreshHz >= 1 && *refreshHz <= 1000 ? refreshHz : std::nullopt;
+        }(),
+        .partitionedOutputLimitFps = this->partitionedOutputLimitFps,
         .frameGenerationPrivatePending =
             this->frameGenerationTransition.pendingRequest(),
         .spatialPrivatePending = this->spatialTransition.pendingRequest(),
@@ -129,6 +142,10 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
             this->runtimeStatusState.swapchainRecreationPending,
         .processRestartPending =
             this->runtimeStatusState.processRestartPending,
+        .pendingFrameGenerationMultiplier =
+            policyPending ? std::optional{policyPending->multiplier} : std::nullopt,
+        .pendingFrameGenerationAdaptive = policyPending && policyPending->adaptive,
+        .pendingFrameGenerationPartitionedRealFps = policyPending ? policyPending->partitionedRealFps : 0,
         .spatialScalingActive = this->spatialScaler.has_value(),
         .spatialScalingActivationSupported =
             this->info.spatialScalingActivationSupported,
@@ -170,6 +187,14 @@ void Swapchain::publishRuntimeStatus(const std::string_view reason) noexcept {
                 !this->spatialScaler->fallbackReason().empty()
             ? std::optional<std::string>{
                 this->spatialScaler->fallbackReason()
+            }
+            : std::nullopt,
+        .spatialAntiAliasingActive = this->spatialScaler &&
+            this->spatialScaler->antiAliasingActive(),
+        .spatialAntiAliasingInactiveReason = this->spatialScaler &&
+                !this->spatialScaler->antiAliasingInactiveReason().empty()
+            ? std::optional<std::string>{
+                this->spatialScaler->antiAliasingInactiveReason()
             }
             : std::nullopt,
         .nonSupersamplingFactorCeiling =
@@ -232,6 +257,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
     if (requested.frame_generation_model != this->profile.frame_generation_model &&
             requested.frame_generation_model != this->frameGenerationModelFallbackFrom)
         modelPending = requested.frame_generation_model;
+    const auto& policyPending = facts.frameGenerationPolicyPending;
     const auto generationExtent = this->frameGenerationResourceExtent();
     const float appliedFlowScale = ls::appliedFlowScale(
         this->profile, generationExtent.width, generationExtent.height);
@@ -257,8 +283,12 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .realFramePriority = this->profile.adaptive_fractional_real_frame_priority,
         .targetFollowsRefresh = this->profile.adaptive_target_refresh_rate,
         .cadenceRecovery = this->profile.dynamic_cadence_recovery,
-        .antiLag = antiLagOverlayLabel(this->profile.anti_lag),
+        .antiLag = antiLagOverlayLabel(this->info.antiLagLatencySleep,
+            this->profile.anti_lag),
         .multiplier = this->profile.multiplier,
+        .partitionedRealFps = !this->profile.adaptive && this->profile.partitioned_real_fps
+            ? realFrameLimit(this->profile) : 0,
+        .partitionedOutputLimitFps = this->partitionedOutputLimitFps,
         .targetFps = this->profile.target_fps,
         .adaptiveMaxMultiplier = this->profile.adaptive_max_multiplier,
         .liveCapFps = this->overlayLiveCapFps,
@@ -269,6 +299,9 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .modelPending = modelPending,
         .restartPending = this->runtimeStatusState.processRestartPending,
         .recreationPending = this->runtimeStatusState.swapchainRecreationPending,
+        .pendingMultiplier = policyPending ? std::optional{policyPending->multiplier} : std::nullopt,
+        .pendingAdaptive = policyPending && policyPending->adaptive,
+        .pendingPartitionedRealFps = policyPending ? policyPending->partitionedRealFps : 0,
         .scalingEnabled = this->profile.scaling_enabled,
         .scalingActive = this->spatialScaler.has_value(),
         .scalingMethod = this->spatialScaler
@@ -278,7 +311,8 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .outputExtent = this->info.extent,
         .scalingInactiveReason = facts.spatialInactiveReason
             ? std::optional<std::string_view>{facts.spatialInactiveReason} : std::nullopt,
-        .refreshHz = this->gamescopeRefreshHz,
+        .makoLaunch = makoLaunchEnvironment(),
+        .refreshHz = this->displayTargetRefreshHz(),
         .gamescope = this->gamescopeDetected || this->info.gamescopeSession,
         .variableRefresh = this->gamescopePresentationFeedback.variableRefreshRequested(),
         .presentMode = this->info.presentMode,
@@ -293,6 +327,11 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
             this->spatialScaler->requestedMethod() != this->spatialScaler->activeMethod()) {
         status.scalingFallbackFrom = this->spatialScaler->requestedMethod();
         status.scalingFallbackReason = std::string(this->spatialScaler->fallbackReason());
+    }
+    if (this->spatialScaler) {
+        status.scalingAntiAliasing = this->spatialScaler->antiAliasingActive();
+        status.scalingAntiAliasingInactiveReason =
+            std::string(this->spatialScaler->antiAliasingInactiveReason());
     }
     if (facts.displayCeilingOwnsConstraint || facts.memoryConstraintApplies) {
         status.scalingRequestedFactor = requested.scaling_factor;

@@ -164,7 +164,8 @@ VkResult Swapchain::queuePresentWithRetirementFence(
                     this->frameState.realFrameIndex,
                     &this->orderedPresentationDeadline, this->outputSourceDeadline,
                     &this->generatedLeadReady,
-                    !this->profile.adaptive && !this->profile.dynamic_cadence_recovery);
+                    !this->profile.adaptive && !this->profile.dynamic_cadence_recovery,
+                    this->profile.partitioned_real_fps ? &this->bridgeLimiterFps : nullptr);
             if (prepared != VK_SUCCESS)
                 return completeRejectedPresent(vk.df().QueueSubmit,
                     queue, presentInfo, prepared);
@@ -248,17 +249,12 @@ bool Swapchain::waitForPresentRetirement(
         if (!slot.associated)
             continue;
 
-        uint64_t remaining = timeoutNs;
-        if (timeoutNs != UINT64_MAX) {
-            const auto elapsed = std::chrono::duration_cast<
-                std::chrono::nanoseconds>(
-                    std::chrono::steady_clock::now() - started
-                ).count();
-            if (elapsed >= static_cast<int64_t>(timeoutNs))
-                remaining = 0;
-            else
-                remaining = timeoutNs - static_cast<uint64_t>(elapsed);
-        }
+        const uint64_t remaining = remainingSwapchainRetirementTimeoutNs(
+            timeoutNs,
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - started
+            ).count()
+        );
         try {
             if (!slot.fence.wait(vk, remaining))
                 return false;
@@ -292,6 +288,18 @@ bool Swapchain::waitForPresentRetirement(
         }
     }
     return true;
+}
+
+std::vector<vk::Fence> Swapchain::takePendingPresentRetirementFences() {
+    std::vector<vk::Fence> pending;
+    for (auto& slot : this->presentRetirementFences) {
+        if (slot.associated)
+            pending.push_back(std::move(slot.fence));
+    }
+    // Every slot that kept its fence is idle and closes with this context.
+    std::erase_if(this->presentRetirementFences,
+        [](const PresentRetirementFence& slot) { return slot.associated; });
+    return pending;
 }
 
 VkResult Swapchain::retireAcquiredImagesAndPresent(const PresentInvocation& invocation,

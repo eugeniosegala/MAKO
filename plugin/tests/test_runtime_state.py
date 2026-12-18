@@ -55,6 +55,55 @@ def _profile(name: str, multiplier: int) -> dict[str, object]:
     }
 
 
+class SteamFrameLimitTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.service = RuntimeStateService(_Logger())
+        self.addCleanup(self.service.release_steam_frame_limit)
+        self.service.runtime_state_dir = Path(temporary.name) / "runtime-state"
+        self.path = self.service.runtime_state_dir / "steam-frame-limit"
+
+    async def test_only_live_readings_are_locked_and_renewal_does_not_rewrite(self):
+        publish = self.service.set_steam_frame_limit
+        self.assertTrue(publish(3240220, 60))
+        first = self.service._steam_expiry
+        with self.path.open("rb") as reader:
+            self.assertEqual(reader.read(), b"3240220 60\n")
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.assertTrue(publish(3240220, 60))
+            self.assertTrue(first.cancelled())
+            self.assertEqual(self.path.stat().st_ino, os.fstat(reader.fileno()).st_ino)
+            self.assertTrue(publish(3240220, 0))
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.assertEqual(self.path.read_bytes(), b"3240220 0\n")
+        self.assertTrue(publish(730, 90))
+        self.assertTrue(publish(3240220, None))
+        with self.path.open("rb") as reader:
+            self.assertEqual(reader.read(), b"730 90\n")
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            self.assertTrue(publish(730, None))
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+    async def test_stopped_frontend_expires_and_bad_inputs_are_ignored(self):
+        publish = self.service.set_steam_frame_limit
+        for invalid in (False, 0, -1, 769, 2**32, "1"):
+            self.assertFalse(publish(invalid, 60))
+        for invalid in (True, -1, 1001, 60.2, "60"):
+            self.assertFalse(publish(730, invalid))
+        self.assertFalse(self.path.exists())
+        with patch.object(runtime_state_module.asyncio, "get_running_loop") as loop:
+            self.assertTrue(publish(0xffffffff, 1000))
+            delay, expire = loop.return_value.call_later.call_args.args
+            self.assertEqual(delay, 15)
+            expire()
+        with self.path.open("rb") as reader:
+            fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        self.assertIsNone(self.service._steam_limit)
+
+
 class RuntimeStateTests(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -164,6 +213,39 @@ class RuntimeStateTests(unittest.TestCase):
                     context["spatial_scaling"]["active_method"], method
                 )
 
+    def test_display_refresh_is_optional_and_validated(self):
+        record = self._record()
+        path = self._write("refresh.json", record)
+        self.assertIsNone(self.service._read_context(path)["display_refresh_hz"])
+        record["display_refresh_hz"] = 90
+        self._write("refresh.json", record)
+        self.assertEqual(self.service._read_context(path)["display_refresh_hz"], 90)
+        # A compositor's 0 or an implausible rate leaves the refresh unknown
+        # without hiding the rest of the context.
+        for implausible in (0, 5000):
+            record["display_refresh_hz"] = implausible
+            self._write("refresh.json", record)
+            context = self.service._read_context(path)
+            self.assertIsNotNone(context, implausible)
+            self.assertIsNone(context["display_refresh_hz"], implausible)
+        for invalid in (True, "120"):
+            record["display_refresh_hz"] = invalid
+            self._write("refresh.json", record)
+            self.assertIsNone(self.service._read_context(path), invalid)
+
+    def test_partitioned_output_limit_is_optional_and_validated_separately(self):
+        record = self._record()
+        record["display_refresh_hz"] = 90
+        path = self._write("limit.json", record)
+        self.assertIsNone(self.service._read_context(path)["partitioned_output_limit_fps"])
+        for value, expected in ((45, 45), (0, None), (None, None), (1001, None)):
+            record["partitioned_output_limit_fps"] = value
+            context = self.service._read_context(self._write("limit.json", record))
+            self.assertEqual(context["display_refresh_hz"], 90)
+            self.assertEqual(context["partitioned_output_limit_fps"], expected)
+        record["partitioned_output_limit_fps"] = True
+        self.assertIsNone(self.service._read_context(self._write("limit.json", record)))
+
     def test_frame_generation_unavailable_is_nullable_and_validated(self):
         record = self._record()
         path = self._write("offscreen.json", record)
@@ -182,6 +264,47 @@ class RuntimeStateTests(unittest.TestCase):
         record["frame_generation_unavailable"] = "offscreen"
         self._write("offscreen.json", record)
         self.assertIsNone(self.service._read_context(path))
+
+    def test_waiting_frame_generation_policy_is_optional_and_validated(self):
+        record = self._record()
+        path = self._write("waiting.json", record)
+        context = self.service._read_context(path)
+        self.assertIsNotNone(context)
+        self.assertIsNone(context["pending"]["frame_generation_policy"])
+        record["pending"]["swapchain_recreation"] = True
+        # Renderers before the Partitioned notice omit its Real FPS: Fixed or Adaptive.
+        record["pending"]["frame_generation_policy"] = {"adaptive": False, "multiplier": 5}
+        self._write("waiting.json", record)
+        context = self.service._read_context(path)
+        self.assertEqual(
+            context["pending"]["frame_generation_policy"],
+            {"adaptive": False, "multiplier": 5, "partitioned_real_fps": 0},
+        )
+        for real_fps in (0, 1, 30, 1000):
+            with self.subTest(real_fps=real_fps):
+                record["pending"]["frame_generation_policy"] = {
+                    "adaptive": False, "multiplier": 4, "partitioned_real_fps": real_fps,
+                }
+                self._write("waiting.json", record)
+                context = self.service._read_context(path)
+                self.assertEqual(
+                    context["pending"]["frame_generation_policy"],
+                    {"adaptive": False, "multiplier": 4, "partitioned_real_fps": real_fps},
+                )
+        for invalid in (
+            {"adaptive": False, "multiplier": 6},
+            {"adaptive": "no", "multiplier": 4},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": 1001},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": -1},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": 30.5},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": True},
+            {"adaptive": False, "multiplier": 4, "partitioned_real_fps": None},
+            5,
+        ):
+            with self.subTest(invalid=invalid):
+                record["pending"]["frame_generation_policy"] = invalid
+                self._write("waiting.json", record)
+                self.assertIsNone(self.service._read_context(path))
 
     def test_valid_contexts_are_filtered_sorted_and_aggregated(self):
         self._write(
@@ -320,6 +443,32 @@ class RuntimeStateTests(unittest.TestCase):
         self.assertTrue(contexts[2]["applied"]["adaptive_target_refresh_rate"])
         self.assertEqual(90, contexts[2]["requested"]["target_fps"])
         self.assertEqual(60, contexts[2]["applied"]["target_fps"])
+
+    def test_scaler_anti_aliasing_defaults_for_older_records_and_is_validated(self):
+        record = self._record()
+        path = self._write("anti-aliasing.json", record)
+        context = self.service._read_context(path)
+        self.assertIsNotNone(context)
+        self.assertFalse(context["applied"]["scaling_anti_aliasing"])
+        self.assertFalse(context["spatial_scaling"]["anti_aliasing_active"])
+        self.assertIsNone(context["spatial_scaling"]["anti_aliasing_inactive_reason"])
+
+        record["applied"]["scaling_anti_aliasing"] = True
+        record["spatial_scaling"]["anti_aliasing_active"] = False
+        record["spatial_scaling"]["anti_aliasing_inactive_reason"] = "hdr-output"
+        self._write("anti-aliasing.json", record)
+        context = self.service._read_context(path)
+        self.assertTrue(context["applied"]["scaling_anti_aliasing"])
+        self.assertEqual("hdr-output", context["spatial_scaling"]["anti_aliasing_inactive_reason"])
+
+        for field, value in (
+            ("anti_aliasing_active", "yes"),
+            ("anti_aliasing_inactive_reason", 7),
+        ):
+            invalid = json.loads(json.dumps(record))
+            invalid["spatial_scaling"][field] = value
+            self._write("anti-aliasing.json", invalid)
+            self.assertIsNone(self.service._read_context(path), field)
 
     def test_hdr_precision_defaults_for_older_records_and_preserves_pending_choice(self):
         self._write("old-hdr.json", self._record(context=1))

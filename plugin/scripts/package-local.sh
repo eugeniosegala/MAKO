@@ -346,7 +346,8 @@ if [[ -n "$local_engine_repo" ]]; then
     if [[ "$build_64_only" == true ]]; then
       engine_package_args+=(--64-bit-only)
     fi
-    "$local_engine_repo/scripts/package-local.sh" \
+    # Like the frontend below, the Qt app of a local test package names the release in progress.
+    MAKO_LOCAL_RELEASE_BUILD=1 "$local_engine_repo/scripts/package-local.sh" \
       "${engine_package_args[@]}" "$engine_archive_path"
     python3 "$local_engine_repo/scripts/mako-fg-package.py" check-artifact "$engine_archive_path"
   fi

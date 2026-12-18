@@ -18,8 +18,10 @@ beforeEach(() => {
   checkFrameGenerationModel.mockResolvedValue({
     compatible: true,
     reason: null,
+    tested: null,
+    branch_advice: null,
   });
-  checkScalingModel.mockResolvedValue({ compatible: true, reason: null });
+  checkScalingModel.mockResolvedValue({ compatible: true, reason: null, tested: null, branch_advice: null });
 });
 afterEach(() => {
   cleanup();
@@ -44,6 +46,8 @@ test("checks a saved LS1 selection without writing it and refreshes after DLL up
   checkScalingModel.mockResolvedValue({
     compatible: false,
     reason: "ls1-unavailable",
+    tested: null,
+    branch_advice: null,
   });
   await settle();
   expect(result.current.ls1?.compatible).toBe(false);
@@ -53,7 +57,7 @@ test("checks a saved LS1 selection without writing it and refreshes after DLL up
     saved.scaling_sharpness,
     false,
   );
-  checkScalingModel.mockResolvedValue({ compatible: true, reason: null });
+  checkScalingModel.mockResolvedValue({ compatible: true, reason: null, tested: null, branch_advice: null });
   await act(() => vi.advanceTimersByTimeAsync(30000));
   expect(result.current.ls1?.compatible).toBe(true);
   expect(saved).toEqual(original);
@@ -160,6 +164,40 @@ test("LS1 stays at FP32 when the global precision changes", async () => {
   expect(checkFrameGenerationModel).not.toHaveBeenCalled();
 });
 
+test("tested state and branch advice pass through, and malformed values become null", async () => {
+  checkScalingModel.mockResolvedValue({
+    compatible: true,
+    reason: null,
+    tested: false,
+    branch_advice: "lsfg-vk",
+  });
+  const { result, rerender } = renderHook(
+    ({ saved }) => useModelStatus(saved, true),
+    { initialProps: { saved: config() } },
+  );
+  await settle();
+  expect(result.current.ls1).toEqual({
+    compatible: true,
+    reason: null,
+    tested: false,
+    branch_advice: "lsfg-vk",
+  });
+  checkScalingModel.mockResolvedValue({
+    compatible: true,
+    reason: null,
+    tested: "no",
+    branch_advice: 7,
+  });
+  rerender({ saved: { ...config(), dll: "/user/replaced.dll" } });
+  await settle();
+  expect(result.current.ls1).toEqual({
+    compatible: true,
+    reason: null,
+    tested: null,
+    branch_advice: null,
+  });
+});
+
 test("missing inspector RPC is unknown, and unmount stops subsequent polling", async () => {
   checkScalingModel.mockRejectedValue(new Error("old backend"));
   const { result, unmount } = renderHook(() => useModelStatus(config(), true));
@@ -167,6 +205,8 @@ test("missing inspector RPC is unknown, and unmount stops subsequent polling", a
   expect(result.current.ls1).toEqual({
     compatible: null,
     reason: "inspection-unavailable",
+    tested: null,
+    branch_advice: null,
   });
   unmount();
   await act(() => vi.advanceTimersByTimeAsync(60000));
@@ -177,6 +217,8 @@ test("checks enabled families sequentially and keeps their failures independent"
   checkFrameGenerationModel.mockResolvedValue({
     compatible: false,
     reason: "lsfg-unavailable",
+    tested: null,
+    branch_advice: null,
   });
   const { result, rerender } = renderHook(
     (saved) => useModelStatus(saved, true),

@@ -40,6 +40,7 @@ from py_modules.mako_plugin.types import (  # noqa: E402
     ProfilesResponse,
     RuntimeContextState,
     RuntimeFrameGenerationUnavailable,
+    RuntimePendingFrameGenerationPolicy,
     RuntimePendingState,
     RuntimeProfileSnapshot,
     RuntimeSpatialScalingState,
@@ -181,6 +182,45 @@ class RpcContractTests(unittest.TestCase):
             frontend,
         )
 
+    def test_waiting_policy_always_carries_partitioned_real_fps(self):
+        # The backend fills 0 for Renderers that omit it, so the frontend can
+        # read it as a required number rather than handle absence itself.
+        self.assertIn(
+            "partitioned_real_fps",
+            RuntimePendingFrameGenerationPolicy.__required_keys__,
+        )
+        self.assertIs(
+            get_type_hints(RuntimePendingFrameGenerationPolicy)["partitioned_real_fps"],
+            int,
+        )
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        contract = self._frontend_interface_contract(
+            frontend, "RuntimePendingFrameGenerationPolicy"
+        )
+        self.assertEqual(
+            contract["partitioned_real_fps"],
+            {"type": "number", "optional": False, "nullable": False},
+        )
+
+    def test_partitioned_output_limit_is_separate_from_display_refresh(self):
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        contract = self._frontend_interface_contract(frontend, "RuntimeContextState")
+        for field in ("display_refresh_hz", "partitioned_output_limit_fps"):
+            self.assertIn(field, RuntimeContextState.__required_keys__)
+            self.assertEqual(get_type_hints(RuntimeContextState)[field], int | None)
+            self.assertEqual(
+                contract[field],
+                {"type": "Nullable<number>", "optional": False, "nullable": True},
+            )
+
+    def test_steam_limit_is_an_app_scoped_nullable_number(self):
+        from py_modules.mako_plugin.plugin import Plugin
+        self.assertEqual(get_type_hints(Plugin.set_steam_frame_limit), {
+            "app_id": int, "fps": int | None, "return": bool,
+        })
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text(encoding="utf-8")
+        self.assertIn('[appId: number, fps: number | null],\n  boolean\n>("set_steam_frame_limit")', frontend)
+
     def test_shared_response_field_names_match_frontend_interfaces(self):
         frontend_source = (
             PLUGIN_ROOT / "src/api/makoApi.ts"
@@ -204,6 +244,7 @@ class RpcContractTests(unittest.TestCase):
             ProfilesResponse: "ProfilesResult",
             ProfileResponse: "ProfileResult",
             RuntimeProfileSnapshot: "RuntimeProfileSnapshot",
+            RuntimePendingFrameGenerationPolicy: "RuntimePendingFrameGenerationPolicy",
             RuntimePendingState: "RuntimePendingState",
             RuntimeSpatialScalingState: "RuntimeSpatialScalingState",
             RuntimeContextState: "RuntimeContextState",

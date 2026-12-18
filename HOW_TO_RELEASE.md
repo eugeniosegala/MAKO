@@ -65,7 +65,11 @@ Review affected dependencies and upstream changes using the [maintenance checkli
 
 Commit both notes and the artwork with the release changes when authorized. The release builds validate note headings, content, version, and shared codename.
 
-Push the candidate commit and wait for the normal portable `Tests` workflow. Reuse an existing complete portable ZIP from that exact clean commit, or build one on the SteamOS test machine with the same portable builders used by publication. Check that exact ZIP:
+Push the candidate commit. With a `mako-private` remote, the [candidate checker](scripts/check-release-candidate.sh) compares working branches with `mako-private/main`. On `main` or without that remote, it checks the same branch on `origin`.
+
+Wait for the [portable Tests workflow](.github/workflows/tests.yml) on the candidate. It runs automatically on pull requests and pushes to `main`. For another branch push without a pull request, use the manual workflow dispatch.
+
+Reuse a complete portable ZIP from that exact clean commit if one is available. Otherwise build it on the SteamOS test machine with the same portable builders used by publication. Run the candidate check on that ZIP in either case.
 
 ```bash
 MAKO_PORTABLE_PACKAGE=1 pnpm --dir plugin run package:local-engine
@@ -78,16 +82,18 @@ The local candidate ZIP is not promoted byte-for-byte: publication makes its own
 
 ## Publish
 
-Publish the bundled MAKO FG version on Hugging Face first. The bundled model card links the `eugeniosegala/MAKO-FG` repository, so the version must be there before the packages reference it. The repository's default branch `main` always holds the latest released version, and every version keeps its own tag, for example `V1.24` and then `V1.30`. Never squash the repository, and never move or delete an earlier tag: its history and every earlier version stay available.
+Publish the bundled MAKO FG version on Hugging Face first. The bundled release's Linux guide, linked from its model card, sends readers to the `eugeniosegala/MAKO-FG` repository, so the version must be there before the packages reference it. The repository's default branch `main` always holds the latest released version, and every version keeps its own tag, for example `V1.24` and then `V1.30`. Never squash the repository, and never move or delete an earlier tag: its history and every earlier version stay available.
 
 Run these steps with the private MAKO FG checkout's pinned `.venv/bin/hf`. Do not use `mako-fg release hf` for a release: its `--squash` option deletes every earlier tag, and republishing a version moves that version's tag.
 
 1. In MAKO’s `engine/models/mako-fg/versions.json`, find the `folder` of the `active` version. That folder name is the tag (`V1.NN`).
-2. Record the default branch, the `main` SHA and every tag SHA with `git ls-remote --symref https://huggingface.co/eugeniosegala/MAKO-FG HEAD refs/heads/main 'refs/tags/*'`. `HEAD` must select `main`. Read the published `version.json` with `hf download eugeniosegala/MAKO-FG version.json --revision "$main_sha"`.
-3. In the MAKO FG virtual environment, stage the cleared public release in an empty temporary folder with `mako_fg.evaluation.release.stage_hugging_face(fg_root, tag, stage)`. Compare the staged `version.json`, `MANIFEST.json` and files with the copies bundled in MAKO. Stop if the staged folder contains MAKO FG model, runtime or training source code. Use only this folder for the upload. The prebuilt runtime ships with its public API headers under the [MAKO FG distribution terms](engine/docs/mako-fg/MODEL_CARD.md#licence-and-terms).
-4. If the tag already exists, it must point to `main` and its files must match the stage; then skip the upload. Stop on a conflicting tag, changed bytes for a published version, or a newer model on `main`. Otherwise run `hf upload eugeniosegala/MAKO-FG "$stage" . --revision main`, adding `--delete` only for obsolete public release files found in the comparison.
-5. Download the new `main` commit by SHA with `hf download eugeniosegala/MAKO-FG --revision "$main_sha" --local-dir "$verify_dir"`. Verify every public file and hash against the stage, allowing Hub-managed `.gitattributes` and the CLI’s local cache metadata. Create the missing tag with `hf repo tag create eugeniosegala/MAKO-FG "$tag" --revision "$main_sha"`.
-6. Read the refs again. `main` and the new tag must resolve to the verified commit, and every earlier tag must keep its recorded SHA.
+2. Record the default branch, the pre-upload `main` SHA (`main_sha`) and every tag SHA with `git ls-remote --symref https://huggingface.co/eugeniosegala/MAKO-FG HEAD refs/heads/main 'refs/tags/*'`. `HEAD` must select `main`. Read the published `version.json` with `hf download eugeniosegala/MAKO-FG version.json --revision "$main_sha"`.
+3. In the private MAKO FG checkout, stage the cleared public release in an empty directory with `mako_fg.evaluation.release.stage_hugging_face(fg_root, tag, stage)`. Use only this directory for the upload.
+    - For a new Linux SDK, follow `docs/RELEASES.md` in that checkout. On Linux, run `bash scripts/check-runtime-sdk.sh "$stage/runtime"` against the full stage. Stop on a failed check, private source files or debug artifacts. The SDK includes public headers under the [MAKO FG distribution terms](engine/docs/mako-fg/MODEL_CARD.md#licence-and-terms).
+    - Compare the stage with the versioned FG release. Check that `version.json`, the model files and the host match MAKO's mirror byte for byte. Check each file present against its entry in the corresponding manifest. MAKO omits the SDK libraries and headers, and its generated platform guides, model card and licence can change the documentation hashes.
+4. Stop on a conflicting tag, changed bytes for a published version, or a newer model on `main`. An existing tag must point to the recorded `main` commit. If that commit matches the stage, skip the upload and verify it in step 5. For a new version, run `hf upload eugeniosegala/MAKO-FG "$stage" . --revision main`, adding `--delete` only for obsolete public release files found in the comparison.
+5. If you uploaded, read `refs/heads/main` again and set `main_sha` to the new commit SHA. Otherwise keep the SHA from step 2. Download that commit with `hf download eugeniosegala/MAKO-FG --revision "$main_sha" --local-dir "$verify_dir"`. Verify every public file and hash against the stage, allowing Hub-managed `.gitattributes` and the CLI’s local cache metadata. Only if the tag is missing, create it with `hf repo tag create eugeniosegala/MAKO-FG "$tag" --revision "$main_sha"`.
+6. Read the refs again. `main` and the release tag must resolve to the verified commit, and every earlier tag must keep its recorded SHA.
 
 These steps never change the repository's visibility, which is set in its Hugging Face settings. Rerunning them after an interrupted release finds the tag on `main` and only verifies it.
 

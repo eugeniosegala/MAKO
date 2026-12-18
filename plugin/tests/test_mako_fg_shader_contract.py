@@ -90,7 +90,8 @@ class MakoFgShaderRecordContractTests(unittest.TestCase):
         self.assertIn(
             '{QStringLiteral("prepare-mako-fg"), QStringLiteral("--background")}', QT_READER,
         )
-        self.assertIn('bin/mako-cli" prepare-mako-fg --background', INSTALLER)
+        self.assertIn('bin/mako-cli" prepare-mako-fg --background --force', INSTALLER)
+        self.assertRegex(CLI_MAIN, r'\{ "force",\s+no_argument')
 
 
 if __name__ == "__main__":

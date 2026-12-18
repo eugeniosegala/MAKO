@@ -94,4 +94,21 @@ if "$fixture_repo/scripts/check-release-candidate.sh" "$test_root/host-builder.z
   exit 1
 fi
 
+# A working branch in a checkout with a mako-private remote is pushed to that
+# remote's main, as the pre-push guard requires; an unpushed commit still fails.
+git init -q --bare "$test_root/private.git"
+git -C "$fixture_repo" remote add mako-private "$test_root/private.git"
+git -C "$fixture_repo" switch -q -c work
+printf 'Working change.\n' > "$fixture_repo/WORK.md"
+git -C "$fixture_repo" add WORK.md
+git -C "$fixture_repo" commit -qm 'Work on a private branch'
+work_commit="$(git -C "$fixture_repo" rev-parse HEAD)"
+make_candidate "$test_root/work.zip" "$work_commit" "$source_commit" yes
+if "$fixture_repo/scripts/check-release-candidate.sh" "$test_root/work.zip" > /dev/null 2>&1; then
+  echo 'An unpushed working branch unexpectedly passed.' >&2
+  exit 1
+fi
+git -C "$fixture_repo" push -q mako-private HEAD:main
+"$fixture_repo/scripts/check-release-candidate.sh" "$test_root/work.zip" > /dev/null
+
 echo 'Release-candidate ZIP checks passed.'

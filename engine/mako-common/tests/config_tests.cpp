@@ -66,11 +66,13 @@ namespace {
             left.scaling_factor == right.scaling_factor &&
             left.scaling_supersampling == right.scaling_supersampling &&
             left.scaling_sharpness == right.scaling_sharpness &&
+            left.scaling_anti_aliasing == right.scaling_anti_aliasing &&
             left.hdr_quality == right.hdr_quality &&
             left.frame_generation_refresh_threshold ==
                 right.frame_generation_refresh_threshold &&
             left.base_fps_cap == right.base_fps_cap &&
             left.gpu_headroom_percent == right.gpu_headroom_percent &&
+            left.partitioned_real_fps == right.partitioned_real_fps &&
             left.adaptive == right.adaptive &&
             left.adaptive_auto_base_fps_cap ==
                 right.adaptive_auto_base_fps_cap &&
@@ -95,6 +97,8 @@ namespace {
             left.overlay_position == right.overlay_position &&
             left.overlay_size == right.overlay_size &&
             left.overlay_opacity == right.overlay_opacity &&
+            left.fg_camera_input == right.fg_camera_input &&
+            left.fg_movement_input == right.fg_movement_input &&
             left.power_profiles.size() == right.power_profiles.size() &&
             std::equal(left.power_profiles.begin(), left.power_profiles.end(),
                 right.power_profiles.begin(), sameGameConf);
@@ -223,6 +227,109 @@ namespace {
         profile.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
         expect(ls::appliedFlowScale(profile, 3840, 2160) == 0.8F,
             "Lossless Scaling keeps the profile Flow Scale at every resolution");
+    }
+
+    void testFgInputMapping(const std::filesystem::path& directory) {
+        const auto path = directory / "fg-input.toml";
+        const ls::GameConf defaults;
+        expect(defaults.fg_camera_input == ls::FgCameraInput::Off &&
+                defaults.fg_movement_input == ls::FgMovementInput::Off &&
+                defaults.fg_motion_boost == ls::FgMotionBoost::Off,
+            "MAKO FG input mapping defaults off");
+        writeText(path, "version = 2\n[[profile]]\nname = 'unset'\n");
+        const auto unset = ls::ConfigFile(path).profiles().front();
+        expect(unset.fg_camera_input == ls::FgCameraInput::Off &&
+                unset.fg_movement_input == ls::FgMovementInput::Off &&
+                unset.fg_motion_boost == ls::FgMotionBoost::Off,
+            "Profiles without input mapping read no input");
+        writeText(path, "version = 2\n[[profile]]\nname = 'mapped'\n"
+            "fg_camera_input = 'mouse'\nfg_movement_input = 'wasd'\n");
+        ls::ConfigFile saved(path);
+        expect(saved.profiles().front().fg_camera_input == ls::FgCameraInput::Mouse &&
+                saved.profiles().front().fg_movement_input == ls::FgMovementInput::Wasd,
+            "A saved camera and movement mapping is read");
+        saved.profiles().front().fg_camera_input = ls::FgCameraInput::RightStick;
+        saved.profiles().front().fg_movement_input = ls::FgMovementInput::LeftStick;
+        saved.profiles().front().fg_motion_boost = ls::FgMotionBoost::Extreme;
+        saved.write(path);
+        const auto rewritten = ls::ConfigFile(path).profiles().front();
+        expect(rewritten.fg_camera_input == ls::FgCameraInput::RightStick &&
+                rewritten.fg_movement_input == ls::FgMovementInput::LeftStick &&
+                rewritten.fg_motion_boost == ls::FgMotionBoost::Extreme,
+            "Input mapping survives a write");
+        for (const auto camera : {ls::FgCameraInput::Off, ls::FgCameraInput::RightStick,
+                ls::FgCameraInput::LeftStick, ls::FgCameraInput::Mouse})
+            expect(ls::fgCameraInputFromName(ls::fgCameraInputName(camera)) == camera,
+                "Camera input names round-trip");
+        for (const auto movement : {ls::FgMovementInput::Off, ls::FgMovementInput::LeftStick,
+                ls::FgMovementInput::RightStick, ls::FgMovementInput::Wasd, ls::FgMovementInput::Arrows})
+            expect(ls::fgMovementInputFromName(ls::fgMovementInputName(movement)) == movement,
+                "Movement input names round-trip");
+        expect(ls::fgMotionBoostFromName("mild") == ls::FgMotionBoost::Medium &&
+                std::string_view(ls::fgMotionBoostName(ls::FgMotionBoost::Medium)) == "medium",
+            "Legacy Motion Boost level one loads as Medium");
+        for (const auto boost : {ls::FgMotionBoost::Off, ls::FgMotionBoost::Medium,
+                ls::FgMotionBoost::Strong, ls::FgMotionBoost::Extreme})
+            expect(ls::fgMotionBoostFromName(ls::fgMotionBoostName(boost)) == boost, "Motion Boost names round-trip");
+        for (const auto* invalid : {"fg_camera_input = 'gyro'\n", "fg_camera_input = 1\n",
+                "fg_movement_input = 'joystick'\n", "fg_movement_input = true\n",
+                "fg_motion_boost = 1\n", "fg_motion_boost = 'ultra'\n"}) {
+            writeText(path, "version = 2\n[[profile]]\nname = 'invalid'\n" + std::string(invalid));
+            bool rejected = false;
+            try { const ls::ConfigFile rejectedConfig(path); } catch (const std::exception&) { rejected = true; }
+            expect(rejected, "Malformed input mapping keys are rejected");
+        }
+        setenv("MAKO_ENV", "1", 1);
+        setenv("MAKO_FG_CAMERA_INPUT", "left-stick", 1);
+        setenv("MAKO_FG_MOVEMENT_INPUT", "arrows", 1);
+        setenv("MAKO_FG_MOTION_BOOST", "strong", 1);
+        const auto environment = ls::WatchedConfig{}.get().profiles().front();
+        expect(environment.fg_camera_input == ls::FgCameraInput::LeftStick &&
+                environment.fg_movement_input == ls::FgMovementInput::Arrows &&
+                environment.fg_motion_boost == ls::FgMotionBoost::Strong,
+            "Environment-only mode supports input mapping");
+        setenv("MAKO_FG_CAMERA_INPUT", "trackball", 1);
+        bool rejected = false;
+        try { const ls::WatchedConfig invalid; } catch (const std::exception&) { rejected = true; }
+        expect(rejected, "An unknown environment camera input is rejected");
+        unsetenv("MAKO_FG_CAMERA_INPUT");
+        unsetenv("MAKO_FG_MOVEMENT_INPUT");
+        unsetenv("MAKO_FG_MOTION_BOOST");
+        unsetenv("MAKO_ENV");
+    }
+
+    void testRetiredMakoFgCameraViewKey(const std::filesystem::path& directory) {
+        // Camera View was removed. Profiles saved with it, including power profiles and values the old parser would
+        // reject, keep loading with their mapped controls, and the next canonical write drops the key.
+        const auto path = directory / "retired-fg-camera-view.toml";
+        writeText(path, "version = 2\n[[profile]]\nname = 'mapped'\nmultiplier = 3\n"
+            "fg_camera_input = 'mouse'\nfg_movement_input = 'wasd'\nfg_camera_view = 'first-person'\n"
+            "[[profile]]\nname = 'power'\nfg_camera_view = 3\n"
+            "[profile.handheld]\nmultiplier = 2\nfg_camera_view = true\n"
+            "[profile.docked]\nmultiplier = 4\nfg_camera_view = 'top-down'\n");
+        ls::ConfigFile saved(path);
+        const auto& profiles = saved.profiles();
+        expect(profiles.size() == 2 && profiles[0].name == "mapped" && profiles[0].multiplier == 3 &&
+                profiles[0].fg_camera_input == ls::FgCameraInput::Mouse &&
+                profiles[0].fg_movement_input == ls::FgMovementInput::Wasd &&
+                profiles[1].name == "power" && profiles[1].power_profiles.size() == 2 &&
+                profiles[1].power_profiles[0].multiplier == 2 && profiles[1].power_profiles[1].multiplier == 4,
+            "Profiles with the retired MAKO FG camera view key still load");
+        saved.write(path);
+        const auto rewritten = readText(path);
+        expect(rewritten.find("fg_camera_view") == std::string::npos,
+            "The next write drops the retired MAKO FG camera view key");
+        const auto reloaded = ls::ConfigFile(path).profiles();
+        expect(reloaded.size() == 2 && reloaded[0].fg_camera_input == ls::FgCameraInput::Mouse &&
+                reloaded[0].fg_movement_input == ls::FgMovementInput::Wasd,
+            "The rewritten profiles load with their mapped controls");
+        setenv("MAKO_ENV", "1", 1);
+        setenv("MAKO_FG_CAMERA_VIEW", "top-down", 1);
+        bool loaded = true;
+        try { const ls::WatchedConfig watched; } catch (const std::exception&) { loaded = false; }
+        expect(loaded, "The retired camera view environment variable is ignored");
+        unsetenv("MAKO_FG_CAMERA_VIEW");
+        unsetenv("MAKO_ENV");
     }
 
     void testOverlay(const std::filesystem::path& directory) {
@@ -527,8 +634,10 @@ scaling_method = "ls1"
 scaling_factor = 1.75
 scaling_supersampling = true
 scaling_sharpness = 0.6
+scaling_anti_aliasing = true
 frame_generation_refresh_threshold = 60
 base_fps_cap = 60
+partitioned_real_fps = 50
 adaptive_auto_base_fps_cap = true
 adaptive_fractional_real_frame_priority = "high"
 target_fps = 144
@@ -566,9 +675,13 @@ int main() {
                 ls::GameConfDefaults::scalingSupersampling &&
             defaults.scaling_sharpness ==
                 ls::GameConfDefaults::scalingSharpness &&
+            defaults.scaling_anti_aliasing ==
+                ls::GameConfDefaults::scalingAntiAliasing &&
+            !defaults.scaling_anti_aliasing &&
             defaults.frame_generation_refresh_threshold ==
                 ls::GameConfDefaults::frameGenerationRefreshThreshold &&
             defaults.base_fps_cap == ls::GameConfDefaults::baseFpsCap &&
+            defaults.partitioned_real_fps == ls::GameConfDefaults::partitionedRealFps &&
             defaults.adaptive == ls::GameConfDefaults::adaptive &&
             defaults.adaptive_auto_base_fps_cap ==
                 ls::GameConfDefaults::adaptiveAutoBaseFpsCap &&
@@ -652,6 +765,8 @@ int main() {
     testMakoFgResolutionFlowScale();
     testGpuHeadroom(directory);
     testOverlay(directory);
+    testFgInputMapping(directory);
+    testRetiredMakoFgCameraViewKey(directory);
     testOptionalLosslessScaling(directory);
     testPowerProfiles(directory);
 
@@ -777,8 +892,31 @@ int main() {
             config.get().profiles().front().scaling_method ==
                 ls::ScalingMethod::Ls1 &&
             config.get().profiles().front().scaling_factor == 1.75F &&
-            config.get().profiles().front().scaling_sharpness == 0.6F,
+            config.get().profiles().front().scaling_sharpness == 0.6F &&
+            config.get().profiles().front().scaling_anti_aliasing,
         "The accepted configuration must expose the scaling policy");
+    // Anti-aliasing is a MAKO Scaler stage: the saved LS1 choice above keeps
+    // it dormant, and Ultra Performance's MAKO Scaler or an explicit one
+    // applies it.
+    {
+        auto profile = config.get().profiles().front();
+        profile.ultra_performance = false;
+        expect(!ls::effectiveScalingAntiAliasing(profile),
+            "Anti-aliasing must stay dormant under LS1");
+        profile.scaling_method = ls::ScalingMethod::Native;
+        expect(!ls::effectiveScalingAntiAliasing(profile),
+            "Anti-aliasing must stay dormant under Native Resolution");
+        profile.scaling_method = ls::ScalingMethod::Mako;
+        expect(ls::effectiveScalingAntiAliasing(profile),
+            "MAKO Scaler must apply saved anti-aliasing");
+        profile.scaling_method = ls::ScalingMethod::Ls1;
+        profile.ultra_performance = true;
+        expect(ls::effectiveScalingAntiAliasing(profile),
+            "Ultra Performance's MAKO Scaler must apply saved anti-aliasing");
+        profile.scaling_anti_aliasing = false;
+        expect(!ls::effectiveScalingAntiAliasing(profile),
+            "MAKO Scaler must not anti-alias unless the profile asks");
+    }
     expect(config.get().profiles().front().ultra_performance &&
             config.get().profiles().front().flow_scale == 0.95F &&
             !config.get().profiles().front().performance_mode &&
@@ -787,6 +925,7 @@ int main() {
             ls::effectivePerformanceMode(config.get().profiles().front()),
         "Ultra Performance must preserve saved settings while overriding backend construction");
     expect(config.get().profiles().front().base_fps_cap == 0 &&
+            config.get().profiles().front().partitioned_real_fps == 0 &&
             !config.get().profiles().front().adaptive_auto_base_fps_cap &&
             config.get().profiles().front()
                     .adaptive_fractional_real_frame_priority ==
@@ -887,6 +1026,35 @@ multiplier = 6
     }
     expect(invalidFixedMultiplierRejected,
         "Fixed multipliers above the supported 5x maximum must be rejected");
+
+    const auto partitionedPath = directory / "partitioned.toml";
+    writeText(partitionedPath, R"(version = 2
+[[profile]]
+multiplier = 3
+base_fps_cap = 40
+partitioned_real_fps = 50
+)");
+    const ls::ConfigFile partitionedConfiguration(partitionedPath);
+    const auto savedPartitionedPath = directory / "partitioned-saved.toml";
+    partitionedConfiguration.write(savedPartitionedPath);
+    const ls::ConfigFile savedPartitioned(savedPartitionedPath);
+    expect(partitionedConfiguration.profiles().front().partitioned_real_fps == 50 &&
+            partitionedConfiguration.profiles().front().base_fps_cap == 40 &&
+            savedPartitioned.profiles().front().partitioned_real_fps == 50 &&
+            savedPartitioned.profiles().front().base_fps_cap == 40,
+        "Partitioned's real FPS must load and save beside the Real FPS Limit");
+    const auto invalidPartitionedPath = directory / "invalid-partitioned.toml";
+    writeText(invalidPartitionedPath, R"(version = 2
+[[profile]]
+partitioned_real_fps = 1001
+)");
+    bool invalidPartitionedRejected = false;
+    try {
+        static_cast<void>(ls::ConfigFile(invalidPartitionedPath));
+    } catch (const std::exception&) {
+        invalidPartitionedRejected = true;
+    }
+    expect(invalidPartitionedRejected, "Partitioned real FPS above 1000 must be rejected");
 
     const auto priorityPath = directory / "fractional-priority.toml";
     writeText(priorityPath, R"(version = 2
@@ -1275,6 +1443,7 @@ scaling_sharpness = 0.5
     setenv("MAKO_SCALING_FACTOR", "2", 1);
     setenv("MAKO_SCALING_SUPERSAMPLING", "1", 1);
     setenv("MAKO_SCALING_SHARPNESS", "0.75", 1);
+    setenv("MAKO_SCALING_ANTI_ALIASING", "1", 1);
     const ls::WatchedConfig environmentConfig;
     expect(environmentConfig.get().profiles().front().adaptive_target_refresh_rate,
         "Environment profiles must accept automatic refresh targeting");
@@ -1305,7 +1474,8 @@ scaling_sharpness = 0.5
                 environmentConfig.get().profiles().front()) &&
             environmentConfig.get().profiles().front().scaling_factor == 2.0F &&
             environmentConfig.get().profiles().front().scaling_supersampling &&
-            environmentConfig.get().profiles().front().scaling_sharpness == 0.75F,
+            environmentConfig.get().profiles().front().scaling_sharpness == 0.75F &&
+            environmentConfig.get().profiles().front().scaling_anti_aliasing,
         "Environment configuration must expose scaling and cadence policy");
     unsetenv("MAKO_DYNAMIC_CADENCE_RECOVERY");
     unsetenv("MAKO_DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS");
@@ -1319,6 +1489,7 @@ scaling_sharpness = 0.5
     unsetenv("MAKO_SCALING_FACTOR");
     unsetenv("MAKO_SCALING_SUPERSAMPLING");
     unsetenv("MAKO_SCALING_SHARPNESS");
+    unsetenv("MAKO_SCALING_ANTI_ALIASING");
     unsetenv("MAKO_ADAPTIVE");
     unsetenv("MAKO_ADAPTIVE_AUTO_BASE_FPS_CAP");
     unsetenv("MAKO_ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY");

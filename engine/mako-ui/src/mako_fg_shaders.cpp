@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-// MAKO FG shader preparation in the Qt app. mako-cli prepare-mako-fg compiles the shaders into the cache that every
-// mako-fg-host shares and records its progress in prepared.json; the app starts it and shows that record.
+// MAKO FG installation, mapped-control access and shader preparation in the Qt app. The app looks for mako-fg-host as
+// the Renderer does, and for readable input devices of the kinds the Renderer classifies.
+// mako-cli prepare-mako-fg compiles the shaders into the cache that every mako-fg-host shares and records its progress
+// in prepared.json; the app starts it and shows that record.
 // plugin/tests/test_mako_fg_shader_contract.py keeps this reader in agreement with the writer and MAKO Decky.
 
 #include "backend.hpp"
 #include "mako_cli.hpp"
 #include "mako-common/helpers/paths.hpp"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
@@ -56,6 +59,15 @@ namespace {
         const double number = value.toDouble();
         if (number < 0 || number > 1000 || std::floor(number) != number) return std::nullopt;
         return static_cast<int>(number);
+    }
+
+    // The program the Renderer of this app's install starts. A sandboxed app sees neither the host's install nor its
+    // cache, so it cannot tell.
+    bool makoFgMissing() {
+        if (QFileInfo::exists(QStringLiteral("/.flatpak-info"))) return false;
+        const auto program = ls::makoFgHostProgram(QCoreApplication::applicationDirPath().toStdString());
+        std::error_code problem;
+        return !program || !std::filesystem::is_regular_file(*program, problem);
     }
 
     // Missing, damaged, foreign and interrupted records all mean the shaders compile at the next game launch.
@@ -113,8 +125,53 @@ void Backend::prepareMakoFgShaders() {
     QTimer::singleShot(200, this, &Backend::refreshMakoFgShaderStatus);
 }
 
+// The model picker keeps the saved choice; the warning follows what Frame Generation would run.
+bool Backend::makoFgWarning() const {
+    if (!m_mako_fg_unavailable || !isValidProfileIndex() || !editingProfile().frame_generation_provisioned)
+        return false;
+    return editingProfile().frame_generation_model == ls::FrameGenerationModel::MakoFg || isLsfgUnavailable();
+}
+
+namespace {
+    // A mapped control whose device kind is connected but readable by no device of that kind.
+    bool unreadable(const std::optional<ls::FgInputDeviceAccess>& access, const uint8_t kinds) {
+        return access && kinds && (access->present & kinds) && !(access->readable & kinds);
+    }
+}
+
+void Backend::refreshFgInputAccess() {
+    if (QFileInfo::exists(QStringLiteral("/.flatpak-info"))) return;
+    m_fg_input_access = ls::fgInputDeviceAccess();
+}
+
+bool Backend::isFgCameraInputUnreadable() const {
+    if (!isValidProfileIndex() || !editingProfile().frame_generation_provisioned ||
+            editingProfile().frame_generation_model != ls::FrameGenerationModel::MakoFg)
+        return false;
+    return unreadable(m_fg_input_access, ls::fgInputKindsNeeded(editingProfile().fg_camera_input, ls::FgMovementInput::Off));
+}
+
+bool Backend::isFgMovementInputUnreadable() const {
+    if (!isValidProfileIndex() || !editingProfile().frame_generation_provisioned ||
+            editingProfile().frame_generation_model != ls::FrameGenerationModel::MakoFg)
+        return false;
+    return unreadable(m_fg_input_access, ls::fgInputKindsNeeded(ls::FgCameraInput::Off, editingProfile().fg_movement_input));
+}
+
 void Backend::refreshMakoFgShaderStatus() {
-    const auto status = readStatus();
+    // Installing or removing a MAKO Renderer while the app is open shows at the next poll.
+    if (const bool missing = makoFgMissing(); missing != m_mako_fg_unavailable) {
+        m_mako_fg_unavailable = missing;
+        emit refreshUI();
+    }
+    // So do connected devices and changed access, such as a new udev rule.
+    const auto previousAccess = m_fg_input_access;
+    refreshFgInputAccess();
+    if (m_fg_input_access.has_value() != previousAccess.has_value() || (m_fg_input_access && previousAccess &&
+            (m_fg_input_access->present != previousAccess->present || m_fg_input_access->readable != previousAccess->readable)))
+        emit refreshUI();
+    // Without the program there is nothing to prepare.
+    const auto status = m_mako_fg_unavailable ? ShaderStatus{QStringLiteral("unavailable")} : readStatus();
     const bool waiting = QDateTime::currentMSecsSinceEpoch() < m_mako_fg_shader_requested_until;
     const bool requested = m_mako_fg_shader_requested && waiting && status.state != QStringLiteral("preparing");
     if (status.state != m_mako_fg_shader_state || status.completed != m_mako_fg_shader_completed_steps ||

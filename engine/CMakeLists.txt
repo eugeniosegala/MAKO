@@ -147,6 +147,13 @@ if(BUILD_TESTING AND UNIX)
     set_tests_properties(gamescope-compatibility-record PROPERTIES
         LABELS "portable-policy")
 
+    add_test(NAME lossless-tested-models-freshness
+        COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-lossless-tested-models.py"
+            --check)
+    set_tests_properties(lossless-tested-models-freshness PROPERTIES
+        LABELS "portable-policy")
+
     add_test(NAME steamos-build-tools
         COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-install-steamos-build-tools.py")
@@ -230,6 +237,13 @@ if(BUILD_TESTING AND UNIX)
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-cross12-spirv.py"
             --check)
     set_tests_properties(embedded-cross12-spirv-freshness PROPERTIES
+        LABELS "portable-policy")
+
+    add_test(NAME embedded-smaa-lookup-tables-freshness
+        COMMAND "${MAKO_PYTHON3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-smaa-lookup-tables.py"
+            --check)
+    set_tests_properties(embedded-smaa-lookup-tables-freshness PROPERTIES
         LABELS "portable-policy")
 
     add_test(NAME embedded-overlay-blend-spirv-freshness

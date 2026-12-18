@@ -4,6 +4,7 @@
 #include "spatial_scaling_policy.hpp"
 #include "presentation_policy.hpp"
 #include "present_diagnostics.hpp"
+#include "swapchain/create_policy.hpp"
 
 #include <algorithm>
 #include <array>
@@ -731,6 +732,10 @@ struct GamescopeScalingSurface::Impl {
         if (!server || !pid || *pid == 0 ||
                 (peerPid > 0 && *pid != static_cast<uint32_t>(peerPid)))
             return std::nullopt;
+        // Leave Wine's hidden copy source on the application's X11 WSI.
+        // Binding a private Wayland surface here bypasses that copy entirely.
+        if (offscreenX11Window({connection, window}))
+            return std::nullopt;
         auto createWayland = reinterpret_cast<PFN_vkCreateWaylandSurfaceKHR>(
             next(instance, "vkCreateWaylandSurfaceKHR"));
         if (!createWayland)
@@ -1314,8 +1319,13 @@ VkResult GamescopeScalingSurface::prepareSwapchain(
         const PFN_vkGetPhysicalDeviceSurfaceFormatsKHR lowerFormats) const {
     const std::lock_guard lock(impl->mutex);
     const auto found = impl->surfaces.find(info.surface);
-    if (found == impl->surfaces.end() ||
-            info.imageColorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+    if (found == impl->surfaces.end())
+        return VK_SUCCESS;
+    // A Wayland VkSurfaceKHR cannot become an X11 surface in place. Request
+    // a fresh surface before creating any driver swapchain for a detached window.
+    if (offscreenX11Window({found->second->connection, found->second->window}))
+        return VK_ERROR_SURFACE_LOST_KHR;
+    if (info.imageColorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
         return VK_SUCCESS;
     const bool hdr = std::ranges::any_of(hdrFormats, [&](const auto& format) {
         return format.format == info.imageFormat && format.colorSpace == info.imageColorSpace;
@@ -1389,7 +1399,10 @@ VkResult GamescopeScalingSurface::preparePresent(
         std::optional<std::chrono::steady_clock::time_point>* const scheduledDeadline,
         const std::optional<std::chrono::steady_clock::time_point> sourceDeadline,
         std::optional<bool>* const generatedLeadReady,
-        const bool followLimiterCycle) {
+        const bool followLimiterCycle,
+        std::optional<uint32_t>* const limiterFps) {
+    if (limiterFps)
+        limiterFps->reset();
     std::unique_lock lock(impl->mutex);
     auto found = impl->surfaces.find(surface);
     if (found == impl->surfaces.end())
@@ -1421,9 +1434,17 @@ VkResult GamescopeScalingSurface::preparePresent(
             return ns >= 1000000 && ns <= 1000000000;
         };
         const auto cycle = content->second->refreshCycleNs;
-        if (content->second->timingVersion >= 2) {
+        const bool versionTwo = content->second->timingVersion >= 2;
+        const auto interval = content->second->refreshIntervalNs;
+        const bool cycleKnown = validCycle(cycle) &&
+            (!versionTwo || !validCycle(interval) || cycle >= interval);
+        if (limiterFps && cycleKnown) {
+            const auto fps = static_cast<uint32_t>(std::lround(1e9 / static_cast<double>(cycle)));
+            if (fps < content->second->refreshHz)
+                *limiterFps = fps;
+        }
+        if (versionTwo) {
             // Properties are swapchain-local and include compositor limiting.
-            const auto interval = content->second->refreshIntervalNs;
             if (validCycle(interval))
                 refreshRate = 1e9 / static_cast<double>(interval);
             // Adaptive generated output keeps refresh spacing, as on
@@ -1431,10 +1452,9 @@ VkResult GamescopeScalingSurface::preparePresent(
             // recovery re-tries generation the limit cannot use, and paced
             // by the limiter cycle each try stalled the source 170-200 ms
             // about every 0.6 s on Gamescope 3.17 (26.9 instead of 30 FPS).
-            if (validCycle(cycle) && (!validCycle(interval) || cycle >= interval) &&
-                    (followLimiterCycle || !generationEnabled))
+            if (cycleKnown && (followLimiterCycle || !generationEnabled))
                 outputRate = std::min(outputRate, 1e9 / static_cast<double>(cycle));
-            else if (generationEnabled && !followLimiterCycle && validCycle(cycle) &&
+            else if (generationEnabled && !followLimiterCycle && cycleKnown &&
                     (!validCycle(interval) || cycle > interval + 1000) &&
                     present_diagnostics::enabled() &&
                     !content->second->limiterIgnoredLogged) {
@@ -1448,7 +1468,7 @@ VkResult GamescopeScalingSurface::preparePresent(
                           << " reason=adaptive-keeps-refresh-spacing"
                           << " action=use-base-fps-cap-or-fixed\n";
             }
-        } else if (followLimiterCycle && generationEnabled && validCycle(cycle)) {
+        } else if (followLimiterCycle && generationEnabled && cycleKnown) {
             // The legacy cycle also includes Gamescope's frame limiter, such as
             // 16.7 ms for a 60 FPS limit at 120 Hz. Spacing a Fixed plan's
             // outputs by the panel refresh put both outputs of a 2x pair in
@@ -1459,7 +1479,7 @@ VkResult GamescopeScalingSurface::preparePresent(
             // 200 ms of source stall every 1.3 s. A shorter cycle cannot
             // raise the refresh ceiling.
             outputRate = std::min(outputRate, 1e9 / static_cast<double>(cycle));
-        } else if (generationEnabled && !followLimiterCycle && validCycle(cycle) &&
+        } else if (generationEnabled && !followLimiterCycle && cycleKnown &&
                 present_diagnostics::enabled() &&
                 !content->second->limiterIgnoredLogged) {
             const double limiterHz = 1e9 / static_cast<double>(cycle);

@@ -18,6 +18,7 @@
 #include "shaders/cross12_smaa_luts.hpp"
 #include "shaders/cross12_spirv.hpp"
 #include "shaders/spatial_scaling_spirv.hpp"
+#include "spatial_anti_aliasing.hpp"
 #include "spatial_scaling_policy.hpp"
 
 #include <array>
@@ -437,6 +438,15 @@ namespace {
             VkImage directOutput = VK_NULL_HANDLE
         ) const = 0;
         [[nodiscard]] virtual uint32_t modelVariant() const { return 0; }
+        /// Whether reconstruction samples an anti-aliased source and, when a
+        /// requested stage is not running, its reason code and detail.
+        [[nodiscard]] virtual bool antiAliasingActive() const { return false; }
+        [[nodiscard]] virtual std::string_view antiAliasingInactiveReason() const { return {}; }
+        [[nodiscard]] virtual std::string_view antiAliasingFallback() const { return {}; }
+        /// Whether recordings still carry the anti-aliasing lookup-table
+        /// upload, and the signal that a submission carrying it completed.
+        [[nodiscard]] virtual bool lookupTableUploadPending() const { return false; }
+        virtual void lookupTablesUploaded() {}
         /// Bind application-owned presentation images that reconstruction
         /// writes directly. Pipelines without that path keep the copy-back.
         virtual bool configureDirectPresentationOutputs(const vk::Vulkan&,
@@ -701,13 +711,20 @@ namespace {
                 const VkExtent2D sourceExtent,
                 const VkExtent2D presentationExtent,
                 const VkFormat workingFormat,
-                const float sharpness, const bool fp16, const VkFormat inputFormat) :
+                const float sharpness, const bool fp16, const VkFormat inputFormat,
+                const bool antiAliasingRequested,
+                const mako::backend::FrameEncoding encoding, const bool linearSource) :
             sourceSize(sourceExtent),
             presentationSize(presentationExtent),
             sourceImage(vk, sourceExtent, inputFormat,
                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT),
             reconstructedImage(vk, presentationExtent, workingFormat,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
+            antiAliasing(antiAliasingRequested
+                ? createAntiAliasing(vk, sourceExtent, this->sourceImage,
+                    inputFormat, encoding, linearSource, this->antiAliasingCode,
+                    this->antiAliasingReason)
+                : nullptr),
             shader(vk, scalingShader(workingFormat, fp16), 1, 1, 1, 1),
             descriptorPool(vk, {
                 .sets = 1,
@@ -729,7 +746,7 @@ namespace {
             }),
             descriptorSet(vk, this->descriptorPool, this->shader,
                 std::vector<ls::R<const vk::Image>>{
-                    std::cref(this->sourceImage)
+                    std::cref(this->scalerInput())
                 },
                 std::vector<ls::R<const vk::Image>>{
                     std::cref(this->reconstructedImage)
@@ -770,7 +787,7 @@ namespace {
                     replacementSets.emplace_back(
                         vk, *replacementPool, this->shader,
                         std::vector<ls::R<const vk::Image>>{
-                            std::cref(this->sourceImage)
+                            std::cref(this->scalerInput())
                         },
                         std::vector<ls::R<const vk::Image>>{
                             std::cref(output.get())
@@ -831,7 +848,7 @@ namespace {
             if (!this->presentationShader)
                 this->presentationShader.emplace(
                     vk, directScalingShader(this->fp16), 1, 1, 1, 1);
-            const std::array sampled{this->sourceImage.imageview()};
+            const std::array sampled{this->scalerInput().imageview()};
             this->presentation.configure(vk, images, format,
                 *this->presentationShader, &this->parameterBuffer,
                 this->sampler, sampled);
@@ -860,23 +877,84 @@ namespace {
                 VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
 
+        [[nodiscard]] bool antiAliasingActive() const override {
+            return this->antiAliasing != nullptr;
+        }
+        [[nodiscard]] std::string_view antiAliasingInactiveReason() const override {
+            return this->antiAliasingCode;
+        }
+        [[nodiscard]] std::string_view antiAliasingFallback() const override {
+            return this->antiAliasingReason;
+        }
+        [[nodiscard]] bool lookupTableUploadPending() const override {
+            return this->antiAliasing && !this->lookupTablesResident;
+        }
+        void lookupTablesUploaded() override {
+            this->lookupTablesResident = this->antiAliasing != nullptr;
+        }
+
     private:
+        /// Anti-aliasing is optional: an unsupported frame or a failed stage
+        /// keeps MAKO Scaler on the unprocessed source and records why.
+        static std::unique_ptr<SpatialAntiAliasing> createAntiAliasing(
+                const vk::Vulkan& vk, const VkExtent2D extent,
+                const vk::Image& input, const VkFormat inputFormat,
+                const mako::backend::FrameEncoding encoding, const bool linearSource,
+                std::string_view& code, std::string& reason) {
+            switch (spatialAntiAliasingColor(encoding, inputFormat)) {
+                case SpatialAntiAliasingColor::HdrOutput:
+                    code = "hdr-output";
+                    reason = "anti-aliasing supports SDR frames; HDR output runs MAKO Scaler without it";
+                    return nullptr;
+                case SpatialAntiAliasingColor::InputFormat:
+                    code = "input-format";
+                    reason = "anti-aliasing does not support this scaler input format";
+                    return nullptr;
+                case SpatialAntiAliasingColor::Supported:
+                    break;
+            }
+            try {
+                return std::make_unique<SpatialAntiAliasing>(
+                    vk, extent, input, inputFormat, linearSource);
+            } catch (const std::exception& error) {
+                code = "setup-failed";
+                reason = std::string("anti-aliasing setup failed: ") + error.what();
+                return nullptr;
+            }
+        }
+
+        /// The image reconstruction samples: the anti-aliased source when
+        /// that stage runs, otherwise the copied source itself.
+        [[nodiscard]] const vk::Image& scalerInput() const {
+            return this->antiAliasing ? this->antiAliasing->output() : this->sourceImage;
+        }
+
         /// Reconstruct from the copied source into `output`, then hand it to
         /// the next stage. The source copy's reads of `output` (an application
-        /// image) finish first; reconstruction replaces every pixel.
+        /// image) finish first; reconstruction replaces every pixel. With
+        /// anti-aliasing, its passes consume the copied source and their
+        /// output becomes the sampled input.
         void recordReconstruction(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer, const vk::Shader& pass,
                 const VkDescriptorSet descriptor, const VkImage output,
                 const VkImageLayout initialLayout, const VkAccessFlags finalAccess,
                 const VkImageLayout finalLayout,
                 const VkPipelineStageFlags finalStage) const {
+            if (this->antiAliasing)
+                this->antiAliasing->record(vk, commandBuffer, !this->lookupTablesResident);
             const std::array barriers{
-                imageBarrier(
-                    this->sourceImage.handle(), VK_ACCESS_TRANSFER_WRITE_BIT,
-                    VK_ACCESS_SHADER_READ_BIT,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VK_IMAGE_LAYOUT_GENERAL
-                ),
+                this->antiAliasing
+                    ? imageBarrier(
+                        this->antiAliasing->output().handle(),
+                        VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                        VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL
+                    )
+                    : imageBarrier(
+                        this->sourceImage.handle(), VK_ACCESS_TRANSFER_WRITE_BIT,
+                        VK_ACCESS_SHADER_READ_BIT,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_GENERAL
+                    ),
                 imageBarrier(
                     output, VK_ACCESS_NONE,
                     VK_ACCESS_SHADER_WRITE_BIT, initialLayout,
@@ -884,7 +962,9 @@ namespace {
                 ),
             };
             vk.df().CmdPipelineBarrier(
-                commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                commandBuffer, this->antiAliasing
+                    ? VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+                    : VK_PIPELINE_STAGE_TRANSFER_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
                 0, nullptr, 0, nullptr,
                 static_cast<uint32_t>(barriers.size()), barriers.data()
@@ -915,6 +995,12 @@ namespace {
         VkExtent2D presentationSize{};
         vk::Image sourceImage;
         vk::Image reconstructedImage;
+        // Initialized before the descriptor sets that sample scalerInput().
+        std::string_view antiAliasingCode;
+        std::string antiAliasingReason;
+        std::unique_ptr<SpatialAntiAliasing> antiAliasing;
+        // A completed submission carried the lookup-table upload.
+        bool lookupTablesResident{false};
         vk::Shader shader;
         vk::DescriptorPool descriptorPool;
         vk::Sampler sampler;
@@ -1907,14 +1993,15 @@ public:
             const VkExtent2D presentationExtent,
             const VkFormat workingFormat,
             const ls::ScalingMethod requested,
-            const float sharpness,
+            const float sharpness, const bool antiAliasingRequested,
             const std::optional<std::filesystem::path>& shaderDllPath,
             const bool fp16Requested, const mako::backend::FrameEncoding encoding,
-            const bool hdrReducedPrecision) :
+            const bool hdrReducedPrecision, const bool linearSource) :
         sourceSize(sourceExtent),
         presentationSize(presentationExtent),
         requested(requested),
-        active(requested) {
+        active(requested),
+        antiAliasingRequested(antiAliasingRequested) {
         const bool packedSupported = hdrReducedPrecision &&
             (encoding == mako::backend::FrameEncoding::Hdr10Pq ||
              encoding == mako::backend::FrameEncoding::Hdr10PqPacked) &&
@@ -2031,15 +2118,41 @@ public:
             return;
         }
         this->fp16 = fp16Requested;
+        // Anti-aliasing belongs to a requested MAKO Scaler, never to the one
+        // that stands in for a failed LS1 model.
         this->pipeline = std::make_unique<MakoPipeline>(
-            vk, sourceExtent, presentationExtent, workingFormat, sharpness, fp16Requested, inputFormat
+            vk, sourceExtent, presentationExtent, workingFormat, sharpness,
+            fp16Requested, inputFormat,
+            antiAliasingRequested && requested == ls::ScalingMethod::Mako, encoding,
+            linearSource
         );
+    }
+
+    /// Why requested anti-aliasing is not running, as a stable code and a
+    /// detail for logs; both are empty when it runs or was not requested.
+    [[nodiscard]] std::string_view antiAliasingInactiveReason() const {
+        if (!this->antiAliasingRequested || this->pipeline->antiAliasingActive())
+            return {};
+        if (this->requested != ls::ScalingMethod::Mako)
+            return "method";
+        if (this->active != ls::ScalingMethod::Mako)
+            return "scaler-unavailable";
+        return this->pipeline->antiAliasingInactiveReason();
+    }
+    [[nodiscard]] std::string_view antiAliasingFallback() const {
+        const auto code = this->antiAliasingInactiveReason();
+        if (code == "method")
+            return "anti-aliasing runs only with MAKO Scaler";
+        if (code == "scaler-unavailable")
+            return "MAKO Scaler is unavailable on this device, so Native Resolution runs without anti-aliasing";
+        return code.empty() ? std::string_view{} : this->pipeline->antiAliasingFallback();
     }
 
     VkExtent2D sourceSize{};
     VkExtent2D presentationSize{};
     ls::ScalingMethod requested{ls::ScalingMethod::Mako};
     ls::ScalingMethod active{ls::ScalingMethod::Mako};
+    bool antiAliasingRequested{false};
     bool fp16{false};
     std::string fallback;
     std::string translatorPath;
@@ -2053,13 +2166,14 @@ SpatialScaler::SpatialScaler(const vk::Vulkan& vk,
         const VkExtent2D presentationExtent,
         const VkFormat workingFormat,
         const ls::ScalingMethod requestedMethod,
-        const float sharpness,
+        const float sharpness, const bool antiAliasingRequested,
         const std::optional<std::filesystem::path>& shaderDllPath,
         const bool fp16Requested, const mako::backend::FrameEncoding encoding,
-        const bool hdrReducedPrecision) :
+        const bool hdrReducedPrecision, const bool linearSource) :
     implementation(std::make_unique<Implementation>(
         vk, sourceExtent, presentationExtent, workingFormat,
-        requestedMethod, sharpness, shaderDllPath, fp16Requested, encoding, hdrReducedPrecision
+        requestedMethod, sharpness, antiAliasingRequested, shaderDllPath,
+        fp16Requested, encoding, hdrReducedPrecision, linearSource
     )) {}
 
 SpatialScaler::~SpatialScaler() = default;
@@ -2182,6 +2296,30 @@ ls::ScalingMethod SpatialScaler::activeMethod() const {
 
 std::string_view SpatialScaler::fallbackReason() const {
     return this->implementation->fallback;
+}
+
+bool SpatialScaler::antiAliasingRequested() const {
+    return this->implementation->antiAliasingRequested;
+}
+
+bool SpatialScaler::lookupTableUploadPending() const {
+    return this->implementation->pipeline->lookupTableUploadPending();
+}
+
+void SpatialScaler::lookupTablesUploaded() {
+    this->implementation->pipeline->lookupTablesUploaded();
+}
+
+bool SpatialScaler::antiAliasingActive() const {
+    return this->implementation->pipeline->antiAliasingActive();
+}
+
+std::string_view SpatialScaler::antiAliasingInactiveReason() const {
+    return this->implementation->antiAliasingInactiveReason();
+}
+
+std::string_view SpatialScaler::antiAliasingFallbackReason() const {
+    return this->implementation->antiAliasingFallback();
 }
 
 std::string_view SpatialScaler::precisionName() const {

@@ -59,6 +59,7 @@ VKBASALT_SHADER_ASSET_FILENAMES = (
 USER_VULKAN_LAYER_DIR = ".local/share/vulkan/implicit_layer.d"
 CONFIG_DIR = ".config/mako-render"
 RUNTIME_STATE_DIRNAME = "runtime-state"
+STEAM_FRAME_LIMIT_FILENAME = "steam-frame-limit"
 
 SCRIPT_NAME = MAKO_WRAPPER_RELATIVE_PATH
 DIAGNOSTICS_SCRIPT_NAME = ".local/bin/mako-diagnostics"
@@ -113,8 +114,9 @@ SDL_AUDIO_DRIVER_ALSA_VALUE = "alsa"
 # Anti-Lag stops DXVK (D3D9-D3D11) and VKD3D-Proton (D3D12) games queuing
 # frames ahead of the display. Interpolation already holds each real frame
 # for one interval; a queue of several frames on top made Fixed 3x at 40 real
-# FPS feel laggy in Final Fantasy VII Remake on 25 Nov 2026. DXVK's latency
-# sleep also starts each frame just in time. Its own algorithm runs above
+# FPS feel laggy in Final Fantasy VII Remake on 25 Nov 2026. DXVK 2.6 to 3.1's
+# latency sleep also starts each frame just in time (DXVK 3.2 removed it and
+# ignores dxvk.latencySleep and dxvk.disableNvLowLatency2). It runs above
 # MAKO and sees only real frames, so the driver-level NV_low_latency2 path,
 # which would also see generated presents, stays off (older DXVK reads the
 # disable option, newer DXVK the enable option). Caller DXVK options follow

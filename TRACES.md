@@ -14,7 +14,7 @@
 
 ## Local setup
 
-Keep the authorized evidence archive outside the public MAKO worktree and pass it with `--trace-repo <path>`.
+Keep the authorized evidence archive outside the public MAKO worktree. The extractor uses a `MAKO-Traces` checkout beside this repository by default; pass another location with `--trace-repo <path>`.
 
 ## Capture a completed session
 
@@ -29,7 +29,7 @@ Close the game so buffered diagnostics are complete. The managed wrapper stores 
   --trace-repo /path/to/MAKO-Traces
 ```
 
-The game, version label, and offset-aware session start are required. The run index defaults to 1, the session end defaults to capture time, and local diagnostics, configuration, and source checkout have defaults. Use `--help` for optional game ID, logs, notes, paths, and repeated-run controls.
+The game, version label, and offset-aware session start are required. The scenario label defaults to `playthrough`, `--run-index` accepts 1–999 and defaults to 1, the session end defaults to capture time, and local diagnostics, configuration, and source checkout have defaults. Use `--help` for optional game ID, logs, notes, paths, and repeated-run controls.
 
 Development builds must use an explicit label such as `dev-f1f6a1c`. Do not archive a branch build as a released version merely because the Renderer binary reports that base version.
 
@@ -44,7 +44,7 @@ Existing destinations are never overwritten. Dot segments, symlink escapes, and 
 Each run is written to `traces/<version-label>/<game-slug>/<run-id>/`. The run ID combines the UTC session start, scenario label, and repetition number. A run normally contains:
 
 - `metadata.json`: machine-readable identity and provenance;
-- `present-diagnostics.log`: raw session-scoped MAKO Renderer evidence;
+- `present-diagnostics.log`: sanitized diagnostics from the selected MAKO Renderer session;
 - `events.log`: derived navigation index for transitions, misses, fallback, and failures;
 - `config.toml`: sanitized Renderer configuration;
 - `decky-session.log` and `steam-session.log`: optional time-clipped context;
@@ -55,7 +55,7 @@ Timing logs do not prove ghosting, fluidity, or image quality. Keep those as tes
 
 ## External user reports
 
-Externally supplied diagnostics belong under `user-reports/<issue>/<report-id>/`, not `traces/`. State any missing build, host, timing, configuration, or comparison context; never present a user report as a controlled benchmark.
+Externally supplied diagnostics belong under `user-reports/issue-<number>/<report-id>/`, not `traces/`. State any missing build, host, timing, configuration, or comparison context; never present a user report as a controlled benchmark.
 
 Do not run `capture-trace.sh` against another user's diagnostics because it would record false local provenance. Sanitize the files, record authorization, generate checksums, and use the archive's user-report workflow instead.
 
@@ -74,6 +74,6 @@ Validate the private archive after every capture or user-report import from the 
 # or: just check
 ```
 
-The public producer creates the initial manifest. MAKO Traces owns schemas, chronology, path identity, checksums, privacy, protected-input checks, and history. Permitted notes, derived-event, report, or factual metadata corrections use `./scripts/refresh-checksums.sh <evidence-directory>` (or `just refresh <evidence-directory>`) followed by `./scripts/check.sh`. Raw diagnostics, configurations, clipped logs, and supplied user artifacts remain immutable.
+The public producer creates the initial manifest. MAKO Traces owns schemas, chronology, path identity, checksums, privacy, protected-input checks, and history. Permitted notes, derived-event, report, or factual metadata corrections use `./scripts/refresh-checksums.sh <evidence-directory>` followed by `./scripts/check.sh`; `just refresh <evidence-directory>` runs both. Raw diagnostics, configurations, clipped logs, and supplied user artifacts remain immutable.
 
 When the contract changes, update the producer, its test, this guide, and the corresponding MAKO Traces schema, guides, templates, validator, and tests together. Preserve historical raw evidence through compatible readers or factual metadata migration.

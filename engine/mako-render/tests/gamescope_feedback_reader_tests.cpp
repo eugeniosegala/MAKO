@@ -36,8 +36,12 @@ int main() {
                 });
                 auto sample = reader.diagnosticSample();
                 expect(sample.gamescopeDetected && sample.refreshHz == 90 &&
-                    sample.outputWidth == 1920 && sample.presentation.vrrActive == true,
+                    sample.outputWidth == 1920 && sample.presentation.vrrActive == true &&
+                    sample.presentation.limiterEnabled && !sample.presentation.steamFrameLimitFps,
                     "HDR policy must preserve presentation feedback");
+                reader.setSteamLimitReader([](uint32_t appId) -> std::optional<uint32_t> {
+                    return appId == 730 ? 60 : 10;
+                });
                 const bool legacyHdr = !isolated && !disabled;
                 expect(sample.active == legacyHdr, "HDR activation source does not match transport policy");
                 mako_test_feedback_refresh(144);
@@ -46,7 +50,8 @@ int main() {
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     sample = reader.diagnosticSample();
                 } while (sample.refreshHz != 144 && std::chrono::steady_clock::now() < deadline);
-                expect(sample.refreshHz == 144, "presentation monitoring must remain live");
+                expect(sample.refreshHz == 144 && sample.presentation.steamFrameLimitFps == 60,
+                    "VRR must allow a live Steam limit for the resolved game");
                 expect((mako_test_feedback_hdr_atoms() != 0) == legacyHdr &&
                     (mako_test_feedback_hdr_reads() != 0) == legacyHdr,
                     "isolated or disabled HDR must perform no HDR atom lookup or property read");
@@ -88,10 +93,10 @@ int main() {
             }, true);
             auto sample = reader.diagnosticSample();
             expect(!sample.gamescopeDetected && sample.rootGamescopeProperties ==
-                "10:GAMESCOPE_ALLOW_TEARING,GAMESCOPE_COLOR_APP_HDR_METADATA_FEEDBACK,"
+                "11:GAMESCOPE_ALLOW_TEARING,GAMESCOPE_COLOR_APP_HDR_METADATA_FEEDBACK,"
                 "GAMESCOPE_COLOR_APP_WANTS_HDR_FEEDBACK,GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK,"
                 "GAMESCOPE_FOCUSED_APP,GAMESCOPE_FOCUSED_APP_GFX,GAMESCOPE_HDR_OUTPUT_FEEDBACK,"
-                "GAMESCOPE_VRR_CAPABLE,GAMESCOPE_VRR_ENABLED,GAMESCOPE_VRR_FEEDBACK",
+                "GAMESCOPE_LIMITER_FEEDBACK,GAMESCOPE_VRR_CAPABLE,GAMESCOPE_VRR_ENABLED,GAMESCOPE_VRR_FEEDBACK",
                 "an unidentified display must report its GAMESCOPE_* root properties");
             expect(mako_test_feedback_hdr_reads() == 0,
                 "listing property names must not read HDR values");

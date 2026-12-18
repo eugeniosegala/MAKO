@@ -8,6 +8,7 @@ set(BACKEND_SOURCES
     "src/extraction/spirv_output_split.cpp"
     "src/extraction/spirv_fp16.cpp"
     "src/extraction/lsfg_shader_set.cpp"
+    "src/extraction/model_fingerprint.cpp"
     "src/extraction/model_resource_validation.cpp"
     "src/extraction/model_resources.cpp"
     "src/extraction/shader_registry.cpp"
@@ -172,13 +173,23 @@ if(MAKO_FG AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
             COMMAND mako-backend-fg-host-game-tls-tests $<TARGET_FILE:mako-test-fake-fg-host>)
     endif()
 endif()
+set(mako_fg_platform OFF)
+if(MAKO_FG AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86)$")
+    set(mako_fg_platform ON)
+endif()
 set(mako_fg_available OFF)
-if(MAKO_FG AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|i[3-6]86)$"
-        AND EXISTS "${MAKO_FG_RELEASES}/versions.json")
+if(mako_fg_platform AND EXISTS "${MAKO_FG_RELEASES}/versions.json")
     set(mako_fg_available ON)
 endif()
 if(MAKO_REQUIRE_FG AND NOT mako_fg_available)
     message(FATAL_ERROR "MAKO_REQUIRE_FG needs MAKO FG enabled on x86 Linux with its release in engine/models/mako-fg")
+endif()
+# A source build stages no release and installs no mako-fg-host, and a package that loses one keeps presenting real
+# frames, so name the absence here instead of leaving it to the first profile that selects MAKO FG. Only the 64-bit
+# build installs the program, which also serves 32-bit games.
+if(mako_fg_platform AND NOT mako_fg_available AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(WARNING "MAKO FG: no release in engine/models/mako-fg, so this build installs no mako-fg-host; profiles that "
+        "select MAKO FG report an error and keep presenting real frames. Packages set MAKO_REQUIRE_FG=ON.")
 endif()
 if(mako_fg_available)
     file(READ "${MAKO_FG_RELEASES}/versions.json" mako_fg_index)
@@ -204,6 +215,7 @@ if(mako_fg_available)
     # Every file this build installs must match its MANIFEST.json hash; mixture.spv is optional.
     set(mako_fg_required model/weights.bin model/ops.spv model/transport.spv
         runtime/x64/bin/mako-fg-host)
+    set(mako_fg_documents MODEL_CARD.md LINUX.md MACOS.md mako-fg-banner.webp mako-fg-logo.webp)
     set(mako_fg_verified "")
     string(JSON mako_fg_listed LENGTH "${mako_fg_manifest}" files)
     math(EXPR mako_fg_last "${mako_fg_listed} - 1")
@@ -211,7 +223,7 @@ if(mako_fg_available)
         string(JSON name GET "${mako_fg_manifest}" files ${i} name)
         list(FIND mako_fg_required "${name}" required)
         if(required GREATER_EQUAL 0 OR name STREQUAL "model/mixture.spv"
-                OR name STREQUAL "MODEL_CARD.md" OR name STREQUAL "mako-fg-banner.webp" OR name STREQUAL "mako-fg-logo.webp")
+                OR name IN_LIST mako_fg_documents)
             string(JSON expected GET "${mako_fg_manifest}" files ${i} sha256)
             file(SHA256 "${mako_fg_release}/${name}" actual)
             if(NOT actual STREQUAL expected)
@@ -244,7 +256,7 @@ if(mako_fg_available)
         foreach(name IN LISTS mako_fg_verified)
             if(name MATCHES "^model/")
                 install(FILES "${mako_fg_release}/${name}" DESTINATION "${CMAKE_INSTALL_LIBDIR}/mako-fg/model")
-            elseif(name STREQUAL "MODEL_CARD.md" OR name MATCHES "[.]webp$")
+            elseif(name IN_LIST mako_fg_documents)
                 install(FILES "${mako_fg_release}/${name}" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/mako-render/mako-fg")
             endif()
         endforeach()
@@ -252,5 +264,9 @@ if(mako_fg_available)
         install(FILES "${mako_fg_release}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/mako-render/mako-fg")
         install(FILES "${mako_fg_release}/runtime/THIRD_PARTY_NOTICES" DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/doc/mako-render/mako-fg")
     endif()
-    message(STATUS "MAKO FG: installing release ${mako_fg_active}")
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(STATUS "MAKO FG: installing release ${mako_fg_active}")
+    else()
+        message(STATUS "MAKO FG: release ${mako_fg_active} verified; the 64-bit build installs it")
+    endif()
 endif()

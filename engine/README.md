@@ -4,13 +4,13 @@
   <img src="assets/mako-render-logo.webp" width="256" alt="MAKO Renderer logo" />
 </p>
 
-MAKO Renderer is a Vulkan layer for Frame Generation, spatial scaling, and optional shader effects on SteamOS and Linux. It supports Fixed and Adaptive Frame Generation with MAKO FG by default or the optional Lossless Scaling model, and spatial scaling with the open MAKO Scaler by default or optional LS1. **MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling.**
+MAKO Renderer is a Vulkan layer for Frame Generation, spatial scaling, and optional shader effects on SteamOS and Linux. It supports Fixed, Adaptive, and Partitioned Frame Generation with MAKO FG by default or the optional Lossless Scaling model, and spatial scaling with the open MAKO Scaler by default or optional LS1. **MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling.**
 
 Only the optional Lossless Scaling frame generation model (LSFG) and LS1 scaling require a lawful, user-supplied <a href="https://store.steampowered.com/app/993090/Lossless_Scaling/" target="_blank" rel="noopener noreferrer">Lossless Scaling</a> installation. MAKO does not distribute or modify `Lossless.dll`. MAKO Renderer descends from the GPL-3.0-or-later lsfg-vk version 2 tree. See the <a href="../THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">third-party notices</a> and <a href="../LICENSE.md#lsfg-vk-renderer-lineage" target="_blank" rel="noopener noreferrer">Renderer lineage</a>.
 
 ## Downloads
 
-Download packages from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.5.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>:
+Download packages from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.8.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>:
 
 | Release file | Use it for |
 | --- | --- |
@@ -54,22 +54,24 @@ Flatpak applications require a matching runtime extension and per-application sa
 
 ## Usage
 
+<a id="2-launch-the-game-with-mako"></a>
+
 **A profile does not activate MAKO. Every standalone native Steam or Proton game must start through `mako-launch`.** Set the launch option once for each game, then use Steam normally.
 
 ### Native Steam or Proton game
 
 1. Open **MAKO Renderer Configuration** from the application launcher, or run `~/.local/bin/mako-ui`.
-2. Create or select a profile for the game. Add its executable under **Profile Matching > Matched Processes**, or start the game normally, select **Detect Running Game…**, save the match, and close the game. This first run is only for detection; MAKO cannot attach to a game that is already running.
-3. Enable Frame Generation, scaling, and/or shader effects. Changes save automatically. Options labelled **Restart** take effect the next time the game starts.
-4. Copy the launch option shown by the configuration window into **Steam Properties > General > Launch Options**. Without shaders or an explicit profile override, it is:
+2. Create or select a profile. Enable the features you want, including Shaders or MangoHud if you use them. Changes save automatically.
+3. Start the game normally. In the configuration app, choose **Detect Running Game…**, select the game and choose **Link Game to Selected Profile**. If a match already exists, MAKO opens that profile. Copy the complete command from **Profile Matching Saved**, then close the game.
+4. Paste the command into **Steam Properties > General > Launch Options** and start the game again. MAKO activates on launch. You can close the configuration app during play.
 
-    ```text
-    ~/.local/bin/mako-launch %command%
-    ```
+The copied command selects the profile by name and includes any shader or MangoHud settings. [Update the command](docs/CONFIGURATION.md#native-launch-options) if you rename the profile or change those launch settings.
 
-5. Start the game with Steam's **Play** button. The configuration window can be closed during play.
+If you prefer automatic matching and use neither Shaders nor MangoHud, enter the executable under **Profile Matching > Matched Processes** and use the basic launch option below. Without a match, the standalone Renderer stays inactive.
 
-When shaders are enabled, use the complete launch option shown by the UI; it includes the selected profile and its isolated shader configuration. Selecting a profile in the UI chooses what you edit, while **Matched Processes** determines which program receives those settings. If no profile matches, MAKO stays inactive.
+```text
+~/.local/bin/mako-launch %command%
+```
 
 ### Other launch types
 
@@ -99,10 +101,6 @@ For manual profile editing and the full setting reference, see [Advanced configu
 
 See [Scaling](docs/SCALING.md) for resolution and presentation details, or [Troubleshooting](docs/TROUBLESHOOTING.md) when MAKO does not activate or present correctly.
 
-## Frame Generation profiling
-
-Use `mako-cli benchmark --profile` for opt-in CPU submission/wait timings and GPU preprocessing/output timestamp spans. See [Frame Generation profiling](docs/FRAME-PROFILING.md) for arguments, warm-up guidance, output records and measurement limits.
-
 ## Build from source
 
 The [build guide](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path) covers CMake prerequisites, SteamOS development builds, and local host, Flatpak, and Arch packages. The optional Qt interface requires Qt 6.2 or newer.
@@ -113,16 +111,15 @@ The [build guide](docs/BUILDING-FROM-SOURCE.md#choose-the-right-build-path) cove
 - [Renderer code map](docs/RENDERER-ARCHITECTURE.md): component owners and presentation file boundaries.
 - [Configuration](docs/CONFIGURATION.md): Qt controls, profiles, and game launch setup.
 - [Advanced configuration](docs/CONFIGURATION-REFERENCE.md): TOML fields, defaults, and environment variables.
+- [MAKO FG](docs/MAKO-FG.md): the bundled frame generation model, its modes, shader preparation, and limitations.
 - [Runtime transitions](docs/RUNTIME-TRANSITIONS.md): live, deferred, and restart-required changes.
 - [Scaling](docs/SCALING.md): spatial scaling setup, behavior, and limitations.
 - [Adaptive validation](docs/ADAPTIVE-VALIDATION.md): Adaptive scheduling and validation.
+- [Frame Generation profiling](docs/FRAME-PROFILING.md): opt-in CPU and GPU timings from `mako-cli benchmark --profile`.
 - [Optional graphics integrations](docs/LAYER-CHAINING.md): bundled vkBasalt chaining and isolation.
 - [Flatpak guide](docs/FLATPAK-GUIDE.md): runtime extensions and application preparation.
 - [Videos with MAKO](docs/VIDEOS_WITH_MAKO.md): Frame Generation and scaling with mpv.
+- [Browser streaming with MAKO](docs/BROWSER_STREAMING_WITH_MAKO.md): Frame Generation for game streams and web video in Chromium and Google Chrome.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): activation, presentation, and diagnostics.
 - [Collect diagnostics](docs/COLLECT_DIAGNOSTICS.md): create a standalone support report.
 - [Building from source](docs/BUILDING-FROM-SOURCE.md): development and packaging requirements.
-
-## MAKO FG
-
-MAKO FG is bundled with MAKO Renderer. Choose MAKO FG or an optional Lossless Scaling model per game, then restart the game. See [MAKO FG setup](docs/MAKO-FG.md) for model details and limitations.

@@ -1,20 +1,26 @@
-"""Read MAKO Renderer's atomic requested-versus-applied runtime records."""
+"""Exchange live state with MAKO Renderer independently of saved profiles."""
 
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import json
 import os
 from pathlib import Path
 import stat
+import tempfile
 from typing import Any, Optional, cast
 
+from shared_config import PARTITIONED_REAL_FPS_MAX
+
 from .base_service import BaseService
+from .constants import STEAM_FRAME_LIMIT_FILENAME
 from .process_detection import process_belongs_to_steam_app
 from .types import (
     RuntimeApplicationPhase,
     RuntimeContextState,
     RuntimeFrameGenerationUnavailable,
+    RuntimePendingFrameGenerationPolicy,
     RuntimePendingState,
     RuntimeProfileSnapshot,
     RuntimeScalingMethod,
@@ -73,6 +79,18 @@ def _boolean(value: object, field: str) -> bool:
     return value
 
 
+def _optional_refresh(value: object, field: str) -> Optional[int]:
+    # Renderers before Partitioned's live split report no refresh: unknown.
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{field} must be null or an integer refresh rate")
+    # A compositor can report 0 or an implausible rate. That makes the refresh
+    # unknown, as it does for the Renderer, rather than the whole context
+    # unreadable, which would hide Live Status.
+    return value if 1 <= value <= 1000 else None
+
+
 def _string(value: object, field: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{field} must be a string")
@@ -121,6 +139,11 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
         "scaling_sharpness": _number(
             value.get("scaling_sharpness"), f"{field}.scaling_sharpness"
         ),
+        # Renderers before anti-aliasing omit the field.
+        "scaling_anti_aliasing": _boolean(
+            value.get("scaling_anti_aliasing", False),
+            f"{field}.scaling_anti_aliasing",
+        ),
         "hdr_quality": _hdr_quality(value.get("hdr_quality", "quality"), f"{field}.hdr_quality"),
         "frame_generation_refresh_threshold": _integer(
             value.get("frame_generation_refresh_threshold"),
@@ -131,6 +154,10 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
         ),
         "base_fps_cap": _integer(
             value.get("base_fps_cap"), f"{field}.base_fps_cap"
+        ),
+        # Renderers before Partitioned report no field: they apply none.
+        "partitioned_real_fps": _integer(
+            value.get("partitioned_real_fps", 0), f"{field}.partitioned_real_fps"
         ),
         "adaptive": _boolean(value.get("adaptive"), f"{field}.adaptive"),
         "adaptive_auto_base_fps_cap": _boolean(
@@ -184,6 +211,39 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
     }
 
 
+def _pending_frame_generation_policy(
+        value: object,
+) -> Optional[RuntimePendingFrameGenerationPolicy]:
+    # Renderers before 5.8.0 do not publish a waiting policy.
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("pending.frame_generation_policy must be an object or null")
+    multiplier = _integer(
+        value.get("multiplier"), "pending.frame_generation_policy.multiplier"
+    )
+    if not 2 <= multiplier <= 5:
+        raise ValueError("pending.frame_generation_policy.multiplier must be 2 to 5")
+    # Renderers before the Partitioned notice omit the field: the waiting
+    # policy is then Fixed or Adaptive.
+    partitioned_real_fps = _integer(
+        value.get("partitioned_real_fps", 0),
+        "pending.frame_generation_policy.partitioned_real_fps",
+    )
+    if partitioned_real_fps > PARTITIONED_REAL_FPS_MAX:
+        raise ValueError(
+            "pending.frame_generation_policy.partitioned_real_fps must be 0 or "
+            f"1 to {PARTITIONED_REAL_FPS_MAX}"
+        )
+    return {
+        "adaptive": _boolean(
+            value.get("adaptive"), "pending.frame_generation_policy.adaptive"
+        ),
+        "multiplier": multiplier,
+        "partitioned_real_fps": partitioned_real_fps,
+    }
+
+
 def _pending(value: object) -> RuntimePendingState:
     if not isinstance(value, dict):
         raise ValueError("pending must be an object")
@@ -202,6 +262,9 @@ def _pending(value: object) -> RuntimePendingState:
         "process_restart": _boolean(
             value.get("process_restart"), "pending.process_restart"
         ),
+        "frame_generation_policy": _pending_frame_generation_policy(
+            value.get("frame_generation_policy")
+        ),
     }
 
 
@@ -217,6 +280,12 @@ def _spatial_scaling(value: object) -> RuntimeSpatialScalingState:
     fallback_reason = value.get("fallback_reason")
     if fallback_reason is not None and not isinstance(fallback_reason, str):
         raise ValueError("spatial_scaling.fallback_reason must be a string or null")
+    anti_aliasing_inactive_reason = value.get("anti_aliasing_inactive_reason")
+    if anti_aliasing_inactive_reason is not None and not isinstance(
+            anti_aliasing_inactive_reason, str):
+        raise ValueError(
+            "spatial_scaling.anti_aliasing_inactive_reason must be a string or null"
+        )
     ceiling = value.get("non_supersampling_factor_ceiling")
     if ceiling is not None:
         ceiling = _number(
@@ -281,6 +350,12 @@ def _spatial_scaling(value: object) -> RuntimeSpatialScalingState:
             "spatial_scaling.supersampling_active",
         ),
         "fallback_reason": fallback_reason,
+        # Renderers before anti-aliasing omit both fields.
+        "anti_aliasing_active": _boolean(
+            value.get("anti_aliasing_active", False),
+            "spatial_scaling.anti_aliasing_active",
+        ),
+        "anti_aliasing_inactive_reason": anti_aliasing_inactive_reason,
         "non_supersampling_factor_ceiling": ceiling,
     }
 
@@ -340,6 +415,10 @@ def _context(value: object) -> RuntimeContextState:
         ),
         "spatial_scaling": _spatial_scaling(value.get("spatial_scaling")),
         "gpu_headroom_state": _string(value.get("gpu_headroom_state", "unavailable"), "gpu_headroom_state"),
+        "display_refresh_hz": _optional_refresh(value.get("display_refresh_hz"), "display_refresh_hz"),
+        "partitioned_output_limit_fps": _optional_refresh(
+            value.get("partitioned_output_limit_fps"), "partitioned_output_limit_fps"
+        ),
         "requested": _profile(value.get("requested"), "requested"),
         "applied": _profile(value.get("applied"), "applied"),
         "error": error_value,
@@ -348,6 +427,62 @@ def _context(value: object) -> RuntimeContextState:
 
 class RuntimeStateService(BaseService):
     """Validate and aggregate active Renderer context state."""
+
+    _steam_limit: tuple[int, int, int] | None = None
+    _steam_expiry: asyncio.TimerHandle | None = None
+
+    def release_steam_frame_limit(self) -> None:
+        if self._steam_expiry is not None:
+            self._steam_expiry.cancel()
+            self._steam_expiry = None
+        if self._steam_limit is not None:
+            os.close(self._steam_limit[2])
+            self._steam_limit = None
+
+    def set_steam_frame_limit(self, app_id: int, fps: int | None) -> bool:
+        """Publish one locked app ID and FPS pair. Zero means explicitly off."""
+        if type(app_id) is not int or not 0 < app_id <= 0xffffffff or app_id == 769:
+            return False
+        if fps is None:
+            if self._steam_limit is not None and self._steam_limit[0] == app_id:
+                self.release_steam_frame_limit()
+            return True
+        if type(fps) is not int or not 0 <= fps <= 1000:
+            return False
+
+        # Lock the new inode before publishing it. A backend exit releases
+        # the lock even if Decky Loader never calls the teardown hooks.
+        if self._steam_limit is None or self._steam_limit[:2] != (app_id, fps):
+            if not self.runtime_state_dir.parent.is_dir() or self.runtime_state_dir.is_symlink():
+                self.release_steam_frame_limit()
+                return False
+            try:
+                self.runtime_state_dir.mkdir(exist_ok=True)
+                fd, temporary = tempfile.mkstemp(dir=self.runtime_state_dir, prefix=".steam-limit-")
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    payload = f"{app_id} {fps}\n".encode("ascii")
+                    if os.write(fd, payload) != len(payload):
+                        raise OSError("short Steam frame limit write")
+                    os.replace(temporary, self.runtime_state_dir / STEAM_FRAME_LIMIT_FILENAME)
+                except OSError:
+                    os.close(fd)
+                    Path(temporary).unlink(missing_ok=True)
+                    raise
+            except OSError as error:
+                self.release_steam_frame_limit()
+                self.log.debug("MAKO Decky could not publish the Steam frame limit: %s", error)
+                return False
+            self.release_steam_frame_limit()
+            self._steam_limit = (app_id, fps, fd)
+
+        # Five-second renewals touch only this timer. A lost frontend must
+        # not leave a limiter behind in a still-running backend.
+        if self._steam_expiry is not None:
+            self._steam_expiry.cancel()
+        self._steam_expiry = asyncio.get_running_loop().call_later(
+            15, self.release_steam_frame_limit)
+        return True
 
     def _process_start_ticks(self, process_id: int) -> Optional[int]:
         try:

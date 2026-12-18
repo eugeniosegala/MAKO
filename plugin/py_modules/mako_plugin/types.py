@@ -88,10 +88,17 @@ class DllDetectionResponse(TypedDict):
 
 
 class ModelStatusResponse(TypedDict):
-    """Model preflight only; null means the inspector could not establish support."""
+    """Model preflight only; null means the inspector could not establish support.
+
+    ``tested`` is set only for a compatible model: whether MAKO was tested with
+    exactly these shaders. ``branch_advice`` names the Lossless Scaling Steam
+    branch to suggest, or is null when switching branch would not help.
+    """
 
     compatible: Optional[bool]
     reason: Optional[str]
+    tested: Optional[bool]
+    branch_advice: Optional[str]
 
 
 class ConfigurationPathFields(TypedDict, total=False):
@@ -206,9 +213,11 @@ class RuntimeProfileSnapshot(TypedDict):
     scaling_factor: float
     scaling_supersampling: bool
     scaling_sharpness: float
+    scaling_anti_aliasing: bool
     hdr_quality: str
     frame_generation_refresh_threshold: int
     base_fps_cap: int
+    partitioned_real_fps: int
     gpu_headroom_percent: int
     adaptive: bool
     adaptive_auto_base_fps_cap: bool
@@ -228,6 +237,18 @@ class RuntimeProfileSnapshot(TypedDict):
     required_generated_capacity: int
 
 
+class RuntimePendingFrameGenerationPolicy(TypedDict):
+    """A Fixed or Partitioned multiplier, or Adaptive ceiling, waiting for room in the game's swapchain.
+
+    ``partitioned_real_fps`` is the requested Partitioned Real FPS, or 0 when
+    the waiting policy is Fixed or Adaptive or the Renderer predates the field.
+    """
+
+    adaptive: bool
+    multiplier: int
+    partitioned_real_fps: int
+
+
 class RuntimePendingState(TypedDict):
     """Outstanding runtime boundaries for one Renderer context."""
 
@@ -235,6 +256,7 @@ class RuntimePendingState(TypedDict):
     spatial_private: bool
     swapchain_recreation: bool
     process_restart: bool
+    frame_generation_policy: Optional[RuntimePendingFrameGenerationPolicy]
 
 
 RuntimeScalingMethod = Literal[
@@ -264,6 +286,8 @@ class RuntimeSpatialScalingState(TypedDict):
     pipeline: RuntimeScalingPipeline
     supersampling_active: bool
     fallback_reason: Optional[str]
+    anti_aliasing_active: bool
+    anti_aliasing_inactive_reason: Optional[str]
     non_supersampling_factor_ceiling: Optional[float]
 
 
@@ -289,6 +313,8 @@ class RuntimeContextState(TypedDict):
     frame_generation_active: bool
     frame_generation_unavailable: Optional[RuntimeFrameGenerationUnavailable]
     gpu_headroom_state: str
+    display_refresh_hz: Optional[int]
+    partitioned_output_limit_fps: Optional[int]
     spatial_scaling: RuntimeSpatialScalingState
     requested: RuntimeProfileSnapshot
     applied: RuntimeProfileSnapshot

@@ -70,6 +70,7 @@ namespace {
     int queues{};
     int reads{};
     int geometryQueries{};
+    uint16_t parentSize{};
     uint16_t windowWidth{1920};
     uint16_t windowHeight{1080};
     int sockets[2]{-1, -1};
@@ -599,19 +600,33 @@ extern "C" {
         wl_proxy_marshal_array_flags(proxy, opcode, nullptr, 1, 0, args);
     }
 
-    xcb_get_geometry_cookie_t xcb_get_geometry(xcb_connection_t*, xcb_drawable_t) {
+    void mako_test_surface_parent(uint16_t size) {
+        const std::lock_guard fixtureLock(fixtureMutex);
+        parentSize = size;
+    }
+    xcb_query_tree_cookie_t xcb_query_tree(xcb_connection_t*, xcb_window_t window) {
+        return {window};
+    }
+    xcb_query_tree_reply_t* xcb_query_tree_reply(xcb_connection_t*, xcb_query_tree_cookie_t cookie, xcb_generic_error_t**) {
+        const std::lock_guard fixtureLock(fixtureMutex);
+        auto* reply = static_cast<xcb_query_tree_reply_t*>(std::calloc(1, sizeof(xcb_query_tree_reply_t)));
+        reply->root = 42;
+        reply->parent = parentSize && cookie.sequence == 71 ? 72 : reply->root;
+        return reply;
+    }
+    xcb_get_geometry_cookie_t xcb_get_geometry(xcb_connection_t*, xcb_drawable_t window) {
         const std::lock_guard fixtureLock(fixtureMutex);
         ++geometryQueries;
-        return {1};
+        return {window};
     }
-    xcb_get_geometry_reply_t* xcb_get_geometry_reply(xcb_connection_t*, xcb_get_geometry_cookie_t, xcb_generic_error_t**) {
+    xcb_get_geometry_reply_t* xcb_get_geometry_reply(xcb_connection_t*, xcb_get_geometry_cookie_t cookie, xcb_generic_error_t**) {
         const std::lock_guard fixtureLock(fixtureMutex);
         if (mode == 4)
             return nullptr;
         auto* reply = static_cast<xcb_get_geometry_reply_t*>(std::calloc(1, sizeof(xcb_get_geometry_reply_t)));
         reply->root = 42;
-        reply->width = windowWidth;
-        reply->height = windowHeight;
+        reply->width = cookie.sequence == 72 && parentSize ? parentSize : windowWidth;
+        reply->height = cookie.sequence == 72 && parentSize ? parentSize : windowHeight;
         return reply;
     }
     xcb_intern_atom_cookie_t xcb_intern_atom(xcb_connection_t*, uint8_t, uint16_t size, const char* name) {

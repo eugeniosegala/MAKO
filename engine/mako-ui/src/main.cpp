@@ -25,6 +25,7 @@ int main(int argc, char* argv[]) try {
     QGuiApplication::setOrganizationDomain("io.github.eugeniosegala");
     QGuiApplication::setApplicationName("mako-ui");
     QGuiApplication::setApplicationDisplayName("MAKO Renderer");
+    QGuiApplication::setApplicationVersion(QStringLiteral(MAKO_BUILD_VERSION));
 
     QQmlApplicationEngine engine;
     Backend backend;
@@ -33,6 +34,8 @@ int main(int argc, char* argv[]) try {
 
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("localization", &localization);
+    engine.setInitialProperties({{"releaseCodename", QStringLiteral(MAKO_UI_RELEASE_CODENAME)},
+        {"releaseVersion", QStringLiteral(MAKO_UI_RELEASE_VERSION)}});
     engine.load("qrc:/rsc/UI.qml");
     // A missing QML module leaves no window, and the process would keep
     // running unseen. Debian and Ubuntu package each Qt Quick module apart.

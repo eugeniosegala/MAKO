@@ -31,7 +31,7 @@
 | Component | Recommended for | Releases |
 | --- | --- | --- |
 | **MAKO Decky** | Steam Deck, Steam Machine, and Decky Loader users (bundles MAKO Renderer) | <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target="_blank" rel="noopener noreferrer">Latest MAKO Decky release (ZIP under Assets)</a> |
-| **MAKO Renderer** | Direct Vulkan-layer installation without Decky | <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.5.0" target="_blank" rel="noopener noreferrer">Latest MAKO Renderer release (Linux archive under Assets)</a> |
+| **MAKO Renderer** | Direct Vulkan-layer installation without Decky | <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.8.0" target="_blank" rel="noopener noreferrer">Latest MAKO Renderer release (Linux archive under Assets)</a> |
 | **MAKO FG** | Standalone frame-generation model that can be used outside MAKO | <a href="https://huggingface.co/eugeniosegala/MAKO-FG" target="_blank" rel="noopener noreferrer">MAKO FG model and runtime on Hugging Face</a> |
 
 Published Renderer packages currently target x86_64 Linux hosts and include layers for both 64-bit and 32-bit x86 game processes. Native AArch64/Armada packages are not included in this release.
@@ -58,10 +58,10 @@ Join the official <a href="https://discord.gg/NAVkyCq7Rc" target="_blank" rel="n
 </p>
 
 - **Per-game frame generation models:** MAKO FG by default, or the optional Lossless Scaling models from your licensed installation, with quality and performance controls.
-- **Reduced ghosting:** MAKO FG is designed to preserve static HUD elements and reduce ghosts on thin moving objects at 4× and above. Full-quality v2 with LSFG Quality can also reduce ghosting; supported AMD GPUs gain extra safeguards. Results vary by game.
-- **Spatial scaling:** The open MAKO Scaler by default, with Cross12 and Cross12 + SMAA for exact 1.5× SDR scaling, or optional LS1 Quality and LS1 Performance. Scaling works alone or alongside frame generation.
+- **Reduced ghosting:** MAKO FG helps keep static HUD elements steady and uses **Spectral Edge v2** to reduce ghost trails behind moving characters and vehicles. LSFG Quality can also reduce ghosting, with extra safeguards on supported AMD GPUs.
+- **Spatial scaling:** The open MAKO Scaler by default, with optional SMAA anti-aliasing before scaling, Cross12 and Cross12 + SMAA for exact SDR ratios from 2× to 6:5, or optional LS1 Quality and LS1 Performance, used alone or alongside frame generation.
 - **Per-game shaders:** Live sharpening, anti-aliasing, colour, cinematic, and retro effects through bundled vkBasalt.
-- **Adaptive Frame Generation:** Choose a target FPS and a 2x–5x generation ceiling. MAKO Decky offers targets from 30 to 240 FPS.
+- **Frame generation modes:** **Fixed** uses your chosen multiplier (2×–5×). **Adaptive** targets a frame rate (30–240 FPS in MAKO Decky) up to a multiplier limit you set (2×–5×). **Partitioned** lets you set the game’s real FPS and fills the gap up to your display’s refresh rate or a lower Steam limit.
 - **Display-aware pacing:** Adapts frame delivery to the presentation plan and Gamescope VRR state.
 - **Experimental HDR:** HDR support for Scaling, Frame Generation, and Shaders through Gamescope.
 - **64-bit and 32-bit x86 support:** Matching Vulkan layers for native and Flatpak games.
@@ -72,14 +72,14 @@ Join the official <a href="https://discord.gg/NAVkyCq7Rc" target="_blank" rel="n
 
 ## What MAKO is
 
-MAKO (**Motion-Adaptive Kernel Orchestration**) brings frame generation, spatial scaling, and bundled shader effects to Linux gaming. **MAKO FG and MAKO Scaler are the defaults and, with Shaders, work without Lossless Scaling. Only the optional Lossless Scaling frame generation model and LS1 scaling require it.** Scaling can run alone or alongside Fixed or Adaptive Frame Generation.
+MAKO (**Motion-Adaptive Kernel Orchestration**) brings frame generation, spatial scaling, and bundled shader effects to Linux gaming. **MAKO FG and MAKO Scaler are the defaults and, with Shaders, work without Lossless Scaling. Only the optional Lossless Scaling frame generation model and LS1 scaling require it.** Scaling can run alone or alongside Frame Generation.
 
 The project consists of two closely integrated components:
 
 - **MAKO Decky** is the Decky Loader component, providing per-game controls, installation, updates, Flatpak preparation, and game launch integration.
 - **MAKO Renderer** is the Vulkan layer that provides the graphics pipeline for frame generation and spatial scaling; its packages also include optional bundled shader effects.
 
-To use the optional LSFG frame generation model or LS1 scaling with either installation, install the **default public version** of [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/) through Steam. Beta branches are unvalidated.
+For LSFG or LS1, install the **default public version** of Lossless Scaling through Steam. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**. [Lossless Scaling compatibility](plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
 
 ## In-game considerations
 
@@ -93,9 +93,9 @@ If Frame Generation, Scaling, or Shaders behave unexpectedly, try Fullscreen, Bo
 
 1. **Install Decky Loader (if you haven't already).** Switch to Desktop Mode and follow the <a href="https://github.com/SteamDeckHomebrew/decky-loader#-installation" target="_blank" rel="noopener noreferrer">official Decky Loader installation guide</a>, then return to Game Mode.
 2. Open the <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target="_blank" rel="noopener noreferrer">latest MAKO Decky release</a> and download its ZIP under **Assets**.
-3. In Decky's settings, enable **Developer Mode**, then select **Developer > Install Plugin from Zip**.
+3. In Decky's settings, enable **Developer mode**, then select **Developer > Install Plugin from ZIP File**.
 4. Open **MAKO Decky** and select **Install MAKO Renderer**. Installing the ZIP alone does not install its bundled Renderer.
-5. For a native Steam or Proton game, add this under **Steam Properties > Launch Options**:
+5. For a native Steam or Proton game, copy the command from **Usage Instructions** into **Steam Properties > Launch Options**. The example below uses the default Steam Deck home directory.
 
     ```text
     /home/deck/.local/bin/mako-run %command%
@@ -123,14 +123,12 @@ Shaders use bundled vkBasalt; no separate installation is needed. MAKO Decky als
 - [Other Flatpak apps](plugin/docs/LAUNCHERS.md#manually-added-flatpak-shortcuts)
 - [Other non-Steam games](plugin/docs/LAUNCHERS.md#other-non-steam-games)
 
-For a step-by-step guide that creates a shareable report on the Desktop, see <a href="plugin/docs/COLLECT_DIAGNOSTICS.md" target="_blank" rel="noopener noreferrer">Collect MAKO Decky Diagnostics</a>.
-
 ### Updating MAKO Decky
 
 1. Quit the games using MAKO.
-2. Uninstall MAKO Decky, then install the newer ZIP through **Developer > Install Plugin from Zip**.
+2. Uninstall MAKO Decky, then install the newer ZIP through **Developer > Install Plugin from ZIP File**.
 3. Restart your Steam Deck or Steam Machine.
-4. Open MAKO Decky and select **Install MAKO Renderer** or the offered **Update**, even if the version number is the same. This installs the ZIP’s bundled Renderer and MAKO FG and refreshes the MAKO Flatpak extensions you already have.
+4. Open MAKO Decky and select **Install MAKO Renderer** or the offered **Update MAKO Renderer**, even if the version number is the same. This installs the ZIP’s bundled Renderer and MAKO FG and refreshes the MAKO Flatpak extensions you already have.
 
 Valid profiles and Steam launch options are kept. Removing or reinstalling MAKO Decky leaves Renderer, launchers, and the Remote Play override in place. Older Decky versions may remove Renderer; step 4 restores it. Invalid or unreadable Renderer configurations reset to defaults.
 
@@ -140,19 +138,17 @@ To remove Renderer, use **Remove MAKO Renderer** in Decky or the desktop **Unins
 
 Decky is optional. Desktop Linux users can install MAKO Renderer directly:
 
-1. Download and extract `MAKO-Renderer-v<version>-linux.tar.xz` from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.5.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>, then run **Install MAKO Renderer**. The installer opens **MAKO Renderer Configuration** and shows the launch option.
-2. For native Steam and Proton games, create a game profile and copy the complete `mako-launch` option from the configuration app into **Steam Properties > General > Launch Options**. See [Renderer usage](engine/README.md#usage) for profile matching, shaders, and direct desktop commands.
+1. Download and extract `MAKO-Renderer-v<version>-linux.tar.xz` from the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.8.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a>, then run **Install MAKO Renderer**. The installer opens **MAKO Renderer Configuration** and shows the launch option.
+2. For native Steam and Proton games, start the game and use **Detect Running Game…** in the configuration app. Save the profile match, copy the complete `mako-launch` option from **Profile Matching Saved** into **Steam Properties > General > Launch Options** and restart the game. See [Renderer usage](engine/README.md#usage) for profile matching, shaders, and direct desktop commands.
 3. For Flatpak games, launchers, and emulators, install the matching extension and prepare each app before launch. Follow the [standalone Flatpak guide](engine/docs/FLATPAK-GUIDE.md).
 
 Run the installer again to update. See the <a href="engine/README.md#direct-linux-installation" target="_blank" rel="noopener noreferrer">MAKO Renderer guide</a> for terminal installation and removal.
 
 <!-- prettier-ignore -->
 > [!IMPORTANT]
-> MAKO Decky and the standalone archive share one native Renderer. Installing either selects its version: the standalone installer warns before replacing Decky's version, while Decky adopts a valid standalone installation or offers its bundled update when payloads differ, including same-version model changes. **Uninstall MAKO Renderer** removes the shared native files but keeps MAKO Decky and profiles; removing MAKO Decky preserves the independent Renderer and its launchers. Shared Flatpak extensions remain installed.
+> MAKO Decky and the standalone archive share one native Renderer. Installing either selects its version: the standalone installer warns before replacing Decky's version, while Decky adopts a valid standalone installation or offers its bundled update when payloads differ, including same-version model changes. **Uninstall MAKO Renderer** removes the shared native files but keeps MAKO Decky, and keeps your profiles unless you choose to delete them; removing MAKO Decky preserves the independent Renderer and its launchers. Shared Flatpak extensions remain installed.
 
 ## Documentation
-
-These guides describe the selected branch. For a published version, select its `plugin-vX.Y.Z` or `render-vX.Y.Z` tag on GitHub; a development branch may document features that are not in the latest download.
 
 - <a href="plugin/docs/CONFIGURATION.md" target="_blank" rel="noopener noreferrer">MAKO Decky configuration</a>: panel controls, profiles, runtime boundaries, and compatibility.
 - <a href="engine/docs/CONFIGURATION.md" target="_blank" rel="noopener noreferrer">MAKO Renderer configuration</a>: Qt controls, profiles, and game launch setup.
@@ -188,11 +184,11 @@ MAKO uses coding agents as part of an evidence-driven engineering workflow while
 
 ## Contributors
 
-MAKO thanks everyone whose commits or co-authored work is in this repository. This gallery uses the current branch's Git history and MAKO's contributor profile mappings. GitHub's sidebar counts linked commit authors, and its Contributors graph also credits co-authors when it can link their commit email to an account. Upstream projects and other forms of help are credited above. [GitHub Contributors graph](https://github.com/eugeniosegala/MAKO/graphs/contributors)
+MAKO thanks everyone whose commits or co-authored work is in this repository. This gallery is generated from the current branch's Git history, so it can differ from GitHub's own counts. Upstream projects and other forms of help are credited above. [GitHub Contributors graph](https://github.com/eugeniosegala/MAKO/graphs/contributors)
 
 <!-- mako-contributors:start -->
 
-<a href="https://github.com/Bruno-Viana"><img src="https://github.com/Bruno-Viana.png?size=48&amp;v=20261004" width="48" height="48" alt="@Bruno-Viana" /></a> <a href="https://github.com/eugeniosegala"><img src="https://github.com/eugeniosegala.png?size=48&amp;v=20261004" width="48" height="48" alt="@eugeniosegala" /></a> <a href="https://github.com/guidocella"><img src="https://github.com/guidocella.png?size=48&amp;v=20261004" width="48" height="48" alt="@guidocella" /></a> <a href="https://github.com/Hu2ki3"><img src="https://github.com/Hu2ki3.png?size=48&amp;v=20261004" width="48" height="48" alt="@Hu2ki3" /></a> <a href="https://github.com/hugouchoasborges"><img src="https://github.com/hugouchoasborges.png?size=48&amp;v=20261004" width="48" height="48" alt="@hugouchoasborges" /></a> <a href="https://github.com/LaurensBosscher"><img src="https://github.com/LaurensBosscher.png?size=48&amp;v=20261004" width="48" height="48" alt="@LaurensBosscher" /></a> <a href="https://github.com/lordkaus"><img src="https://github.com/lordkaus.png?size=48&amp;v=20261004" width="48" height="48" alt="@lordkaus" /></a> <a href="https://github.com/PJ-568"><img src="https://github.com/PJ-568.png?size=48&amp;v=20261004" width="48" height="48" alt="@PJ-568" /></a> <a href="https://github.com/rosakodu"><img src="https://github.com/rosakodu.png?size=48&amp;v=20261004" width="48" height="48" alt="@rosakodu" /></a> <a href="https://github.com/Tak-attack"><img src="https://github.com/Tak-attack.png?size=48&amp;v=20261004" width="48" height="48" alt="@Tak-attack" /></a> <a href="https://github.com/w169q169"><img src="https://github.com/w169q169.png?size=48&amp;v=20261004" width="48" height="48" alt="@w169q169" /></a> <a href="https://github.com/WowOne987"><img src="https://github.com/WowOne987.png?size=48&amp;v=20261004" width="48" height="48" alt="@WowOne987" /></a> <a href="https://github.com/yangyws"><img src="https://github.com/yangyws.png?size=48&amp;v=20261004" width="48" height="48" alt="@yangyws" /></a>
+<a href="https://github.com/Bruno-Viana"><img src="https://github.com/Bruno-Viana.png?size=48&amp;v=20261004" width="48" height="48" alt="@Bruno-Viana" /></a> <a href="https://github.com/DistantThunder"><img src="https://github.com/DistantThunder.png?size=48&amp;v=20261004" width="48" height="48" alt="@DistantThunder" /></a> <a href="https://github.com/eugeniosegala"><img src="https://github.com/eugeniosegala.png?size=48&amp;v=20261004" width="48" height="48" alt="@eugeniosegala" /></a> <a href="https://github.com/guidocella"><img src="https://github.com/guidocella.png?size=48&amp;v=20261004" width="48" height="48" alt="@guidocella" /></a> <a href="https://github.com/Hu2ki3"><img src="https://github.com/Hu2ki3.png?size=48&amp;v=20261004" width="48" height="48" alt="@Hu2ki3" /></a> <a href="https://github.com/hugouchoasborges"><img src="https://github.com/hugouchoasborges.png?size=48&amp;v=20261004" width="48" height="48" alt="@hugouchoasborges" /></a> <a href="https://github.com/LaurensBosscher"><img src="https://github.com/LaurensBosscher.png?size=48&amp;v=20261004" width="48" height="48" alt="@LaurensBosscher" /></a> <a href="https://github.com/lordkaus"><img src="https://github.com/lordkaus.png?size=48&amp;v=20261004" width="48" height="48" alt="@lordkaus" /></a> <a href="https://github.com/MAKHMUDuz"><img src="https://github.com/MAKHMUDuz.png?size=48&amp;v=20261004" width="48" height="48" alt="@MAKHMUDuz" /></a> <a href="https://github.com/PJ-568"><img src="https://github.com/PJ-568.png?size=48&amp;v=20261004" width="48" height="48" alt="@PJ-568" /></a> <a href="https://github.com/rosakodu"><img src="https://github.com/rosakodu.png?size=48&amp;v=20261004" width="48" height="48" alt="@rosakodu" /></a> <a href="https://github.com/Tak-attack"><img src="https://github.com/Tak-attack.png?size=48&amp;v=20261004" width="48" height="48" alt="@Tak-attack" /></a> <a href="https://github.com/w169q169"><img src="https://github.com/w169q169.png?size=48&amp;v=20261004" width="48" height="48" alt="@w169q169" /></a> <a href="https://github.com/WowOne987"><img src="https://github.com/WowOne987.png?size=48&amp;v=20261004" width="48" height="48" alt="@WowOne987" /></a> <a href="https://github.com/yangyws"><img src="https://github.com/yangyws.png?size=48&amp;v=20261004" width="48" height="48" alt="@yangyws" /></a>
 <!-- mako-contributors:end -->
 
 See <a href="CONTRIBUTING.md">Contributing</a> to get involved.

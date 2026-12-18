@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMap>
 #include <QSettings>
 #include <QTemporaryDir>
 
@@ -28,7 +29,6 @@ QByteArray catalog_data() {
 void test_locale_selection(const QByteArray& catalog, const QString& temporary_path) {
     mako::ui::Localization brazil(catalog, temporary_path + "/brazil.ini", QLocale("pt_BR"));
     require(brazil.language() == QStringLiteral("pt-BR"), "Brazilian Portuguese was not detected");
-    require(brazil.language_names().size() == 11, "expected eleven selectable languages");
     require(brazil.strings().value(QStringLiteral("language")).toString() == QStringLiteral("Idioma"),
             "Brazilian Portuguese catalog was not selected");
 
@@ -73,6 +73,13 @@ void test_locale_selection(const QByteArray& catalog, const QString& temporary_p
                 "Russian catalog was not selected");
     }
 
+    for (const QString& locale : {QStringLiteral("tr_TR"), QStringLiteral("tr_DE")}) {
+        mako::ui::Localization turkish(catalog, temporary_path + "/" + locale + ".ini", QLocale(locale));
+        require(turkish.language() == QStringLiteral("tr"), "Turkish was not detected");
+        require(turkish.strings().value(QStringLiteral("language")).toString() == QStringLiteral("Dil"),
+                "Turkish catalog was not selected");
+    }
+
     mako::ui::Localization fallback(catalog, temporary_path + "/fallback.ini", QLocale("fi_FI"));
     require(fallback.language() == QStringLiteral("en"), "unsupported locales must use English");
 }
@@ -102,6 +109,14 @@ void test_persistence(const QByteArray& catalog, const QString& settings_file) {
     require(russian.strings().value(QStringLiteral("realFramePriorityOption")).toString() ==
             QStringLiteral("{priority} — до {cap} реальных FPS ({percent}% от цели)"),
             "Russian priority placeholders were lost");
+
+    restored.set_language_index(restored.language_names().indexOf(QStringLiteral("Türkçe")));
+    require(restored.language() == QStringLiteral("tr"), "language selector did not select Turkish");
+    mako::ui::Localization turkish(catalog, settings_file, QLocale("en_US"));
+    require(turkish.language() == QStringLiteral("tr"), "Turkish selection was not persisted");
+    require(turkish.strings().value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
+            QStringLiteral("{refresh} Hz'de en fazla {multiplier}x"),
+            "Turkish refresh and multiplier placeholders were lost");
 }
 
 void test_invalid_persisted_language(const QByteArray& catalog, const QString& settings_file) {
@@ -135,31 +150,19 @@ void test_catalog_validation(const QByteArray& catalog, const QString& settings_
 
 void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_file) {
     mako::ui::Localization localization(catalog, settings_file, QLocale("en_US"));
-    const QStringList language_codes{
-        QStringLiteral("en"),
-        QStringLiteral("pt-BR"),
-        QStringLiteral("pt-PT"),
-        QStringLiteral("es"),
-        QStringLiteral("ko"),
-        QStringLiteral("ja"),
-        QStringLiteral("uk"),
-        QStringLiteral("zh"),
-        QStringLiteral("zh-TW"),
-        QStringLiteral("de"),
-        QStringLiteral("ru"),
-    };
-    const QStringList restart_markers{
-        QStringLiteral("(Restart)"),
-        QStringLiteral("(Reiniciar)"),
-        QStringLiteral("(Reiniciar)"),
-        QStringLiteral("(Reiniciar)"),
-        QStringLiteral("(재시작)"),
-        QStringLiteral("（再起動）"),
-        QStringLiteral("(перезапуск)"),
-        QStringLiteral("（重启）"),
-        QStringLiteral("（需重啟）"),
-        QStringLiteral("(Neustart)"),
-        QStringLiteral("(требуется перезапуск)"),
+    const QMap<QString, QString> restart_markers{
+        {QStringLiteral("en"), QStringLiteral("(Restart)")},
+        {QStringLiteral("pt-BR"), QStringLiteral("(Reiniciar)")},
+        {QStringLiteral("pt-PT"), QStringLiteral("(Reiniciar)")},
+        {QStringLiteral("es"), QStringLiteral("(Reiniciar)")},
+        {QStringLiteral("ko"), QStringLiteral("(재시작)")},
+        {QStringLiteral("ja"), QStringLiteral("（再起動）")},
+        {QStringLiteral("uk"), QStringLiteral("(перезапуск)")},
+        {QStringLiteral("zh"), QStringLiteral("（重启）")},
+        {QStringLiteral("zh-TW"), QStringLiteral("（需重啟）")},
+        {QStringLiteral("de"), QStringLiteral("(Neustart)")},
+        {QStringLiteral("ru"), QStringLiteral("(требуется перезапуск)")},
+        {QStringLiteral("tr"), QStringLiteral("(Yeniden başlat)")},
     };
     const QStringList scaling_keys{
         QStringLiteral("scalingSettings"),
@@ -179,8 +182,22 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("scalingSupersamplingWarning"),
         QStringLiteral("scalingSharpness"),
         QStringLiteral("scalingSharpnessDesc"),
+        QStringLiteral("frameGenerationType"),
+        QStringLiteral("frameGenerationTypeDesc"),
+        QStringLiteral("frameGenerationTypeFixed"),
+        QStringLiteral("frameGenerationTypePartitioned"),
+        QStringLiteral("frameGenerationTypeAdaptive"),
         QStringLiteral("fractionalAdaptive"),
         QStringLiteral("fractionalAdaptiveDesc"),
+        QStringLiteral("partitionedLimitRelation"),
+        QStringLiteral("partitionedRealFps"),
+        QStringLiteral("partitionedRealFpsDesc"),
+        QStringLiteral("partitionedPaused"),
+        QStringLiteral("partitionedSplitReal"),
+        QStringLiteral("partitionedSplitGenerated"),
+        QStringLiteral("partitionedSplitMultiplier"),
+        QStringLiteral("partitionedSplitLimit"),
+        QStringLiteral("partitionedSplitPaused"),
     };
 
     const QStringList process_restart_labels{
@@ -196,8 +213,9 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("enableShaders"),
     };
     const QStringList live_or_recreation_labels{
-        QStringLiteral("adaptiveFrameGen"),
+        QStringLiteral("frameGenerationType"),
         QStringLiteral("fractionalAdaptive"),
+        QStringLiteral("partitionedRealFps"),
         QStringLiteral("multiplier"),
         QStringLiteral("baseFpsCap"),
         QStringLiteral("flowScale"),
@@ -208,10 +226,13 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
         QStringLiteral("scalingSharpness"),
     };
 
-    for (qsizetype index = 0; index < language_codes.size(); ++index) {
-        const QString& language_code = language_codes.at(index);
-        const QString& restart_marker = restart_markers.at(index);
-        localization.set_language(language_code);
+    require(localization.language_names().size() == restart_markers.size(),
+            "expected one restart marker per selectable language");
+    for (int index = 0; index < restart_markers.size(); ++index) {
+        localization.set_language_index(index);
+        const QString language_code = localization.language();
+        const QString restart_marker = restart_markers.value(language_code);
+        require(!restart_marker.isEmpty(), "missing restart marker for a selectable language");
         const QVariantMap strings = localization.strings();
         for (const QString& key : scaling_keys) {
             if (!strings.contains(key) || strings.value(key).toString().isEmpty()) {
@@ -290,12 +311,27 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
     require(english.value(QStringLiteral("flowScaleDesc")).toString() ==
             QStringLiteral("Frame Generation motion-estimation resolution. Lower saves GPU work; higher improves quality and reduces ghosting."),
         "English Flow Scale help does not match the Frame Generation-only guidance");
-    require(english.value(QStringLiteral("fractionalAdaptive")).toString() ==
-            QStringLiteral("Fractional Adaptive"),
-        "English Fractional Adaptive label does not match Decky");
-    require(english.value(QStringLiteral("fractionalAdaptiveDesc")).toString()
-            .contains(QStringLiteral("60 real FPS → 90 displayed FPS")),
-        "English Fractional Adaptive help does not explain fractional output");
+    require(english.value(QStringLiteral("frameGenerationType")).toString() ==
+            QStringLiteral("Frame Generation Type") &&
+            english.value(QStringLiteral("frameGenerationTypeFixed")).toString() == QStringLiteral("Fixed") &&
+            english.value(QStringLiteral("frameGenerationTypePartitioned")).toString() ==
+                QStringLiteral("Partitioned") &&
+            english.value(QStringLiteral("frameGenerationTypeAdaptive")).toString() ==
+                QStringLiteral("Adaptive") &&
+            english.value(QStringLiteral("fractionalAdaptive")).toString() ==
+                QStringLiteral("Fractional Adaptive"),
+        "English Frame Generation Type labels do not match Decky");
+    require(english.value(QStringLiteral("baseFpsCap")).toString() == QStringLiteral("Real FPS Limit") &&
+            english.value(QStringLiteral("partitionedRealFps")).toString() == QStringLiteral("Real FPS"),
+        "The manual Real FPS Limit must be distinct from Partitioned's Real FPS slider");
+    require(english.value(QStringLiteral("partitionedSplitMultiplier")).toString() ==
+            QStringLiteral("up to {multiplier}x at {refresh} Hz") &&
+            english.value(QStringLiteral("partitionedSplitLimit")).toString() ==
+                QStringLiteral("Steam limit {limit} FPS") &&
+            english.value(QStringLiteral("partitionedSplitReal")).toString() == QStringLiteral("{real} real") &&
+            english.value(QStringLiteral("partitionedSplitGenerated")).toString() ==
+                QStringLiteral("{generated} generated"),
+        "English Partitioned split does not match Decky");
     require(english.value(QStringLiteral("fgModelLsfgQuality")).toString() ==
                 QStringLiteral("LSFG Quality") &&
             english.value(QStringLiteral("fgModelLsfgPerformance")).toString() ==

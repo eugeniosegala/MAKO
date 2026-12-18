@@ -3,6 +3,11 @@ import type { ProfileDetails } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
 import { frameGenerationModelShortLabel } from "../config/frameGenerationModelChoice";
 import {
+  partitionedOutputFps,
+  partitionedRatio,
+  partitionedSplit,
+} from "../config/frameGenerationType";
+import {
   type RuntimeScalingUiState,
   frameGenerationUnavailableMessage,
 } from "../utils/runtimeScalingUtils";
@@ -45,6 +50,22 @@ function liveMethodLabel(method: string): string {
 
 function resolution(width: number, height: number): string {
   return width > 0 && height > 0 ? `${width} × ${height}` : "—";
+}
+
+function livePartitionedSplit(state: RuntimeScalingUiState) {
+  if (state.frameGenerationMode !== "partitioned") return null;
+  const {
+    displayRefreshHz,
+    partitionedOutputLimitFps,
+    frameGenerationRealFps: real,
+    frameGenerationMultiplier: ceiling,
+  } = state;
+  // Live Status needs a reported output rate. The editor can assume a display before launch.
+  const output =
+    displayRefreshHz == null
+      ? partitionedOutputLimitFps
+      : partitionedOutputFps(displayRefreshHz, partitionedOutputLimitFps);
+  return real && ceiling && output ? partitionedSplit(real, ceiling, output) : null;
 }
 
 function scalingInactiveNotice(reason: string | null): string | null {
@@ -206,6 +227,7 @@ export function RuntimeStatusCard({
   const frameGenerationUnavailable = frameGenerationUnavailableMessage(
     runtimeState.frameGenerationUnavailableReason,
   );
+  const split = livePartitionedSplit(runtimeState);
   // Configuration explains absent telemetry; it must not override live reports.
   const featuresOff =
     !runtimeState.hasContext &&
@@ -286,6 +308,32 @@ export function RuntimeStatusCard({
       content: t("LIVE_STATUS_SUPERSAMPLING", "Quality Supersampling active."),
     });
   }
+  if (runtimeState.antiAliasingActive) {
+    notices.push({
+      key: "anti-aliasing",
+      color: makoAccentColor,
+      content: t("LIVE_STATUS_ANTI_ALIASING", "SMAA anti-aliasing active."),
+    });
+  } else if (
+    runtimeState.antiAliasingInactiveReason &&
+    // MAKO Scaler itself is not running; the scaling fallback explains why.
+    runtimeState.antiAliasingInactiveReason !== "scaler-unavailable" &&
+    runtimeState.antiAliasingInactiveReason !== "method"
+  ) {
+    notices.push({
+      key: "anti-aliasing-unavailable",
+      content:
+        runtimeState.antiAliasingInactiveReason === "hdr-output"
+        ? t(
+            "LIVE_STATUS_ANTI_ALIASING_HDR",
+            "Anti-aliasing is off for HDR output; MAKO Scaler runs without it.",
+          )
+        : t(
+            "LIVE_STATUS_ANTI_ALIASING_UNAVAILABLE",
+            "Anti-aliasing could not start for this game.",
+          ),
+    });
+  }
   if (memoryConstraintNotice) {
     notices.push({
       key: "memory-constraint",
@@ -313,6 +361,33 @@ export function RuntimeStatusCard({
           active: methodLabel(runtimeState.activeMethod),
         },
       ),
+    });
+  }
+  const policyPending = runtimeState.frameGenerationPolicyPending;
+  if (policyPending) {
+    notices.push({
+      key: "multiplier-waiting",
+      content: policyPending.adaptive
+        ? t(
+            "LIVE_STATUS_ADAPTIVE_MULTIPLIER_WAITING",
+            "Adaptive up to {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+            { multiplier: policyPending.multiplier },
+          )
+        : // A lower Real FPS needs a higher multiplier, so it is the Real FPS that needs room before launch.
+          policyPending.partitioned_real_fps > 0
+          ? t(
+              "LIVE_STATUS_PARTITIONED_MULTIPLIER_WAITING",
+              "Partitioned {real} FPS at {multiplier}× starts after a game restart. Choose the lowest Real FPS you plan to use before launch to switch live.",
+              {
+                real: policyPending.partitioned_real_fps,
+                multiplier: policyPending.multiplier,
+              },
+            )
+          : t(
+              "LIVE_STATUS_FIXED_MULTIPLIER_WAITING",
+              "Fixed {multiplier}× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+              { multiplier: policyPending.multiplier },
+            ),
     });
   }
   if (pendingNotice) {
@@ -410,7 +485,13 @@ export function RuntimeStatusCard({
                           value={
                             runtimeState.frameGenerationMode === "adaptive"
                               ? t("ADAPTIVE_VALUE", "Adaptive")
-                              : t("LIVE_STATUS_FIXED_VALUE", "Fixed")
+                              : runtimeState.frameGenerationMode ===
+                                  "partitioned"
+                                ? t(
+                                    "FRAME_GENERATION_TYPE_PARTITIONED",
+                                    "Partitioned",
+                                  )
+                                : t("LIVE_STATUS_FIXED_VALUE", "Fixed")
                           }
                         />
                         {runtimeState.frameGenerationMode === "adaptive" ? (
@@ -440,10 +521,23 @@ export function RuntimeStatusCard({
                             />
                           </>
                         ) : (
-                          <StatusDetail
-                            label={t("LIVE_STATUS_MULTIPLIER", "Factor")}
-                            value={`${runtimeState.frameGenerationMultiplier ?? "—"}×`}
-                          />
+                          <>
+                            {runtimeState.frameGenerationMode ===
+                              "partitioned" && (
+                              <StatusDetail
+                                label={t("PARTITIONED_REAL_FPS", "Real FPS")}
+                                value={`${split?.real ?? runtimeState.frameGenerationRealFps ?? "—"} FPS`}
+                              />
+                            )}
+                            <StatusDetail
+                              label={
+                                runtimeState.frameGenerationMode === "partitioned" && !split
+                                  ? t("LIVE_STATUS_MAX_MULTIPLIER", "Max factor")
+                                  : t("LIVE_STATUS_MULTIPLIER", "Factor")
+                              }
+                              value={`${split ? partitionedRatio(split) : runtimeState.frameGenerationMultiplier ?? "—"}×`}
+                            />
+                          </>
                         )}
                       </>
                     ) : frameGenerationUnavailable ? (

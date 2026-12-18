@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "builds": [
+    {
+      "product_version": "3.2.2",
+      "steam_branch": "public",
+      "steam_build": "19655272",
+      "dll_sha256": "626b196d799606cd4250b7b29e04228692ab70cf56a5d1bbb56d748c8219f0eb",
+      "recorded": "2026-12-03",
+      "evidence": "MAKO Gym quality, performance and overlay runs through November 2026 used this DLL; their Renderer logs carry its dll_sha256.",
+      "fingerprints": {
+        "lsfg-spirv-fp32": "6d02362088dd1e1b626332e26659366447bdd3e21375b13f7577df338e4d5674",
+        "lsfg-spirv-fp16": "00720ed05addd3d296e5cd578848a55723c6ef5bdd5f6ea7e7539b95462e4eb3",
+        "lsfg-dxbc": "6897760afcf83eae52a13d7a6f7d2d271bc97b35f7d9bba69657f51f3e91f6cc",
+        "ls1-quality": "680ab81b77c39abfa90891cc689963833cb64d0cdea32ea2defebeed471df35b",
+        "ls1-performance": "d4a3a35e84ce4aba2c4b486c97fea131619e18dfaecf86b6496b7959c0a9196e"
+      }
+    },
+    {
+      "product_version": "3.2.2",
+      "steam_branch": "lsfg-vk",
+      "steam_build": "24979361",
+      "dll_sha256": "626b196d799606cd4250b7b29e04228692ab70cf56a5d1bbb56d748c8219f0eb",
+      "recorded": "2026-12-03",
+      "evidence": "This branch ships the same Lossless.dll as public build 19655272 (identical dll_sha256); mako-cli inspect-dll reported every lane compatible with the fingerprints below.",
+      "fingerprints": {
+        "lsfg-spirv-fp32": "6d02362088dd1e1b626332e26659366447bdd3e21375b13f7577df338e4d5674",
+        "lsfg-spirv-fp16": "00720ed05addd3d296e5cd578848a55723c6ef5bdd5f6ea7e7539b95462e4eb3",
+        "lsfg-dxbc": "6897760afcf83eae52a13d7a6f7d2d271bc97b35f7d9bba69657f51f3e91f6cc",
+        "ls1-quality": "680ab81b77c39abfa90891cc689963833cb64d0cdea32ea2defebeed471df35b",
+        "ls1-performance": "d4a3a35e84ce4aba2c4b486c97fea131619e18dfaecf86b6496b7959c0a9196e"
+      }
+    }
+  ]
+}

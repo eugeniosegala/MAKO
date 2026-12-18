@@ -1,10 +1,40 @@
 find_package(Qt6 6.2 REQUIRED COMPONENTS Quick)
 
+set(MAKO_UI_RELEASE_NOTES "${CMAKE_CURRENT_SOURCE_DIR}/../RELEASE_NOTES.md")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" "${MAKO_UI_RELEASE_NOTES}")
+file(STRINGS "${MAKO_UI_RELEASE_NOTES}" MAKO_UI_RELEASE_HEADING LIMIT_COUNT 1 REGEX "[^ \t]")
+string(STRIP "${MAKO_UI_RELEASE_HEADING}" MAKO_UI_RELEASE_HEADING)
+set(MAKO_UI_RELEASE_CODENAME "")
+set(MAKO_UI_RELEASE_VERSION "${MAKO_VERSION}")
+# Draft notes may describe a newer release than the version this binary carries, so a release build names only its
+# own. A local development build names the release in progress, as MAKO Decky's local builds do.
+option(MAKO_UI_LOCAL_RELEASE_BUILD "Show the release notes' version and codename even when they are newer than VERSION" OFF)
+string(REGEX MATCH "^## What's new in MAKO Renderer v([0-9]+[.][0-9]+[.][0-9]+)$" MAKO_UI_RELEASE_HEADING_MATCH
+    "${MAKO_UI_RELEASE_HEADING}")
+set(MAKO_UI_NOTES_VERSION "${CMAKE_MATCH_1}")
+if(MAKO_UI_LOCAL_RELEASE_BUILD AND MAKO_UI_NOTES_VERSION)
+    set(MAKO_UI_RELEASE_VERSION "${MAKO_UI_NOTES_VERSION}")
+endif()
+if(MAKO_UI_NOTES_VERSION AND MAKO_UI_NOTES_VERSION STREQUAL MAKO_UI_RELEASE_VERSION)
+    file(STRINGS "${MAKO_UI_RELEASE_NOTES}" MAKO_UI_RELEASE_CODENAME LIMIT_COUNT 1
+        REGEX "^### Release codename:" ENCODING UTF-8)
+    string(REGEX REPLACE "^### Release codename:" "" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
+    string(TOLOWER "${MAKO_UI_RELEASE_CODENAME}" MAKO_UI_RELEASE_CODENAME)
+    string(REGEX REPLACE "[^a-z0-9]+" "-" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
+    string(REGEX REPLACE "^-|-$" "" MAKO_UI_RELEASE_CODENAME "${MAKO_UI_RELEASE_CODENAME}")
+endif()
+set(MAKO_UI_RELEASE_DEFINITIONS
+    MAKO_BUILD_VERSION="${MAKO_VERSION}"
+    MAKO_UI_RELEASE_VERSION="${MAKO_UI_RELEASE_VERSION}"
+    MAKO_UI_RELEASE_CODENAME="${MAKO_UI_RELEASE_CODENAME}")
+
 set(UI_SOURCES
     "src/backend.cpp"
     "src/mako_cli.cpp"
     "src/mako_fg_shaders.cpp"
     "src/model_inspection.cpp"
+    "src/partitioned_output.cpp"
     "src/main.cpp"
     "src/process_detection.cpp"
     "src/remote_play.cpp"
@@ -62,6 +92,7 @@ target_link_libraries(mako-ui
 set(MAKO_VKBASALT_SHADER_SOURCE_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/../../plugin/py_modules/mako_plugin/vkbasalt_shaders")
 target_compile_definitions(mako-ui PRIVATE
+    ${MAKO_UI_RELEASE_DEFINITIONS}
     MAKO_UI_VKBASALT_SHADER_SOURCE_DIR="${MAKO_VKBASALT_SHADER_SOURCE_DIR}")
 
 if(BUILD_TESTING)
@@ -71,6 +102,7 @@ if(BUILD_TESTING)
         "src/mako_cli.cpp"
         "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
+        "src/partitioned_output.cpp"
         "src/backend.hpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp")
@@ -85,6 +117,7 @@ if(BUILD_TESTING)
         "src/mako_cli.cpp"
         "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
+        "src/partitioned_output.cpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp"
         "src/backend.hpp")
@@ -148,6 +181,7 @@ if(BUILD_TESTING)
         "src/mako_cli.cpp"
         "src/mako_fg_shaders.cpp"
         "src/model_inspection.cpp"
+        "src/partitioned_output.cpp"
         "src/process_detection.cpp"
         "src/remote_play.cpp"
         "src/utils.cpp"
@@ -169,6 +203,7 @@ if(BUILD_TESTING)
         PRIVATE mako-ui-localization
         PRIVATE Qt6::Quick)
     target_compile_definitions(mako-ui-main-window-tests PRIVATE
+        ${MAKO_UI_RELEASE_DEFINITIONS}
         MAKO_UI_VKBASALT_SHADER_SOURCE_DIR="${MAKO_VKBASALT_SHADER_SOURCE_DIR}")
     set(MAKO_UI_TEST_HOME "${CMAKE_CURRENT_BINARY_DIR}/ui-main-window-home")
     add_test(NAME ui-main-window COMMAND mako-ui-main-window-tests)

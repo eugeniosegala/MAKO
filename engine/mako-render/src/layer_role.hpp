@@ -148,6 +148,7 @@ namespace mako::layer {
                 ls::GameConfDefaults::frameGenerationRefreshThreshold;
             profile.multiplier = ls::GameConfDefaults::multiplier;
             profile.base_fps_cap = ls::GameConfDefaults::baseFpsCap;
+            profile.partitioned_real_fps = ls::GameConfDefaults::partitionedRealFps;
             profile.adaptive = ls::GameConfDefaults::adaptive;
             profile.adaptive_auto_base_fps_cap =
                 ls::GameConfDefaults::adaptiveAutoBaseFpsCap;
@@ -184,6 +185,8 @@ namespace mako::layer {
             profile.scaling_factor = ls::GameConfDefaults::scalingFactor;
             profile.scaling_sharpness =
                 ls::GameConfDefaults::scalingSharpness;
+            profile.scaling_anti_aliasing =
+                ls::GameConfDefaults::scalingAntiAliasing;
         }
         return profile;
     }

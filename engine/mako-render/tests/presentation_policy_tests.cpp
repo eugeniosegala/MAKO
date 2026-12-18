@@ -1643,6 +1643,59 @@ void testSourceIntervalSpacing() {
             "recovery probes skipped a steady source or disturbed it more than once per interval");
     }
 
+    // MAKO's own cap times every arrival on deadlines that never catch up,
+    // so a source it holds at the baseline cannot look faster: its probe
+    // only dropped a generated frame every 10 s at 30 FPS x2 on the
+    // desktop. A probe that came due under the cap runs once the cap rises,
+    // and a source slower than its cap keeps probing.
+    {
+        const auto period = [](const double fps) {
+            return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / fps));
+        };
+        const auto cap30 = period(30.0);
+        Spacing spacing;
+        auto arrival = start;
+        size_t engagements = 0;
+        size_t unspaced = 0;
+        for (; arrival < start + 60s; arrival += cap30) {
+            const auto observed = spacing.observe(arrival, true);
+            expect(observed.transition == Transition::None ||
+                    observed.transition == Transition::Engaged,
+                "a source held at its cap released spacing");
+            engagements += observed.transition == Transition::Engaged;
+            const bool engaged = spacing.engaged();
+            if (!spacing.schedule(arrival + prepare, 2, std::nullopt, std::nullopt,
+                    std::nullopt, true, cap30) && engaged)
+                ++unspaced;
+        }
+        expect(engagements == 1 && unspaced == 0,
+            "a source held at MAKO's cap lost a spaced batch to the faster-source probe");
+
+        const auto raisedAt = arrival;
+        std::vector<Clock::time_point> probes;
+        for (; arrival < raisedAt + 1s; arrival += cap30) {
+            expect(spacing.observe(arrival, true).transition == Transition::None,
+                "a probe at an unchanged cadence released spacing");
+            if (!spacing.schedule(arrival + prepare, 2, std::nullopt, std::nullopt,
+                    std::nullopt, true, period(60.0)))
+                probes.push_back(arrival);
+        }
+        expect(probes.size() == 1 && probes.front() == raisedAt,
+            "a probe due under the cap did not run on the first batch after the cap rose");
+
+        Spacing slower;
+        size_t slowerUnspaced = 0;
+        for (auto at = start; at < start + 60s; at += 40ms) {
+            static_cast<void>(slower.observe(at, true));
+            const bool engaged = slower.engaged();
+            if (!slower.schedule(at + prepare, 2, std::nullopt, std::nullopt,
+                    std::nullopt, true, cap30) && engaged)
+                ++slowerUnspaced;
+        }
+        expect(slowerUnspaced == 5,
+            "a source slower than its cap stopped probing for a faster cadence");
+    }
+
     // A game that qualifies on a 15 FPS timer-driven loading screen and then
     // needs 28 ms per frame returns within the hold. Its spaced cadence
     // (2 + 33.3 + 28 ms) stays inside the slowdown guard, so only the probe
@@ -1976,12 +2029,40 @@ void testSourceIntervalSpacing() {
     // A game limiting itself at the cap rate hides its idle time in its own
     // limiter. One early return tells: a work-bound game arrives that much
     // earlier, a self-limited one at its own time, which unbounds spacing
-    // until a slowdown disproves it. Probes wait 30 s and never stack.
+    // until a slowdown disproves it. Probes wait 30 s and never stack, and
+    // only follow two consecutive unspaced batches: one late source frame
+    // leaves a single batch unspaced and must not move the next outputs.
     {
         Spacing spacing;
         for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
             spacing.observe(start + 33333us * frame, true);
-        const auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        auto arrival = start + 33333us * static_cast<int64_t>(Spacing::windowSize);
+        const auto advance = [&] {
+            arrival += 33333us;
+            spacing.observe(arrival, true);
+        };
+        (void)spacing.observeCapSpacing(2ms, false);
+        expect(!spacing.capProbe(arrival, 2ms, 1500us),
+            "a single unspaced batch started a cap probe");
+        // A batch paced by the cap clock skips observeCapSpacing and capProbe.
+        // Even one such present must break the run of misses.
+        for (const int gap : {1, 30}) {
+            for (int frame = 0; frame < gap; ++frame)
+                advance();
+            advance();
+            (void)spacing.observeCapSpacing(2ms, false);
+            expect(!spacing.capProbe(arrival, 2ms, 1500us),
+                "a cap-clock batch between misses allowed a 3 ms hold");
+        }
+        advance();
+        (void)spacing.observeCapSpacing(6ms, true);
+        advance();
+        (void)spacing.observeCapSpacing(6ms, false);
+        expect(!spacing.capProbe(arrival, 6ms, 4ms),
+            "unspaced batches separated by a spaced one started a cap probe");
+        advance();
+        const auto afterOneMiss = spacing;
+        (void)spacing.observeCapSpacing(6ms, false);
         expect(spacing.capProbe(arrival, 6ms, 4ms) == 2ms,
             "a cap probe was not due or used more than half the time left");
         expect(!spacing.capProbe(arrival, 6ms, 4ms),
@@ -1997,12 +2078,45 @@ void testSourceIntervalSpacing() {
         expect(!spacing.observeCapSlack(std::nullopt).has_value() &&
                 !spacing.capProbe(arrival + 120s, 6ms, 8ms),
             "a resolved or proven game probed again");
-        Spacing missing;
-        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
-            missing.observe(start + 33333us * frame, true);
+        auto missing = afterOneMiss;
+        (void)missing.observeCapSpacing(6ms, false);
         (void)missing.capProbe(arrival, 6ms, 8ms);
         expect(missing.observeCapSlack(std::nullopt) == false,
             "a probe whose next frame was not capped proved idle time");
+
+        // A game arriving 1 to 3 ms before its deadline leaves no time for
+        // an early return once its batch is prepared, so its probe returns
+        // control late instead. A self-limited game absorbs the hold and
+        // keeps its slack; a work-bound one arrives later, with less slack
+        // or none (after the deadline), and stays bounded.
+        const auto heldProbe = [&](const Clock::duration available) {
+            auto held = afterOneMiss;
+            (void)held.observeCapSpacing(2ms, false);
+            const auto lead = held.capProbe(arrival, 2ms, available);
+            return std::pair{std::move(held), lead};
+        };
+        {
+            auto [held, lead] = heldProbe(1500us);
+            expect(lead == -Spacing::capProbeHold,
+                "a capped frame with no time left before its deadline did not hold its probe");
+            expect(held.observeCapSlack(2ms - 200us) == true && held.capIdleProven() &&
+                    !held.capSpacingDeadline(arrival, 2ms).has_value(),
+                "a self-limited game that absorbed a held probe stayed bounded");
+        }
+        {
+            auto [held, lead] = heldProbe(-500us);
+            expect(lead == -Spacing::capProbeHold,
+                "a frame prepared past its deadline did not hold its probe");
+            expect(held.observeCapSlack(std::nullopt) == false && !held.capIdleProven(),
+                "a work-bound game arriving after its deadline was taken for idle");
+        }
+        {
+            auto [held, lead] = heldProbe(1500us);
+            (void)lead;
+            expect(held.observeCapSlack(2ms - Spacing::capProbeHold + 500us) == false &&
+                    !held.capIdleProven(),
+                "a work-bound game arriving a hold later was taken for idle");
+        }
 
         // Eight capped frames spaced within 1 ms of the deadline prove the
         // game limits itself: an arrival 1.3 ms early, which the visible-
@@ -2339,6 +2453,113 @@ void testFractionalUsesExistingSourceDeadline() {
         expect(!pacer.scheduleOutputs(start, start + 17ms, invalid, 2, true),
             "Fractional output pacing accepted an invalid target");
     }
+}
+
+void testLateFractionalBatchSharesRemainingInterval() {
+    using Clock = RealFramePacer::Clock;
+    // 20 -> 90 FPS: a game a few ms slower than usual is ready after the
+    // first slot of a five-output batch. Its outputs end on the unchanged
+    // real-frame deadline instead of waiting for it.
+    const auto start = Clock::time_point{10s};
+    const auto outputInterval = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / 90.));
+    RealFramePacer pacer;
+    static_cast<void>(pacer.schedule(start, 20.));
+    const auto first = pacer.schedule(start + 1ms, 20.);
+    const auto opening = pacer.scheduleOutputs(start + 2ms, first, 90., 4, true);
+    expect(opening.has_value(), "the opening Fractional batch lost its output clock");
+    const auto real = pacer.schedule(first + 7ms, 20.);
+    // The batch's latest first slot leaves exactly four output intervals.
+    const auto readyAt = real - outputInterval * 4 + 2ms;
+    expect(!pacer.scheduleOutputs(readyAt, real, 90., 5, true),
+        "an output slot that already passed was scheduled");
+    const auto late = pacer.scheduleLateOutputs(readyAt, real, 90., 5);
+    expect(late && late->count == 5 && late->first >= readyAt &&
+            late->first - readyAt < 4ns && late->at(4) == real &&
+            late->interval < outputInterval &&
+            late->interval == (real - readyAt) / 4,
+        "a slightly late batch did not share the rest of its source interval");
+    // The next batch continues the output clock from the real frame.
+    const auto nextReal = pacer.schedule(real + 1ms, 20.);
+    const auto next = pacer.scheduleOutputs(real + 2ms, nextReal, 90., 4, true);
+    expect(next && next->first == real + outputInterval,
+        "the batch after a late one lost the target-output clock");
+    // A passed clock slot with the whole interval still left (the previous
+    // batch's last wait overslept) keeps the interval and ends on the
+    // deadline; a game 16.5 ms late shares the 38 ms left.
+    const auto roomy = pacer.scheduleLateOutputs(real - outputInterval * 4 - 3ms, real, 90., 5);
+    expect(roomy && roomy->interval == outputInterval && roomy->at(4) == real,
+        "a late batch with a whole interval left was compressed");
+    const auto slower = pacer.scheduleLateOutputs(real - 38ms, real, 90., 5);
+    expect(slower && slower->interval == Clock::duration{38ms} / 4 && slower->at(4) == real,
+        "a batch 16.5 ms late still waited for its deadline");
+    // Closer than a refresh at 240 Hz the outputs keep the deadline, as do a
+    // deadline already reached, one output, a batch that cannot fit the
+    // source interval and an unconfigured cap.
+    expect(!pacer.scheduleLateOutputs(real - 16ms, real, 90., 5) &&
+            !pacer.scheduleLateOutputs(real, real, 90., 5) &&
+            !pacer.scheduleLateOutputs(readyAt, real, 90., 1) &&
+            !pacer.scheduleLateOutputs(real - 45ms, real, 20., 3),
+        "a late batch was compressed into catch-up submissions");
+    RealFramePacer unconfigured;
+    expect(!unconfigured.scheduleLateOutputs(readyAt, real, 90., 5),
+        "late spacing invented an unconfigured source cap");
+}
+
+void testLateBatchKeepsRunningOutputClock() {
+    using Clock = RealFramePacer::Clock;
+    // 24 -> 60 FPS at 120 Hz: display anchoring keeps the output clock a few
+    // ms before the cap deadlines. A two-output batch ready 2 ms after its
+    // first slot shows that output when ready and keeps the second slot, so
+    // the clock never moves to the deadline and back (25 ms, then 8 ms).
+    const auto outputInterval = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::duration<double>(1.0 / 60.));
+    const auto start = Clock::time_point{10s};
+    struct Running {
+        RealFramePacer pacer;
+        Clock::time_point real;
+        Clock::time_point slot;
+    };
+    const auto running = [&] {
+        Running state;
+        static_cast<void>(state.pacer.schedule(start, 24.));
+        const auto opening = state.pacer.schedule(start + 1ms, 24.);
+        expect(state.pacer.scheduleOutputs(start + 2ms, opening, 60., 2, true).has_value(),
+            "the opening Fractional batch lost its output clock");
+        state.pacer.retimeOutputClock(opening - 6ms);
+        state.real = state.pacer.schedule(opening + 1ms, 24.);
+        state.slot = opening - 6ms + outputInterval;
+        return state;
+    };
+    auto kept = running();
+    const auto readyAt = kept.slot + 2ms;
+    expect(!kept.pacer.scheduleOutputs(readyAt, kept.real, 60., 2, true),
+        "an output slot that already passed was scheduled");
+    const auto late = kept.pacer.scheduleLateOutputs(readyAt, kept.real, 60., 2);
+    expect(late && late->first == kept.slot && late->interval == outputInterval &&
+            late->at(1) == kept.slot + outputInterval && late->at(1) < kept.real,
+        "a batch late for its first slot alone moved the running output clock");
+    const auto nextReal = kept.pacer.schedule(kept.real + 1ms, 24.);
+    const auto next = kept.pacer.scheduleOutputs(kept.real + 2ms, nextReal, 60., 3, true);
+    expect(next && next->first == late->at(1) + outputInterval,
+        "the batch after a kept clock lost its phase");
+    // The passed slot serves one late batch only.
+    auto once = running();
+    expect(!once.pacer.scheduleOutputs(readyAt, once.real, 60., 2, true) &&
+            once.pacer.scheduleLateOutputs(readyAt, once.real, 60., 2).has_value(),
+        "a batch late for its first slot alone was not scheduled");
+    const auto again = once.pacer.scheduleLateOutputs(readyAt, once.real, 60., 2);
+    expect(again && again->at(1) == once.real,
+        "a passed clock slot was reused");
+    // Too late to keep a refresh at 240 Hz before the next slot, the batch
+    // ends on the deadline as before.
+    auto later = running();
+    const auto slowReady = later.slot + outputInterval - 4ms;
+    expect(!later.pacer.scheduleOutputs(slowReady, later.real, 60., 2, true),
+        "an output slot that already passed was scheduled");
+    const auto shared = later.pacer.scheduleLateOutputs(slowReady, later.real, 60., 2);
+    expect(shared && shared->first >= slowReady && shared->at(1) == later.real,
+        "a batch late past its clock's next slot kept that clock");
 }
 
 void testBridgeSourceDeadlinePreservesDisplayClock() {
@@ -2837,6 +3058,8 @@ int main() {
 
     testLongSessionDeadlineBounds();
     testFractionalUsesExistingSourceDeadline();
+    testLateFractionalBatchSharesRemainingInterval();
+    testLateBatchKeepsRunningOutputClock();
     testFixedUsesExistingSourceDeadline();
     testSourceIntervalSpacing();
     testSmoothCadenceCapFollowsActivePlan();
@@ -3633,6 +3856,119 @@ int main() {
         }
     }
 
+    // Partitioned 50 FPS at 3x on a 120 Hz desktop FIFO that holds one
+    // output ahead. A present that queues more outputs than fit before the
+    // next real frame holds that frame on MAKO's own queue. Counted as a
+    // slower game, the hold earned three outputs again and settled at
+    // 40 + 80; taken out, the limit keeps about 50 + 70. A game too slow for
+    // its limit waits on no outputs and keeps the full split.
+    {
+        using Seconds = std::chrono::duration<double>;
+        const auto ticks = [](const double seconds) {
+            return std::chrono::duration_cast<std::chrono::steady_clock::duration>(Seconds(seconds));
+        };
+        struct Delivery {
+            double realFps;
+            double outputsPerFrame;
+        };
+        const auto run = [&](const bool takeOutHold, const double limitFps, const double render) {
+            FixedRefreshBudget held;
+            const double vblank = 1.0 / 120.0, limit = 1.0 / limitFps;
+            uint32_t noise = 1;
+            double release = 0.0, queueTail = 0.0, wait = 0.0, measuredStart = 0.0;
+            size_t outputs = 0, frames = 0;
+            for (size_t frame = 0; frame < 1500; ++frame) {
+                const size_t generated = held.plan(start + ticks(release), 120, 2, false,
+                    ticks(takeOutHold ? wait : 0.0), takeOutHold ? limitFps : 0.0);
+                // One late frame takes all three outputs.
+                const size_t count = frame == 300 ? 3 : generated + 1;
+                queueTail = std::max(queueTail, release) + static_cast<double>(count) * vblank;
+                const double returned = std::max(release, queueTail - vblank);
+                wait = returned - release;
+                if (frame == 700)
+                    measuredStart = release;
+                if (frame > 700) {
+                    outputs += count;
+                    ++frames;
+                }
+                noise = noise * 1103515245U + 12345U;
+                const double jitter = 0.003 * static_cast<double>(noise >> 8) / 16777216.0;
+                release = std::max(release + limit, returned + render + jitter);
+            }
+            return Delivery{static_cast<double>(frames) / (release - measuredStart),
+                static_cast<double>(outputs) / static_cast<double>(frames)};
+        };
+        const auto trapped = run(false, 50.0, 0.004);
+        expect(trapped.realFps < 42.0 && trapped.outputsPerFrame > 2.9,
+            "the desktop FIFO model must reproduce the 40 + 80 trap without taking out MAKO's hold");
+        const auto kept = run(true, 50.0, 0.004);
+        expect(kept.realFps > 46.0 && kept.outputsPerFrame > 2.3 && kept.outputsPerFrame < 2.5,
+            "Partitioned 50 FPS at 3x on 120 Hz must keep about 50 real + 70 generated");
+        const auto slowWithout = run(false, 50.0, 0.024);
+        const auto slowWith = run(true, 50.0, 0.024);
+        expect(std::abs(slowWith.realFps - slowWithout.realFps) < 0.5 &&
+                std::abs(slowWith.outputsPerFrame - slowWithout.outputsPerFrame) < 0.05,
+            "a game too slow for its limit must keep following its real frame rate");
+    }
+
+    // Partitioned fills the refresh at every split its sliders offer. Splits
+    // just above a whole number of outputs per frame, such as 115 real on
+    // 120 Hz, sat inside the stable ceiling's dead band and generated
+    // nothing; an exact split such as 60 on 120 Hz must still never add a
+    // third output for a late frame.
+    {
+        struct Split {
+            uint32_t refreshHz;
+            uint32_t realFps;
+            size_t multiplier;
+        };
+        const auto outputsPerSecond = [&](const Split split, const bool fill, size_t& mostOutputs) {
+            FixedRefreshBudget partitioned;
+            const double interval = 1.0 / static_cast<double>(split.realFps);
+            constexpr size_t frames = 1200;
+            size_t outputs = 0;
+            mostOutputs = 0;
+            for (size_t frame = 0; frame < frames; ++frame) {
+                // Alternate 0.2 ms early and late around the limit.
+                const double seconds = static_cast<double>(frame) * interval +
+                    (frame % 2 == 0 ? 0.0002 : -0.0002);
+                const size_t generated = partitioned.plan(start +
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(seconds)),
+                    split.refreshHz, split.multiplier - 1, false, {},
+                    static_cast<double>(split.realFps), fill);
+                if (frame >= 200) {
+                    outputs += generated + 1;
+                    mostOutputs = std::max(mostOutputs, generated + 1);
+                }
+            }
+            return static_cast<double>(outputs) / (static_cast<double>(frames - 200) * interval);
+        };
+        // A 30 FPS split saved for 120 Hz can still have a 4x ceiling when
+        // the game reports 90 Hz. Both ceilings must plan 30 real + 60 generated.
+        for (const Split split : {Split{90, 30, 3}, Split{90, 30, 4}, Split{90, 45, 2}, Split{90, 60, 2},
+                 Split{120, 115, 2}, Split{120, 110, 2}, Split{120, 105, 2},
+                 Split{90, 85, 2}, Split{60, 55, 2}, Split{144, 140, 2}, Split{144, 130, 2},
+                 Split{144, 70, 3}, Split{144, 35, 5}, Split{165, 80, 3}, Split{165, 40, 5},
+                 Split{120, 50, 3}, Split{45, 30, 3}}) {
+            size_t mostOutputs = 0;
+            const double filled = outputsPerSecond(split, true, mostOutputs);
+            expect(std::abs(filled - static_cast<double>(split.refreshHz)) <
+                    0.02 * static_cast<double>(split.refreshHz),
+                "Partitioned " + std::to_string(split.realFps) + " on " +
+                    std::to_string(split.refreshHz) + " Hz must fill the refresh, got " +
+                    std::to_string(filled));
+        }
+        size_t mostOutputs = 0;
+        outputsPerSecond(Split{120, 60, 2}, true, mostOutputs);
+        expect(mostOutputs == 2, "Partitioned 60 on 120 Hz must keep exactly two outputs a frame");
+        // Fixed 2x is never capped below one generated frame a real frame, so
+        // 115 FPS on 120 Hz fills the refresh by credit, as Partitioned does.
+        const double fixedNearRefresh = outputsPerSecond(Split{120, 115, 2}, false, mostOutputs);
+        expect(std::abs(fixedNearRefresh - 120.0) < 2.4,
+            "Fixed 2x at 115 FPS on 120 Hz must fill the refresh, got " + std::to_string(fixedNearRefresh));
+    }
+
     budget.reset();
     generated = 0;
     for (size_t frame = 0; frame < 600; ++frame) {
@@ -3698,6 +4034,93 @@ int main() {
                     "balanced timestamp jitter drained the Fixed refresh budget");
             }
         }
+    }
+
+    // A source at refresh/k with timing jitter keeps k outputs per real frame.
+    // Fixed 3x from about 60 FPS on a 120 Hz display must not mix rare thirds
+    // and real-only pairs into its midpoints, at either jitter sign.
+    for (const double jitterSeconds : {0.0003, 0.0008, 0.0015}) {
+        budget.reset();
+        (void)budget.plan(start, 120, 2);
+        size_t thirds = 0, midpoints = 0;
+        for (size_t frame = 1; frame <= 1200; ++frame) {
+            const double seconds = static_cast<double>(frame) / 60.0 +
+                (frame % 3 == 0 ? jitterSeconds : (frame % 3 == 1 ? -jitterSeconds : 0.0));
+            const auto when = start + std::chrono::duration_cast<
+                std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+            const size_t count = budget.plan(when, 120, 2);
+            if (frame > 600) {
+                thirds += count == 2;
+                midpoints += count == 1;
+            }
+        }
+        expect(thirds == 0, "60 FPS Fixed 3x at 120 Hz occasionally scheduled thirds");
+        expect(midpoints >= 590, "60 FPS Fixed 3x at 120 Hz stopped generating its midpoints");
+    }
+    // A fractional fit still alternates to fill the display: 48 FPS at 3x
+    // shows 2.5 outputs per real frame on 120 Hz.
+    budget.reset();
+    generated = 0;
+    for (size_t frame = 0; frame <= 960; ++frame) {
+        const auto when = start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(static_cast<double>(frame) / 48.0));
+        const size_t count = budget.plan(when, 120, 2);
+        if (frame > 480)
+            generated += count;
+    }
+    expect(generated >= 715 && generated <= 725,
+        "48 FPS Fixed 3x should still fill a 120 Hz display");
+
+    // A source that fills the refresh rate takes about one output a frame,
+    // but credit must still give it the occasional generated frame: that
+    // frame lets ordered FIFO pace an uncapped game into Fixed 2x, as
+    // MAKO 5.5.0 did. With a one-output ceiling, Fixed 2x of vkcube in
+    // Gamescope never generated (Gym fixed-2x-fp32).
+    {
+        budget.reset();
+        uint32_t noise = 7;
+        double seconds = 0.0;
+        generated = 0;
+        for (size_t frame = 0; frame < 1200; ++frame) {
+            noise = noise * 1103515245U + 12345U;
+            // 118 FPS with up to 0.4 ms of timing jitter either way.
+            seconds += 1.0 / 118.0 + 0.0004 * (static_cast<double>(noise >> 8) / 8388608.0 - 1.0);
+            const size_t count = budget.plan(start + std::chrono::duration_cast<
+                std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds)), 120, 1);
+            if (frame >= 200)
+                generated += count;
+        }
+        expect(generated > 0, "Fixed 2x of a source filling 120 Hz never generated");
+    }
+
+    // A 100 FPS game at Fixed 2x on 120 Hz takes 1.2 outputs a frame, so a
+    // generated frame fills every fifth refresh. That must hold whether the
+    // game starts there or settles there after a few faster frames or a
+    // slow drift down from 110 FPS; a ceiling fixed at one output by its
+    // first samples once never rose again (Gym fixed-high-base-display-budget).
+    for (const auto& [startFps, startFrames] : {std::pair{100.0, size_t{0}},
+             std::pair{125.0, size_t{5}}, std::pair{110.0, size_t{60}}}) {
+        budget.reset();
+        double seconds = 0.0;
+        const auto at = [&](const double time) {
+            return start + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double>(time));
+        };
+        (void)budget.plan(at(seconds), 120, 1);
+        for (size_t frame = 0; frame < startFrames; ++frame) {
+            seconds += 1.0 / startFps;
+            (void)budget.plan(at(seconds), 120, 1);
+        }
+        generated = 0;
+        for (size_t frame = 0; frame < 1000; ++frame) {
+            seconds += 0.01;
+            const size_t count = budget.plan(at(seconds), 120, 1);
+            if (frame >= 200)
+                generated += count;
+        }
+        expect(generated >= 155 && generated <= 165,
+            "100 FPS Fixed 2x on 120 Hz must generate every fifth refresh after starting at " +
+                std::to_string(static_cast<int>(startFps)) + " FPS, got " + std::to_string(generated));
     }
 
     // A slow period may leave one output of credit, not a multi-frame bank

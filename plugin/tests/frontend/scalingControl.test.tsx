@@ -46,11 +46,10 @@ vi.mock("@decky/ui", () => ({
       <button
         data-selected={selectedOption}
         disabled={disabled}
-        onClick={() =>
-          onChange(
-            rgOptions.find((option) => option.data === "ls1") ?? rgOptions[0],
-          )
-        }
+        onClick={() => {
+          const ls1 = rgOptions.find(({ data }) => data === SCALING_METHOD_LS1);
+          if (ls1) onChange(ls1);
+        }}
       >
         Scaling Method
       </button>
@@ -132,9 +131,9 @@ vi.mock("../../src/i18n/i18n", () => ({
   default: (_key: string, fallback: string) => fallback,
 }));
 
-import { ModelWarning } from "../../src/components/ModelWarning";
 import { ScalingControl } from "../../src/components/ScalingControl";
 import {
+  SCALING_ANTI_ALIASING,
   SCALING_ENABLED,
   SCALING_FACTOR,
   SCALING_METHOD,
@@ -151,62 +150,69 @@ import {
 afterEach(cleanup);
 
 describe("Scaling controls", () => {
-  test("missing Lossless Scaling blocks LS1 selection while built-in scaling stays editable", () => {
+  test("Anti-Alias Before Scaling belongs to MAKO Scaler and writes its own profile key", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
-    render(
+    const { rerender } = render(
       <ScalingControl
-        losslessAvailable={false}
         config={{ ...getDefaults(), scaling_enabled: true }}
         onConfigChange={onConfigChange}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Scaling Method" }));
-    expect(onConfigChange).not.toHaveBeenCalled();
-    const sharpness = screen.getByText(
-      "Scaling Sharpness (80%)",
-    ) as HTMLButtonElement;
-    expect(sharpness.disabled).toBe(false);
-    fireEvent.click(sharpness);
-    expect(onConfigChange).toHaveBeenCalledWith(SCALING_SHARPNESS, 0.81);
-  });
-  test.each(["ls1", "ls1-performance"])(
-    "keeps saved %s controls alongside one shared Lossless Scaling warning",
-    (method) => {
-      window.SP_REACT = React;
-      const saved = {
-        ...getDefaults(),
-        scaling_enabled: true,
-        scaling_method: method,
-      };
-      const onConfigChange = vi.fn(async () => undefined);
-      const { container } = render(
-        <>
-          <ModelWarning
-            ls1={{ compatible: false, reason: "dll-unavailable" }}
-          />
-          <ScalingControl config={saved} onConfigChange={onConfigChange} />
-        </>,
-      );
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
-      expect(screen.getAllByRole("listitem")).toHaveLength(1);
-      expect(
-        container
-          .querySelector('[data-field-label="Scaling Method"]')
-          ?.querySelector('[data-tone="warning"]'),
-      ).toBeNull();
-      expect(
-        screen
-          .getByRole("button", { name: "Scaling Method" })
-          .getAttribute("data-selected"),
-      ).toBe(method);
-      expect(saved.scaling_method).toBe(method);
-      expect(onConfigChange).not.toHaveBeenCalled();
-    },
-  );
+    const toggle = screen.getByRole("button", {
+      name: "Anti-Alias Before Scaling",
+    });
+    expect(toggle.getAttribute("data-checked")).toBe("false");
+    expect(
+      screen.getByText(
+        /Smooths jagged edges with SMAA at the game's resolution/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(onConfigChange).toHaveBeenCalledWith(SCALING_ANTI_ALIASING, true);
 
+    for (const method of [SCALING_METHOD_NATIVE, SCALING_METHOD_LS1]) {
+      rerender(
+        <ScalingControl
+          config={{
+            ...getDefaults(),
+            scaling_enabled: true,
+            scaling_method: method,
+            scaling_anti_aliasing: true,
+          }}
+          onConfigChange={onConfigChange}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Anti-Alias Before Scaling" }),
+      ).toBeNull();
+    }
+
+    // Ultra Performance runs MAKO Scaler whatever method is saved.
+    rerender(
+      <ScalingControl
+        config={{
+          ...getDefaults(),
+          scaling_enabled: true,
+          scaling_method: SCALING_METHOD_LS1,
+          ultra_performance: true,
+          scaling_anti_aliasing: true,
+        }}
+        onConfigChange={onConfigChange}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Anti-Alias Before Scaling" })
+        .getAttribute("data-checked"),
+    ).toBe("true");
+  });
   test.each([
-    [SCALING_METHOD_CROSS12, "Cross12", /Cross12 reconstructs SDR 8-bit images/],
+    [
+      SCALING_METHOD_CROSS12,
+      "Cross12",
+      /Cross12 reconstructs SDR 8-bit images at exact ratios/,
+    ],
     [
       SCALING_METHOD_CROSS12_SMAA,
       "Cross12 + SMAA",
@@ -232,8 +238,77 @@ describe("Scaling controls", () => {
       expect(screen.getByText(label)).toBeTruthy();
       expect(screen.queryByText("Scaling Sharpness (80%)")).toBeNull();
       expect(screen.getByText(tip)).toBeTruthy();
-      expect(screen.getByText(/exactly 1\.5x/)).toBeTruthy();
+      expect(screen.getByText(/exact ratios/)).toBeTruthy();
       expect(screen.getByText(/use MAKO Scaler instead/)).toBeTruthy();
+    },
+  );
+
+  test("LS1 stays selectable without Lossless Scaling and built-in scaling stays editable", () => {
+    window.SP_REACT = React;
+    const onConfigChange = vi.fn(async () => undefined);
+    render(
+      <ScalingControl
+        config={{ ...getDefaults(), scaling_enabled: true }}
+        onConfigChange={onConfigChange}
+      />,
+    );
+    expect(screen.getByText("LS1 Quality")).toBeTruthy();
+    expect(screen.getByText("LS1 Performance")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Scaling Method" }));
+    expect(onConfigChange).toHaveBeenCalledWith(
+      SCALING_METHOD,
+      SCALING_METHOD_LS1,
+    );
+    const sharpness = screen.getByText(
+      "Scaling Sharpness (80%)",
+    ) as HTMLButtonElement;
+    expect(sharpness.disabled).toBe(false);
+    fireEvent.click(sharpness);
+    expect(onConfigChange).toHaveBeenCalledWith(SCALING_SHARPNESS, 0.81);
+  });
+  test.each(["ls1", "ls1-performance"])(
+    "warns directly above the picker while saved %s falls back to MAKO Scaler",
+    (method) => {
+      window.SP_REACT = React;
+      const saved = {
+        ...getDefaults(),
+        scaling_enabled: true,
+        scaling_method: method,
+      };
+      const onConfigChange = vi.fn(async () => undefined);
+      const { container } = render(
+        <ScalingControl
+          config={saved}
+          modelWarning={{
+            missing: true,
+            incompatible: false,
+            untested: false,
+            unverified: false,
+            branchAdvice: null,
+          }}
+          onConfigChange={onConfigChange}
+        />,
+      );
+      const field = container.querySelector(
+        '[data-field-label="Scaling Method"]',
+      )!;
+      const warning = screen.getByRole("alert");
+      expect(field.contains(warning)).toBe(true);
+      expect(warning.getAttribute("data-mako-model-warning")).toBe("scaling");
+      expect(warning.textContent).toBe(
+        "Lossless Scaling was not found, so MAKO Scaler runs instead. Your LS1 choice stays saved for when it is installed.",
+      );
+      const picker = screen.getByRole("button", { name: "Scaling Method" });
+      // The warning sits between the setting's description and its picker.
+      expect(
+        warning.compareDocumentPosition(picker) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(picker.getAttribute("data-selected")).toBe(method);
+      expect((picker as HTMLButtonElement).disabled).toBe(false);
+      expect(saved.scaling_method).toBe(method);
+      expect(onConfigChange).not.toHaveBeenCalled();
     },
   );
 
@@ -489,6 +564,24 @@ describe("Scaling controls", () => {
     expect((method as HTMLButtonElement).disabled).toBe(true);
   });
 
+  test("explains that an offscreen window blocks both scaling and generation", () => {
+    window.SP_REACT = React;
+    render(
+      <ScalingControl
+        config={{
+          ...getDefaults(),
+          scaling_enabled: true,
+          scaling_method: SCALING_METHOD_MAKO,
+        }}
+        runtimeActivationSupported={false}
+        runtimeInactiveReason="offscreen-x11-window"
+        onConfigChange={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/The game is rendering offscreen/)).toBeTruthy();
+    expect(screen.queryByText(/Frame Generation remains available/)).toBeNull();
+  });
+
   test("replaces scaling guidance with the running-surface warning", () => {
     window.SP_REACT = React;
 
@@ -506,7 +599,7 @@ describe("Scaling controls", () => {
     );
 
     const warning = screen.getByText(
-      "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, and Sharpness are locked until a supported surface is detected. Frame Generation remains available.",
+      "This running surface does not support MAKO scaling. Quality Supersampling, Scale Factor, Sharpness, and anti-aliasing are locked until a supported surface is detected. Frame Generation remains available.",
     );
     expect(warning.closest('[data-tone="warning"]')).toBeTruthy();
     expect(warning.closest('[data-field-label="Scaling Method"]')).toBeTruthy();
@@ -534,7 +627,7 @@ describe("Scaling controls", () => {
     ).toBe(false);
     expect(
       container.querySelectorAll(".MAKO_ScalingUnavailableControl"),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
   });
 
   test("writes only the selected scaling field when combined with frame generation", () => {

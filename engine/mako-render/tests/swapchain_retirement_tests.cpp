@@ -132,6 +132,49 @@ namespace {
         return VK_SUCCESS;
     }
 
+    // Wine forwards an uninitialised pResults array; a stale negative entry
+    // made VKD3D-Proton rebuild its swapchain after every present (#141).
+    void presentResultTests() {
+        constexpr auto stale = static_cast<VkResult>(-1945219888);
+        std::array<VkResult, 3> results{};
+        VkPresentInfoKHR present{
+            .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+            .swapchainCount = 1, .pResults = results.data(),
+        };
+        for (auto sentinel : {stale, VK_ERROR_UNKNOWN, VK_SUBOPTIMAL_KHR}) {
+            results.fill(sentinel);
+            writePresentResult(present, 0, VK_SUCCESS);
+            expect(results[0] == VK_SUCCESS && results[1] == sentinel,
+                "a successful present must overwrite its stale result entry");
+        }
+        for (auto result : {VK_SUBOPTIMAL_KHR, VK_ERROR_OUT_OF_DATE_KHR}) {
+            results.fill(stale);
+            writePresentResult(present, 0, result);
+            expect(results[0] == result, "a present result was not reported");
+        }
+        results.fill(stale);
+        writePresentResult(present, 1, VK_SUCCESS);
+        expect(results[1] == stale, "a result was written past swapchainCount");
+
+        present.swapchainCount = 3;
+        results.fill(stale);
+        writePresentResult(present, 0, VK_SUCCESS);
+        writeRemainingPresentResults(present, 1, VK_ERROR_INITIALIZATION_FAILED);
+        expect(results[0] == VK_SUCCESS &&
+            results[1] == VK_ERROR_INITIALIZATION_FAILED &&
+            results[2] == VK_ERROR_INITIALIZATION_FAILED,
+            "an interrupted batch must fill every remaining result");
+        results.fill(stale);
+        writeRemainingPresentResults(present, 3, VK_ERROR_UNKNOWN);
+        expect(std::all_of(results.begin(), results.end(),
+            [&](auto r) { return r == stale; }),
+            "filling from the end of the batch must write nothing");
+
+        present.pResults = nullptr;
+        writePresentResult(present, 0, VK_SUCCESS);
+        writeRemainingPresentResults(present, 0, VK_ERROR_UNKNOWN);
+    }
+
     void rejectedPresentTests() {
         const std::array waits{std::bit_cast<VkSemaphore>(uint64_t{11}),
             std::bit_cast<VkSemaphore>(uint64_t{12})};
@@ -272,6 +315,7 @@ int main() {
         "Shader-only HDR bridge contexts need protocol lifetime protection");
     expect(!presentationRetirementRequired(false, false, false),
         "An inactive Renderer must not provision presentation fences");
+    presentResultTests();
     rejectedPresentTests();
     expect(std::string_view(
             selectSwapchainMaintenance1Extension(true, true, true)
@@ -489,6 +533,21 @@ int main() {
 
     expect(swapchainRetirementGracePeriod == std::chrono::milliseconds(50),
         "the compositor retirement grace contract changed unexpectedly");
+    expect(swapchainRetirementTimeoutNs == 250'000'000 &&
+            swapchainRetirementTimeoutNs > static_cast<uint64_t>(
+                std::chrono::nanoseconds(swapchainRetirementGracePeriod).count()),
+        "blocking retirement must stay bounded and outlast the compositor grace");
+    expect(remainingSwapchainRetirementTimeoutNs(UINT64_MAX, 1'000'000'000) ==
+            UINT64_MAX,
+        "an unbounded retirement wait acquired a deadline");
+    expect(remainingSwapchainRetirementTimeoutNs(250, 0) == 250 &&
+            remainingSwapchainRetirementTimeoutNs(250, -5) == 250,
+        "a retirement budget was charged before any time elapsed");
+    expect(remainingSwapchainRetirementTimeoutNs(250, 100) == 150,
+        "sequential retirement waits did not share one budget");
+    expect(remainingSwapchainRetirementTimeoutNs(250, 250) == 0 &&
+            remainingSwapchainRetirementTimeoutNs(250, 400) == 0,
+        "an exhausted retirement budget did not reach zero");
 
     std::mutex retirementMutex;
     {

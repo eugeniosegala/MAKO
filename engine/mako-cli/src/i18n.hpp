@@ -21,6 +21,7 @@ namespace mako::cli::i18n {
         ChineseSimplified,
         German,
         Russian,
+        Turkish,
     };
 
     struct Strings {

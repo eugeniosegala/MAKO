@@ -220,6 +220,29 @@ namespace mako::layer {
     inline constexpr auto swapchainRetirementGracePeriod =
         std::chrono::milliseconds(50);
 
+    /// Replacement creation, surface destruction, synchronous destruction and
+    /// device destruction block the application, so their retirement waits
+    /// are bounded. Some drivers hold the last present's fence until a later
+    /// present to the same window, which cannot arrive while the
+    /// application's presenting thread is blocked here.
+    inline constexpr auto swapchainRetirementTimeout =
+        std::chrono::milliseconds(250);
+    inline constexpr uint64_t swapchainRetirementTimeoutNs =
+        static_cast<uint64_t>(std::chrono::duration_cast<
+            std::chrono::nanoseconds>(swapchainRetirementTimeout).count());
+
+    /// Share one blocking budget across sequential retirement waits.
+    /// UINT64_MAX remains an unbounded wait.
+    [[nodiscard]] constexpr uint64_t remainingSwapchainRetirementTimeoutNs(
+            const uint64_t timeoutNs, const int64_t elapsedNs) noexcept {
+        if (timeoutNs == UINT64_MAX)
+            return timeoutNs;
+        if (elapsedNs <= 0)
+            return timeoutNs;
+        return static_cast<uint64_t>(elapsedNs) >= timeoutNs
+            ? 0 : timeoutNs - static_cast<uint64_t>(elapsedNs);
+    }
+
     /// Presentation polling must not wait behind a terminal retirement.
     /// Nonzero timeouts belong to destruction boundaries and retain the
     /// existing blocking mutex ownership before waiting for completion.
@@ -424,6 +447,26 @@ namespace mako::layer {
         return nullptr;
     }
 
+    /// VkPresentInfoKHR::pResults is an output array: when supplied, every
+    /// entry must be written, VK_SUCCESS included, because MAKO hands the
+    /// driver its own present info and the driver never sees this array. Wine
+    /// forwards an uninitialised array, and VKD3D-Proton treats a stale
+    /// negative entry as a failed present and rebuilds the swapchain.
+    inline void writePresentResult(const VkPresentInfoKHR& info,
+            const size_t index, const VkResult result) noexcept {
+        if (info.pResults && index < info.swapchainCount)
+            info.pResults[index] = result;
+    }
+
+    /// Writes `result` to every entry from `first` onwards, for a present
+    /// that stops before reaching the remaining swapchains.
+    inline void writeRemainingPresentResults(const VkPresentInfoKHR& info,
+            const size_t first, const VkResult result) noexcept {
+        if (info.pResults && first < info.swapchainCount)
+            std::fill(info.pResults + first,
+                info.pResults + info.swapchainCount, result);
+    }
+
     /// WSI surface loss and out-of-date still enqueue the present's waits and
     /// maintenance1 fences. A bridge rejection occurs before lower WSI, so
     /// complete those queue operations exactly once without presenting to a
@@ -435,8 +478,7 @@ namespace mako::layer {
         try {
             stages.assign(info.waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         } catch (const std::bad_alloc&) {
-            if (info.pResults)
-                std::fill_n(info.pResults, info.swapchainCount, VK_ERROR_OUT_OF_HOST_MEMORY);
+            writeRemainingPresentResults(info, 0, VK_ERROR_OUT_OF_HOST_MEMORY);
             return VK_ERROR_OUT_OF_HOST_MEMORY;
         }
         VkSubmitInfo submission{
@@ -473,8 +515,7 @@ namespace mako::layer {
             result = submit(queue, 1, &submission, VK_NULL_HANDLE);
         if (result == VK_SUCCESS)
             result = rejection;
-        if (info.pResults)
-            std::fill_n(info.pResults, info.swapchainCount, result);
+        writeRemainingPresentResults(info, 0, result);
         return result;
     }
 

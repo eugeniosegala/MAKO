@@ -6,6 +6,7 @@ set(COMMON_SOURCES
     "src/configuration/profile_metadata.cpp"
     "src/configuration/vkbasalt.cpp"
     "src/helpers/errors.cpp"
+    "src/helpers/input_devices.cpp"
     "src/helpers/paths.cpp"
     "src/quality/image_quality.cpp"
     "src/vulkan/buffer.cpp"
@@ -29,6 +30,10 @@ target_link_libraries(mako-common PUBLIC Threads::Threads)
 
 target_include_directories(mako-common
     PUBLIC include)
+
+# Tools in bin/ find mako-fg-host in this build's library directory, which some distributions name lib64.
+file(RELATIVE_PATH MAKO_BINDIR_TO_LIBDIR "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+target_compile_definitions(mako-common PRIVATE MAKO_BINDIR_TO_LIBDIR="${MAKO_BINDIR_TO_LIBDIR}")
 
 target_include_directories(mako-common SYSTEM
     PRIVATE thirdparty/include)
@@ -65,6 +70,7 @@ if(BUILD_TESTING)
 
     add_executable(mako-dll-paths-tests "tests/paths_tests.cpp")
     target_link_libraries(mako-dll-paths-tests PRIVATE mako-common)
+    target_compile_definitions(mako-dll-paths-tests PRIVATE MAKO_BINDIR_TO_LIBDIR="${MAKO_BINDIR_TO_LIBDIR}")
     add_test(NAME lossless-dll-discovery COMMAND mako-dll-paths-tests)
 
     add_executable(mako-config-tests
@@ -74,6 +80,11 @@ if(BUILD_TESTING)
     target_include_directories(mako-config-tests PRIVATE src)
     add_test(NAME watched-configuration
         COMMAND mako-config-tests)
+
+    add_executable(mako-input-device-access-tests "tests/input_devices_tests.cpp")
+    target_link_libraries(mako-input-device-access-tests PRIVATE mako-common)
+    add_test(NAME fg-input-device-access COMMAND mako-input-device-access-tests)
+    set_tests_properties(fg-input-device-access PROPERTIES LABELS "portable-policy")
 
     add_executable(mako-profile-metadata-tests "tests/profile_metadata_tests.cpp")
     target_link_libraries(mako-profile-metadata-tests PRIVATE mako-common)

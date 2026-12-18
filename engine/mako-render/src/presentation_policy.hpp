@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -26,6 +27,9 @@ namespace mako::layer {
         std::optional<bool> vrrCapable;
         std::optional<bool> vrrActive;
         std::optional<bool> allowTearing;
+        bool limiterEnabled{false};
+        // Decky's live setting for this Steam app. Zero is explicitly off.
+        std::optional<uint32_t> steamFrameLimitFps{};
 
         friend bool operator==(
             const GamescopePresentationFeedback&,
@@ -59,6 +63,9 @@ namespace mako::layer {
             current.vrrActive = sampled.vrrActive;
         if (sampled.allowTearing)
             current.allowTearing = sampled.allowTearing;
+        // An estimated limiter requires positive evidence at every poll.
+        current.limiterEnabled = sampled.limiterEnabled;
+        current.steamFrameLimitFps = sampled.steamFrameLimitFps;
         return current;
     }
 
@@ -178,6 +185,14 @@ namespace mako::layer {
         bool gamescopeWsiDisabled{false};
         bool hdrExposureDisabled{false};
     };
+
+    /// MAKO's launchers (`mako-run`, `mako-launch` and prepared Flatpaks)
+    /// always export `MAKO_DISABLE_HDR_EXPOSURE`, so without it the game
+    /// started without them. Fixed at process start, like the policy below.
+    [[nodiscard]] inline bool makoLaunchEnvironment() noexcept {
+        static const bool managed = std::getenv("MAKO_DISABLE_HDR_EXPOSURE") != nullptr;
+        return managed;
+    }
 
     [[nodiscard]] inline PresentationEnvironmentPolicy
     resolvePresentationEnvironmentPolicy(
@@ -1546,6 +1561,7 @@ namespace mako::layer {
         [[nodiscard]] std::optional<OutputBatch> scheduleOutputs(
                 const TimePoint readyAt, const TimePoint realFrameAt, const double outputFps,
                 const size_t count, const bool targetClockActive) {
+            this->missedOutputAt.reset();
             if (!OrderedPresentTimeline::validRate(outputFps) ||
                     this->activeFramesPerSecond <= 0.0 || count == 0 ||
                     count > GeneratedFramePlan::capacity + 1 ||
@@ -1569,16 +1585,23 @@ namespace mako::layer {
             }
             const auto latestFirst = realFrameAt - span;
             auto first = latestFirst;
+            bool clockSlot = false;
             if (this->outputFramesPerSecond == outputFps && this->lastOutputAt) {
                 const auto next = *this->lastOutputAt + interval;
-                if (next > realFrameAt - sourceInterval)
+                if (next > realFrameAt - sourceInterval) {
                     first = std::min(next, latestFirst);
+                    clockSlot = next <= latestFirst;
+                }
             }
             // Never borrow time from the next real frame or compress an
             // overdue output batch into catch-up submissions. A late source
             // or slow preparation retains the ordinary source-cap deadline.
             if (first < readyAt || (this->lastOutputAt && first <= *this->lastOutputAt)) {
+                const bool missed = clockSlot && first < readyAt && first > *this->lastOutputAt;
                 this->resetOutputs();
+                // scheduleLateOutputs may still keep this running clock.
+                if (missed)
+                    this->missedOutputAt = first;
                 return std::nullopt;
             }
             this->outputFramesPerSecond = outputFps;
@@ -1586,9 +1609,60 @@ namespace mako::layer {
             return OutputBatch{first, interval, count};
         }
 
+        /// Closer outputs share a refresh even on a 240 Hz display, so spacing
+        /// them gains nothing (SourceIntervalOutputSpacing's own bound).
+        static constexpr Clock::duration lateOutputMinimumInterval = std::chrono::microseconds(4167);
+
+        /// A batch whose output-clock slot passed while it was prepared, as
+        /// when the game took a few ms longer than usual or the previous
+        /// batch's last wait overslept, gets no deadlines from
+        /// scheduleOutputs. Without any, every output waits for the real
+        /// frame's deadline and all are shown together: a source interval
+        /// without a new image, then a burst. When only the first slot of
+        /// the running clock passed, that output shows when ready and the
+        /// rest keep their slots, so the clock keeps its display phase.
+        /// Ending such a batch on the deadline instead moved a 24 -> 60 FPS
+        /// clock a refresh later until display anchoring moved it back: a
+        /// 25 ms and later an 8 ms frame. A later batch ends on that
+        /// deadline, which the real frame keeps, so control returns when it
+        /// would have and nothing borrows time from the next frame. Its
+        /// outputs keep their interval when the time left allows and
+        /// otherwise share it; closer than a refresh at 240 Hz they keep the
+        /// deadline, as before.
+        [[nodiscard]] std::optional<OutputBatch> scheduleLateOutputs(
+                const TimePoint readyAt, const TimePoint realFrameAt, const double outputFps,
+                const size_t count) {
+            const auto missed = std::exchange(this->missedOutputAt, std::nullopt);
+            if (!OrderedPresentTimeline::validRate(outputFps) ||
+                    this->activeFramesPerSecond <= 0.0 || count < 2 ||
+                    count > GeneratedFramePlan::capacity + 1 || readyAt >= realFrameAt)
+                return std::nullopt;
+            const auto interval = std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(1.0 / outputFps));
+            const auto sourceInterval = std::chrono::duration_cast<Clock::duration>(
+                std::chrono::duration<double>(1.0 / this->activeFramesPerSecond));
+            const auto steps = static_cast<int64_t>(count - 1);
+            if (interval * steps >= sourceInterval)
+                return std::nullopt;
+            if (missed && readyAt > *missed &&
+                    readyAt + lateOutputMinimumInterval <= *missed + interval &&
+                    *missed + interval * steps <= realFrameAt) {
+                this->outputFramesPerSecond = outputFps;
+                this->lastOutputAt = *missed + interval * steps;
+                return OutputBatch{*missed, interval, count};
+            }
+            const auto spaced = std::min(interval, (realFrameAt - readyAt) / steps);
+            if (spaced < lateOutputMinimumInterval)
+                return std::nullopt;
+            this->outputFramesPerSecond = outputFps;
+            this->lastOutputAt = realFrameAt;
+            return OutputBatch{realFrameAt - spaced * steps, spaced, count};
+        }
+
         void resetOutputs() {
             this->lastOutputAt.reset();
             this->outputFramesPerSecond = 0.0;
+            this->missedOutputAt.reset();
         }
 
         /// Moves a running output clock to where the last output of the
@@ -1665,6 +1739,9 @@ namespace mako::layer {
         std::optional<TimePoint> nextFrameAt;
         double outputFramesPerSecond{0.0};
         std::optional<TimePoint> lastOutputAt;
+        // The running clock's first slot that scheduleOutputs just found
+        // passed, for scheduleLateOutputs only.
+        std::optional<TimePoint> missedOutputAt;
     };
 
     /// When Steady Adaptive has already proven that it needs at least 3x, a
@@ -2293,10 +2370,27 @@ namespace mako::layer {
     public:
         using TimePoint = std::chrono::steady_clock::time_point;
 
+        /// With a real-FPS limit, `ownQueueWait` is how long the previous
+        /// present waited on MAKO's own queued outputs: that hold is not a
+        /// slower game, so it is taken out of the interval, whose average
+        /// never counts below the limit. Otherwise a frame that once took one
+        /// output too many lengthens the next interval, earns another and
+        /// settles the limit at refresh/multiplier, 40 + 80 for 50 FPS at
+        /// 3x on 120 Hz. A game slower than its limit waits on no outputs,
+        /// so its real interval is followed as before.
+        ///
+        /// `fillToRefresh` is Partitioned: the player asked for the rest of
+        /// the refresh to be generated at `realFpsLimit`, so the stable
+        /// ceiling never falls below the outputs that split needs. Without
+        /// it, 115 real FPS on 120 Hz (1.04 outputs a frame) sat inside the
+        /// ceiling's 0.15 dead band and generated nothing.
         [[nodiscard]] size_t plan(const TimePoint now,
                 const std::optional<uint32_t> refreshHz,
                 const size_t maximumGeneratedFrames,
-                const bool fullMultiplierCadence = false) {
+                const bool fullMultiplierCadence = false,
+                const std::chrono::steady_clock::duration ownQueueWait = {},
+                const double realFpsLimit = 0.0,
+                const bool fillToRefresh = false) {
             if (!refreshHz || *refreshHz == 0 || maximumGeneratedFrames == 0) {
                 this->lastRealFrame = now;
                 return maximumGeneratedFrames;
@@ -2306,7 +2400,7 @@ namespace mako::layer {
                 return 0;
             }
 
-            const double rawInterval = std::chrono::duration<double>(
+            double rawInterval = std::chrono::duration<double>(
                 now - *this->lastRealFrame
             ).count();
             this->lastRealFrame = now;
@@ -2314,6 +2408,11 @@ namespace mako::layer {
                 this->smoothedIntervalSeconds = 0.0;
                 this->outputCredit = 0.0;
                 return 0;
+            }
+            if (realFpsLimit > 0.0) {
+                const double held = std::max(
+                    std::chrono::duration<double>(ownQueueWait).count(), 0.0);
+                rawInterval = std::max(rawInterval - held, 0.0);
             }
             if (this->smoothedIntervalSeconds == 0.0)
                 this->smoothedIntervalSeconds = rawInterval;
@@ -2324,17 +2423,32 @@ namespace mako::layer {
             // Retain both sides of timestamp jitter. Clipping late intervals
             // at the multiplier while charging every early interval slowly
             // drains the budget even when the average source rate fits exactly.
+            // The limit floors the average for the same reason: raising each
+            // early interval to it while keeping every late one counted a game
+            // held at its limit as slower, about 2% too many outputs for
+            // 0.2 ms of jitter.
+            const double interval = realFpsLimit > 0.0
+                ? std::max(this->smoothedIntervalSeconds, 1.0 / realFpsLimit)
+                : this->smoothedIntervalSeconds;
             const double desiredOutputs = std::max(
-                this->smoothedIntervalSeconds * static_cast<double>(*refreshHz),
+                interval * static_cast<double>(*refreshHz),
                 1.0
             );
             this->outputCredit += desiredOutputs;
             const size_t requestedOutputs = std::max<size_t>(
                 1, static_cast<size_t>(std::floor(this->outputCredit + 1e-9))
             );
-            const size_t generated = std::min(
-                requestedOutputs - 1, maximumGeneratedFrames
-            );
+            size_t ceiling = stableOutputCeiling(desiredOutputs, maximumGeneratedFrames + 1);
+            if (fillToRefresh && realFpsLimit > 0.0) {
+                // The split's own outputs per frame, from the configured
+                // rate rather than the measured one, so jitter around an
+                // exact split such as 60 on 120 Hz still adds no thirds.
+                const auto splitOutputs = static_cast<size_t>(std::ceil(
+                    static_cast<double>(*refreshHz) / realFpsLimit - 1e-9));
+                ceiling = std::max(ceiling,
+                    std::clamp<size_t>(splitOutputs, 1, maximumGeneratedFrames + 1));
+            }
+            const size_t generated = std::min(requestedOutputs - 1, ceiling - 1);
             this->outputCredit -= static_cast<double>(generated + 1);
             if (this->outputCredit < 0.0)
                 this->outputCredit = 0.0;
@@ -2351,12 +2465,49 @@ namespace mako::layer {
             this->lastRealFrame.reset();
             this->smoothedIntervalSeconds = 0.0;
             this->outputCredit = 0.0;
+            this->outputCeiling = 0;
         }
 
     private:
+        /// The most outputs a real frame may take while the display fits
+        /// about that many. Credit alone gives a source slightly faster than
+        /// refresh/k an occasional extra output: at Fixed 3x a 60 FPS game on
+        /// a 120 Hz display then mixes one midpoint with rare thirds and rare
+        /// real-only pairs, which looks like a frame popping out of place.
+        /// A fresh ceiling admits an output once more than 0.15 of it fits.
+        /// It then rises only once more than 0.18 fits and falls once 0.12 or
+        /// less does, so timing jitter around refresh/k never changes the
+        /// phases. A fractional fit still alternates, as before. The band is
+        /// narrow because a ceiling never re-fits inside it: with a quarter
+        /// as the rise, a 100 FPS game at 2x on 120 Hz (1.2 outputs a frame)
+        /// that started a few frames faster kept one output a frame and
+        /// never generated.
+        ///
+        /// The ceiling never falls below two outputs while the multiplier
+        /// allows them. A source that fills the refresh rate takes about one
+        /// output a frame, and credit alone gives it the occasional generated
+        /// frame that lets ordered FIFO pace Fixed into its multiplier, as
+        /// MAKO 5.5.0 did: with a one-output ceiling, Fixed 2x of an uncapped
+        /// game in Gamescope never generated at all.
+        size_t stableOutputCeiling(const double desiredOutputs, const size_t maximumOutputs) {
+            const size_t minimumOutputs = std::min<size_t>(2, maximumOutputs);
+            const auto fitted = [&](const double margin) {
+                return std::clamp<size_t>(static_cast<size_t>(
+                    std::ceil(std::max(1.0, desiredOutputs - margin) - 1e-9)), minimumOutputs, maximumOutputs);
+            };
+            if (this->outputCeiling == 0 || this->outputCeiling > maximumOutputs)
+                this->outputCeiling = fitted(0.15);
+            else if (fitted(0.18) > this->outputCeiling)
+                this->outputCeiling = fitted(0.18);
+            else if (fitted(0.12) < this->outputCeiling)
+                this->outputCeiling = fitted(0.12);
+            return this->outputCeiling;
+        }
+
         std::optional<TimePoint> lastRealFrame;
         double smoothedIntervalSeconds{0.0};
         double outputCredit{0.0};
+        size_t outputCeiling{0};
     };
 
     /// Share of one source interval the application spent inside MAKO's
@@ -2417,8 +2568,12 @@ namespace mako::layer {
         /// screen and then needs about half that interval per frame returns
         /// within the hold, keeps its spaced cadence near the baseline and
         /// would otherwise stay at half its frame rate. Low-rate video pays
-        /// one ordinary batch per probe.
+        /// one ordinary batch per probe. A source MAKO's own real-frame cap
+        /// holds near the baseline cannot look faster (see schedule), so its
+        /// due probe waits until the cap no longer bounds it.
         static constexpr std::chrono::seconds probeInterval{10};
+        /// A source interval below this share of the baseline is faster.
+        static constexpr double fasterSourceRatio = 0.9;
 
         enum class Transition { None, Engaged, Slowed, Faster, Changed, Stalled, Ineligible };
 
@@ -2433,6 +2588,9 @@ namespace mako::layer {
         Observation observe(const TimePoint arrival, const bool eligible) {
             const auto previous = std::exchange(this->lastArrival, arrival);
             const bool held = std::exchange(this->heldPrevious, false);
+            // Every real present passes here, including cap-clock batches
+            // that skip the source-interval fallback and its probe.
+            this->previousCapProbeCandidate = std::exchange(this->capProbeCandidate, false);
             if (!eligible)
                 return this->release(Transition::Ineligible);
             if (!previous)
@@ -2441,7 +2599,7 @@ namespace mako::layer {
             if (interval <= Clock::duration::zero() || interval > maximumInterval)
                 return this->release(Transition::Stalled);
             if (std::exchange(this->probing, false))
-                return interval < scaled(*this->baseline, 0.9)
+                return interval < scaled(*this->baseline, fasterSourceRatio)
                     ? this->release(Transition::Faster) : Observation{};
             return this->baseline
                 ? this->observeSpaced(arrival, interval, held)
@@ -2456,12 +2614,20 @@ namespace mako::layer {
         /// even when the first output is displayed a full refresh after
         /// readyAt (see anchorToDisplay). A known vblank phase places the
         /// first output with placeFirstOutput; `waitForSlot` passes on.
+        /// `capInterval` is the period of MAKO's own real-frame cap on this
+        /// frame. Arrivals are timed on its deadlines, which rebase rather
+        /// than catch up, so no interval is shorter: once that period is
+        /// the faster share of the baseline or more, a probe could never
+        /// release spacing and would only drop a generated frame (one every
+        /// 10 s at 30 FPS x2 on the desktop). A source slower than its cap
+        /// keeps the probe, as does any source when the cap rises.
         [[nodiscard]] std::optional<OutputBatch> schedule(
                 const TimePoint readyAt, const size_t count,
                 const std::optional<uint32_t> refreshHz = std::nullopt,
                 const std::optional<TimePoint> latestOutput = std::nullopt,
                 const std::optional<TimePoint> displayedVblank = std::nullopt,
-                const bool waitForSlot = true) {
+                const bool waitForSlot = true,
+                const std::optional<Clock::duration> capInterval = std::nullopt) {
             if (!this->baseline || !this->lastArrival || count < 2 ||
                     count > GeneratedFramePlan::capacity + 1)
                 return std::nullopt;
@@ -2491,7 +2657,9 @@ namespace mako::layer {
                     lastOutput >= *this->lastArrival + *this->baseline ||
                     (latestOutput && lastOutput > *latestOutput))
                 return std::nullopt;
-            if (*this->lastArrival >= this->nextProbeAt) {
+            const bool capHidesFaster = capInterval &&
+                *capInterval >= scaled(*this->baseline, fasterSourceRatio);
+            if (*this->lastArrival >= this->nextProbeAt && !capHidesFaster) {
                 this->nextProbeAt = *this->lastArrival + probeInterval;
                 this->probing = true;
                 return std::nullopt;
@@ -2600,16 +2768,27 @@ namespace mako::layer {
         /// work-bound game then arrives that much earlier and one limiting
         /// itself at its own time. Nothing is held, so the probe is safe.
         static constexpr Clock::duration capProbeLead = std::chrono::milliseconds(4);
+        /// A game arriving only 1 to 3 ms before its deadline leaves no time
+        /// for an early return once its batch is prepared, so it would pair
+        /// every batch for as long as its phase holds. Its probe returns this
+        /// much after the deadline instead: a game limiting itself absorbs
+        /// that in its own limiter and arrives at its own time, and a
+        /// work-bound one arrives that much later, after the deadline. Only
+        /// control returns later; every output is already presented.
+        static constexpr Clock::duration capProbeHold = std::chrono::milliseconds(3);
         static constexpr std::chrono::seconds capProbeInterval{30};
 
-        /// The early return for a capped frame that stayed unspaced, when a
-        /// probe is due; `available` is the time left before its deadline.
+        /// Only probe if this and the immediately preceding present both
+        /// reached this point without spacing. Positive offsets return early,
+        /// negative ones late. `available` is the time left before the deadline.
         [[nodiscard]] std::optional<Clock::duration> capProbe(const TimePoint arrival,
                 const Clock::duration slack, const Clock::duration available) {
-            const auto lead = std::min(capProbeLead, available / 2);
-            if (!this->baseline || this->capHiddenIdle || this->capProbeSlack ||
-                    arrival < this->nextCapProbeAt || lead < std::chrono::milliseconds(1))
+            this->capProbeCandidate = true;
+            if (!this->previousCapProbeCandidate || !this->baseline || this->capHiddenIdle ||
+                    this->capProbeSlack || arrival < this->nextCapProbeAt)
                 return std::nullopt;
+            const auto early = std::min(capProbeLead, available / 2);
+            const auto lead = early >= std::chrono::milliseconds(1) ? early : -capProbeHold;
             this->capProbeSlack = slack;
             this->capProbeLeadUsed = lead;
             this->nextCapProbeAt = arrival + capProbeInterval;
@@ -2618,12 +2797,15 @@ namespace mako::layer {
 
         /// Resolves a pending cap probe from the next frame's cap slack,
         /// empty when that frame was not held by the cap. Returns whether
-        /// the probe found idle time, when one was pending.
+        /// the probe found idle time, when one was pending: the slack stayed
+        /// nearer its probed value than the shift a work-bound game shows.
         std::optional<bool> observeCapSlack(const std::optional<Clock::duration> slack) {
             const auto probed = std::exchange(this->capProbeSlack, std::nullopt);
             if (!probed)
                 return std::nullopt;
-            this->capHiddenIdle = slack && *slack < *probed + this->capProbeLeadUsed / 2;
+            const auto lead = this->capProbeLeadUsed;
+            this->capHiddenIdle = slack && (lead > Clock::duration::zero()
+                ? *slack < *probed + lead / 2 : *slack > *probed + lead / 2);
             return this->capHiddenIdle;
         }
 
@@ -2763,7 +2945,7 @@ namespace mako::layer {
             if (median > scaled(*this->baseline, 1.01) + std::chrono::microseconds(250))
                 return this->window.anySpaced()
                     ? this->slowed(arrival) : this->release(Transition::Changed);
-            if (median < scaled(*this->baseline, 0.9))
+            if (median < scaled(*this->baseline, fasterSourceRatio))
                 return this->release(Transition::Faster);
             // A start-up cadence can qualify slightly slow. Lowering only
             // shortens waits; a spaced window never raises the baseline. Only
@@ -2836,6 +3018,8 @@ namespace mako::layer {
         TimePoint nextCapProbeAt{};
         bool capHiddenIdle{false};
         size_t capSelfLimitedSpaced{0};
+        bool capProbeCandidate{false};
+        bool previousCapProbeCandidate{false};
         bool firstOutputLate{false};
     };
 

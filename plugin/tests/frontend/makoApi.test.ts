@@ -36,6 +36,7 @@ describe("Decky RPC contract", () => {
       "add_profile_shader",
       "delete_profile_shaders",
       "get_runtime_status",
+      "set_steam_frame_limit",
       "get_remote_play_status",
       "install_remote_play_override",
       "remove_remote_play_override",

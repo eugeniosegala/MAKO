@@ -63,7 +63,7 @@ host_archive="$output_dir/MAKO-Renderer-v$version-linux.tar.xz"
 flatpak_archive="$output_dir/MAKO-Renderer-v$version-flatpaks.tar.xz"
 
 echo "Building portable MAKO Renderer host archive..."
-MAKO_PORTABLE_PACKAGE=1 "$repo_root/scripts/package-local.sh" "$host_archive"
+env -u MAKO_LOCAL_RELEASE_BUILD MAKO_PORTABLE_PACKAGE=1 "$repo_root/scripts/package-local.sh" "$host_archive"
 
 echo "Building portable MAKO Renderer Flatpak archive..."
 MAKO_PORTABLE_PACKAGE=1 "$repo_root/scripts/package-flatpaks.sh" "$flatpak_archive"

@@ -5561,7 +5561,7 @@ namespace {
             "a cap without room for the confirmed rise started a probe: " +
                 describeHeldSourceRun(low));
 
-        // A manual Base FPS Cap below target behaves the same way.
+        // A manual Real FPS Limit below target behaves the same way.
         auto manual = heldSourceProfile(false, true);
         manual.base_fps_cap = 50;
         const auto manualRun = runDirectFifoHeldSource(manual,
@@ -7131,27 +7131,45 @@ namespace {
         }
         require(!harness.scheduler.historyWarmupActive(),
             "recovery history warm-up did not complete");
-        harness.runAtFps(40.0, 299s);
+        harness.runAtFps(40.0, 59s);
         require(harness.diagnostics.count("adaptive-efficiency-probe") == probes,
-            "recovery warm-up discarded the severe five-minute backoff");
+            "recovery warm-up discarded the severe one-minute backoff");
         harness.runAtFps(40.0, 7s);
         require(harness.diagnostics.count("adaptive-efficiency-probe") > probes,
-            "severe efficiency deficit did not retry after five-minute backoff");
+            "severe efficiency deficit did not retry after one-minute backoff");
     }
 
-    TimePoint rejectSmoothCadenceDownshift(Harness& harness, const double fps) {
-        harness.start();
-        const auto deadline = harness.now + 80s;
+    // Runs until the next rejected lower-load trial and returns its time.
+    TimePoint awaitNextDownshiftRejection(Harness& harness, const double fps,
+            const std::chrono::seconds timeout) {
+        const size_t rejections = harness.diagnostics.count(
+            "adaptive-efficiency-probe-rejected");
+        const auto deadline = harness.now + timeout;
         while (harness.now < deadline) {
             const auto plan = harness.frameAtFps(fps, false, false);
             harness.scheduler.reportGeneratedFrameDelivery({
                 .requested = plan.size(),
                 .acceptedForPresentation = plan.size(),
             });
-            if (harness.diagnostics.contains("adaptive-efficiency-probe-rejected"))
+            if (harness.diagnostics.count("adaptive-efficiency-probe-rejected") >
+                    rejections)
                 return harness.now;
         }
         throw TestFailure{"precondition failed: downshift was not rejected"};
+    }
+
+    TimePoint rejectSmoothCadenceDownshift(Harness& harness, const double fps) {
+        harness.start();
+        return awaitNextDownshiftRejection(harness, fps, 80s);
+    }
+
+    // Repeats the same rejected trial until its retry reaches the ladder's
+    // cap for that deficit: 60, 120 or 300 seconds.
+    TimePoint rejectCappedSmoothCadenceDownshift(Harness& harness,
+            const double fps) {
+        rejectSmoothCadenceDownshift(harness, fps);
+        awaitNextDownshiftRejection(harness, fps, 100s);
+        return awaitNextDownshiftRejection(harness, fps, 160s);
     }
 
     void testSmoothCadenceDownshiftBackoffSurvivesRepeatedDips() {
@@ -7163,8 +7181,11 @@ namespace {
                         target, true, automaticCap);
                     // Keep the 4x -> 3x result above the exact 75% boundary
                     // so floating-point source intervals cannot select 300s.
+                    // Three rejections climb to the capped retry, which
+                    // outlasts the three dips below.
                     const double fps = 1.01 * target / multiplier;
-                    const auto rejectedAt = rejectSmoothCadenceDownshift(harness, fps);
+                    const auto rejectedAt =
+                        rejectCappedSmoothCadenceDownshift(harness, fps);
                     const auto retryDelay = multiplier == 3 ? 300s : 120s;
                     const auto probes = harness.diagnostics.count("adaptive-efficiency-probe");
                     for (size_t dip = 0; dip < 3; ++dip) {
@@ -7224,8 +7245,9 @@ namespace {
         for (const bool automaticCap : {false, true}) {
             Harness harness(120, 5, true, AdaptiveRecoveryPolicy::OrderedSdr,
                 false, 2s, 120, true, automaticCap);
-            rejectSmoothCadenceDownshift(harness, 40.4);
-            const auto rejectedAt = harness.now;
+            // The capped 300s retry outlasts the independent probe below.
+            const auto rejectedAt =
+                rejectCappedSmoothCadenceDownshift(harness, 40.4);
             const auto originalProbes = harness.diagnostics.count("adaptive-efficiency-probe");
             require(harness.diagnostics.last("adaptive-efficiency-probe-rejected")->testedLimit == 1,
                 "precondition failed: initial rejection was not 3x -> 2x");
@@ -7252,8 +7274,8 @@ namespace {
         for (const bool automaticCap : {false, true}) {
             Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr,
                 false, 2s, 120, true, automaticCap);
-            rejectSmoothCadenceDownshift(harness, 40.0);
-            const auto rejectedAt = harness.now;
+            const auto rejectedAt =
+                rejectCappedSmoothCadenceDownshift(harness, 40.0);
             const auto probes = harness.diagnostics.count("adaptive-efficiency-probe");
             // Ordinary constant-cadence requalification keeps its existing
             // 15s retry; it must not inherit the failed experiment's 300s.
@@ -7273,7 +7295,7 @@ namespace {
         }
     }
 
-    void testSmoothCadenceModerateDownshiftDeficitBacksOffTwoMinutes() {
+    void testSmoothCadenceModerateDownshiftDeficitBacksOff() {
         Harness harness(
             120, 5, true, AdaptiveRecoveryPolicy::OrderedSdr
         );
@@ -7307,12 +7329,12 @@ namespace {
         const size_t probes = harness.diagnostics.count(
             "adaptive-efficiency-probe"
         );
-        harness.runAtFps(24.0, 119s);
+        harness.runAtFps(24.0, 29s);
         require(harness.diagnostics.count("adaptive-efficiency-probe") == probes,
-            "moderate efficiency deficit retried before two-minute backoff");
+            "moderate efficiency deficit retried before 30s backoff");
         harness.runAtFps(24.0, 7s);
         require(harness.diagnostics.count("adaptive-efficiency-probe") > probes,
-            "moderate efficiency deficit did not retry after two-minute backoff");
+            "moderate efficiency deficit did not retry after 30s backoff");
     }
 
     void testSmoothCadenceDownshiftRejectsDeliveryPressure() {
@@ -7353,12 +7375,124 @@ namespace {
         const size_t probes = harness.diagnostics.count(
             "adaptive-efficiency-probe"
         );
-        harness.runAtFps(40.0, 59s);
+        harness.runAtFps(40.0, 14s);
         require(harness.diagnostics.count("adaptive-efficiency-probe") == probes,
-            "delivery-pressure probe retried before one-minute backoff");
+            "delivery-pressure probe retried before 15s backoff");
         harness.runAtFps(40.0, 7s);
         require(harness.diagnostics.count("adaptive-efficiency-probe") > probes,
-            "delivery-pressure probe did not retry after one-minute backoff");
+            "delivery-pressure probe did not retry after 15s backoff");
+    }
+
+    // Repeats lower-load trials and returns the time from each rejection to
+    // the next trial. Between trials the source keeps the higher rung; during
+    // one it runs at trialFps and, without trialDelivered, reports no
+    // delivered generated frames.
+    std::vector<std::chrono::milliseconds> downshiftRetryGaps(
+            Harness& harness, const double heldFps, const double trialFps,
+            const bool trialDelivered, const size_t gaps) {
+        std::vector<std::chrono::milliseconds> result;
+        std::optional<TimePoint> rejectedAt;
+        size_t seenEvents = harness.diagnostics.events.size();
+        const auto deadline = harness.now + 30min;
+        while (result.size() < gaps && harness.now < deadline) {
+            const bool trial = harness.scheduler.snapshot()
+                .efficiencyProbeGenerationLimit.has_value();
+            const auto plan = harness.frameAtFps(
+                trial ? trialFps : heldFps, false, false);
+            harness.scheduler.reportGeneratedFrameDelivery({
+                .requested = plan.size(),
+                .acceptedForPresentation =
+                    trial && !trialDelivered ? 0 : plan.size(),
+            });
+            const auto& events = harness.diagnostics.events;
+            for (; seenEvents < events.size(); ++seenEvents) {
+                const auto& operation = events[seenEvents].operation;
+                if (operation == "adaptive-efficiency-probe-rejected") {
+                    rejectedAt = harness.now;
+                } else if (operation == "adaptive-efficiency-probe" &&
+                        rejectedAt) {
+                    result.push_back(std::chrono::duration_cast<
+                        std::chrono::milliseconds>(harness.now - *rejectedAt));
+                    rejectedAt.reset();
+                }
+            }
+        }
+        return result;
+    }
+
+    std::string describeRetryGaps(
+            const std::vector<std::chrono::milliseconds>& gaps) {
+        std::string result;
+        for (const auto gap : gaps)
+            result += (result.empty() ? "" : ", ") +
+                std::to_string(gap.count()) + " ms";
+        return result;
+    }
+
+    void testSmoothCadenceDownshiftRetryLadderEscalates() {
+        // A near miss or delivery pressure retries after 15 seconds, a trial
+        // below 90% of target after 30 and one below 75% after 60. Each
+        // consecutive rejection climbs one step, at most two, to the former
+        // fixed delay for that deficit. Every retry then waits the ordinary
+        // five-second hold.
+        struct Case {
+            std::string_view name;
+            size_t maximumMultiplier;
+            double heldFps;
+            double trialFps;
+            bool trialDelivered;
+            std::array<std::chrono::seconds, 4> retries;
+        };
+        const std::array cases{
+            Case{"delivery pressure", 3, 40.0, 60.0, false,
+                {15s, 30s, 60s, 60s}},
+            Case{"moderate deficit", 5, 24.0, 24.0, true,
+                {30s, 60s, 120s, 120s}},
+            Case{"severe deficit", 3, 40.0, 40.0, true,
+                {60s, 120s, 300s, 300s}},
+        };
+        for (const auto& test : cases) {
+            Harness harness(120, test.maximumMultiplier, true,
+                AdaptiveRecoveryPolicy::OrderedSdr);
+            harness.start();
+            const auto gaps = downshiftRetryGaps(harness, test.heldFps,
+                test.trialFps, test.trialDelivered, test.retries.size());
+            bool expected = gaps.size() == test.retries.size();
+            for (size_t i = 0; expected && i < gaps.size(); ++i) {
+                const auto earliest = test.retries[i] + 5s;
+                expected = gaps[i] >= earliest && gaps[i] < earliest + 1s;
+            }
+            require(expected, "lower-load retry ladder for " +
+                std::string(test.name) + " was " + describeRetryGaps(gaps));
+        }
+    }
+
+    void testSmoothCadenceDownshiftRetryLadderRestartsAfterAcceptance() {
+        // Three severe rejections leave the next retry five minutes away. A
+        // trial that then passes restarts the ladder, so when a heavy scene
+        // later rejects the same rung again it retries after one minute.
+        Harness harness(120, 3, true, AdaptiveRecoveryPolicy::OrderedSdr);
+        rejectCappedSmoothCadenceDownshift(harness, 40.0);
+        const auto deadline = harness.now + 400s;
+        while (!harness.diagnostics.contains(
+                    "adaptive-efficiency-probe-accepted") &&
+                harness.now < deadline) {
+            const bool trial = harness.scheduler.snapshot()
+                .efficiencyProbeGenerationLimit.has_value();
+            harness.frameAtFps(trial ? 60.0 : 40.0);
+        }
+        require(harness.diagnostics.contains(
+                "adaptive-efficiency-probe-accepted"),
+            "precondition failed: the lighter scene did not pass its trial");
+        harness.runAtFps(60.0, 10s);
+        require(harness.scheduler.snapshot().stableCadenceLimit == 1,
+            "precondition failed: accepted 2x was not retained");
+
+        const auto gaps = downshiftRetryGaps(harness, 40.0, 40.0, true, 1);
+        require(gaps.size() == 1 && gaps.front() >= 65s &&
+                gaps.front() < 66s,
+            "accepted trial did not restart the retry ladder: " +
+                describeRetryGaps(gaps));
     }
 
     void testSmoothCadenceDownshiftPausesDuringAcquireBackoff() {
@@ -7694,6 +7828,49 @@ namespace {
                 }
             }
         }
+    }
+
+    // GTA V Enhanced, 2 December 2026: Steady at a 120 FPS target with
+    // Smooth Cadence under the VRR handoff. The game shares the GPU with
+    // MAKO's generated frames, 4 ms each. A heavy scene (15 ms per game
+    // frame) leaves 2x at 105 FPS, so 3x holds the game at exactly 40 FPS
+    // and its 2x trial fails; then the scene lightens to 9.5 ms. While held,
+    // the faster game looks the same, so the retry is the only way down.
+    HeldSourceRun runGpuBoundHeavySceneReturn(const double heavyUntil,
+            const double endSeconds, const double lateFromSeconds) {
+        auto profile = heldSourceProfile(true, true);
+        profile.target_fps = 120;
+        const auto scene = [heavyUntil](const double now) {
+            return now >= 20.0 && now < heavyUntil ? 1000.0 / 15.0
+                : 1000.0 / 9.5;
+        };
+        return runDirectFifoHeldSource(profile, scene, endSeconds,
+            lateFromSeconds, true, std::nullopt, 120, true, false, false, {},
+            3, 0.0, AdaptiveRecoveryPolicy::OrderedSdr, std::nullopt, true,
+            false, 0.004);
+    }
+
+    void testHeldRungReturnsPromptlyAfterHeavyScene() {
+        // The first retry after this moderate deficit comes 30 seconds
+        // later, so the lighter scene is back at 2x within about ten
+        // seconds. With the former two-minute retry it stayed at 3x and
+        // 40 FPS for 98 seconds.
+        const auto lighter = runGpuBoundHeavySceneReturn(60.0, 100.0, 75.0);
+        require(lighter.lateBaseFps > 59.5 && lighter.lateOutputFps > 119.0 &&
+                lighter.lateRepeats == 0 && lighter.acceptedProbes == 1,
+            "a lighter scene kept the held 3x rung: " +
+                describeHeldSourceRun(lighter));
+
+        // A scene that stays heavy for ten minutes climbs the ladder to the
+        // former two-minute retry: at most two more short trials than
+        // before, none accepted, and the held 3x rung keeps its output.
+        const auto heavy = runGpuBoundHeavySceneReturn(700.0, 640.0, 40.0);
+        const size_t trials = heavy.heldProbes + heavy.otherProbes;
+        require(trials <= 7 && heavy.rejectedProbes == trials &&
+                heavy.acceptedProbes == 0 && heavy.lateOutputFps > 119.0,
+            "a persistently heavy scene retried its failed 2x trial too often: " +
+                describeHeldSourceRun(heavy) + " trials=" +
+                std::to_string(trials));
     }
 
     void testSampledDownshiftUsesMeasuredFinalHalfSecond() {
@@ -9984,8 +10161,11 @@ int main() {
         {"Smooth Cadence downshift backoff survives interruptions", testSmoothCadenceDownshiftBackoffSurvivesInterruptions},
         {"Smooth Cadence downshift backoff is scoped to multiplier", testSmoothCadenceDownshiftBackoffIsScopedToMultiplier},
         {"Smooth Cadence downshift backoff allows proven source recovery", testSmoothCadenceDownshiftBackoffAllowsProvenSourceRecovery},
-        {"Smooth Cadence moderate downshift deficit backs off", testSmoothCadenceModerateDownshiftDeficitBacksOffTwoMinutes},
+        {"Smooth Cadence moderate downshift deficit backs off", testSmoothCadenceModerateDownshiftDeficitBacksOff},
         {"Smooth Cadence downshift rejects delivery pressure", testSmoothCadenceDownshiftRejectsDeliveryPressure},
+        {"Smooth Cadence downshift retry ladder escalates", testSmoothCadenceDownshiftRetryLadderEscalates},
+        {"Smooth Cadence downshift retry ladder restarts after acceptance", testSmoothCadenceDownshiftRetryLadderRestartsAfterAcceptance},
+        {"held rung returns promptly after a heavy scene", testHeldRungReturnsPromptlyAfterHeavyScene},
         {"Smooth Cadence downshift pauses during acquire backoff", testSmoothCadenceDownshiftPausesDuringAcquireBackoff},
         {"held higher rung downshift tolerates late frames", testHeldHigherRungDownshiftToleratesLateFrames},
         {"Smooth Cadence evaluation leaves out one hitch", testSmoothCadenceEvaluationLeavesOutOneHitch},

@@ -72,6 +72,15 @@ int main() {
     expect(headroomJson.find("\"gpu_headroom_percent\":15") != std::string::npos &&
         headroomJson.find("\"gpu_headroom_state\":\"frame-rate-floor\"") != std::string::npos,
         "Headroom configuration and operational limitation must be distinct in runtime status");
+    expect(headroomJson.find("\"display_refresh_hz\":null") != std::string::npos &&
+        headroomJson.find("\"partitioned_output_limit_fps\":null") != std::string::npos,
+        "An unknown display refresh and output limit must be reported as unknown");
+    headroomStatus.displayRefreshHz = 90;
+    headroomStatus.partitionedOutputLimitFps = 45;
+    const auto limitedJson = mako::layer::runtimeStatusJson(headroomStatus, 1, 2, 3, "frame-generation", 4);
+    expect(limitedJson.find("\"display_refresh_hz\":90") != std::string::npos &&
+        limitedJson.find("\"partitioned_output_limit_fps\":45") != std::string::npos,
+        "MAKO Decky must receive separate display and Partitioned output rates");
     ls::GameConf applied;
     applied.name = "game \"profile\"";
     applied.multiplier = 2;
@@ -123,6 +132,23 @@ int main() {
         "schema version missing");
     expect(json.find("\"frame_generation_unavailable\":null") != std::string::npos,
         "available Frame Generation must publish a null unavailable reason");
+    expect(json.find("\"process_restart\":false,\"frame_generation_policy\":null}") != std::string::npos,
+        "an applied multiplier must publish no waiting policy");
+    auto waitingRecord = record;
+    waitingRecord.swapchainRecreationPending = true;
+    waitingRecord.pendingFrameGenerationMultiplier = 5;
+    waitingRecord.pendingFrameGenerationAdaptive = true;
+    expect(mako::layer::runtimeStatusJson(waitingRecord, 123, 321, 456, "frame-generation", 789)
+                .find("\"frame_generation_policy\":{\"adaptive\":true,\"multiplier\":5,"
+                    "\"partitioned_real_fps\":0}}") != std::string::npos,
+        "a multiplier waiting for the game's swapchain must be named in the pending block");
+    waitingRecord.pendingFrameGenerationAdaptive = false;
+    waitingRecord.pendingFrameGenerationMultiplier = 4;
+    waitingRecord.pendingFrameGenerationPartitionedRealFps = 35;
+    expect(mako::layer::runtimeStatusJson(waitingRecord, 123, 321, 456, "frame-generation", 789)
+                .find("\"frame_generation_policy\":{\"adaptive\":false,\"multiplier\":4,"
+                    "\"partitioned_real_fps\":35}}") != std::string::npos,
+        "a waiting Partitioned multiplier must carry its Real FPS");
     auto offscreenRecord = record;
     offscreenRecord.frameGenerationActive = false;
     offscreenRecord.frameGenerationUnavailableReason = "offscreen-x11-window";
@@ -191,6 +217,34 @@ int main() {
             std::string::npos,
         "spatial scaling display ceiling missing");
 
+    // MAKO Scaler's anti-aliasing follows the published Scaling state like
+    // its other fields: suppressed while Scaling is inactive.
+    expect(json.find("\"anti_aliasing_active\":false,"
+            "\"anti_aliasing_inactive_reason\":null") != std::string::npos &&
+            json.find("\"scaling_anti_aliasing\":false") != std::string::npos,
+        "inactive Scaling must publish no anti-aliasing state");
+    {
+        auto antiAliased = record;
+        antiAliased.spatialScalingActive = true;
+        antiAliased.appliedProfile.scaling_enabled = true;
+        antiAliased.appliedProfile.scaling_anti_aliasing = true;
+        antiAliased.spatialAntiAliasingActive = true;
+        const auto activeJson = mako::layer::runtimeStatusJson(
+            antiAliased, 123, 321, 456, "frame-generation", 789);
+        expect(activeJson.find("\"anti_aliasing_active\":true,"
+                "\"anti_aliasing_inactive_reason\":null") != std::string::npos &&
+                activeJson.find("\"scaling_anti_aliasing\":true") != std::string::npos,
+            "active anti-aliasing missing from the spatial status");
+        antiAliased.spatialAntiAliasingActive = false;
+        antiAliased.spatialAntiAliasingInactiveReason = "hdr-output";
+        const auto hdrJson = mako::layer::runtimeStatusJson(
+            antiAliased, 123, 321, 456, "frame-generation", 789);
+        expect(hdrJson.find("\"anti_aliasing_active\":false,"
+                "\"anti_aliasing_inactive_reason\":\"hdr-output\"") !=
+                std::string::npos,
+            "unavailable anti-aliasing must publish its reason code");
+    }
+
     // HDR can resize a smaller window to the display with user Scaling off.
     // Follow the applied setting across window replacements and restart-pending
     // toggle edits, while retaining the actual transport dimensions.
@@ -249,6 +303,30 @@ int main() {
 
     const auto runtimeRoot = temporaryRoot / "runtime-state";
     std::filesystem::create_directories(runtimeRoot);
+    {
+        using mako::layer::readSteamFrameLimit;
+        const auto path = runtimeRoot / "steam-frame-limit";
+        expect(!readSteamFrameLimit(3240220), "standalone Renderer must work without Decky");
+        const int writer = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        expect(writer >= 0 && ::flock(writer, LOCK_EX | LOCK_NB) == 0,
+            "could not lock test Steam frame limit");
+        std::ofstream(path) << "3240220 60\n";
+        expect(readSteamFrameLimit(3240220) == 60 && !readSteamFrameLimit(730),
+            "only the running Steam game may use its limit");
+        std::ofstream(path) << "4294967295 1000\n";
+        expect(readSteamFrameLimit(UINT32_MAX) == 1000, "full-width shortcut ID or FPS was truncated");
+        std::ofstream(path) << "3240220 0\n";
+        expect(readSteamFrameLimit(3240220) == 0, "explicitly disabled must differ from missing");
+        for (const auto* bad : {"", "3240220\n", "3240220 -1\n", "3240220 1001\n",
+                "3240220 60", "3240220 60x\n", "3240220 60\nmore\n", "3240220 000000060\n"}) {
+            std::ofstream(path) << bad;
+            expect(!readSteamFrameLimit(3240220), "invalid Steam frame limit accepted");
+        }
+        std::ofstream(path) << "3240220 90\n";
+        ::close(writer);
+        expect(!readSteamFrameLimit(3240220), "stale Steam reading survived publisher exit");
+        std::filesystem::remove(path);
+    }
     const auto staleStatusPath = runtimeRoot /
         "101-202-frame-generation-303.json";
     const auto staleLivenessPath = runtimeRoot /

@@ -245,6 +245,7 @@ namespace mako::layer {
         float scalingFactor{1.0F};
         bool scalingSupersampling{false};
         float scalingSharpness{0.5F};
+        bool scalingAntiAliasing{false};
         ls::HdrQuality hdrQuality{ls::HdrQuality::Quality};
         float effectiveFlowScale{ls::GameConfDefaults::flowScale};
         bool effectivePerformanceMode{false};
@@ -269,6 +270,8 @@ namespace mako::layer {
                 ? profile.scaling_supersampling : false,
             .scalingSharpness = scalingActive
                 ? profile.scaling_sharpness : 0.5F,
+            .scalingAntiAliasing = scalingActive &&
+                ls::effectiveScalingAntiAliasing(profile),
             .hdrQuality = (scalingActive || profile.frame_generation_provisioned)
                 ? profile.hdr_quality : ls::HdrQuality::Quality,
             .effectiveFlowScale = ls::effectiveFlowScale(profile),
@@ -373,23 +376,33 @@ namespace mako::layer {
 
     /// A recreation request is safe only when the resource owner's final
     /// present is protected by swapchain-maintenance1 retirement proof.
-    /// Managed Gamescope may use that path only for the role that owns the
-    /// active scaler's extent change; frame-generation-only resource changes
-    /// remain private-context transitions.
+    /// Managed Gamescope may use that path for the role that owns the active
+    /// scaler's extent change. The layer that owns both frame generation and
+    /// the scaler, as in direct launches and MAKO Decky's combined split, may
+    /// also use it when a larger generated batch needs more images than the
+    /// game's swapchain has: that growth has no private alternative, and most
+    /// games recreate their swapchain only at a restart. Other frame-generation
+    /// changes stay private-context transitions, and the legacy split's upper
+    /// role keeps waiting for a natural recreation.
     [[nodiscard]] inline bool guardedLiveProfileResourceRecreationAvailable(
             const ProfileUpdateDecision& decision,
             const bool frameGenerationResourcesAvailable,
             const bool presentRetirementEnabled,
             const bool gamescopeDetected,
-            const bool spatialResourceOwner) {
+            const bool spatialResourceOwner,
+            const bool frameGenerationResourceOwner) {
         if (!presentRetirementEnabled ||
                 !liveProfileResourceRecreationAvailable(
                     decision, frameGenerationResourcesAvailable
                 )) {
             return false;
         }
-        return !gamescopeDetected ||
-            (spatialResourceOwner && decision.spatialScalingChanged);
+        if (!gamescopeDetected ||
+                (spatialResourceOwner && decision.spatialScalingChanged))
+            return true;
+        return frameGenerationResourceOwner && spatialResourceOwner &&
+            decision.generatedFrameCapacityExceeded &&
+            !decision.frameGenerationPrivateRebuild;
     }
 
     /// A natural swapchain recreation reuses Root's process-wide backend. Keep
@@ -444,6 +457,16 @@ namespace mako::layer {
                 ls::AdaptiveFractionalRealFramePriority::Auto;
     }
 
+    /// The saved real-frame limit: the Real FPS Limit and, outside Adaptive,
+    /// Partitioned's Real FPS both cap real frames, and the lower one applies.
+    /// Zero means neither is set.
+    [[nodiscard]] inline uint32_t realFrameLimit(const ls::GameConf& profile) noexcept {
+        const uint32_t partitioned = profile.adaptive ? 0 : profile.partitioned_real_fps;
+        if (profile.base_fps_cap == 0 || partitioned == 0)
+            return std::max(profile.base_fps_cap, partitioned);
+        return std::min(profile.base_fps_cap, partitioned);
+    }
+
     /// Preserve the user's live Frame Generation switch while applying the
     /// optional display guard. Missing Gamescope feedback fails open so an
     /// unsupported compositor cannot silently disable synthesis.
@@ -456,6 +479,29 @@ namespace mako::layer {
         return profile.frame_generation_refresh_threshold == 0 ||
             !gamescopeRefreshHz ||
             *gamescopeRefreshHz > profile.frame_generation_refresh_threshold;
+    }
+
+    /// A compositor cap limits total output. Keep it separate from the
+    /// panel rate used for display matching and the refresh guard.
+    [[nodiscard]] inline std::optional<uint32_t> partitionedOutputLimit(
+            const ls::GameConf& profile, const std::optional<uint32_t> refreshHz,
+            const std::optional<uint32_t> limiterFps) noexcept {
+        if (profile.adaptive || !profile.partitioned_real_fps || !limiterFps ||
+                !*limiterFps || !refreshHz || *limiterFps >= *refreshHz ||
+                !effectiveFrameGenerationEnabled(profile, refreshHz))
+            return std::nullopt;
+        return limiterFps;
+    }
+
+    /// Outside Gamescope, the refresh the Gamescope-fed rules see: RandR's
+    /// rate only while the refresh guard pauses generation at or below its
+    /// threshold, so while generation runs every other desktop policy keeps
+    /// its no-feedback behaviour.
+    [[nodiscard]] inline std::optional<uint32_t> desktopRefreshGuard(
+            const ls::GameConf& profile, const std::optional<uint32_t> desktopRefreshHz) noexcept {
+        return desktopRefreshHz && profile.frame_generation_refresh_threshold > 0 &&
+                *desktopRefreshHz <= profile.frame_generation_refresh_threshold
+            ? desktopRefreshHz : std::nullopt;
     }
 
     /// Use the existing cap interval for Fractional, below-refresh automatic
@@ -479,7 +525,7 @@ namespace mako::layer {
                          (compositorOutputTiming &&
                           profile.target_fps == *gamescopeRefreshHz))));
         return !profile.dynamic_cadence_recovery &&
-            (profile.base_fps_cap > 0 || profile.gpu_headroom_percent > 0) &&
+            (realFrameLimit(profile) > 0 || profile.gpu_headroom_percent > 0) &&
             profile.multiplier >= ls::GameConfLimits::minimumMultiplier &&
             profile.multiplier <= ls::GameConfLimits::maximumMultiplier &&
             gamescopeRefreshHz &&
@@ -490,14 +536,16 @@ namespace mako::layer {
     /// Explicit Fractional priority instead selects its target-relative cap.
     /// Adaptive can still raise its multiplier when the game falls below this
     /// ceiling. Keep the engine's 10 FPS policy floor for unusually low targets.
-    /// Target-derived Steady / Fractional caps require live Frame Generation.
-    /// The saved manual Base FPS Cap remains authoritative while generation is
-    /// unprovisioned, paused at 0x, or held by the display refresh guard.
+    /// The display guard releases both target-derived Adaptive caps while
+    /// preserving the saved manual cap. Explicit Off keeps all caps dormant.
     [[nodiscard]] inline double effectiveBaseFpsCap(
             const ls::GameConf& profile,
             const std::optional<uint32_t> gamescopeRefreshHz = std::nullopt) {
+        if (!profile.frame_generation_provisioned ||
+                !profile.frame_generation_enabled)
+            return 0.0;
         if (!effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz))
-            return static_cast<double>(profile.base_fps_cap);
+            return static_cast<double>(realFrameLimit(profile));
         if (profile.adaptive && profile.adaptive_auto_base_fps_cap) {
             return std::max(
                 adaptiveMinimumBaseFps,
@@ -506,7 +554,7 @@ namespace mako::layer {
         }
         if (fractionalRealFramePriorityActive(profile))
             return fractionalRealFramePriorityCap(profile);
-        return static_cast<double>(profile.base_fps_cap);
+        return static_cast<double>(realFrameLimit(profile));
     }
 
     /// A proven Ordered-SDR collapse may ask the presentation pacer to release
@@ -553,7 +601,7 @@ namespace mako::layer {
             const AdaptiveSchedulerSnapshot& scheduler = {},
             const bool orderedFifoTransport = false,
             const bool orderedAcquireRecoveryActive = false) {
-        if (profile.base_fps_cap > 0 || profile.dynamic_cadence_recovery ||
+        if (realFrameLimit(profile) > 0 || profile.dynamic_cadence_recovery ||
                 !gamescopeRefreshHz || *gamescopeRefreshHz == 0 ||
                 !effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz))
             return 0.0;
@@ -792,7 +840,7 @@ namespace mako::layer {
             const std::optional<uint32_t> gamescopeRefreshHz) {
         return !profile.adaptive &&
             profile.adaptive_stable_cadence &&
-            profile.base_fps_cap == 0 &&
+            realFrameLimit(profile) == 0 &&
             !profile.dynamic_cadence_recovery &&
             profile.multiplier >= 2 &&
             effectiveFrameGenerationEnabled(profile, gamescopeRefreshHz) &&
@@ -866,7 +914,7 @@ namespace mako::layer {
         // automatic integer cap holds the source, and Fractional may probe
         // native cadence from a held 2x. Fixed keeps its workload.
         bool fifoHeldSourceRecovery{false};
-        // Fractional's explicit Real Frame Priority or manual Base FPS Cap;
+        // Fractional's explicit Real Frame Priority or manual Real FPS Limit;
         // 0 without one and for Steady. A held-source probe needs room
         // below it for the rise it must confirm.
         double fractionalSourceCapFps{0.0};
@@ -1005,6 +1053,36 @@ namespace mako::layer {
         return std::max(profile.multiplier, profile.adaptive_max_multiplier) - 1;
     }
 
+    /// The Fixed or Partitioned multiplier, or Adaptive ceiling, a context
+    /// is waiting for. `partitionedRealFps` is the requested Partitioned
+    /// Real FPS, zero for Fixed and Adaptive.
+    struct PendingFrameGenerationPolicy {
+        bool adaptive{false};
+        size_t multiplier{0};
+        uint32_t partitionedRealFps{0};
+        bool operator==(const PendingFrameGenerationPolicy&) const = default;
+    };
+
+    /// planProfileUpdate keeps the active policy when the requested one needs
+    /// more game swapchain images than exist, and the change then waits for a
+    /// swapchain recreation or restart. Name what waits, so the overlay and
+    /// Live Status do not show the old multiplier as if it were the choice.
+    [[nodiscard]] inline std::optional<PendingFrameGenerationPolicy>
+    pendingFrameGenerationPolicy(
+            const ls::GameConf& requested, const ls::GameConf& applied,
+            const bool recreationOrRestartPending) {
+        if (!recreationOrRestartPending || !requested.frame_generation_provisioned)
+            return std::nullopt;
+        const auto activeMultiplier = [](const ls::GameConf& profile) {
+            return profile.adaptive ? profile.adaptive_max_multiplier : profile.multiplier;
+        };
+        if (requested.adaptive == applied.adaptive &&
+                activeMultiplier(requested) == activeMultiplier(applied))
+            return std::nullopt;
+        return PendingFrameGenerationPolicy{requested.adaptive, activeMultiplier(requested),
+            requested.adaptive ? 0 : requested.partitioned_real_fps};
+    }
+
     [[nodiscard]] inline size_t fixedGeneratedFrameCount(
             const size_t multiplier, const size_t generatedFrameCapacity) {
         return std::min(multiplier - 1, generatedFrameCapacity);
@@ -1089,11 +1167,18 @@ namespace mako::layer {
             !internalNativeSpatialResize && current.scaling_supersampling != next.scaling_supersampling;
         const bool scalingSharpnessChanged =
             current.scaling_sharpness != next.scaling_sharpness;
+        // Like the method, compare against the applied profile: a deferred
+        // Ultra Performance or Scaling toggle must not make a dormant saved
+        // choice look live.
+        const bool scalingAntiAliasingChanged =
+            ls::effectiveScalingAntiAliasing(current) !=
+                ls::effectiveScalingAntiAliasing(applied);
         const bool hdrPrecisionChanged = hdrScalingActive &&
             ls::hdrCompactBuffers(current.hdr_quality) != ls::hdrCompactBuffers(next.hdr_quality);
         const bool scalerSettingsChanged = scalingMethodChanged ||
             scalingFactorChanged || scalingSupersamplingChanged ||
-            scalingSharpnessChanged || hdrPrecisionChanged;
+            scalingSharpnessChanged || scalingAntiAliasingChanged ||
+            hdrPrecisionChanged;
         const bool spatialScalingResourcesChanged =
             // The internal Native output resize owns only precision. Saved
             // scaler choices remain dormant while the Scaling toggle is off.
@@ -1102,13 +1187,14 @@ namespace mako::layer {
             (ls::spatialScalingRequested(current) ||
              ls::spatialScalingRequested(next)) &&
             scalerSettingsChanged;
-        // Method and sharpness are dormant profile choices when this
-        // swapchain has no scaler (for example an extent that cannot upscale
-        // inside the allocation envelope). Save them immediately so the next
-        // eligible natural recreation uses the latest choice, but do not
-        // disturb the WSI or frame-generation contexts merely to rebuild a
-        // resource that does not exist. Factor remains extent-bound because
-        // changing it can make the current source eligible.
+        // Method, sharpness and anti-aliasing are dormant profile choices
+        // when this swapchain has no scaler (for example an extent that
+        // cannot upscale inside the allocation envelope). Save them
+        // immediately so the next eligible natural recreation uses the latest
+        // choice, but do not disturb the WSI or frame-generation contexts
+        // merely to rebuild a resource that does not exist. Factor remains
+        // extent-bound because changing it can make the current source
+        // eligible.
         const bool spatialScalingDormantUpdate =
             spatialScalingResourcesChanged && !spatialScalerActive &&
             (!(scalingFactorChanged || scalingSupersamplingChanged) ||
@@ -1135,13 +1221,16 @@ namespace mako::layer {
                 applied.scaling_method = current.scaling_method;
             // A precision rebuild can accompany extent-neutral profile edits.
             // Those values need no resource commit: the private scaler owns
-            // only method, sharpness and precision, not the saved geometry.
+            // only method, sharpness, anti-aliasing and precision, not the
+            // saved geometry.
             if (!spatialScalingLiveRebuild) {
                 applied.scaling_factor = current.scaling_factor;
                 applied.scaling_supersampling = current.scaling_supersampling;
             }
-            if (!internalNativeSpatialResize)
+            if (!internalNativeSpatialResize) {
                 applied.scaling_sharpness = current.scaling_sharpness;
+                applied.scaling_anti_aliasing = current.scaling_anti_aliasing;
+            }
             if (hdrPrecisionChanged)
                 applied.hdr_quality = current.hdr_quality;
             swapchainRecreationDeferred = !spatialScalingLiveRebuild;

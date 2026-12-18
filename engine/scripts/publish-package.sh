@@ -152,7 +152,7 @@ fi
 
 # Match the native builder used by complete local release candidates on every host.
 # Host SDK selection must not change the compiled presentation contract.
-MAKO_PORTABLE_PACKAGE=1 scripts/package-local.sh "$archive"
+env -u MAKO_LOCAL_RELEASE_BUILD MAKO_PORTABLE_PACKAGE=1 scripts/package-local.sh "$archive"
 checksum="$("${checksum_command[@]}" "$archive" | awk '{print $1}')"
 MAKO_PORTABLE_PACKAGE=1 scripts/package-flatpaks.sh "$flatpak_archive"
 flatpak_checksum="$("${checksum_command[@]}" "$flatpak_archive" | awk '{print $1}')"

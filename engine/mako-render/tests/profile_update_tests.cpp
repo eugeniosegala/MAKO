@@ -3,6 +3,7 @@
 #include "profile_update.hpp"
 #include "frame_generation_backend.hpp"
 #include "swapchain/create_policy.hpp"
+#include "x11_presentation_target.hpp"
 
 #include <array>
 #include <cmath>
@@ -49,6 +50,202 @@ namespace {
 }
 
 int main() {
+    {
+        // Partitioned's Real FPS and the Real FPS Limit both cap real frames: the lower one applies, outside Adaptive.
+        ls::GameConf partitioned;
+        partitioned.frame_generation_provisioned = true;
+        partitioned.frame_generation_enabled = true;
+        partitioned.multiplier = 3;
+        partitioned.partitioned_real_fps = 60;
+        expect(realFrameLimit(partitioned) == 60 && effectiveBaseFpsCap(partitioned, 120) == 60.0,
+            "Partitioned's Real FPS must cap real frames on its own");
+        partitioned.base_fps_cap = 45;
+        expect(realFrameLimit(partitioned) == 45 && effectiveBaseFpsCap(partitioned, 120) == 45.0,
+            "A lower Real FPS Limit must apply instead of Partitioned's Real FPS");
+        partitioned.base_fps_cap = 90;
+        expect(realFrameLimit(partitioned) == 60,
+            "A higher Real FPS Limit must leave Partitioned's Real FPS in place");
+        partitioned.adaptive_stable_cadence = true;
+        expect(!fixedSmoothCadenceFifoEligible(partitioned, true, false, 120),
+            "Partitioned must keep its refresh budget instead of Smooth Cadence's full multiplier");
+        auto adaptive = partitioned;
+        adaptive.adaptive = true;
+        adaptive.adaptive_auto_base_fps_cap = false;
+        adaptive.base_fps_cap = 0;
+        expect(realFrameLimit(adaptive) == 0,
+            "Partitioned's Real FPS must not apply to Adaptive");
+        auto fixed = partitioned;
+        fixed.partitioned_real_fps = 0;
+        fixed.base_fps_cap = 0;
+        expect(realFrameLimit(fixed) == 0 && fixedSmoothCadenceFifoEligible(fixed, true, false, 120),
+            "Fixed without a limit must keep Smooth Cadence's full multiplier");
+        expect(partitionedOutputLimit(partitioned, 90, 45) == 45 &&
+                realFrameLimit(partitioned) == 60,
+            "A lower compositor limit must constrain total output without changing Real FPS");
+        expect(!partitionedOutputLimit(partitioned, 90, std::nullopt) &&
+                !partitionedOutputLimit(partitioned, std::nullopt, 45) &&
+                !partitionedOutputLimit(partitioned, 90, 0) &&
+                !partitionedOutputLimit(partitioned, 90, 90) &&
+                !partitionedOutputLimit(partitioned, 90, 120) &&
+                !partitionedOutputLimit(fixed, 90, 45) &&
+                !partitionedOutputLimit(adaptive, 90, 45),
+            "Only Partitioned with a verified lower rate should replace its output budget");
+        partitioned.frame_generation_refresh_threshold = 60;
+        expect(partitionedOutputLimit(partitioned, 90, 45) == 45 &&
+                !partitionedOutputLimit(partitioned, 60, 45),
+            "The refresh guard must use the panel rate even with a lower output limit");
+        partitioned.frame_generation_enabled = false;
+        expect(!partitionedOutputLimit(partitioned, 90, 45),
+            "Disabled generation must clear the Partitioned output limit");
+        // Outside Gamescope the refresh guard pauses on RandR's rate, and only
+        // that paused state reaches the Gamescope-fed rules.
+        auto guarded = fixed;
+        guarded.frame_generation_refresh_threshold = 60;
+        expect(desktopRefreshGuard(guarded, 60) == std::optional<uint32_t>{60} &&
+                !effectiveFrameGenerationEnabled(guarded, desktopRefreshGuard(guarded, 60)) &&
+                !desktopRefreshGuard(guarded, 120) &&
+                effectiveFrameGenerationEnabled(guarded, desktopRefreshGuard(guarded, 120)) &&
+                !desktopRefreshGuard(fixed, 60) && !desktopRefreshGuard(guarded, std::nullopt),
+            "The desktop refresh guard must pause at or below its threshold and pass nothing on otherwise");
+        auto matched = fixed;
+        matched.adaptive = true;
+        matched.adaptive_target_refresh_rate = true;
+        matched.target_fps = 90;
+        expect(adaptiveTargetFpsForDisplay(matched.target_fps, true, true, 120) == 120 &&
+                adaptiveTargetFpsForDisplay(matched.target_fps, true, true, std::nullopt) == 90,
+            "Match Display Refresh Rate must follow a desktop refresh and fall back without one");
+        // A desktop display's refresh comes from its RandR mode: 3840x2160 at 120 Hz (CTA timing),
+        // 1920x1080 at 59.94 Hz, and a doubled scan.
+        expect(std::abs(mako::layer::x11ModeRefreshHz(1188000000, 4400, 2250, 0) - 120.0) < 0.01 &&
+                std::abs(mako::layer::x11ModeRefreshHz(148350000, 2200, 1125, 0) - 59.94) < 0.01 &&
+                std::abs(mako::layer::x11ModeRefreshHz(25175000, 800, 525, 32) - 29.97) < 0.01 &&
+                mako::layer::x11ModeRefreshHz(0, 800, 525, 0) == 0.0,
+            "RandR mode timing must give the display's refresh rate");
+    }
+    {
+        using namespace std::chrono_literals;
+        X11LimiterCadence cadence;
+        auto shown = X11LimiterCadence::TimePoint{} + 10s;
+        const auto sample = [&](const auto step, const unsigned count = 12) {
+            for (unsigned i = 0; i < count; ++i)
+                cadence.observe(shown += step);
+            return cadence.fps(shown);
+        };
+        expect(!sample(22222us), "X11 must not infer a limiter without Gamescope feedback");
+        cadence.monitor(90);
+        cadence.observe(shown);
+        expect(!sample(22222us, 11) && sample(44444us, 1) == 45,
+            "A missed vblank must not reduce a confirmed 45 FPS limit on 90 Hz");
+        expect(sample(33333us) == 30 && !cadence.fps(shown + 3s),
+            "A live move to 30 FPS must expire without fresh evidence");
+        expect(!sample(11111us), "Returning to 90 FPS must clear the lower cap");
+        expect(!sample(16667us), "Fractional vblank steps must not establish a limit");
+        expect(sample(22222us) == 45 && !sample(300ms, 1),
+            "A long gap must discard pre-suspension cadence");
+        expect(sample(22222us) == 45, "A resumed clock must measure the limit afresh");
+        cadence.monitor(120);
+        expect(!cadence.fps(shown), "A display change must invalidate the previous estimate");
+        cadence.observe(shown);
+        expect(sample(16667us) == 60, "Two vblanks at 120 Hz must give 60 FPS");
+        cadence.monitor(0);
+        expect(!cadence.fps(shown), "Disabling feedback must immediately clear the estimate");
+        const auto cleared = mergeGamescopePresentationFeedback(
+            {.limiterEnabled = true, .steamFrameLimitFps = 60}, {});
+        expect(!cleared.limiterEnabled && !cleared.steamFrameLimitFps,
+            "Missing feedback must release both the estimator and the game's Steam limit");
+    }
+    {
+        // GTA V Enhanced at 40 real on a 120 Hz VRR display with Steam at 60.
+        // The saved 3x ceiling must survive the temporary split and its removal.
+        ls::GameConf split;
+        split.frame_generation_provisioned = split.frame_generation_enabled = true;
+        split.partitioned_real_fps = 40;
+        split.multiplier = 3;
+        split.adaptive_stable_cadence = true;
+        auto feedback = GamescopePresentationFeedback{.vrrActive = true};
+        for (const auto fps : {60U, 90U, 0U, 120U, 60U}) {
+            feedback = mergeGamescopePresentationFeedback(feedback,
+                {.vrrActive = true, .steamFrameLimitFps = fps});
+            const auto limit = partitionedOutputLimit(split, 120, feedback.steamFrameLimitFps);
+            FixedRefreshBudget budget;
+            size_t generated = 0;
+            for (int i = 0; i <= 40; ++i)
+                generated += budget.plan(FixedRefreshBudget::TimePoint{} +
+                    std::chrono::milliseconds(i * 25), limit.value_or(120), split.multiplier - 1,
+                    fixedSmoothCadenceFifoEligible(split, true, false, 120), {}, realFrameLimit(split), true);
+            expect(generated == (fps ? fps : 120) - 40 && split.multiplier == 3,
+                "Steam's active limit must budget the split independently of VRR and saved ceiling");
+        }
+    }
+    {
+        // GTA V reached Fixed 4x live, then asked for 5x on a game swapchain with room for 3 generated frames.
+        ls::GameConf fixed;
+        fixed.frame_generation_provisioned = true;
+        fixed.frame_generation_enabled = true;
+        fixed.multiplier = 4;
+        fixed.adaptive_max_multiplier = 3;
+        auto five = fixed;
+        five.multiplier = 5;
+        auto plan = planProfileUpdate(fixed, five, 3, true);
+        expect(plan.decision.swapchainRecreationDeferred && plan.appliedProfile.multiplier == 4 &&
+                pendingFrameGenerationPolicy(five, plan.appliedProfile, true) ==
+                    PendingFrameGenerationPolicy{false, 5},
+            "A Fixed multiplier beyond the game swapchain must be named as waiting");
+        auto adaptive = fixed;
+        adaptive.adaptive = true;
+        adaptive.adaptive_max_multiplier = 5;
+        plan = planProfileUpdate(fixed, adaptive, 3, true);
+        expect(plan.decision.swapchainRecreationDeferred && !plan.appliedProfile.adaptive &&
+                pendingFrameGenerationPolicy(adaptive, plan.appliedProfile, true) ==
+                    PendingFrameGenerationPolicy{true, 5} &&
+                !pendingFrameGenerationPolicy(adaptive, adaptive, true),
+            "A waiting switch to Adaptive must name its ceiling and clear once applied");
+        plan = planProfileUpdate(fixed, five, 3, true, false, true);
+        expect(plan.decision.frameGenerationPrivateRebuild && !plan.decision.swapchainRecreationDeferred &&
+                !pendingFrameGenerationPolicy(five, plan.appliedProfile, plan.decision.swapchainRecreationDeferred),
+            "A private rebuild in progress is still applying, not waiting for the game");
+        auto three = fixed;
+        three.multiplier = 3;
+        plan = planProfileUpdate(fixed, three, 3, true);
+        expect(plan.appliedProfile.multiplier == 3 &&
+                !pendingFrameGenerationPolicy(three, plan.appliedProfile, true),
+            "A lower multiplier applies live and never waits");
+        auto partitioned = fixed;
+        partitioned.partitioned_real_fps = 35;
+        partitioned.multiplier = 5;
+        expect(pendingFrameGenerationPolicy(partitioned, fixed, true) ==
+                    PendingFrameGenerationPolicy{false, 5, 35},
+            "A waiting Partitioned multiplier must carry its Real FPS");
+        five.frame_generation_provisioned = false;
+        expect(!pendingFrameGenerationPolicy(five, fixed, true),
+            "Without Frame Generation no multiplier waits");
+
+        // In Game Mode most games recreate their swapchain only at a restart, so the frame-generation role asks
+        // for one maintenance1-fenced recreation instead of waiting for one.
+        five.frame_generation_provisioned = true;
+        const auto growth = planProfileUpdate(fixed, five, 3, true).decision;
+        expect(growth.generatedFrameCapacityExceeded && !growth.frameGenerationPrivateRebuild &&
+                guardedLiveProfileResourceRecreationAvailable(growth, true, true, true, true, true),
+            "Capacity growth beyond the game's swapchain must request one recreation from the Gamescope FG role");
+        expect(!guardedLiveProfileResourceRecreationAvailable(growth, true, true, true, false, false),
+            "A capability-only Gamescope role must not request recreation for capacity growth");
+        expect(!guardedLiveProfileResourceRecreationAvailable(growth, true, false, true, true, true),
+            "Capacity growth must keep waiting without retirement proof");
+        expect(!guardedLiveProfileResourceRecreationAvailable(growth, true, true, true, false, true),
+            "The legacy split's upper FG role keeps waiting for a natural recreation");
+        auto growthWithFactor = five;
+        growthWithFactor.scaling_enabled = true;
+        growthWithFactor.scaling_method = ls::ScalingMethod::Mako;
+        auto scaledFixed = fixed;
+        scaledFixed.scaling_enabled = true;
+        scaledFixed.scaling_method = ls::ScalingMethod::Mako;
+        growthWithFactor.scaling_factor = scaledFixed.scaling_factor + 0.25F;
+        const auto combined = planProfileUpdate(scaledFixed, growthWithFactor, 3, true, true).decision;
+        expect(combined.spatialScalingChanged && combined.generatedFrameCapacityExceeded &&
+                !guardedLiveProfileResourceRecreationAvailable(combined, true, true, true, false, true) &&
+                guardedLiveProfileResourceRecreationAvailable(combined, true, true, true, true, true),
+            "With a pending extent change, only the layer that owns the scaler sends the single recreation request");
+    }
     {
         ls::GameConf current;
         current.overlay_position = ls::OverlayPosition::BottomRight;
@@ -743,12 +940,10 @@ int main() {
     }
     belowTargetCap.frame_generation_enabled = false;
     aboveTargetCap.frame_generation_enabled = false;
-    const auto pausedCapOwnership = planProfileUpdate(
+    const auto dormantNativeOwnership = planProfileUpdate(
         belowTargetCap, aboveTargetCap, 4, true);
-    expect(pausedCapOwnership.decision.action == ProfileUpdateAction::ApplyLive &&
-            pausedCapOwnership.decision.baseFpsCapChanged &&
-            !pausedCapOwnership.decision.generationPolicyChanged,
-        "disabled generation must still apply manual Base FPS Cap changes live");
+    expect(dormantNativeOwnership.decision.action == ProfileUpdateAction::NoRuntimeChange,
+        "disabled generation must leave native qualification edits dormant");
     expect(!resetGate.pending() && !resetGate.consumeOnResume(),
         "A fresh policy-reset gate must not invent deferred work");
     expect(!resetGate.request(true) && resetGate.pending() &&
@@ -996,12 +1191,12 @@ int main() {
                 "Missing refresh feedback must restore normal caps and the fallback target");
             auto explicitlyOff = paused;
             explicitlyOff.frame_generation_enabled = false;
-            expect(effectiveBaseFpsCap(explicitlyOff, 60) == manualCap,
-                "Explicit Frame Generation Off must retain the manual Base FPS Cap while provisioned");
+            expect(effectiveBaseFpsCap(explicitlyOff, 60) == 0.0,
+                "Explicit Frame Generation Off must retain its existing all-caps-dormant policy");
             explicitlyOff.frame_generation_enabled = true;
             explicitlyOff.frame_generation_provisioned = false;
-            expect(effectiveBaseFpsCap(explicitlyOff, 60) == manualCap,
-                "An unprovisioned process must still apply the manual Base FPS Cap");
+            expect(effectiveBaseFpsCap(explicitlyOff, 60) == 0.0,
+                "An unprovisioned process must not acquire a manual cap through the display guard");
             expect(requested.base_fps_cap == manualCap &&
                     paused.base_fps_cap == manualCap &&
                     paused.frame_generation_enabled &&
@@ -1857,39 +2052,36 @@ int main() {
     auto disabled = current;
     disabled.frame_generation_enabled = false;
     disabled.base_fps_cap = 30;
-    expect(effectiveBaseFpsCap(disabled) == 30.0,
-        "Frame Generation Off must retain the saved Base FPS Cap while provisioned");
+    expect(effectiveBaseFpsCap(disabled) == 0.0,
+        "Frame Generation Off must make the saved Real FPS Limit dormant");
     auto enabledWithSavedCap = disabled;
     enabledWithSavedCap.frame_generation_enabled = true;
     decision = classifyProfileUpdate(disabled, enabledWithSavedCap, 3, true);
     expect(decision.action == ProfileUpdateAction::ApplyLive &&
-            !decision.baseFpsCapChanged &&
+            decision.baseFpsCapChanged &&
             effectiveBaseFpsCap(enabledWithSavedCap) == 30.0,
-        "Turning generation back on must keep an unchanged manual Base FPS Cap");
+        "Turning generation back on must restore and reset the saved cap");
     decision = classifyProfileUpdate(disabled, current, 3, true);
     expect(decision.action == ProfileUpdateAction::ApplyLive,
         "Turning generation back on must reuse retained resources");
     decision = classifyProfileUpdate(disabled, current, 0, false);
-    expect(decision.processRestartDeferred &&
-            !decision.frameGenerationChanged &&
-            !liveProfileResourceRecreationAvailable(decision, false) &&
-            decision.action == ProfileUpdateAction::ApplyLive &&
-            decision.baseFpsCapChanged,
-        "Turning generation on without resources must defer synthesis while applying a live Base FPS Cap change");
+    expect(decision.action == ProfileUpdateAction::DeferUntilProcessRestart &&
+            decision.processRestartDeferred &&
+            !liveProfileResourceRecreationAvailable(decision, false),
+        "Turning generation on without resources must wait for process restart");
     auto unavailableEnableWithCap = current;
     unavailableEnableWithCap.base_fps_cap = 48;
     auto unavailableEnablePlan = planProfileUpdate(
         disabled, unavailableEnableWithCap, 0, false
     );
-    expect(unavailableEnablePlan.decision.processRestartDeferred &&
-            unavailableEnablePlan.decision.action ==
-                ProfileUpdateAction::ApplyLive &&
-            unavailableEnablePlan.decision.baseFpsCapChanged &&
-            !unavailableEnablePlan.decision.frameGenerationChanged &&
+    expect(unavailableEnablePlan.decision.action ==
+                ProfileUpdateAction::DeferUntilProcessRestart &&
+            unavailableEnablePlan.decision.processRestartDeferred &&
+            !unavailableEnablePlan.decision.baseFpsCapChanged &&
             !unavailableEnablePlan.appliedProfile.frame_generation_enabled &&
             unavailableEnablePlan.appliedProfile.base_fps_cap == 48 &&
-            effectiveBaseFpsCap(unavailableEnablePlan.appliedProfile) == 48.0,
-        "An unavailable generation enable must keep synthesis off and apply the new manual cap while provisioned");
+            effectiveBaseFpsCap(unavailableEnablePlan.appliedProfile) == 0.0,
+        "An unavailable generation enable must save its cap dormant until restart");
 
     next = current;
     next.flow_scale = 0.75F;
@@ -2129,15 +2321,15 @@ int main() {
         nativeScalingEngine, gamescopeFactorRequest, 3, true, true
     ).decision;
     expect(guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFactorDecision, true, true, true, true
+            gamescopeFactorDecision, true, true, true, true, true
         ),
         "A maintenance1-fenced Gamescope resource owner must request recreation for an extent change");
     expect(!guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFactorDecision, true, true, true, false
+            gamescopeFactorDecision, true, true, true, false, false
         ),
         "A capability-only Gamescope role must not request recreation for an extent change");
     expect(!guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFactorDecision, true, false, true, true
+            gamescopeFactorDecision, true, false, true, true, true
         ),
         "A Gamescope extent change must remain deferred without retirement proof");
 
@@ -2165,9 +2357,9 @@ int main() {
             generatedFrameCapacityForProfile(combinedFixedRequest) == 2,
         "A combined factor and Fixed 3x update must retain both old active shapes until their safe transitions");
     expect(guardedLiveProfileResourceRecreationAvailable(
-            combinedFixedPlan.decision, true, true, true, true
+            combinedFixedPlan.decision, true, true, true, true, true
         ) && !guardedLiveProfileResourceRecreationAvailable(
-            combinedFixedPlan.decision, true, true, true, false
+            combinedFixedPlan.decision, true, true, true, false, false
         ),
         "Only the Gamescope spatial resource owner may request recreation for a combined factor and Fixed update");
 
@@ -2189,9 +2381,9 @@ int main() {
             generatedFrameCapacityForProfile(combinedAdaptiveRequest) == 3,
         "A combined factor and Fixed-to-Adaptive 4x update must wait atomically for the required resource shapes");
     expect(guardedLiveProfileResourceRecreationAvailable(
-            combinedAdaptivePlan.decision, true, true, true, true
+            combinedAdaptivePlan.decision, true, true, true, true, true
         ) && !guardedLiveProfileResourceRecreationAvailable(
-            combinedAdaptivePlan.decision, true, true, true, false
+            combinedAdaptivePlan.decision, true, true, true, false, false
         ),
         "A combined Adaptive capacity change must emit only the spatial owner's recreation request");
 
@@ -2203,7 +2395,7 @@ int main() {
     expect(fixedCapacityOnlyPlan.decision.frameGenerationPrivateRebuild &&
             !fixedCapacityOnlyPlan.decision.spatialScalingChanged &&
             !guardedLiveProfileResourceRecreationAvailable(
-                fixedCapacityOnlyPlan.decision, true, true, true, true
+                fixedCapacityOnlyPlan.decision, true, true, true, true, true
             ),
         "A Fixed capacity-only change must remain private and never request game-owned recreation");
 
@@ -2213,11 +2405,11 @@ int main() {
         current, gamescopeFrameGenerationRequest, 2, true, false, false
     ).decision;
     expect(!guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFrameGenerationDecision, true, true, true, true
+            gamescopeFrameGenerationDecision, true, true, true, true, true
         ),
         "Gamescope frame-generation resources must not provoke an application-visible recreation");
     expect(guardedLiveProfileResourceRecreationAvailable(
-            gamescopeFrameGenerationDecision, true, true, false, false
+            gamescopeFrameGenerationDecision, true, true, false, false, false
         ),
         "A compatible non-Gamescope context must retain the guarded fallback recreation path");
 
@@ -2315,6 +2507,65 @@ int main() {
             !decision.swapchainRecreationDeferred &&
             !liveProfileResourceRecreationAvailable(decision, true),
         "A provisioned scaler must apply sharpness through a private rebuild without WSI recreation");
+
+    // Anti-aliasing is a MAKO Scaler stage: toggling it rebuilds only the
+    // private scaler, and the applied profile keeps the old choice until
+    // that rebuild commits it.
+    next = scalingCurrent;
+    next.scaling_anti_aliasing = true;
+    const auto antiAliasingPlan = planProfileUpdate(
+        scalingCurrent, next, 3, true, true
+    );
+    expect(antiAliasingPlan.decision.action == ProfileUpdateAction::ApplyLive &&
+            antiAliasingPlan.decision.spatialScalingLiveRebuild &&
+            !antiAliasingPlan.decision.swapchainRecreationDeferred &&
+            !antiAliasingPlan.appliedProfile.scaling_anti_aliasing &&
+            !(recreatedProfileResourceKey(scalingCurrent) ==
+                recreatedProfileResourceKey(next)),
+        "MAKO Scaler anti-aliasing must apply through a private rebuild without WSI recreation");
+    const auto dormantAntiAliasingPlan = planProfileUpdate(
+        scalingCurrent, next, 3, true
+    );
+    expect(dormantAntiAliasingPlan.decision.spatialScalingDormantUpdate &&
+            !dormantAntiAliasingPlan.decision.swapchainRecreationDeferred &&
+            dormantAntiAliasingPlan.appliedProfile.scaling_anti_aliasing,
+        "Anti-aliasing for an inactive scaler must save without a WSI recreation");
+    // Under LS1 the saved choice is dormant: it applies at once and must not
+    // rebuild, and therefore retranslate, the active LS1 model.
+    auto ls1Current = scalingCurrent;
+    ls1Current.scaling_method = ls::ScalingMethod::Ls1;
+    next = ls1Current;
+    next.scaling_anti_aliasing = true;
+    const auto ls1AntiAliasingPlan = planProfileUpdate(
+        ls1Current, next, 3, true, true
+    );
+    expect(ls1AntiAliasingPlan.decision.action ==
+                ProfileUpdateAction::NoRuntimeChange &&
+            !ls1AntiAliasingPlan.decision.spatialScalingLiveRebuild &&
+            !ls1AntiAliasingPlan.decision.spatialScalingChanged &&
+            ls1AntiAliasingPlan.appliedProfile.scaling_anti_aliasing &&
+            recreatedProfileResourceKey(ls1Current) ==
+                recreatedProfileResourceKey(next),
+        "LS1 must keep a saved anti-aliasing choice dormant without rebuilding its model");
+    // Switching from LS1 to MAKO Scaler then applies that saved choice.
+    auto ls1WithAntiAliasing = next;
+    next.scaling_method = ls::ScalingMethod::Mako;
+    expect(planProfileUpdate(ls1WithAntiAliasing, next, 3, true, true)
+                .decision.spatialScalingLiveRebuild &&
+            !(recreatedProfileResourceKey(ls1WithAntiAliasing) ==
+                recreatedProfileResourceKey(next)),
+        "Selecting MAKO Scaler must rebuild it with the saved anti-aliasing choice");
+    // Ultra Performance would select MAKO Scaler, but it waits for a game
+    // restart, so the dormant choice under LS1 must not rebuild anything.
+    auto ls1UltraNext = ls1WithAntiAliasing;
+    ls1UltraNext.ultra_performance = true;
+    const auto ls1UltraPlan = planProfileUpdate(
+        ls1WithAntiAliasing, ls1UltraNext, 3, true, true
+    );
+    expect(ls1UltraPlan.decision.processRestartDeferred &&
+            !ls1UltraPlan.decision.spatialScalingLiveRebuild &&
+            !ls1UltraPlan.decision.spatialScalingChanged,
+        "A deferred Ultra Performance toggle must not rebuild LS1 for dormant anti-aliasing");
 
     next = scalingCurrent;
     next.scaling_factor = 2.0F;
@@ -2684,7 +2935,7 @@ int main() {
         auto capped = zink;
         capped.base_fps_cap = 50;
         expect(zinkRefreshLimitedBaseFpsCap(capped, 120) == 0.0,
-            "An explicit Base FPS Cap must stay authoritative");
+            "An explicit Real FPS Limit must stay authoritative");
         auto adaptive = zink;
         adaptive.adaptive = true;
         expect(zinkRefreshLimitedBaseFpsCap(adaptive, 120) == 0.0,

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "quality.hpp"
+#include "motion_boost.hpp"
 #include "quality_inputs.hpp"
 #include "benchmark_input.hpp"
 #include "profile_statistics.hpp"
@@ -441,6 +442,7 @@ namespace {
         ls::FileDescriptorScope syncScope{{&syncFd, 1}};
         const vk::TimelineSemaphore sync{vk, 0, std::nullopt, &syncFd};
         const auto package = ls::makoFgPackageOverride();
+        const auto liveInput = motionBoostInput(package.has_value());
         const auto dll = configuredDll(opts.dll, !package);
         mako::backend::Instance backend{
             [&gpu](const std::string& name,
@@ -465,6 +467,7 @@ namespace {
         uploadImage(vk, sources[1], initial.rgba);
         uint64_t timeline = 1;
         sync.signal(vk, timeline++);
+        if (liveInput.motionBoost) backend.setFrameInput(context, liveInput);
         backend.scheduleFrameHistory(context, interval(1));
         awaitContext();
         std::ofstream rows;
@@ -500,6 +503,7 @@ namespace {
                 writePpm(*opts.output / "sources" / (std::to_string(frame) + ".ppm"),
                     extent.width, extent.height, source.rgba);
             sync.signal(vk, timeline++);
+            if (liveInput.motionBoost) backend.setFrameInput(context, liveInput);
             const auto& timestamps = plan.at(index);
             if (timestamps.empty()) {
                 backend.scheduleFrameHistory(context, interval(frame));
@@ -764,7 +768,7 @@ int quality::runSpatial(const SpatialOptions& opts) {
             presentationExtent,
             VK_FORMAT_R8G8B8A8_UNORM,
             *method,
-            opts.sharpness,
+            opts.sharpness, opts.anti_aliasing,
             dll, opts.allow_fp16
         };
         if (scaler.activeMethod() != *method) {
@@ -772,6 +776,12 @@ int quality::runSpatial(const SpatialOptions& opts) {
                 "requested spatial method fell back to " +
                 std::string(ls::scalingMethodName(scaler.activeMethod())) +
                 ": " + std::string(scaler.fallbackReason())
+            );
+        }
+        if (opts.anti_aliasing && !scaler.antiAliasingActive()) {
+            throw ls::error(
+                "requested anti-aliasing is unavailable: " +
+                std::string(scaler.antiAliasingFallbackReason())
             );
         }
 
@@ -822,6 +832,7 @@ int quality::runSpatial(const SpatialOptions& opts) {
             << "  spatial precision: " << scaler.precisionName() << '\n'
             << "  factor: " << opts.scaling_factor << '\n'
             << "  sharpness: " << opts.sharpness << '\n'
+            << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  scene time: " << opts.scene_time << '\n'
             << "  extent: " << sourceExtent.width << 'x' << sourceExtent.height
             << " -> " << presentationExtent.width << 'x'
@@ -986,7 +997,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             presentationExtent,
             presentationFormat.working,
             *method,
-            opts.sharpness,
+            opts.sharpness, opts.anti_aliasing,
             dll, opts.allow_fp16, presentationFormat.encoding
         };
         if (scaler.activeMethod() != *method) {
@@ -994,6 +1005,12 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
                 "requested spatial profile method fell back to " +
                 std::string(ls::scalingMethodName(scaler.activeMethod())) +
                 ": " + std::string(scaler.fallbackReason())
+            );
+        }
+        if (opts.anti_aliasing && !scaler.antiAliasingActive()) {
+            throw ls::error(
+                "requested anti-aliasing is unavailable: " +
+                std::string(scaler.antiAliasingFallbackReason())
             );
         }
 
@@ -1146,6 +1163,11 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             }
             warmup.end(vk);
             warmup.submit(vk);
+            // submit() waits for the fence, as the Renderer does before it
+            // stops carrying the SMAA lookup-table upload, so later passes
+            // time the steady state rather than the one-time upload.
+            if (scaler.lookupTableUploadPending())
+                scaler.lookupTablesUploaded();
             warmupIterations += opts.warmup_iterations;
         } while (std::chrono::steady_clock::now() - warmupStart < warmupTarget);
         const auto warmupElapsed = std::chrono::duration<double, std::milli>(
@@ -1178,6 +1200,7 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             << "  spatial precision: " << scaler.precisionName() << '\n'
             << "  factor: " << opts.scaling_factor << '\n'
             << "  sharpness: " << opts.sharpness << '\n'
+            << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  frame-generation handoff: "
             << (opts.frame_generation_handoff ? "yes" : "no") << '\n'
             << "  presentation format: " << opts.presentation_format << '\n'
@@ -1357,7 +1380,7 @@ int quality::runCombined(const CombinedOptions& opts) {
             presentationExtent,
             VK_FORMAT_R8G8B8A8_UNORM,
             *method,
-            opts.sharpness,
+            opts.sharpness, opts.anti_aliasing,
             dll, opts.allow_fp16
         };
         if (scaler.activeMethod() != *method) {
@@ -1365,6 +1388,12 @@ int quality::runCombined(const CombinedOptions& opts) {
                 "requested combined spatial method fell back to " +
                 std::string(ls::scalingMethodName(scaler.activeMethod())) +
                 ": " + std::string(scaler.fallbackReason())
+            );
+        }
+        if (opts.anti_aliasing && !scaler.antiAliasingActive()) {
+            throw ls::error(
+                "requested anti-aliasing is unavailable: " +
+                std::string(scaler.antiAliasingFallbackReason())
             );
         }
 
@@ -1476,6 +1505,7 @@ int quality::runCombined(const CombinedOptions& opts) {
             << "  spatial precision: " << scaler.precisionName() << '\n'
             << "  factor: " << opts.scaling_factor << '\n'
             << "  sharpness: " << opts.sharpness << '\n'
+            << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  interpolation: " << opts.interpolation << '\n'
             << "  Flow Scale: " << opts.flow_scale << '\n'
             << "  model: " << (opts.performance_mode ? "performance" : "quality") << '\n'

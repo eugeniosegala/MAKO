@@ -3,8 +3,10 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace mako::layer {
@@ -26,9 +28,53 @@ namespace mako::layer {
         return seen;
     }
 
-    inline void noteAntiLagInstanceEngine(const std::string_view engineName) {
-        if (antiLagEngine(engineName))
-            antiLagEngineSeen().store(true, std::memory_order_relaxed);
+    /// DXVK 2.6 added the built-in latency sleep that Anti-Lag's
+    /// `dxvk.latencySleep = True` turns on, and DXVK 3.2 removed it, so 3.2
+    /// ignores that option and `dxvk.disableNvLowLatency2`. DXVK reports its
+    /// version in VkApplicationInfo as VK_MAKE_API_VERSION(0, major, minor,
+    /// patch). DXVK master reported 3.2 from 16 October 2026 but removed the
+    /// sleep only in early November; builds from that window read as queue
+    /// cap only.
+    [[nodiscard]] constexpr bool dxvkHasLatencySleep(
+            const std::uint32_t engineVersion) {
+        const std::uint32_t major = (engineVersion >> 22U) & 0x7FU;
+        const std::uint32_t minor = (engineVersion >> 12U) & 0x3FFU;
+        return (major == 2U && minor >= 6U) || (major == 3U && minor < 2U);
+    }
+
+    /// DXVK's reported version as MAJOR.MINOR.PATCH, or "none" without DXVK.
+    [[nodiscard]] inline std::string dxvkVersionName(
+            const std::uint32_t engineVersion) {
+        if (engineVersion == 0)
+            return "none";
+        return std::to_string((engineVersion >> 22U) & 0x7FU) + "." +
+            std::to_string((engineVersion >> 12U) & 0x3FFU) + "." +
+            std::to_string(engineVersion & 0xFFFU);
+    }
+
+    /// The version of the last DXVK instance in this process, 0 for none.
+    [[nodiscard]] inline std::atomic<std::uint32_t>& antiLagDxvkVersion() {
+        static std::atomic<std::uint32_t> version{0};
+        return version;
+    }
+
+    inline void noteAntiLagInstanceEngine(const std::string_view engineName,
+            const std::uint32_t engineVersion) {
+        if (!antiLagEngine(engineName))
+            return;
+        antiLagEngineSeen().store(true, std::memory_order_relaxed);
+        if (engineName == "DXVK")
+            antiLagDxvkVersion().store(engineVersion, std::memory_order_relaxed);
+    }
+
+    /// Whether Anti-Lag's latency sleep acts on swapchains of a device whose
+    /// instance came from this engine. Only DXVK's D3D9-D3D11 swapchains
+    /// have one; VKD3D-Proton (D3D12) never had one. The presenting device
+    /// decides, because a D3D12 game also creates a DXVK instance for DXGI
+    /// and a D3D11 game may create D3D12 devices it does not present with.
+    [[nodiscard]] inline bool antiLagLatencySleepEngine(
+            const std::string_view engineName, const std::uint32_t engineVersion) {
+        return engineName == "DXVK" && dxvkHasLatencySleep(engineVersion);
     }
 
     [[nodiscard]] inline const char* antiLagMarker() {
@@ -52,23 +98,26 @@ namespace mako::layer {
     /// apply it and the profile does not ask for it. A profile that asks for
     /// it without the launch marker was edited after launch, or started
     /// through an executable the launcher could not match to the profile.
+    /// Without the latency sleep, Anti-Lag only caps the game's frame queue.
     [[nodiscard]] inline std::optional<std::string_view> antiLagOverlayLabel(
-            const char* marker, const bool engineSeen,
+            const char* marker, const bool engineSeen, const bool latencySleep,
             const bool profileRequested) {
         const bool applied = marker && std::string_view(marker) == "1";
         if (!applied && !profileRequested)
             return std::nullopt;
         if (!engineSeen)
             return std::string_view("Anti-Lag (no effect)");
-        return applied ? std::string_view("Anti-Lag")
-            : std::string_view("Anti-Lag (not applied)");
+        if (!applied)
+            return std::string_view("Anti-Lag (not applied)");
+        return latencySleep ? std::string_view("Anti-Lag")
+            : std::string_view("Anti-Lag (queue cap only)");
     }
 
     [[nodiscard]] inline std::optional<std::string_view> antiLagOverlayLabel(
-            const bool profileRequested) {
+            const bool latencySleep, const bool profileRequested) {
         return antiLagOverlayLabel(antiLagMarker(),
             antiLagEngineSeen().load(std::memory_order_relaxed),
-            profileRequested);
+            latencySleep, profileRequested);
     }
 
 }

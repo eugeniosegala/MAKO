@@ -11,6 +11,7 @@ from shared_config import (
     ADAPTIVE_MINIMUM_BASE_FPS,
     BASE_FPS_CAP_MAX,
     BASE_FPS_CAP_MIN,
+    PARTITIONED_REAL_FPS_MAX,
     CONFIG_SCHEMA_DEF,
     GPU_HEADROOM_PERCENT_VALUES,
     DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS_MAX,
@@ -30,6 +31,9 @@ from shared_config import (
     OVERLAY_BAR_POSITION_VALUES,
     OVERLAY_POSITION_VALUES,
     OVERLAY_STYLE_VALUES,
+    FG_CAMERA_INPUT_VALUES,
+    FG_MOVEMENT_INPUT_VALUES,
+    FG_MOTION_BOOST_VALUES,
     OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MIN,
     TARGET_FPS_MAX,
@@ -59,6 +63,8 @@ from py_modules.mako_plugin.constants import (
     PRESENT_DIAGNOSTICS_LOG_ENV,
     PRESENT_DIAGNOSTICS_LOG_FILENAME,
     PRESENT_DIAGNOSTICS_RETAINED_SESSION_COUNT,
+    RUNTIME_STATE_DIRNAME,
+    STEAM_FRAME_LIMIT_FILENAME,
     VK_ADD_IMPLICIT_LAYER_PATH_ENV,
     VK_IMPLICIT_LAYER_PATH_ENV,
 )
@@ -71,6 +77,13 @@ RENDERER_CONFIG_SOURCE = (
 
 
 class RendererConfigContractTests(unittest.TestCase):
+    def test_steam_frame_limit_location_matches_renderer(self):
+        reader = (REPOSITORY_ROOT / "engine/mako-render/src/runtime_status.cpp").read_text()
+        self.assertIn(
+            f'findConfigurationFile().parent_path() / "{RUNTIME_STATE_DIRNAME}" / "{STEAM_FRAME_LIMIT_FILENAME}"',
+            " ".join(reader.split()),
+        )
+
     def test_gpu_headroom_presets_match_native_renderer(self):
         source = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()
         presets = re.search(r"gpuHeadroomPercentPresets\{([^}]+)\}", source)
@@ -257,6 +270,13 @@ class RendererConfigContractTests(unittest.TestCase):
             self.assertGreaterEqual(default, renderer_minimum)
             self.assertLessEqual(default, renderer_maximum)
 
+        # The Renderer and the configuration app accept Partitioned's Real FPS up to
+        # the Real FPS Limit's Renderer maximum, so Decky must read every value they save.
+        self.assertEqual(
+            PARTITIONED_REAL_FPS_MAX,
+            renderer_constant("maximumBaseFpsCap"),
+        )
+        self.assertEqual(0, CONFIG_SCHEMA_DEF["partitioned_real_fps"]["default"])
         self.assertGreaterEqual(
             FIXED_MULTIPLIER_UI_MIN,
             renderer_constant("minimumMultiplier"),
@@ -336,10 +356,18 @@ class RendererConfigContractTests(unittest.TestCase):
         for field, parser, values in (
             ("overlay_style", "overlayStyleFromName", OVERLAY_STYLE_VALUES),
             ("overlay_bar_position", "overlayBarPositionFromName", OVERLAY_BAR_POSITION_VALUES),
+            ("fg_camera_input", "fgCameraInputFromName", FG_CAMERA_INPUT_VALUES),
+            ("fg_movement_input", "fgMovementInputFromName", FG_MOVEMENT_INPUT_VALUES),
+            ("fg_motion_boost", "fgMotionBoostFromName", FG_MOTION_BOOST_VALUES),
         ):
             body = re.search(rf"{parser}\([^{{]+{{(.*?)return std::nullopt;", config, flags=re.DOTALL)
             self.assertIsNotNone(body)
-            self.assertEqual(tuple(re.findall(r'value == "([a-z-]+)"', body[1])), values)
+            accepted = tuple(re.findall(r'value == "([a-z-]+)"', body[1]))
+            if field == "fg_motion_boost":
+                self.assertEqual(values, ("off", "medium", "strong", "extreme"))
+                self.assertEqual(accepted, ("off", "medium", "mild", "strong", "extreme"))
+            else:
+                self.assertEqual(accepted, values)
             self.assertEqual(CONFIG_SCHEMA_DEF[field]["default"], values[0])
         names = re.search(r"overlayPositionName\(.*?\{(.*?)\n        \}", config, flags=re.DOTALL)
         self.assertIsNotNone(names)
@@ -433,6 +461,9 @@ class RendererConfigContractTests(unittest.TestCase):
             ("overlay_size", "QString"),
             ("anti_lag", "bool"),
             ("overlay_opacity", "uint"),
+            ("fg_camera_input", "QString"),
+            ("fg_movement_input", "QString"),
+            ("fg_motion_boost", "QString"),
         ):
             with self.subTest(field=field):
                 self.assertIn(f"backend.{field}", ui_source)

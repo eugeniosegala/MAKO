@@ -292,6 +292,9 @@ void test_scaling_properties() {
         "Ultra Performance does not select MAKO Scaler with MAKO FG");
 
     require_property("mako_fg_mode", "QString", true, false);
+    require_property("fg_camera_input", "QString", true, false);
+    require_property("fg_movement_input", "QString", true, false);
+    require_property("fg_motion_boost", "QString", true, false);
     require_property("scaling_enabled", "bool", true, false);
     require_property(
         "swapchain_image_count_compatibility", "bool", true, false
@@ -319,12 +322,90 @@ void test_scaling_properties() {
     require_property("maximum_scaling_sharpness", "float", false, true);
 }
 
+void test_mako_fg_installation() {
+    require_property("mako_fg_unavailable", "bool", false, false);
+    require_property("mako_fg_warning", "bool", false, false);
+    QTemporaryDir directory;
+    require(directory.isValid(), "MAKO FG installation fixture failed");
+    const auto previousConfig = qgetenv("MAKO_CONFIG"), previousLaunch = qgetenv("MAKO_LAUNCH_CONFIG");
+    const auto previousConfigHome = qgetenv("XDG_CONFIG_HOME"), previousCache = qgetenv("XDG_CACHE_HOME");
+    const auto previousShaders = qgetenv("MAKO_VKBASALT_SHADER_DIR"), previousHost = qgetenv("MAKO_FG_HOST");
+    qputenv("MAKO_CONFIG", directory.filePath("conf.toml").toUtf8());
+    qputenv("MAKO_LAUNCH_CONFIG", directory.filePath("launch.toml").toUtf8());
+    qputenv("XDG_CONFIG_HOME", directory.path().toUtf8());
+    qputenv("XDG_CACHE_HOME", directory.filePath("cache").toUtf8());
+    qputenv("MAKO_VKBASALT_SHADER_DIR", QByteArray(MAKO_UI_VKBASALT_SHADER_SOURCE_DIR));
+    // Nothing installs mako-fg-host beside this test program, as in a source build that staged no release.
+    qunsetenv("MAKO_FG_HOST");
+    const auto dll = directory.filePath("Lossless.dll");
+    ls::ConfigFile fixture;
+    fixture.global().dll = dll.toStdString();
+    ls::GameConf game;
+    game.name = "installation";
+    game.frame_generation_provisioned = true;
+    game.frame_generation_model = ls::FrameGenerationModel::MakoFg;
+    game.power_profiles = {game, game};
+    fixture.profiles() = {game};
+    fixture.write(directory.filePath("conf.toml").toStdString());
+    {
+        mako::ui::Backend backend;
+        require(backend.isMakoFgUnavailable() && backend.makoFgWarning() &&
+                backend.makoFgShaderState() == QStringLiteral("unavailable"),
+            "a Renderer without mako-fg-host must disable MAKO FG, warn and hide shader preparation");
+        backend.frameGenerationProvisionedUpdated(false);
+        require(!backend.makoFgWarning(), "hidden Frame Generation kept the MAKO FG warning");
+        backend.frameGenerationProvisionedUpdated(true);
+        // Without Lossless Scaling, the Renderer would run the missing MAKO FG instead of LSFG.
+        backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
+        require(backend.makoFgWarning() && backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
+            "an unavailable LSFG must warn about the missing MAKO FG and keep the choice");
+        QFile input(dll);
+        require(input.open(QIODevice::WriteOnly) && input.write("synthetic file") > 0,
+            "cannot create synthetic DLL availability fixture");
+        input.close();
+        backend.refreshLosslessScaling();
+        require(!backend.makoFgWarning(), "an available LSFG warned about MAKO FG");
+        backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+        require(backend.makoFgWarning() && backend.isMakoFgUnavailable(),
+            "selecting the missing MAKO FG must keep it disabled and warn");
+    }
+    require(ls::ConfigFile(directory.filePath("conf.toml").toStdString()).profiles().front().frame_generation_model ==
+            ls::FrameGenerationModel::MakoFg,
+        "only the player's own model choice may persist");
+    const auto host = directory.filePath("mako-fg-host");
+    QFile program(host);
+    require(program.open(QIODevice::WriteOnly) && program.write("synthetic program") > 0,
+        "cannot create MAKO FG program fixture");
+    program.close();
+    qputenv("MAKO_FG_HOST", host.toUtf8());
+    {
+        mako::ui::Backend installed;
+        require(!installed.isMakoFgUnavailable() && !installed.makoFgWarning() &&
+                installed.makoFgShaderState() == QStringLiteral("not-prepared"),
+            "an installed mako-fg-host must keep MAKO FG and its shader preparation available");
+    }
+    for (const auto& entry : {std::pair{"MAKO_CONFIG", previousConfig},
+            std::pair{"MAKO_LAUNCH_CONFIG", previousLaunch},
+            std::pair{"XDG_CONFIG_HOME", previousConfigHome},
+            std::pair{"XDG_CACHE_HOME", previousCache},
+            std::pair{"MAKO_VKBASALT_SHADER_DIR", previousShaders},
+            std::pair{"MAKO_FG_HOST", previousHost}}) {
+        if (entry.second.isNull()) qunsetenv(entry.first);
+        else qputenv(entry.first, entry.second);
+    }
+}
+
 void test_lossless_model_inspection() {
-    require_property("lsfg_unavailable", "bool", false, false);
-    require_property("ls1_unavailable", "bool", false, false);
+    require_property("lsfg_missing", "bool", false, false);
+    require_property("ls1_missing", "bool", false, false);
     require_property("lsfg_incompatible", "bool", false, false);
     require_property("ls1_incompatible", "bool", false, false);
-    require_property("model_inspection_unavailable", "bool", false, false);
+    require_property("lsfg_unverified", "bool", false, false);
+    require_property("ls1_unverified", "bool", false, false);
+    require_property("lsfg_untested", "bool", false, false);
+    require_property("ls1_untested", "bool", false, false);
+    require_property("lsfg_branch_advice", "QString", false, false);
+    require_property("ls1_branch_advice", "QString", false, false);
     QTemporaryDir directory;
     require(directory.isValid(), "model inspection fixture failed");
     const auto previousConfig = qgetenv("MAKO_CONFIG"), previousLaunch = qgetenv("MAKO_LAUNCH_CONFIG");
@@ -367,65 +448,125 @@ void test_lossless_model_inspection() {
         }
         require(complete(), "model inspection did not complete");
     };
+    const auto reply = [](const char* json, const bool compatible) {
+        return QByteArray("printf '%s\\n' '") + json + "'" + (compatible ? "" : "; exit 1") + ";";
+    };
     fixture();
-    writeCommand("case \"$*\" in *--lsfg*) printf '%s\\n' '{\"schema_version\":1,\"compatible\":false}'; exit 1;; esac\n"
-        "printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
+    writeCommand("case \"$*\" in *--lsfg*) " + reply(
+            "{\"schema_version\":1,\"compatible\":false,\"tested\":null,\"branch_advice\":\"lsfg-vk\"}", false) +
+        "; esac\n" + reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
+        "\n");
     {
         mako::ui::Backend backend;
-        require(!backend.isLosslessScalingMissing() && !backend.isModelInspectionUnavailable() &&
+        require(!backend.isLosslessScalingMissing() && !backend.isLsfgUnverified() && !backend.isLs1Unverified() &&
                 !backend.isLsfgIncompatible() && !backend.isLs1Incompatible(),
             "a pending inspection was presented as a failure");
         backend.frameGenerationEnabledUpdated(false);
-        wait([&] { return backend.getFrameGenerationModel() == QStringLiteral("mako-fg"); });
-        require(!backend.losslessScalingFallback() && !backend.isModelInspectionUnavailable() &&
-                backend.isLsfgUnavailable() && !backend.isLs1Unavailable() &&
-                backend.isLsfgIncompatible() && !backend.isLs1Incompatible() &&
+        wait([&] { return backend.isLsfgIncompatible(); });
+        require(!backend.isLsfgMissing() && !backend.isLsfgUnverified() && !backend.isLs1Unverified() &&
+                backend.isLsfgUnavailable() && !backend.isLs1Missing() && !backend.isLs1Incompatible() &&
+                !backend.isLsfgUntested() && backend.lsfgBranchAdvice() == QStringLiteral("lsfg-vk") &&
+                backend.ls1BranchAdvice().isEmpty() &&
+                backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
                 backend.getScalingMethod() == QStringLiteral("ls1"),
-            "an LSFG failure must repair only Frame Generation and explain the disabled LSFG choices");
+            "an LSFG failure must keep the saved choice, warn at the LSFG picker and suggest the branch");
         backend.frameGenerationProvisionedUpdated(false);
-        require(!backend.isLsfgIncompatible() && backend.isLsfgUnavailable(),
+        require(!backend.isLsfgIncompatible() && backend.isLsfgUnavailable() &&
+                backend.lsfgBranchAdvice().isEmpty(),
             "a hidden Frame Generation picker showed an incompatibility warning");
         backend.frameGenerationProvisionedUpdated(true);
         backend.powerModeSelected(1);
         require(!backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "a previous power mode's inspection affected a fresh editor scope");
-        wait([&] { return backend.getFrameGenerationModel() == QStringLiteral("mako-fg"); });
-        require(backend.isLsfgIncompatible(),
-            "a confirmed unavailable model remained selected in the edited power mode");
+        wait([&] { return backend.isLsfgIncompatible(); });
+        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
+            "a failed check rewrote the edited power mode's model");
+        backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
+        require(!backend.isLsfgIncompatible() && backend.lsfgBranchAdvice().isEmpty(),
+            "a manual MAKO FG choice kept the LSFG warning");
         backend.powerModeSelected(0);
-        require(!backend.isLsfgIncompatible(),
-            "a MAKO-only scope retained an old compatibility warning after reentering it");
     }
     const auto saved = ls::ConfigFile(directory.filePath("conf.toml").toStdString()).profiles().front();
-    require(saved.frame_generation_model == ls::FrameGenerationModel::MakoFg &&
+    require(saved.frame_generation_model == ls::FrameGenerationModel::LosslessScaling &&
             saved.scaling_method == ls::ScalingMethod::Ls1 &&
             saved.power_profiles[0].frame_generation_model == ls::FrameGenerationModel::MakoFg &&
             saved.power_profiles[1].frame_generation_model == ls::FrameGenerationModel::LosslessScaling,
-        "inspection fallback did not persist exactly the edited models and power modes");
+        "a failed check changed saved models; only the player's own MAKO FG choice may persist");
 
     fixture();
-    writeCommand("case \"$*\" in *--ls1*) printf '%s\\n' '{\"schema_version\":1,\"compatible\":false}'; exit 1;; esac\n"
-        "printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
+    // An LS1 failure on a DLL already on the suggested branch: no tip.
+    writeCommand("case \"$*\" in *--ls1*) " + reply(
+            "{\"schema_version\":1,\"compatible\":false,\"tested\":null,\"branch_advice\":null}", false) +
+        "; esac\n" + reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
+        "\n");
     {
         mako::ui::Backend backend;
-        wait([&] { return backend.getScalingMethod() == QStringLiteral("mako"); });
-        require(!backend.losslessScalingFallback() && !backend.isModelInspectionUnavailable() &&
-                backend.isLs1Unavailable() && !backend.isLsfgUnavailable() &&
-                backend.isLs1Incompatible() && !backend.isLsfgIncompatible() &&
+        wait([&] { return backend.isLs1Incompatible(); });
+        require(!backend.isLs1Missing() && !backend.isLs1Unverified() &&
+                !backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() &&
+                backend.ls1BranchAdvice().isEmpty() && backend.lsfgBranchAdvice().isEmpty() &&
+                backend.getScalingMethod() == QStringLiteral("ls1") &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
-            "an LS1 failure must preserve working LSFG and explain the disabled LS1 choices");
+            "an LS1 failure must keep both saved choices and give no tip on the suggested branch");
         backend.scalingEnabledUpdated(false);
-        require(!backend.isLs1Incompatible() && backend.isLs1Unavailable(),
+        require(!backend.isLs1Incompatible() && !backend.isLs1Missing(),
             "a hidden Scaling picker showed an incompatibility warning");
         backend.scalingEnabledUpdated(true);
+        require(backend.isLs1Incompatible(), "reopening the Scaling picker lost the cached LS1 warning");
         bool pickerRefreshed = false;
         QObject::connect(&backend, &mako::ui::Backend::refreshUI, &backend,
             [&] { pickerRefreshed = !backend.isLs1Incompatible(); });
-        writeCommand("printf '%s\\n' '{\"schema_version\":1,\"compatible\":true}'\n");
+        writeCommand(reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
+            "\n");
         backend.refreshLosslessScaling();
-        require(!backend.isLs1Unavailable() && !backend.losslessScalingFallback() && pickerRefreshed,
+        require(!backend.isLs1Incompatible() && !backend.isLs1Missing() && pickerRefreshed,
             "inspector replacement did not invalidate the failed cached result");
+        wait([&] { return !backend.isLs1Incompatible() && !backend.isLs1Unverified() &&
+            backend.getScalingMethod() == QStringLiteral("ls1"); });
+    }
+
+    // Untested shaders warn and suggest the branch without disabling anything.
+    fixture();
+    writeCommand(reply("{\"schema_version\":1,\"compatible\":true,\"tested\":false,\"branch_advice\":\"lsfg-vk\"}",
+        true) + "\n");
+    {
+        mako::ui::Backend backend;
+        wait([&] { return backend.isLsfgUntested() && backend.isLs1Untested(); });
+        require(!backend.isLsfgUnavailable() && !backend.isLs1Missing() && !backend.isLsfgIncompatible() &&
+                !backend.isLs1Incompatible() && backend.lsfgBranchAdvice() == QStringLiteral("lsfg-vk") &&
+                backend.ls1BranchAdvice() == QStringLiteral("lsfg-vk") &&
+                backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
+                backend.getScalingMethod() == QStringLiteral("ls1"),
+            "untested shaders must warn without disabling or changing the saved models");
+    }
+
+    // Older inspectors omit the new fields; malformed ones never discard a result.
+    const auto calls = directory.filePath("calls");
+    for (const auto& [json, untested] : {
+            std::pair{"{\"schema_version\":1,\"compatible\":true}", false},
+            std::pair{"{\"schema_version\":1,\"compatible\":true,\"tested\":\"no\",\"branch_advice\":\"--dll x\"}", false},
+            std::pair{"{\"schema_version\":1,\"compatible\":true,\"tested\":false,\"branch_advice\":\"LSFG-VK\"}", true}}) {
+        fixture();
+        QFile::remove(calls);
+        writeCommand("echo >> '" + calls.toUtf8() + "'\n" + reply(json, true) + "\n");
+        mako::ui::Backend backend;
+        const auto inspected = [&] {
+            QFile file(calls);
+            return file.open(QIODevice::ReadOnly) && file.readAll().count('\n') >= 2;
+        };
+        wait(inspected);
+        // Let the second reply finish before reading both results.
+        QElapsedTimer settle;
+        settle.start();
+        while (settle.elapsed() < 300) { QCoreApplication::processEvents(); QThread::msleep(5); }
+        // Clang before 16 cannot capture a structured binding.
+        const bool expected = untested;
+        wait([&] { return backend.isLsfgUntested() == expected && backend.isLs1Untested() == expected; }, 1000);
+        require(!backend.isLsfgUnverified() && !backend.isLs1Unverified() && !backend.isLsfgUnavailable() &&
+                !backend.isLs1Missing() && !backend.isLs1Incompatible() &&
+                backend.lsfgBranchAdvice().isEmpty() && backend.ls1BranchAdvice().isEmpty(),
+            "an older or malformed inspector reply lost its compatibility result");
     }
 
     // Crashes, old schemas, malformed output, and exit/protocol disagreement are
@@ -439,8 +580,8 @@ void test_lossless_model_inspection() {
         fixture();
         writeCommand(response);
         mako::ui::Backend backend;
-        wait([&] { return backend.isModelInspectionUnavailable(); });
-        require(!backend.losslessScalingFallback() && !backend.isLsfgUnavailable() && !backend.isLs1Unavailable() &&
+        wait([&] { return backend.isLsfgUnverified() || backend.isLs1Unverified(); });
+        require(!backend.isLsfgMissing() && !backend.isLs1Missing() && !backend.isLsfgUnavailable() &&
                 !backend.isLsfgIncompatible() && !backend.isLs1Incompatible() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
                 backend.getScalingMethod() == QStringLiteral("ls1"),
@@ -454,8 +595,8 @@ void test_lossless_model_inspection() {
             "cannot create an unavailable inspector fixture");
         file.close();
         mako::ui::Backend backend;
-        wait([&] { return backend.isModelInspectionUnavailable(); });
-        require(!backend.losslessScalingFallback() && !backend.isLsfgUnavailable() &&
+        wait([&] { return backend.isLsfgUnverified() || backend.isLs1Unverified(); });
+        require(!backend.isLsfgMissing() && !backend.isLs1Missing() && !backend.isLsfgUnavailable() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "an inspector that cannot start changed the selected model");
     }
@@ -464,8 +605,8 @@ void test_lossless_model_inspection() {
     writeCommand("exec /usr/bin/sleep 30\n");
     {
         mako::ui::Backend backend;
-        wait([&] { return backend.isModelInspectionUnavailable(); }, 18000);
-        require(!backend.losslessScalingFallback() && !backend.isLsfgUnavailable() &&
+        wait([&] { return backend.isLsfgUnverified() || backend.isLs1Unverified(); }, 18000);
+        require(!backend.isLsfgMissing() && !backend.isLs1Missing() && !backend.isLsfgUnavailable() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "an inspector timeout changed the selected model");
     }
@@ -488,7 +629,7 @@ void test_lossless_model_inspection() {
         QElapsedTimer timer;
         timer.start();
         while (timer.elapsed() < 1200) { QCoreApplication::processEvents(); QThread::msleep(5); }
-        require(!backend.losslessScalingFallback() && !backend.isLsfgUnavailable() &&
+        require(!backend.isLsfgMissing() && !backend.isLs1Missing() && !backend.isLsfgUnavailable() &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "a stale inspection rewrote the replacement DLL's model selection");
     }
@@ -503,7 +644,8 @@ void test_lossless_model_inspection() {
         QElapsedTimer timer;
         timer.start();
         while (timer.elapsed() < 400) { QCoreApplication::processEvents(); QThread::msleep(5); }
-        require(!backend.isModelInspectionUnavailable() && !backend.losslessScalingFallback(),
+        require(!backend.isLsfgUnverified() && !backend.isLs1Unverified() && !backend.isLsfgMissing() &&
+                !backend.isLs1Missing(),
             "cancelling inspection for a MAKO selection produced a spurious notice");
         // No inspector process may restart while both MAKO models are selected.
         QFile::remove(started);
@@ -517,7 +659,7 @@ void test_lossless_model_inspection() {
         backend.ultraPerformanceUpdated(true);
         timer.restart();
         while (timer.elapsed() < 400) { QCoreApplication::processEvents(); QThread::msleep(5); }
-        require(!QFileInfo::exists(started) && !backend.isModelInspectionUnavailable() &&
+        require(!QFileInfo::exists(started) && !backend.isLsfgUnverified() && !backend.isLs1Unverified() &&
                 !backend.isLsfgIncompatible() && !backend.isLs1Incompatible(),
             "an LSFG picker hidden by provisioning or LS1 overridden by Ultra Performance started inspection");
     }
@@ -529,7 +671,6 @@ void test_lossless_model_inspection() {
 
 void test_lossless_scaling_is_optional() {
     require_property("lossless_scaling_missing", "bool", false, false);
-    require_property("lossless_scaling_fallback", "bool", false, false);
     QTemporaryDir directory;
     require(directory.isValid(), "optional Lossless Scaling fixture failed");
     const auto previousConfig = qgetenv("MAKO_CONFIG");
@@ -557,25 +698,28 @@ void test_lossless_scaling_is_optional() {
         require(backend.isLosslessScalingMissing() && backend.isValidProfileIndex(),
             "a missing DLL must not block the Qt profile editor");
         require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
-                backend.getScalingMethod() == QStringLiteral("ls1") && backend.losslessScalingFallback(),
-            "a missing DLL must keep the saved models, since it can return, and show a warning");
+                backend.getScalingMethod() == QStringLiteral("ls1") && backend.isLsfgMissing() &&
+                !backend.isLs1Missing(),
+            "a missing DLL must keep the saved models, since it can return, and warn at the LSFG picker");
         backend.powerModeSelected(1);
         require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") &&
-                backend.getScalingMethod() == QStringLiteral("ls1") && backend.losslessScalingFallback(),
+                backend.getScalingMethod() == QStringLiteral("ls1") && backend.isLsfgMissing(),
             "a missing DLL replaced a saved model in an edited power profile");
         // The warning follows the visible pickers, not saved fields hidden behind other settings.
         backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
-        require(backend.getScalingMethod() == QStringLiteral("ls1") && !backend.losslessScalingFallback(),
+        require(backend.getScalingMethod() == QStringLiteral("ls1") && !backend.isLsfgMissing() &&
+                !backend.isLs1Missing(),
             "MAKO FG kept the missing-DLL warning for LS1 hidden behind disabled scaling");
         backend.scalingEnabledUpdated(true);
-        require(backend.losslessScalingFallback(), "a visible LS1 selection hid the missing-DLL warning");
+        require(backend.isLs1Missing() && !backend.isLsfgMissing(),
+            "a visible LS1 selection hid its missing-DLL warning, or MAKO FG showed one");
         backend.ultraPerformanceUpdated(true);
-        require(!backend.losslessScalingFallback(), "Ultra Performance's MAKO Scaler kept the LS1 missing-DLL warning");
+        require(!backend.isLs1Missing(), "Ultra Performance's MAKO Scaler kept the LS1 missing-DLL warning");
         backend.ultraPerformanceUpdated(false);
         backend.scalingEnabledUpdated(false);
         backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
         backend.frameGenerationProvisionedUpdated(false);
-        require(!backend.losslessScalingFallback(), "LSFG hidden behind disabled Frame Generation kept the warning");
+        require(!backend.isLsfgMissing(), "LSFG hidden behind disabled Frame Generation kept the warning");
         backend.frameGenerationProvisionedUpdated(true);
         backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
         backend.powerModeSelected(0);
@@ -594,20 +738,22 @@ void test_lossless_scaling_is_optional() {
         input.close();
         backend.refreshLosslessScaling();
         require(!backend.isLosslessScalingMissing(), "DLL installation was not detected");
-        require(!backend.losslessScalingFallback(), "a restored DLL did not clear the missing-DLL warning");
+        require(!backend.isLsfgMissing() && !backend.isLs1Missing(),
+            "a restored DLL did not clear the missing-DLL warning");
         backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
         require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
             "an available Lossless Scaling selection must remain valid");
         backend.dllUpdated(dll + QStringLiteral(".missing"));
         require(backend.isLosslessScalingMissing(), "a missing saved DLL path was not authoritative");
-        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && !backend.losslessScalingFallback(),
+        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && !backend.isLsfgMissing() &&
+                !backend.isLs1Missing(),
             "a missing DLL replaced the saved model, which may only be on an unmounted SD card, or warned while FG is off");
         backend.frameGenerationProvisionedUpdated(true);
-        require(backend.losslessScalingFallback(), "a missing DLL hid the warning for a visible LSFG selection");
+        require(backend.isLsfgMissing(), "a missing DLL hid the warning for a visible LSFG selection");
         backend.frameGenerationProvisionedUpdated(false);
         backend.dllUpdated(dll);
         require(!backend.isLosslessScalingMissing(), "DLL path edit did not refresh availability");
-        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && !backend.losslessScalingFallback(),
+        require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling") && !backend.isLsfgMissing(),
             "a returned DLL did not leave the saved model in place and clear the warning");
         require(input.remove() && QDir().mkdir(dll), "cannot create non-file DLL fixture");
         backend.refreshLosslessScaling();
@@ -623,10 +769,10 @@ void test_lossless_scaling_is_optional() {
         "a model edit did not persist exactly the edited power profile");
     {
         mako::ui::Backend reopened;
-        require(reopened.isLsfgUnavailable() && reopened.isLs1Unavailable() &&
-                !reopened.losslessScalingFallback() && !reopened.isModelInspectionUnavailable() &&
-                !reopened.isLsfgIncompatible() && !reopened.isLs1Incompatible(),
-            "missing optional choices on a MAKO-only profile must be disabled without a banner");
+        require(reopened.isLosslessScalingMissing() && reopened.isLsfgUnavailable() &&
+                !reopened.isLsfgMissing() && !reopened.isLs1Missing() && !reopened.isLsfgUnverified() &&
+                !reopened.isLs1Unverified() && !reopened.isLsfgIncompatible() && !reopened.isLs1Incompatible(),
+            "a MAKO-only profile must show no Lossless Scaling notice while Lossless Scaling is missing");
         require(reopened.getEnableVkBasalt() && reopened.getVkBasaltShader() == QStringLiteral("vibrance"),
             "shader settings did not persist without Lossless Scaling");
     }
@@ -661,6 +807,7 @@ void test_power_profile_editor() {
     ls::GameConf game;
     game.name = "game";
     game.target_fps = 90;
+    game.fg_motion_boost = ls::FgMotionBoost::Strong;
     game.active_in = {"Game.exe"};
     fixture.global().allow_fp16 = false;
     fixture.profiles() = {game};
@@ -673,6 +820,8 @@ void test_power_profile_editor() {
             "Refresh targeting must be off for an existing profile");
         backend.adaptiveTargetRefreshRateUpdated(true);
         require(backend.getTargetFPS() == 90, "Handheld did not clone shared settings");
+        require(backend.getFgMotionBoost() == QStringLiteral("strong"), "Handheld did not clone Motion Boost");
+        backend.fgMotionBoostUpdated(QStringLiteral("medium"));
         require(backend.getFrameGenerationModel() == QStringLiteral("mako-fg"), "Qt profiles default to MAKO FG");
         backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
         backend.frameGenerationModelUpdated(QStringLiteral("unknown"));
@@ -715,6 +864,10 @@ void test_power_profile_editor() {
             base.power_profiles[1].frame_generation_model == ls::FrameGenerationModel::MakoFg &&
             base.frame_generation_model == ls::FrameGenerationModel::MakoFg,
         "Qt did not persist independent model choices");
+    require(base.fg_motion_boost == ls::FgMotionBoost::Strong &&
+            base.power_profiles[0].fg_motion_boost == ls::FgMotionBoost::Medium &&
+            base.power_profiles[1].fg_motion_boost == ls::FgMotionBoost::Strong,
+        "Saving other settings must preserve Motion Boost per power profile");
     require(base.name == "renamed" && base.active_in.size() == 2 &&
             base.power_profiles[0].target_fps == 60 &&
             base.power_profiles[0].gpu_headroom_percent == 15 &&
@@ -737,6 +890,9 @@ void test_power_profile_editor() {
         mako::ui::Backend backend;
         backend.powerModeSelected(2);
         require(backend.getTargetFPS() == 144, "Qt did not reload Decky-compatible power tables");
+        require(backend.getFgMotionBoost() == QStringLiteral("strong"), "Docked lost Motion Boost on reload");
+        backend.powerModeSelected(1);
+        require(backend.getFgMotionBoost() == QStringLiteral("medium"), "Handheld lost Motion Boost on reload");
         backend.separatePowerModesUpdated(false);
         require(backend.getTargetFPS() == 90 && backend.getPowerMode() == 0,
             "Disabling separate settings did not restore the fallback");
@@ -803,12 +959,17 @@ void test_multiplier_limits() {
     require(qml.contains(QStringLiteral(
             "visible: backend.frame_generation_provisioned && backend.adaptive")) &&
             qml.contains(QStringLiteral(
-                "visible: backend.frame_generation_provisioned && !backend.adaptive")),
+                "visible: backend.frame_generation_provisioned\n"
+                "                            && backend.frame_generation_type === \"fixed\"")),
         "Qt does not switch between the Adaptive and Fixed multiplier controls");
 }
 
 void test_fractional_adaptive_preset() {
     require_property("fractional_adaptive", "bool", true, false);
+    require_property("frame_generation_type", "QString", true, false);
+    require_property("partitioned_real_fps", "uint", true, false);
+    require_property("display_refresh_hz", "uint", false, false);
+    require_property("partitioned_output_limit_fps", "uint", false, false);
     require_property(
         "adaptive_fractional_real_frame_priority", "QString", true, false
     );
@@ -856,16 +1017,155 @@ void test_fractional_adaptive_preset() {
     require(!mako::ui::Backend::isFractionalAdaptivePresetEnabled(configuration),
         "Fractional Adaptive state remained enabled after disabling it");
 
+    // Frame Generation Type: Partitioned keeps its own Real FPS beside the Fixed multiplier, Fractional is the
+    // Fractional Adaptive preset, and no type changes the Real FPS Limit.
+    ls::GameConf typed;
+    typed.adaptive = true;
+    typed.adaptive_auto_base_fps_cap = true;
+    typed.base_fps_cap = 45;
+    typed.multiplier = 3;
+    typed.dynamic_cadence_recovery = true;
+    require(mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
+        "Adaptive must open as Adaptive");
+    // The lower Real FPS Limit of 45 applies, so 3x fills the display.
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
+            !typed.adaptive && typed.partitioned_real_fps == 60 && typed.multiplier == 3 &&
+            typed.base_fps_cap == 45 &&
+            !typed.dynamic_cadence_recovery &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("partitioned"),
+        "Partitioned must start at half the refresh rate, fill the display at a lower Real FPS Limit and leave the "
+        "limit alone");
+    ls::GameConf handheld;
+    require(mako::ui::Backend::applyFrameGenerationType(handheld, QStringLiteral("partitioned"), 90) &&
+            handheld.partitioned_real_fps == 45 && handheld.multiplier == 2,
+        "Partitioned must start at half the screen's own refresh rate");
+    ls::GameConf steamLimited;
+    require(mako::ui::Backend::applyFrameGenerationType(steamLimited, QStringLiteral("partitioned"), 120, 90) &&
+            steamLimited.partitioned_real_fps == 45 && steamLimited.multiplier == 3,
+        "Partitioned must start at half the Steam limit and reserve enough capacity for the full display");
+    mako::ui::Backend::applyPartitionedSplit(steamLimited, 18, 120, 90);
+    require(steamLimited.partitioned_real_fps == 18 && steamLimited.multiplier == 5,
+        "The lowest split must fill the Steam limit at 5x");
+    mako::ui::Backend::applyPartitionedSplit(steamLimited, 90, 120, 90);
+    require(!steamLimited.frame_generation_enabled && steamLimited.partitioned_real_fps == 18,
+        "The Steam limit is the last stop and must pause without replacing the saved split");
+    ls::GameConf odd;
+    require(mako::ui::Backend::applyFrameGenerationType(odd, QStringLiteral("partitioned"), 144) &&
+            odd.partitioned_real_fps == 72 && odd.multiplier == 2,
+        "Partitioned must start at half the refresh rate whatever it is");
+    typed.partitioned_real_fps = 50;
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("partitioned")) &&
+            typed.partitioned_real_fps == 50,
+        "Partitioned must keep a real FPS the player already chose");
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("adaptive")) &&
+            typed.adaptive && typed.adaptive_auto_base_fps_cap && typed.base_fps_cap == 45 &&
+            !mako::ui::Backend::isFractionalAdaptivePresetEnabled(typed) &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("adaptive"),
+        "Adaptive must keep its saved Steady or Fractional choice and the Real FPS Limit");
+    require(mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fixed")) &&
+            !typed.adaptive && typed.partitioned_real_fps == 0 && typed.base_fps_cap == 45 &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
+        "Fixed must clear Partitioned's Real FPS and keep the Real FPS Limit");
+    // One slider sets the split: the real FPS with the smallest multiplier that fills the display, or pauses at the
+    // refresh rate.
+    ls::GameConf split;
+    split.frame_generation_enabled = false;
+    mako::ui::Backend::applyPartitionedSplit(split, 50, 120);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 50 && split.multiplier == 3,
+        "Partitioned at 50 real on 120 Hz must save 3x");
+    mako::ui::Backend::applyPartitionedSplit(split, 70, 120);
+    require(split.partitioned_real_fps == 70 && split.multiplier == 2,
+        "Partitioned at 70 real on 120 Hz must save 2x");
+    mako::ui::Backend::applyPartitionedSplit(split, 10, 120);
+    require(split.partitioned_real_fps == 24 && split.multiplier == 5,
+        "Partitioned must stop at the lowest real FPS that 5x fills");
+    mako::ui::Backend::applyPartitionedSplit(split, 47, 120);
+    require(split.partitioned_real_fps == 47 && split.multiplier == 3,
+        "Partitioned must move one FPS at a time");
+    mako::ui::Backend::applyPartitionedSplit(split, 48, 120);
+    require(split.partitioned_real_fps == 48, "Partitioned must keep any whole real FPS");
+    mako::ui::Backend::applyPartitionedSplit(split, 118, 120);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 118,
+        "Partitioned's last stops before the pause must be the real FPS below the refresh rate");
+    mako::ui::Backend::applyPartitionedSplit(split, 46, 47);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 46 && split.multiplier == 2,
+        "Any refresh rate must keep its last real FPS below it");
+    mako::ui::Backend::applyPartitionedSplit(split, 45, 90);
+    require(split.partitioned_real_fps == 45 && split.multiplier == 2,
+        "Partitioned must fit the screen's own refresh rate");
+    mako::ui::Backend::applyPartitionedSplit(split, 120, 120);
+    require(!split.frame_generation_enabled && split.partitioned_real_fps == 45,
+        "The slider's right end must pause generation and keep the split");
+    split.base_fps_cap = 90;
+    mako::ui::Backend::applyPartitionedSplit(split, 110, 120);
+    require(split.frame_generation_enabled && split.partitioned_real_fps == 90 && split.multiplier == 2,
+        "The slider must stop at a set Real FPS Limit");
+    split.base_fps_cap = 47;
+    mako::ui::Backend::applyPartitionedSplit(split, 60, 120);
+    require(split.partitioned_real_fps == 47 && split.multiplier == 3,
+        "The slider must stop at a Real FPS Limit");
+    ls::GameConf lowLimitSplit;
+    lowLimitSplit.base_fps_cap = 17;
+    mako::ui::Backend::applyPartitionedSplit(lowLimitSplit, 20, 80);
+    require(lowLimitSplit.partitioned_real_fps == 17 && lowLimitSplit.multiplier == 5,
+        "The slider must pick the multiplier for the real FPS that applies under a lower Real FPS Limit");
+    ls::GameConf switched;
+    switched.base_fps_cap = 30;
+    switched.partitioned_real_fps = 60;
+    switched.multiplier = 2;
+    switched.adaptive = true;
+    require(mako::ui::Backend::applyFrameGenerationType(switched, QStringLiteral("partitioned"), 120) &&
+            switched.partitioned_real_fps == 60 && switched.multiplier == 4,
+        "Switching to Partitioned must fill the display at a lower Real FPS Limit");
+    require(mako::ui::Backend::partitionedAppliedRealFps(switched, 120) == 30,
+        "Partitioned must apply the lower Real FPS Limit");
+    switched.base_fps_cap = 20;
+    require(mako::ui::Backend::partitionedAppliedRealFps(switched, 120) == 20,
+        "Partitioned must apply a Real FPS Limit below what 5x fills as it is, as the Renderer does");
+    split.base_fps_cap = 90;
+    // A Real FPS Limit change re-picks Partitioned's multiplier for the real FPS that then applies.
+    ls::GameConf limited;
+    limited.partitioned_real_fps = 60;
+    limited.multiplier = 2;
+    mako::ui::Backend::applyGameFpsLimit(limited, 45, 120);
+    require(limited.base_fps_cap == 45 && limited.partitioned_real_fps == 60 && limited.multiplier == 3,
+        "A lower Real FPS Limit must still fill the display");
+    mako::ui::Backend::applyGameFpsLimit(limited, 0, 120);
+    require(limited.base_fps_cap == 0 && limited.multiplier == 2,
+        "Removing the Real FPS Limit must step the multiplier back down");
+    ls::GameConf fixedLimit;
+    fixedLimit.multiplier = 4;
+    mako::ui::Backend::applyGameFpsLimit(fixedLimit, 30, 120);
+    require(fixedLimit.base_fps_cap == 30 && fixedLimit.multiplier == 4,
+        "Fixed must keep its own multiplier when the Real FPS Limit changes");
+    require(!mako::ui::Backend::applyFrameGenerationType(typed, QStringLiteral("fractional")) &&
+            mako::ui::Backend::frameGenerationType(typed) == QStringLiteral("fixed"),
+        "An unknown Frame Generation Type must change nothing");
+
     QFile file(QString::fromUtf8(MAKO_UI_QML_FILE));
     require(file.open(QIODevice::ReadOnly), "MAKO UI QML could not be opened");
     const QString qml = QString::fromUtf8(file.readAll());
-    require(qml.contains(QStringLiteral("title: t.fractionalAdaptive")),
-        "Fractional Adaptive control is missing from the Renderer UI");
-    require(qml.contains(QStringLiteral("checked: backend.fractional_adaptive")),
-        "Fractional Adaptive control does not read the atomic preset property");
-    require(qml.contains(QStringLiteral(
-            "onToggled: backend.fractional_adaptive = checked")),
-        "Fractional Adaptive control does not update the atomic preset property");
+    require(qml.contains(QStringLiteral("title: t.frameGenerationType")) &&
+            qml.contains(QStringLiteral(
+                "currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)")) &&
+            qml.contains(QStringLiteral(
+                "onActivated: index => backend.selectFrameGenerationType(values[index],")) &&
+            qml.contains(QStringLiteral("title: t.fractionalAdaptive")) &&
+            qml.contains(QStringLiteral("checked: backend.fractional_adaptive")) &&
+            qml.contains(QStringLiteral("onToggled: backend.fractional_adaptive = checked")) &&
+            !qml.contains(QStringLiteral("title: t.adaptiveFrameGen")),
+        "Frame Generation Type must replace the Adaptive switch and keep Fractional Adaptive inside Adaptive");
+    require(qml.contains(QStringLiteral("title: t.partitionedRealFps")) &&
+            qml.contains(QStringLiteral("Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120")) &&
+            qml.contains(QStringLiteral("to: partitionedEntry.outputFps")) &&
+            qml.contains(QStringLiteral("backend.setPartitionedSplit(target, partitionedEntry.refreshHz)")) &&
+            qml.contains(QStringLiteral("color: partitionedEntry.realColor")) &&
+            qml.contains(QStringLiteral("visible: backend.frame_generation_provisioned\n"
+                "                            && backend.frame_generation_type === \"fixed\"")) &&
+            qml.contains(QStringLiteral(
+                "description: t.baseFpsCapDesc\n"
+                "                        visible: backend.frame_generation_provisioned\n")),
+        "Partitioned must set its own Real FPS beside the multiplier, and Real FPS Limit stays in every type");
     require(qml.contains(QStringLiteral(
             "visible: backend.frame_generation_provisioned\n"
             "                            && backend.fractional_adaptive")) &&
@@ -892,14 +1192,22 @@ void test_feature_group_order_and_ownership() {
     );
     require(frame_generation_group_start >= 0,
         "Frame Generation group is missing");
-    const qsizetype profile_matching_group_start = qml.indexOf(
-        QStringLiteral("name: t.profileMatching"));
-    const qsizetype lossless_warning_group_start = qml.indexOf(
-        QStringLiteral("name: t.losslessWarningTitle"));
-    require(profile_matching_group_start >= 0 &&
-            profile_matching_group_start < lossless_warning_group_start &&
-            lossless_warning_group_start < frame_generation_group_start,
-        "Lossless Scaling warning must appear between Profile Matching and Frame Generation");
+    // Model warnings sit beside their pickers, where players choose the model.
+    require(!qml.contains(QStringLiteral("objectName: \"lossless_scaling_warning\"")) &&
+            !qml.contains(QStringLiteral("objectName: \"mako_fg_warning\"")) &&
+            !qml.contains(QStringLiteral("unavailableFromIndex")),
+        "Model warnings must sit beside their pickers, and Lossless Scaling choices must stay selectable");
+    const qsizetype scaling_method_entry = qml.indexOf(QStringLiteral("objectName: \"scaling_method\""), group_start);
+    const QString scaling_method = qml.mid(scaling_method_entry,
+        qml.indexOf(QStringLiteral("ModelComboBox {"), scaling_method_entry) - scaling_method_entry);
+    require(scaling_method_entry > group_start &&
+            scaling_method.contains(QStringLiteral("title: t.scalingMethod")) &&
+            scaling_method.contains(QStringLiteral("backend.ls1_missing ? t.losslessLs1Missing")) &&
+            scaling_method.contains(QStringLiteral("backend.ls1_incompatible ? t.losslessLs1Incompatible")) &&
+            scaling_method.contains(QStringLiteral("backend.ls1_untested ? t.losslessLs1Untested")) &&
+            scaling_method.contains(QStringLiteral("backend.ls1_unverified ? t.losslessInspectionWarning")) &&
+            scaling_method.contains(QStringLiteral("join(backend.ls1_branch_advice)")),
+        "The Scaling Method entry must explain a missing, failed, untested or unverified LS1 above its picker");
     const qsizetype performance_group_start = qml.indexOf(
         QStringLiteral("name: t.performanceSettings")
     );
@@ -913,17 +1221,61 @@ void test_feature_group_order_and_ownership() {
         frame_generation_group_start,
         group_start - frame_generation_group_start
     );
-    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 16 &&
+    require(frame_generation_group.count(QStringLiteral("GroupEntry {")) == 18 &&
             frame_generation_group.count(QStringLiteral(
-                "visible: backend.frame_generation_provisioned")) == 15,
+                "visible: backend.frame_generation_provisioned")) == 17,
         "Frame Generation must retain its provisioning switch while keeping live controls visible at 0x");
-    // The shared shader cache status follows the MAKO FG selection and hides where MAKO FG is unavailable.
-    const qsizetype shader_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"mako_fg_shaders\""));
-    require(shader_entry > frame_generation_group.indexOf(QStringLiteral("title: t.makoFgMode")) &&
-            frame_generation_group.indexOf(QStringLiteral(
-                "backend.frame_generation_model === \"mako-fg\"\n"
-                "                            && backend.mako_fg_shader_state !== \"unavailable\""), shader_entry) > shader_entry,
-        "MAKO FG shader status must follow MAKO FG Mode and hide when MAKO FG is unavailable");
+    // Movement Control comes above Camera Control, and Camera View stays removed.
+    const qsizetype movement_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_movement_input\""));
+    const qsizetype camera_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_camera_input\""));
+    const qsizetype boost_entry = frame_generation_group.indexOf(QStringLiteral("objectName: \"fg_motion_boost\""));
+    require(boost_entry > camera_entry && boost_entry > movement_entry,
+        "Motion Boost follows the optional controls");
+    require(movement_entry >= 0 && movement_entry < camera_entry &&
+            !frame_generation_group.contains(QStringLiteral("fg_camera_view")),
+        "MAKO FG must list Movement Control above Camera Control without Camera View");
+    // Each mapped control warns when its connected device kind is unreadable by this user.
+    require(frame_generation_group.indexOf(QStringLiteral("backend.fg_movement_input_unreadable"), movement_entry) <
+                camera_entry &&
+            frame_generation_group.indexOf(QStringLiteral("t.fgInputKeyboardUnreadable"), movement_entry) < camera_entry &&
+            frame_generation_group.indexOf(QStringLiteral("backend.fg_camera_input_unreadable"), camera_entry) > camera_entry &&
+            frame_generation_group.indexOf(QStringLiteral("t.fgInputMouseUnreadable"), camera_entry) > camera_entry,
+        "Movement Control and Camera Control must warn when their devices are unreadable");
+    // Real FPS Limit is the first Advanced Settings entry, above HDR and the MAKO Overlay.
+    require(!frame_generation_group.contains(QStringLiteral("title: t.baseFpsCap")),
+        "Real FPS Limit must live in Advanced Settings, not Frame Generation");
+    const qsizetype advanced_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
+    const qsizetype first_advanced_entry = qml.indexOf(QStringLiteral("GroupEntry {"), advanced_group_start);
+    require(advanced_group_start >= 0 &&
+            qml.indexOf(QStringLiteral("title: t.baseFpsCap"), first_advanced_entry) ==
+                qml.indexOf(QStringLiteral("title:"), first_advanced_entry) &&
+            qml.indexOf(QStringLiteral("title: t.baseFpsCap")) < qml.indexOf(QStringLiteral("title: t.makoOverlay")),
+        "Real FPS Limit must be the first Advanced Settings entry, above the MAKO Overlay");
+    // As in MAKO Decky, Real FPS Limit locks at a 0x factor and names the setting that owns it.
+    const qsizetype limit_entry = qml.indexOf(QStringLiteral("objectName: \"base_fps_cap\""));
+    const QString limit_text = qml.mid(limit_entry, qml.indexOf(QStringLiteral("SpinBox {"), limit_entry) - limit_entry);
+    require(limit_entry > advanced_group_start &&
+            limit_text.contains(QStringLiteral("backend.frame_generation_enabled")) &&
+            limit_text.contains(QStringLiteral("t.baseFpsCapSteadyRelation")) &&
+            limit_text.contains(QStringLiteral("t.baseFpsCapPriorityRelation")) &&
+            limit_text.contains(QStringLiteral("t.baseFpsCapRecoveryRelation")) &&
+            limit_text.contains(QStringLiteral("noticeIsWarning: false")),
+        "Real FPS Limit must lock at a 0x factor and say which setting owns it, as MAKO Decky does");
+    // The shared shader cache has its own section after Remote Play. It does not follow the selected profile and
+    // hides where MAKO FG is unavailable.
+    const qsizetype remote_play_group = qml.indexOf(QStringLiteral("objectName: \"remotePlayGroup\""));
+    const qsizetype shader_group = qml.indexOf(QStringLiteral("objectName: \"makoFgShadersGroup\""));
+    const qsizetype interface_group = qml.indexOf(QStringLiteral("name: t.interfaceSettings"));
+    const QString shader_section = qml.mid(shader_group, interface_group - shader_group);
+    require(!frame_generation_group.contains(QStringLiteral("objectName: \"mako_fg_shaders\"")) &&
+            remote_play_group >= 0 && remote_play_group < shader_group && shader_group < interface_group &&
+            qml.lastIndexOf(QStringLiteral("name: t.makoFgShaders"), shader_group) >
+                qml.lastIndexOf(QStringLiteral("Group {"), shader_group) &&
+            shader_section.contains(QStringLiteral("objectName: \"mako_fg_shaders\"")) &&
+            shader_section.contains(QStringLiteral("visible: backend.mako_fg_shader_state !== \"unavailable\"")) &&
+            !shader_section.contains(QStringLiteral("frame_generation")),
+        "MAKO FG shader status must have its own section after Remote Play, independent of the profile, and hide when "
+        "MAKO FG is unavailable");
     require(frame_generation_group.contains(QStringLiteral(
                 "title: t.gamescopeVrrMode")),
         "Frame Generation must expose its Gamescope VRR choice");
@@ -959,7 +1311,7 @@ void test_feature_group_order_and_ownership() {
         QStringLiteral("title: t.fgModel")
     );
     const qsizetype adaptive_entry = frame_generation_group.indexOf(
-        QStringLiteral("title: t.adaptiveFrameGen")
+        QStringLiteral("title: t.frameGenerationType")
     );
     const QString model_picker = frame_generation_group.mid(
         model_picker_entry, adaptive_entry - model_picker_entry
@@ -972,10 +1324,23 @@ void test_feature_group_order_and_ownership() {
             model_picker.contains(QStringLiteral("t.fgModelLsfgQuality")) &&
             model_picker.contains(QStringLiteral("t.fgModelLsfgPerformance")) &&
             model_picker.contains(QStringLiteral(
-                "backend.performance_mode = choice === \"lsfg-performance\"")),
-        "The model picker must offer MAKO FG, LSFG Quality and LSFG Performance, hiding Quality under Ultra Performance");
+                "backend.performance_mode = choice === \"lsfg-performance\"")) &&
+            model_picker.contains(QStringLiteral(
+                "unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf(\"mako-fg\")] : []")),
+        "The model picker must offer MAKO FG, LSFG Quality and LSFG Performance, hiding Quality under Ultra Performance and graying out a missing MAKO FG");
+    const QString model_notice = model_picker.left(model_picker.indexOf(QStringLiteral("ModelComboBox {")));
+    require(model_notice.contains(QStringLiteral("backend.lsfg_missing ? t.losslessLsfgMissing")) &&
+            model_notice.contains(QStringLiteral("backend.lsfg_incompatible ? t.losslessLsfgIncompatible")) &&
+            model_notice.contains(QStringLiteral("backend.lsfg_untested ? t.losslessLsfgUntested")) &&
+            model_notice.contains(QStringLiteral("backend.lsfg_unverified ? t.losslessInspectionWarning")) &&
+            model_notice.contains(QStringLiteral("join(backend.lsfg_branch_advice)")) &&
+            model_notice.contains(QStringLiteral("backend.mako_fg_warning ? t.makoFgMissing")),
+        "The Frame Generation Model entry must explain a missing, failed, untested or unverified LSFG and a missing MAKO FG above its picker");
     const qsizetype fixed_multiplier_entry = frame_generation_group.indexOf(
         QStringLiteral("title: t.multiplier")
+    );
+    const qsizetype partitioned_real_fps_entry = frame_generation_group.indexOf(
+        QStringLiteral("title: t.partitionedRealFps")
     );
     const qsizetype adaptive_multiplier_entry = frame_generation_group.indexOf(
         QStringLiteral("title: t.maxAdaptiveMultiplier")
@@ -985,8 +1350,9 @@ void test_feature_group_order_and_ownership() {
     );
     require(adaptive_multiplier_entry >= 0 &&
             adaptive_multiplier_entry < fixed_multiplier_entry &&
-            fixed_multiplier_entry < smooth_cadence_entry,
-        "Frame Generation must order its conditional multipliers before Smooth Cadence");
+            fixed_multiplier_entry < partitioned_real_fps_entry &&
+            partitioned_real_fps_entry < smooth_cadence_entry,
+        "Frame Generation must order its conditional multipliers and Partitioned's Real FPS before Smooth Cadence");
 
     qsizetype group_end = qml.indexOf(
         QStringLiteral("\n                Group {"), group_start + 1
@@ -1007,8 +1373,19 @@ void test_feature_group_order_and_ownership() {
     require(scaling_group.contains(QStringLiteral("backend.scaling_sharpness")),
         "Scaling group does not bind the sharpness property");
     require(scaling_group.count(
-            QStringLiteral("visible: backend.scaling_enabled")) == 4,
-        "The scaling controls must remain in the enabled scaling group");
+            QStringLiteral("visible: backend.scaling_enabled")) == 5 &&
+            scaling_group.contains(QStringLiteral(
+                "visible: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === \"mako\"")),
+        "Native and Cross12 must hide model-only sharpness while Ultra Performance keeps MAKO Scaler sharpness");
+    // Anti-aliasing is a MAKO Scaler stage, which Ultra Performance selects too.
+    require(scaling_group.contains(
+                QStringLiteral("checked: backend.scaling_anti_aliasing")) &&
+            scaling_group.contains(QStringLiteral(
+                "(backend.ultra_performance || backend.scaling_method === \"mako\")")),
+        "Scaling must show anti-aliasing only for MAKO Scaler");
+    require(scaling_group.contains(QStringLiteral(
+            "model: [t.scalingMethodNative, t.scalingMethodMako, \"Cross12\", \"Cross12 + SMAA\", t.scalingMethodLs1, t.scalingMethodLs1Performance]")),
+        "Scaling method order must expose Native before MAKO Scaler, Cross12, and LS1");
     require(scaling_group.contains(QStringLiteral(
             "enabled: backend.scaling_enabled && !backend.ultra_performance")),
         "Ultra Performance must visibly lock the Renderer scaling method");
@@ -1049,36 +1426,39 @@ void test_feature_group_order_and_ownership() {
             compatibility_group.contains(QStringLiteral(
                 "onToggled: backend.mailbox_presentation_compatibility = checked")),
         "Compatibility Settings does not expose the restart-bound Mailbox presentation policy");
-    // The per-profile MAKO Overlay sits in Advanced Settings with HDR Quality,
-    // above the note that introduces the global launcher-only controls.
-    // External Tools follows Advanced Settings.
-    const auto launch_group_start = qml.indexOf(QStringLiteral("name: t.advancedSettings"));
-    require(launch_group_start > compatibility_group_start, "Advanced Settings must follow Compatibility Settings");
+    const auto zink = compatibility_group.indexOf(QStringLiteral("title: t.enableZink"));
+    const auto composition = compatibility_group.indexOf(QStringLiteral("title: t.zinkGamescopeComposition"));
+    const auto alsa = compatibility_group.indexOf(QStringLiteral("title: t.forceAlsaAudio"));
+    require(zink >= 0 && composition > zink && alsa > composition,
+        "Compatibility Settings must group Zink, Gamescope Composition and Force ALSA Audio in Decky order");
+
+    require(advanced_group_start > compatibility_group_start, "Advanced Settings must follow Compatibility Settings");
     const auto external_tools_start = qml.indexOf(QStringLiteral("name: t.externalTools"));
     const auto remote_play_start = qml.indexOf(QStringLiteral("name: t.remotePlay"));
-    require(external_tools_start > launch_group_start && external_tools_start < remote_play_start,
+    require(external_tools_start > advanced_group_start && external_tools_start < remote_play_start,
         "External Tools must follow Advanced Settings");
-    const auto global_note = qml.indexOf(QStringLiteral("text: t.standaloneLaunchDesc"), launch_group_start);
-    require(global_note > launch_group_start && global_note < external_tools_start,
-        "Advanced Settings global note is missing");
-    const QString profile_launch_controls = qml.mid(launch_group_start, global_note - launch_group_start);
-    require(profile_launch_controls.contains(QStringLiteral("checked: backend.overlay")) &&
-            profile_launch_controls.contains(QStringLiteral("onToggled: backend.overlay = checked")),
-        "Advanced Settings does not expose the MAKO Overlay above its global controls");
-    require(profile_launch_controls.contains(QStringLiteral("visible: backend.overlay")) &&
-            profile_launch_controls.contains(QStringLiteral(
+    const QString advanced_group = qml.mid(advanced_group_start, external_tools_start - advanced_group_start);
+    const auto guard = advanced_group.indexOf(QStringLiteral("title: t.refreshRateGuard"));
+    const auto threshold = advanced_group.indexOf(QStringLiteral("title: t.refreshRateThreshold"));
+    require(guard > advanced_group.indexOf(QStringLiteral("title: t.overlayOpacity")) && threshold > guard,
+        "Advanced Settings must show the refresh rate guard and its threshold after the overlay controls");
+    require(advanced_group.contains(QStringLiteral("checked: backend.overlay")) &&
+            advanced_group.contains(QStringLiteral("onToggled: backend.overlay = checked")),
+        "Advanced Settings does not expose the MAKO Overlay");
+    require(advanced_group.contains(QStringLiteral("visible: backend.overlay")) &&
+            advanced_group.contains(QStringLiteral(
                 "[\"top-left\", \"top-center\", \"top-right\", \"center\", \"bottom-left\", "
                 "\"bottom-center\", \"bottom-right\"]")) &&
-            profile_launch_controls.contains(QStringLiteral(
+            advanced_group.contains(QStringLiteral(
                 "backend.overlay_position = values[index]")),
         "The overlay position must appear only while the overlay is enabled");
-    require(profile_launch_controls.contains(QStringLiteral("[\"small\", \"medium\", \"large\"]")) &&
-            profile_launch_controls.contains(QStringLiteral(
+    require(advanced_group.contains(QStringLiteral("[\"small\", \"medium\", \"large\"]")) &&
+            advanced_group.contains(QStringLiteral(
                 "onChoiceActivated: index => backend.overlay_size = values[index]")),
         "The overlay size must appear only while the overlay is enabled");
-    require(profile_launch_controls.contains(QStringLiteral(
+    require(advanced_group.contains(QStringLiteral(
                 "value: backend.overlay_opacity / 100")) &&
-            profile_launch_controls.contains(QStringLiteral(
+            advanced_group.contains(QStringLiteral(
                 "onUpdate: value => backend.overlay_opacity = Math.round(value * 100)")),
         "The overlay opacity must appear only while the overlay is enabled");
     require(qml.count(QStringLiteral("checked: backend.overlay")) == 1,
@@ -1143,6 +1523,11 @@ void test_compact_restart_markers() {
         "GroupEntry does not expose the compact restart-marker contract");
     require(entry_qml.contains(QStringLiteral("font-size: 72%")),
         "Restart marker is not rendered at the compact size");
+    require(ui_qml.count(QStringLiteral("compactOptionalMarker: true")) == 2,
+        "Movement Control and Camera Control must show the compact optional marker");
+    require(entry_qml.contains(QStringLiteral(
+            "property bool compactOptionalMarker: false")),
+        "GroupEntry does not expose the compact optional-marker contract");
 }
 
 void test_save_lifetime() {
@@ -1195,6 +1580,7 @@ void test_save_lifetime() {
             "Zink must keep Gamescope composition by default");
         require(backend.setProperty("zink_gamescope_composition", false),
             "Zink composition property must be writable");
+        backend.frameGenerationRefreshThresholdUpdated(75);
         require(backend.setProperty("anti_lag", true), "Anti-Lag property must be writable");
         require(backend.getAntiLag(), "Anti-Lag must follow the selected profile");
         backend.enableVkBasaltUpdated(true);
@@ -1222,6 +1608,8 @@ void test_save_lifetime() {
             "UI timer did not save launcher settings");
         require(!ls::LaunchConfigFile(launchPath).settings().zink_gamescope_composition,
             "UI timer did not save the Zink direct-scanout choice");
+        require(ls::ConfigFile(configPath).profiles().front().frame_generation_refresh_threshold == 75,
+            "UI timer did not save the refresh rate threshold on the selected profile");
         require(ls::ConfigFile(configPath).profiles().front().anti_lag,
             "UI timer did not save the profile's Anti-Lag setting");
         const auto vkBasaltPath = directory.filePath(
@@ -2214,6 +2602,7 @@ int main(int argc, char* argv[]) {
         test_mangohud_profile_and_availability();
         test_scaling_properties();
         test_lossless_scaling_is_optional();
+        test_mako_fg_installation();
         test_lossless_model_inspection();
         test_power_profile_editor();
         test_multiplier_limits();

@@ -14,12 +14,7 @@ import {
 } from "../../config/configSchema";
 import { dynamicCadenceRecoveryChanges } from "../../config/fractionalAdaptivePreset";
 import t from "../../i18n/i18n";
-import {
-  MakoExperimentalSettingLabel,
-  MakoInlineTip,
-  MakoRestartLabel,
-  MakoSettingRelationship,
-} from "../MakoUi";
+import { MakoExperimentalSettingLabel, MakoInlineTip, MakoRestartLabel, MakoRevealed, MakoSettingRelationship } from "../MakoUi";
 import type { ConfigurationUpdateGroupProps } from "./types";
 import { CollapseControl } from "./CollapseControl";
 
@@ -68,7 +63,7 @@ export function CompatibilityConfigurationGroup({
               }
               description={t(
                 "CONFIG_ENABLE_HDR_DESC",
-                "For external HDR displays. HDR must also be enabled in the game. Off by default.",
+                "For Steam Deck OLED and external HDR displays in Gaming Mode. HDR must also be enabled in the game. Off by default.",
               )}
               checked={hdrEnabled}
               onChange={(enabled) => onConfigChange(DISABLE_HDR_EXPOSURE, !enabled)}
@@ -76,27 +71,29 @@ export function CompatibilityConfigurationGroup({
           </PanelSectionRow>
 
           {hdrEnabled && (
-            <PanelSectionRow>
-              <Field
-                label={t("HDR_QUALITY", "HDR Quality")}
-                description={t(
-                  "HDR_QUALITY_DESC",
-                  "Balance image quality and speed. Applies live with a brief hitch.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={config.hdr_quality}
-                  rgOptions={[
-                    { data: "quality", label: t("HDR_QUALITY_QUALITY", "Quality") },
-                    { data: "balanced", label: t("HDR_QUALITY_BALANCED", "Balanced") },
-                    { data: "performance", label: t("HDR_QUALITY_PERFORMANCE", "Performance") },
-                  ]}
-                  onChange={(option) => onConfigChange(HDR_QUALITY, option.data)}
-                />
-              </Field>
-            </PanelSectionRow>
+            <MakoRevealed>
+              <PanelSectionRow>
+                <Field
+                  label={t("HDR_QUALITY", "HDR Quality")}
+                  description={t(
+                    "HDR_QUALITY_DESC",
+                    "Balance image quality and speed. Applies live with a brief hitch.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={config.hdr_quality}
+                    rgOptions={[
+                      { data: "quality", label: t("HDR_QUALITY_QUALITY", "Quality") },
+                      { data: "balanced", label: t("HDR_QUALITY_BALANCED", "Balanced") },
+                      { data: "performance", label: t("HDR_QUALITY_PERFORMANCE", "Performance") },
+                    ]}
+                    onChange={(option) => onConfigChange(HDR_QUALITY, option.data)}
+                  />
+                </Field>
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
 
           <PanelSectionRow>
@@ -113,7 +110,7 @@ export function CompatibilityConfigurationGroup({
                   <MakoSettingRelationship>
                     {t(
                       "DYNAMIC_CADENCE_RECOVERY_RELATION",
-                      "Recovery disables Steady Base Cap and Base FPS Cap and resets Real Frame Priority to Automatic. Changing either cap or priority turns Recovery off.",
+                      "Recovery disables Steady Base Cap and Real FPS Limit and resets Real Frame Priority to Automatic. Changing either limit or priority turns Recovery off.",
                     )}
                   </MakoSettingRelationship>
                 </>
@@ -126,35 +123,37 @@ export function CompatibilityConfigurationGroup({
           </PanelSectionRow>
 
           {config.dynamic_cadence_recovery && (
-            <PanelSectionRow>
-              <Field
-                label={t(
-                  "DYNAMIC_CADENCE_PROBE_INTERVAL",
-                  "Cadence Probe Interval",
-                )}
-                description={
-                  <span style={{ display: "block", paddingBottom: "6px" }}>
-                    {t(
-                      "DYNAMIC_CADENCE_PROBE_INTERVAL_DESC",
-                      "Recovery check interval: 0.1 s may hitch often; 2 s is default; 3 s checks least often. Test per game.",
-                    )}
-                  </span>
-                }
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  rgOptions={cadenceProbeIntervalOptions}
-                  selectedOption={cadenceProbeInterval}
-                  onChange={(option) =>
-                    onConfigChange(
-                      DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS,
-                      Number(option.data),
-                    )
+            <MakoRevealed>
+              <PanelSectionRow>
+                <Field
+                  label={t(
+                    "DYNAMIC_CADENCE_PROBE_INTERVAL",
+                    "Cadence Probe Interval",
+                  )}
+                  description={
+                    <span style={{ display: "block", paddingBottom: "6px" }}>
+                      {t(
+                        "DYNAMIC_CADENCE_PROBE_INTERVAL_DESC",
+                        "Recovery check interval: 0.1 s may hitch often; 2 s is default; 3 s checks least often. Test per game.",
+                      )}
+                    </span>
                   }
-                />
-              </Field>
-            </PanelSectionRow>
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    rgOptions={cadenceProbeIntervalOptions}
+                    selectedOption={cadenceProbeInterval}
+                    onChange={(option) =>
+                      onConfigChange(
+                        DYNAMIC_CADENCE_PROBE_INTERVAL_SECONDS,
+                        Number(option.data),
+                      )
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
 
           <PanelSectionRow>
@@ -298,26 +297,28 @@ export function CompatibilityConfigurationGroup({
           </PanelSectionRow>
 
           {config.enable_zink && (
-            <PanelSectionRow>
-              <ToggleField
-                label={
-                  <MakoRestartLabel
-                    label={t(
-                      "CONFIG_ZINK_GAMESCOPE_COMPOSITION",
-                      "Gamescope Composition (Restart)",
-                    )}
-                  />
-                }
-                description={t(
-                  "CONFIG_ZINK_GAMESCOPE_COMPOSITION_DESC",
-                  "On avoids the tearing or black bands some displays show when Gamescope scans Zink games out directly. Off allows direct scanout, which uses less GPU. Test per game.",
-                )}
-                checked={config.zink_gamescope_composition}
-                onChange={(value) =>
-                  onConfigChange(ZINK_GAMESCOPE_COMPOSITION, value)
-                }
-              />
-            </PanelSectionRow>
+            <MakoRevealed>
+              <PanelSectionRow>
+                <ToggleField
+                  label={
+                    <MakoRestartLabel
+                      label={t(
+                        "CONFIG_ZINK_GAMESCOPE_COMPOSITION",
+                        "Gamescope Composition (Restart)",
+                      )}
+                    />
+                  }
+                  description={t(
+                    "CONFIG_ZINK_GAMESCOPE_COMPOSITION_DESC",
+                    "On avoids the tearing or black bands some displays show when Gamescope scans Zink games out directly. Off allows direct scanout, which uses less GPU. Test per game.",
+                  )}
+                  checked={config.zink_gamescope_composition}
+                  onChange={(value) =>
+                    onConfigChange(ZINK_GAMESCOPE_COMPOSITION, value)
+                  }
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
 
           <PanelSectionRow>

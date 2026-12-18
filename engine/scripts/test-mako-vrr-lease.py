@@ -41,6 +41,45 @@ class VrrLeaseTests(unittest.TestCase):
                 fcntl.flock(lock, fcntl.LOCK_UN)
                 self.assertIsNone(module.namespace_publisher(path, pid, tick, module.lock_owners()))
 
+    def test_namespace_publisher_matches_the_lock_by_its_filesystem(self):
+        # On btrfs, stat() names the subvolume's own device, /proc/locks names
+        # the filesystem's, and inode numbers repeat across subvolumes.
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "game-frame-generation-1.json"
+            pid = os.getpid()
+            tick = module.process_identity(pid)[1]
+            with path.with_name(path.name + ".lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                inode = os.fstat(lock.fileno()).st_ino
+                (major, minor, _), = [holder for holder in module.lock_owners()[inode]
+                                      if holder[2] == pid]
+                real_fstat = os.fstat
+
+                def subvolume_fstat(descriptor):
+                    info = real_fstat(descriptor)
+                    return SimpleNamespace(st_mode=info.st_mode, st_uid=info.st_uid,
+                                           st_ino=info.st_ino, st_dev=os.makedev(0, 4095))
+
+                with patch.object(module.os, "fstat", subvolume_fstat):
+                    self.assertEqual(module.namespace_publisher(
+                        path, pid, tick, {inode: [(major, minor, 1), (major, minor, pid)]}), pid)
+                    self.assertIsNone(module.namespace_publisher(
+                        path, pid, tick, {inode: [(major, minor + 1, pid)]}))
+
+    def test_mount_device_names_the_device_proc_locks_prints(self):
+        # The standard library usually sits on the root filesystem, which is
+        # btrfs on SteamOS and many desktop distributions.
+        for target in (tempfile.gettempdir(), os.path.dirname(os.__file__)):
+            with self.subTest(target=target):
+                descriptor = os.open(target, os.O_RDONLY | os.O_CLOEXEC)
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    held = {(major, minor) for holders in module.lock_owners().values()
+                            for major, minor, holder in holders if holder == os.getpid()}
+                    self.assertEqual(held, {module.mount_device(descriptor)})
+                finally:
+                    os.close(descriptor)
+
     def test_namespace_translation_retains_launch_and_profile_authorization(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary)

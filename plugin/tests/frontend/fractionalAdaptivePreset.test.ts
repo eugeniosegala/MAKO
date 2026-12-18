@@ -8,7 +8,6 @@ import {
   getDefaults,
 } from "../../src/config/configSchema";
 import {
-  adaptiveModeChanges,
   baseFpsCapChanges,
   dynamicCadenceRecoveryChanges,
   fractionalAdaptivePresetChanges,
@@ -17,6 +16,7 @@ import {
   isFractionalAdaptivePresetEnabled,
   steadyBaseCapChanges,
 } from "../../src/config/fractionalAdaptivePreset";
+import { frameGenerationTypeChanges } from "../../src/config/frameGenerationType";
 
 function applyChanges(
   config: ReturnType<typeof getDefaults>,
@@ -26,13 +26,28 @@ function applyChanges(
 }
 
 describe("fractional Adaptive preset", () => {
-  test("changes only the generation mode so Adaptive settings remain selected", () => {
-    expect(adaptiveModeChanges(true)).toEqual({
-      adaptive: true,
-    });
-    expect(adaptiveModeChanges(false)).toEqual({
+  test("Fixed clears the split and keeps the saved Fractional preset", () => {
+    const partitioned = {
+      ...getDefaults(),
       adaptive: false,
+      partitioned_real_fps: 50,
+      adaptive_auto_base_fps_cap: false,
+    };
+    const adaptive = applyChanges(
+      partitioned,
+      frameGenerationTypeChanges("adaptive", partitioned),
+    );
+    expect(isFractionalAdaptivePresetEnabled(adaptive)).toBe(true);
+    expect(adaptive.partitioned_real_fps).toBe(50);
+
+    const fixed = applyChanges(adaptive, frameGenerationTypeChanges("fixed", adaptive));
+    expect(fixed).toMatchObject({
+      adaptive: false,
+      partitioned_real_fps: 0,
+      adaptive_auto_base_fps_cap: false,
     });
+    const restored = applyChanges(fixed, frameGenerationTypeChanges("adaptive", fixed));
+    expect(isFractionalAdaptivePresetEnabled(restored)).toBe(true);
   });
 
   test("new profiles start with Steady 2x", () => {
@@ -130,7 +145,7 @@ describe("fractional Adaptive preset", () => {
       dynamic_cadence_recovery: true,
     });
 
-    config = applyChanges(config, adaptiveModeChanges(true));
+    config = applyChanges(config, frameGenerationTypeChanges("adaptive", config));
     expect(isFractionalAdaptivePresetEnabled(config)).toBe(true);
     expect(config.dynamic_cadence_recovery).toBe(true);
   });
@@ -145,7 +160,7 @@ describe("fractional Adaptive preset", () => {
     };
 
     config = applyChanges(config, baseFpsCapChanges(40));
-    config = applyChanges(config, adaptiveModeChanges(true));
+    config = applyChanges(config, frameGenerationTypeChanges("adaptive", config));
     expect(config).toMatchObject({
       adaptive: true,
       adaptive_auto_base_fps_cap: false,
@@ -167,20 +182,17 @@ describe("fractional Adaptive preset", () => {
       adaptive_fractional_real_frame_priority:
         ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
       base_fps_cap: 0,
+      partitioned_real_fps: 0,
     });
     expect(dynamicCadenceRecoveryChanges(false)).toEqual({
       dynamic_cadence_recovery: false,
     });
     expect(baseFpsCapChanges(30)).toEqual({
       base_fps_cap: 30,
-      adaptive_fractional_real_frame_priority:
-        ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
       dynamic_cadence_recovery: false,
     });
     expect(baseFpsCapChanges(0)).toEqual({
       base_fps_cap: 0,
-      adaptive_fractional_real_frame_priority:
-        ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO,
       dynamic_cadence_recovery: false,
     });
     expect(steadyBaseCapChanges(true)).toEqual({

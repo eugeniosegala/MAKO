@@ -16,12 +16,49 @@ import {
   MakoInlineTip,
   MakoReleaseIdentity,
   MakoRestartLabel,
+  MakoRevealed,
   MakoSectionHeader,
   MakoSectionTail,
   makoDialogButtonStyle,
 } from "../../src/components/MakoUi";
 
 afterEach(cleanup);
+
+describe("MAKO revealed rows", () => {
+  test("tints revealed rows across Steam's full field width without indenting them", () => {
+    window.SP_REACT = React;
+    render(
+      <MakoRevealed>
+        <div>Child option</div>
+        <MakoRevealed>
+          <div>Grandchild option</div>
+        </MakoRevealed>
+      </MakoRevealed>,
+    );
+    const outer = screen.getByText("Child option").parentElement as HTMLElement;
+    expect(outer.getAttribute("data-mako-revealed")).toBe("true");
+    expect(outer.getAttribute("data-mako-revealed-depth")).toBe("1");
+    // The band reaches as far as Steam's fields and their focus highlight, and gives the rows their width back.
+    expect([outer.style.marginLeft, outer.style.marginRight]).toEqual(["-16px", "-16px"]);
+    expect([outer.style.paddingLeft, outer.style.paddingRight]).toEqual(["16px", "16px"]);
+    expect(outer.style.borderLeft).toBe("");
+    const inner = screen.getByText("Grandchild option").parentElement as HTMLElement;
+    expect(inner.getAttribute("data-mako-revealed-depth")).toBe("2");
+    expect(inner.parentElement).toBe(outer);
+    expect([inner.style.marginLeft, inner.style.paddingLeft]).toEqual(["-16px", "16px"]);
+    // One bar per level, blue then purple, side by side at the left edge, above the focus highlight.
+    const accent = (band: HTMLElement) =>
+      [...band.children].find((child) => child.getAttribute("data-mako-revealed-accent")) as HTMLElement;
+    expect([accent(outer).style.left, accent(inner).style.left]).toEqual(["0px", "6px"]);
+    expect([accent(outer).style.background, accent(inner).style.background]).toEqual([
+      "rgba(131, 191, 240, 0.6)",
+      "rgba(169, 139, 216, 0.75)",
+    ]);
+    expect(accent(outer).style.width).toBe("3px");
+    expect(accent(outer).style.zIndex).toBe("3");
+    expect(accent(outer).getAttribute("aria-hidden")).toBe("true");
+  });
+});
 
 describe("MAKO release identity", () => {
   test("renders the version and codename at half opacity", () => {

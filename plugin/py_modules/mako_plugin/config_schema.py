@@ -15,6 +15,7 @@ from shared_config import (
     ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_VALUES,
     BASE_FPS_CAP_MAX,
     BASE_FPS_CAP_MIN,
+    PARTITIONED_REAL_FPS_MAX,
     GPU_HEADROOM_PERCENT_VALUES,
     CONFIG_SCHEMA_DEF,
     DEFAULT_PROFILE_NAME,
@@ -30,6 +31,9 @@ from shared_config import (
     GAMESCOPE_VRR_MODE_VALUES,
     FRAME_GENERATION_MODEL_VALUES,
     MAKO_FG_MODE_VALUES,
+    FG_CAMERA_INPUT_VALUES,
+    FG_MOVEMENT_INPUT_VALUES,
+    FG_MOTION_BOOST_VALUES,
     PROFILE_KIND_DEFAULT,
     PROFILE_KIND_GAME,
     PROFILE_KIND_MANUAL,
@@ -206,6 +210,11 @@ class ConfigurationManager:
                 "base_fps_cap must be between "
                 f"{BASE_FPS_CAP_MIN} and {BASE_FPS_CAP_MAX}"
             )
+        if not 0 <= validated["partitioned_real_fps"] <= PARTITIONED_REAL_FPS_MAX:
+            raise ValueError(
+                "partitioned_real_fps must be between "
+                f"0 and {PARTITIONED_REAL_FPS_MAX}"
+            )
         refresh_threshold = validated["frame_generation_refresh_threshold"]
         if refresh_threshold != FRAME_GENERATION_REFRESH_THRESHOLD_MIN and not (
             FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN
@@ -242,6 +251,15 @@ class ConfigurationManager:
                 "mako_fg_mode must be 'quality', 'balanced', 'performance', or 'extra-performance'"
             )
         validated["mako_fg_mode"] = mako_fg_mode
+        for field, values in (("fg_camera_input", FG_CAMERA_INPUT_VALUES),
+                              ("fg_movement_input", FG_MOVEMENT_INPUT_VALUES),
+                              ("fg_motion_boost", FG_MOTION_BOOST_VALUES)):
+            mapping = validated[field].strip().lower()
+            if field == "fg_motion_boost" and mapping == "mild":
+                mapping = "medium"
+            if mapping not in values:
+                raise ValueError(f"{field} must be one of " + ", ".join(f"'{v}'" for v in values))
+            validated[field] = mapping
         hdr_quality = validated["hdr_quality"].strip().lower()
         if hdr_quality not in ("quality", "balanced", "performance"):
             raise ValueError("hdr_quality must be 'quality', 'balanced', or 'performance'")
@@ -390,6 +408,7 @@ class ConfigurationManager:
                 ADAPTIVE_FRACTIONAL_REAL_FRAME_PRIORITY_AUTO
             )
             validated["base_fps_cap"] = 0
+            validated["partitioned_real_fps"] = 0
             validated["gpu_headroom_percent"] = 0
         return cast(ConfigurationData, validated)
 

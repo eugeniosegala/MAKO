@@ -12,17 +12,35 @@ MAKO Decky's panel composes independently owned state and view modules. Keep pro
 | Debounced configuration writes | `src/hooks/useProfileConfigWriter.ts` | Serializes and applies editor changes; controls should not create a second save queue. |
 | Main feature grouping | `src/components/FeatureSettings.tsx` and `src/components/ModalityTabs.tsx` | Owns the settings tabs and their [focus navigation](#settings-navigation). |
 | Feature controls | `src/components/FpsMultiplierControl.tsx`, `ScalingControl.tsx`, and `src/components/settings/` | Sends typed configuration changes through the editor callbacks. |
+| Frame Generation Type | `src/config/frameGenerationType.ts`, `src/config/fractionalAdaptivePreset.ts`, and `src/components/PartitionedSplitBar.tsx` | Derives Fixed, Adaptive, or Partitioned from the saved `adaptive` and `partitioned_real_fps` fields, lists them in that order, and returns the field changes for a type switch or Real FPS slider stop. `FpsMultiplierControl.tsx` saves them through the editor callbacks. The split bar stays visible when R1 hides optional help. |
+| Partitioned preview | `src/hooks/usePartitionedRefresh.ts` and `src/config/frameGenerationType.ts` | Combines display refresh and Steam’s output limit for the [slider and split](#partitioned-preview-and-steam-limit). |
+| Steam frame limit | `src/api/steamDisplay.ts` and `src/utils/steamFrameLimit.ts` | The preview shares one Steam settings listener with the [running game](BACKEND-ARCHITECTURE.md#steam-frame-limit), even with Quick Access closed. |
 | Shader effect selection | `src/components/settings/shaders/EffectsChecklist.tsx` | Owns effect order, paging, Steam focus, and serialized live saves; `ShadersConfigurationGroup.tsx` owns the surrounding settings, custom file picker, catalog labels, and profile-keyed reset. `useMakoConfig()` reads the catalog with the profile; `Content.tsx` drains the existing save queue before add/refresh and guards against late profile reloads. |
 | Flatpak setup | `src/components/FlatpaksModal.tsx` | Owns extension and application operations and their status display. |
 | Native Remote Play controls | `src/components/RemotePlaySection.tsx` | Polls typed override status without overlapping requests, drains queued profile writes before mutations, rejects stale poll results, and refreshes the existing profile list after successful installation/removal. Groups the action, optional help, and compact status panel with shared section spacing; checking, working, unavailable, and recovery states stay visible when info is hidden. |
 | Launch options | `src/components/UsageInstructions.tsx`, `LaunchOptionGamesModal.tsx`, and `src/api/steamLaunchOptions.ts` | The dialog lists games and shortcuts. The Steam adapter classifies entries and edits the wrapper. The dialog directs users to manual setup when the adapter cannot safely edit an entry. |
-| Shared presentation | `src/components/MakoUi.tsx`, `ContentNotices.tsx`, `SupportMakoButton.tsx`, and `RuntimeStatusCard.tsx` | Renders controls, notices and status. The support button opens the Ko-fi dialog and stays visible when R1 hides optional explanations. |
+| Shared presentation | `src/components/MakoUi.tsx`, `ContentNotices.tsx`, `SupportMakoButton.tsx`, and `RuntimeStatusCard.tsx` | Renders controls, notices and status. `MakoRevealed` in `MakoUi.tsx` tints the rows another setting reveals, adding a second accent bar for options that a revealed row reveals in turn. The support button opens the Ko-fi dialog and stays visible when R1 hides optional explanations. |
 
-`ModelWarning.tsx` owns the Lossless Scaling notice. `config/losslessModelSelection.ts` ties missing or inconclusive results to the visible model pickers. The Frame Generation picker requires provisioning and remains available at live `0x`. The scaling picker requires Scaling, and Ultra Performance forces MAKO Scaler. Model checks discard results from the preceding editor profile or power mode. Live Status reports runtime fallbacks separately.
+`src/config/fgInput.ts` supplies the mapped controls for `FpsMultiplierControl.tsx`, which saves edits through the ordinary profile writer.
 
-`useModelFallback.ts` saves MAKO FG or MAKO Scaler through the normal profile writer for confirmed incompatibility in the current profile and power mode. The notice explains the failed choice while its picker is visible, including after replacement. A failed save uses the writer's reconciliation without an automatic retry. `ModelDropdown.tsx` disables only unavailable LSFG and LS1 options in Steam's menu. `ScalingControl.tsx` owns the scaling controls and surface guidance.
+## Partitioned preview and Steam limit
 
-An unavailable inspector produces a quiet compatibility-unverified status notice for the selected Lossless Scaling models, including a missing or older RPC backend. Pending checks and model-free selections do not show it. Unknown results leave the choice available and preserve the saved selection.
+The editor resolves two independent readings. Neither notification writes a profile.
+
+| Reading | First choice | Fallback | Effect |
+| --- | --- | --- | --- |
+| Display refresh | MAKO Renderer’s game display | While missing, match Steam’s primary or enabled display by current mode ID. Discard stale replies. Label the 120 Hz assumption if neither source reports a rate. | Edits to **Real FPS** or **Real FPS Limit** reserve a multiplier for the full display, up to 5×. |
+| Output limit | Steam’s active setting, including an explicit zero for Off | Use the running context’s `partitioned_output_limit_fps` only when the setting is unavailable. | A lower limit sizes the slider, initial split, ratio and bar. `base_fps_cap` restricts only real frames. |
+
+`registerSteamFrameLimit()` runs for the plugin lifetime. After Gamescope confirms support, the shared listener relays changes immediately. Every five seconds the relay checks for app changes, renews the reading and catches missed notifications. It retries an inconclusive startup query on at most two of those checks. While an RPC is pending, only the newest update is queued.
+
+## Model checks and status
+
+`FpsMultiplierControl.tsx` and `ScalingControl.tsx` render `ModelWarning.tsx` above their pickers, including when R1 hides optional help. `config/losslessModelSelection.ts` scopes checks to the visible choices. The Frame Generation Model picker needs provisioning and remains available at live `0x`. The scaling picker needs Scaling, and Ultra Performance forces MAKO Scaler. Model checks discard results from the preceding profile or power mode.
+
+`useModelWarnings.ts` derives the notice from detection and live preflight data, leaving profile writes to the normal editor path. It includes CLI branch advice only for failed or untested models. Live Status reports runtime fallbacks separately from those preflight warnings. [Lossless Scaling inspection](../../engine/docs/SCALING.md#lossless-scaling-inspection) owns the compatibility rules.
+
+An unavailable inspector, including a missing or older RPC backend, produces a compatibility-unverified notice. Pending checks and model-free selections omit it.
 
 `StatusDisplay.tsx` uses localized Renderer labels when the supplied status text is blank. The optional Lossless Scaling row shows whether Decky detects a DLL without gating the editor. **Advanced Details** keeps the full detection result.
 
@@ -56,7 +74,7 @@ The schema source is `shared_config.py`; `src/config/generatedConfigSchema.ts` i
 
 Decky remounts the panel on every open, and an empty first render jumps as the installation check, profile sync, configuration load, saved-profile list and Remote Play poll answer. `panelSnapshot.ts` remembers what an installed panel last showed in memory and `localStorage`, bound to the plugin build: installation versions, the saved-profile list and the Remote Play status, plus, for each of the eight most recent running apps (or none), the editing profile, that profile's settings and its last live-status reading. `Content.tsx` restores it on mount: the view kept for the app now running (or for none), with settings and live status only for that view's profile.
 
-The snapshot is display-only. Every backend read still runs and replaces it; the first reload of the restored profile refreshes the settings in place, with edits locked as for any load, and any other load shows the loading row as before. Install, update and removal wait for the real installation check, Remote Play changes wait for a live status, and model fallbacks wait for the real configuration load and use live status alone; the status card and scaling controls only display the remembered reading until the first poll.
+The snapshot is display-only. Every backend read still runs and replaces it; the first reload of the restored profile refreshes the settings in place, with edits locked as for any load, and any other load shows the loading row as before. Install, update and removal wait for the real installation check, Remote Play changes wait for a live status, and model warnings wait for the real configuration load and use live status alone; the status card and scaling controls only display the remembered reading until the first poll.
 
 The snapshot is dropped when Decky unloads the plugin (update, reinstall, removal or reload) and before and after each Renderer install, update or removal, and a check that started before such a drop cannot write it. Only a successful check outside those actions writes it, and a verified missing Renderer clears it.
 

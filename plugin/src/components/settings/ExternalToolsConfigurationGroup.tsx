@@ -6,7 +6,7 @@ import {
   MANGOHUD_COUNT_REAL_FRAMES,
 } from "../../config/configSchema";
 import t from "../../i18n/i18n";
-import { MakoRestartLabel, MakoSectionHeader } from "../MakoUi";
+import { MakoRestartLabel, MakoRevealed, MakoSectionHeader } from "../MakoUi";
 import type { ConfigurationGroupProps } from "./types";
 import { CollapseControl } from "./CollapseControl";
 
@@ -62,27 +62,29 @@ export function ExternalToolsConfigurationGroup({
           </PanelSectionRow>
 
           {config.external_vulkan_layer === EXTERNAL_VULKAN_LAYER_MANGOHUD && (
-            <PanelSectionRow>
-              <ToggleField
-                label={
-                  <MakoRestartLabel
-                    label={t(
-                      "CONFIG_MANGOHUD_COUNT_REAL_FRAMES",
-                      "Count Real Frames Only (Restart)",
-                    )}
-                  />
-                }
-                description={t(
-                  "CONFIG_MANGOHUD_COUNT_REAL_FRAMES_DESC",
-                  "Off counts every output frame, including generated ones. On shows the game's real FPS instead, but the HUD then passes through Frame Generation and Scaling. A MangoHud FPS limit always behaves as On, so it caps real frames.",
-                )}
-                checked={config.mangohud_count_real_frames}
-                onChange={(value) =>
-                  onConfigChange(MANGOHUD_COUNT_REAL_FRAMES, value)
-                }
-                bottomSeparator="none"
-              />
-            </PanelSectionRow>
+            <MakoRevealed>
+              <PanelSectionRow>
+                <ToggleField
+                  label={
+                    <MakoRestartLabel
+                      label={t(
+                        "CONFIG_MANGOHUD_COUNT_REAL_FRAMES",
+                        "Count Real Frames Only (Restart)",
+                      )}
+                    />
+                  }
+                  description={t(
+                    "CONFIG_MANGOHUD_COUNT_REAL_FRAMES_DESC",
+                    "Off counts every output frame, including generated ones. On shows the game's real FPS instead, but the HUD then passes through Frame Generation and Scaling. A MangoHud FPS limit always behaves as On, so it caps real frames.",
+                  )}
+                  checked={config.mangohud_count_real_frames}
+                  onChange={(value) =>
+                    onConfigChange(MANGOHUD_COUNT_REAL_FRAMES, value)
+                  }
+                  bottomSeparator="none"
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
         </>
       )}

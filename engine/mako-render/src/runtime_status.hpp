@@ -13,6 +13,9 @@
 
 namespace mako::layer {
 
+    /// Live MAKO Decky setting for the current Steam game. Background reader only.
+    [[nodiscard]] std::optional<uint32_t> readSteamFrameLimit(uint32_t appId);
+
     enum class RuntimeApplicationPhase : uint8_t {
         Active,
         Debouncing,
@@ -56,10 +59,20 @@ namespace mako::layer {
         // state of Wine's compatibility switch for that cause.
         std::optional<std::string_view> frameGenerationUnavailableReason;
         std::string_view gpuHeadroomState{"off"};
+        // The display refresh Partitioned fills: Gamescope's, or RandR's on the
+        // desktop. MAKO Decky sizes Partitioned's split by it.
+        std::optional<uint32_t> displayRefreshHz;
+        std::optional<uint32_t> partitionedOutputLimitFps;
         bool frameGenerationPrivatePending{false};
         bool spatialPrivatePending{false};
         bool swapchainRecreationPending{false};
         bool processRestartPending{false};
+        // The Fixed or Partitioned multiplier, or Adaptive ceiling, that
+        // waits for a game swapchain with room for it, so Live Status can
+        // name it; Partitioned also carries its requested Real FPS.
+        std::optional<size_t> pendingFrameGenerationMultiplier;
+        bool pendingFrameGenerationAdaptive{false};
+        uint32_t pendingFrameGenerationPartitionedRealFps{0};
         // Private spatial work; publication also requires applied Scaling.
         bool spatialScalingActive{false};
         bool spatialScalingActivationSupported{true};
@@ -77,6 +90,10 @@ namespace mako::layer {
         std::string spatialPipeline{"inactive"};
         bool spatialSupersamplingActive{false};
         std::optional<std::string> spatialFallbackReason;
+        // MAKO Scaler's optional SMAA stage and the stable code for why a
+        // request is not running (see SpatialScaler).
+        bool spatialAntiAliasingActive{false};
+        std::optional<std::string> spatialAntiAliasingInactiveReason;
         std::optional<double> nonSupersamplingFactorCeiling;
         std::optional<std::string> error;
 

@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 
 #include <chrono>
 #include <sys/stat.h>
@@ -36,20 +37,54 @@ bool Backend::isLsfgUnavailable() const {
     return m_lossless_scaling_missing || m_lsfg_inspection.state == ModelInspectionState::Unavailable;
 }
 
-bool Backend::isLs1Unavailable() const {
-    return m_lossless_scaling_missing || m_ls1_inspection.state == ModelInspectionState::Unavailable;
+// Warnings follow the visible selection, which neither a missing DLL nor a
+// check ever changes, and every model stays selectable. The Renderer runs MAKO
+// FG or MAKO Scaler instead of a missing or failed model, and the saved choice
+// resumes once the DLL returns or a later check passes.
+bool Backend::isLsfgMissing() const {
+    return m_lossless_scaling_missing && losslessFrameGenerationShown();
+}
+
+bool Backend::isLs1Missing() const {
+    return m_lossless_scaling_missing && losslessScalingShown();
 }
 
 bool Backend::isLsfgIncompatible() const {
-    return !m_lossless_scaling_missing && m_lsfg_inspection.state == ModelInspectionState::Unavailable &&
-        isValidProfileIndex() && editingProfile().frame_generation_provisioned;
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
+        m_lsfg_inspection.state == ModelInspectionState::Unavailable;
 }
 
 bool Backend::isLs1Incompatible() const {
-    if (m_lossless_scaling_missing || m_ls1_inspection.state != ModelInspectionState::Unavailable ||
-        !isValidProfileIndex()) return false;
-    const auto& profile = editingProfile();
-    return profile.scaling_enabled && !profile.ultra_performance;
+    return !m_lossless_scaling_missing && losslessScalingShown() &&
+        m_ls1_inspection.state == ModelInspectionState::Unavailable;
+}
+
+bool Backend::isLsfgUntested() const {
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
+        m_lsfg_inspection.state == ModelInspectionState::Available && m_lsfg_inspection.untested;
+}
+
+bool Backend::isLs1Untested() const {
+    return !m_lossless_scaling_missing && losslessScalingShown() &&
+        m_ls1_inspection.state == ModelInspectionState::Available && m_ls1_inspection.untested;
+}
+
+QString Backend::lsfgBranchAdvice() const {
+    return isLsfgIncompatible() || isLsfgUntested() ? m_lsfg_inspection.branchAdvice : QString{};
+}
+
+QString Backend::ls1BranchAdvice() const {
+    return isLs1Incompatible() || isLs1Untested() ? m_ls1_inspection.branchAdvice : QString{};
+}
+
+bool Backend::isLsfgUnverified() const {
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
+        m_lsfg_inspection.state == ModelInspectionState::Unknown;
+}
+
+bool Backend::isLs1Unverified() const {
+    return !m_lossless_scaling_missing && losslessScalingShown() &&
+        m_ls1_inspection.state == ModelInspectionState::Unknown;
 }
 
 // Missing and inconclusive notices follow the visible selection. The FG picker
@@ -62,16 +97,6 @@ bool Backend::losslessFrameGenerationShown() const {
 bool Backend::losslessScalingShown() const {
     return isValidProfileIndex() && editingProfile().scaling_enabled &&
         ls::licensedScalingModelRequested(ls::effectiveScalingMethod(editingProfile()));
-}
-
-bool Backend::losslessScalingFallback() const {
-    return m_lossless_scaling_missing && (losslessFrameGenerationShown() || losslessScalingShown());
-}
-
-bool Backend::isModelInspectionUnavailable() const {
-    if (m_lossless_scaling_missing) return false;
-    return (losslessFrameGenerationShown() && m_lsfg_inspection.state == ModelInspectionState::Unknown) ||
-        (losslessScalingShown() && m_ls1_inspection.state == ModelInspectionState::Unknown);
 }
 
 void Backend::initializeModelInspection() {
@@ -99,8 +124,9 @@ void Backend::updateModelInspectionKeys() {
     QStringList fg{QStringLiteral("--lsfg")};
     if (!getAllowFP16()) fg.append(QStringLiteral("--no-fp16"));
     update(m_lsfg_inspection, fg);
-    // Retain the checked LS1 variant after auto-selecting MAKO so failed choices
-    // stay disabled until their DLL, sharpness, or inspector changes.
+    // Retain the checked LS1 variant after the player picks another method so
+    // reselecting a failed choice warns at once, until its DLL, sharpness, or
+    // inspector changes.
     auto method = getScalingMethod();
     if (method != QStringLiteral("ls1") && method != QStringLiteral("ls1-performance"))
         method = m_ls1_inspection.arguments.value(1, QStringLiteral("ls1"));
@@ -145,7 +171,8 @@ void Backend::inspectSelectedModels() {
     process->setStandardErrorFile(QProcess::nullDevice());
     const auto output = std::make_shared<QByteArray>();
     const auto rejected = std::make_shared<bool>(false);
-    const auto finish = [this, process, fg, key](ModelInspectionState state) {
+    const auto finish = [this, process, fg, key](ModelInspectionState state, bool untested,
+            const QString& branchAdvice) {
         if (m_model_inspection_process != process) return;
         m_model_inspection_process = nullptr;
         process->disconnect(this);
@@ -157,10 +184,8 @@ void Backend::inspectSelectedModels() {
             const bool selected = fg ? losslessFrameGenerationShown() : losslessScalingShown();
             result.state = selected ? state : ModelInspectionState::Unchecked;
             result.checkedAt = result.state == ModelInspectionState::Unchecked ? 0 : now();
-            if (selectAvailableModels()) {
-                m_config_dirty = true;
-                m_save_timer.start();
-            }
+            result.untested = selected && untested;
+            result.branchAdvice = selected ? branchAdvice : QString();
         }
         emit refreshUI();
     };
@@ -169,7 +194,7 @@ void Backend::inspectSelectedModels() {
         if (output->size() > 65536) { *rejected = true; output->clear(); process->kill(); }
     });
     connect(process, &QProcess::errorOccurred, this, [process, rejected, finish](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) finish(ModelInspectionState::Unknown);
+        if (error == QProcess::FailedToStart) finish(ModelInspectionState::Unknown, false, {});
         else { *rejected = true; process->kill(); }
     });
     connect(process, &QProcess::finished, this, [process, output, rejected, finish](int code, QProcess::ExitStatus status) {
@@ -181,8 +206,18 @@ void Backend::inspectSelectedModels() {
         const bool valid = !*rejected && output->size() <= 65536 && status == QProcess::NormalExit &&
             document.isObject() && schema.isDouble() && schema.toDouble() == 1 && compatible.isBool() &&
             code == (compatible.toBool() ? 0 : 1);
-        finish(!valid ? ModelInspectionState::Unknown : compatible.toBool()
-            ? ModelInspectionState::Available : ModelInspectionState::Unavailable);
+        // Older inspectors omit tested and branch_advice; malformed values are
+        // ignored without discarding the compatibility result.
+        const auto tested = result.value(QStringLiteral("tested"));
+        const auto advice = result.value(QStringLiteral("branch_advice")).toString();
+        static const QRegularExpression branchName(QStringLiteral("^[a-z0-9._-]{1,32}$"));
+        if (!valid) {
+            finish(ModelInspectionState::Unknown, false, {});
+            return;
+        }
+        finish(compatible.toBool() ? ModelInspectionState::Available : ModelInspectionState::Unavailable,
+            compatible.toBool() && tested.isBool() && !tested.toBool(),
+            branchName.match(advice).hasMatch() ? advice : QString());
     });
     auto* timeout = new QTimer(process);
     timeout->setSingleShot(true);

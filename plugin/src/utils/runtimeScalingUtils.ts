@@ -1,11 +1,13 @@
 import type {
   RuntimeApplicationPhase,
   RuntimeContextState,
+  RuntimePendingFrameGenerationPolicy,
   RuntimeScalingMethod,
   RuntimeScalingPipeline,
   RuntimeStatusResult,
 } from "../api/makoApi";
 import type { FrameGenerationModelChoice } from "../config/frameGenerationModelChoice";
+import { detectedRefreshHz, partitionedEffectiveRealFps } from "../config/frameGenerationType";
 import t from "../i18n/i18n";
 
 export function scalingInactiveReason(
@@ -36,14 +38,21 @@ export interface RuntimeScalingUiState {
   frameGenerationActive: boolean;
   frameGenerationEnabled: boolean;
   frameGenerationModel: FrameGenerationModelChoice | null;
-  frameGenerationMode: "off" | "fixed" | "adaptive";
+  frameGenerationMode: "off" | "fixed" | "partitioned" | "adaptive";
   frameGenerationAdaptiveStyle: "fractional" | "steady" | null;
   frameGenerationTargetFps: number | null;
+  /** Partitioned's real-frame cap after the applied limits, or null in another mode. */
+  frameGenerationRealFps: number | null;
   frameGenerationMultiplier: number | null;
   frameGenerationPending: boolean;
+  /** A multiplier that waits for room in the game's swapchain, usually until a restart. */
+  frameGenerationPolicyPending: RuntimePendingFrameGenerationPolicy | null;
   frameGenerationUnavailableReason: string | null;
   gpuHeadroomState: string;
   gpuHeadroomPercent: number;
+  /** The display refresh the running game's Renderer fills, or null when none reports one. */
+  displayRefreshHz: number | null;
+  partitionedOutputLimitFps: number | null;
   scalingActive: boolean;
   scalingEnabled: boolean;
   scalingActivationSupported: boolean | null;
@@ -64,6 +73,9 @@ export interface RuntimeScalingUiState {
   pipeline: RuntimeScalingPipeline;
   supersamplingActive: boolean;
   fallbackReason: string | null;
+  /** MAKO Scaler's SMAA stage, and the Renderer's code for why a requested one is not running. */
+  antiAliasingActive: boolean;
+  antiAliasingInactiveReason: string | null;
 }
 
 export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
@@ -77,10 +89,14 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   frameGenerationMode: "off",
   frameGenerationAdaptiveStyle: null,
   frameGenerationTargetFps: null,
+  frameGenerationRealFps: null,
   frameGenerationMultiplier: null,
   frameGenerationPending: false,
+  frameGenerationPolicyPending: null,
   gpuHeadroomState: "off",
   gpuHeadroomPercent: 0,
+  displayRefreshHz: null,
+  partitionedOutputLimitFps: null,
   scalingActive: false,
   scalingEnabled: false,
   scalingActivationSupported: null,
@@ -101,6 +117,8 @@ export const EMPTY_RUNTIME_SCALING_UI_STATE: RuntimeScalingUiState = {
   pipeline: "inactive",
   supersamplingActive: false,
   fallbackReason: null,
+  antiAliasingActive: false,
+  antiAliasingInactiveReason: null,
 };
 
 function newestContext(
@@ -154,11 +172,14 @@ export function runtimeScalingUiState(
   const frameGenerationEnabled = Boolean(
     appliedFrameProfile?.frame_generation_enabled,
   );
+  // Outside Adaptive, a Partitioned Real FPS marks Partitioned, as the MAKO Overlay reads it.
   const frameGenerationMode = !frameGenerationEnabled
     ? "off"
     : appliedFrameProfile?.adaptive
       ? "adaptive"
-      : "fixed";
+      : (appliedFrameProfile?.partitioned_real_fps ?? 0) > 0
+        ? "partitioned"
+        : "fixed";
   return {
     hasContext: contexts.length > 0,
     runningProfileName:
@@ -172,6 +193,16 @@ export function runtimeScalingUiState(
       frameContext?.frame_generation_unavailable?.reason ?? null,
     gpuHeadroomState: frameContext?.gpu_headroom_state ?? "unavailable",
     gpuHeadroomPercent: appliedFrameProfile?.gpu_headroom_percent ?? 0,
+    // The frame-generation context may have no feedback while another
+    // context for this game already knows the display rate.
+    displayRefreshHz:
+      detectedRefreshHz(frameContext?.display_refresh_hz) ??
+      newestContext(contexts, (c) => detectedRefreshHz(c.display_refresh_hz) !== null)
+        ?.display_refresh_hz ?? null,
+    // The compositor limit belongs to this swapchain, unlike the display mode.
+    partitionedOutputLimitFps: frameGenerationMode === "partitioned"
+      ? frameContext?.partitioned_output_limit_fps ?? null
+      : null,
     frameGenerationModel: appliedFrameProfile
       ? appliedFrameProfile.frame_generation_model === "mako-fg"
         ? "mako-fg"
@@ -188,6 +219,13 @@ export function runtimeScalingUiState(
     frameGenerationTargetFps: appliedFrameProfile?.adaptive
       ? appliedFrameProfile.target_fps
       : null,
+    frameGenerationRealFps:
+      frameGenerationMode === "partitioned" && appliedFrameProfile
+        ? Math.min(
+            partitionedEffectiveRealFps(appliedFrameProfile),
+            frameContext?.partitioned_output_limit_fps ?? Infinity,
+          )
+        : null,
     frameGenerationMultiplier: frameGenerationEnabled
       ? appliedFrameProfile?.adaptive
         ? appliedFrameProfile.adaptive_max_multiplier
@@ -198,6 +236,8 @@ export function runtimeScalingUiState(
       (frameContext.pending.frame_generation_private ||
         frameContext.pending.process_restart),
     ),
+    frameGenerationPolicyPending:
+      frameContext?.pending.frame_generation_policy ?? null,
     scalingActive: Boolean(
       spatialContext?.applied.scaling_enabled &&
       spatialContext.spatial_scaling.active,
@@ -240,6 +280,11 @@ export function runtimeScalingUiState(
       spatialContext?.spatial_scaling.supersampling_active,
     ),
     fallbackReason: spatialContext?.spatial_scaling.fallback_reason ?? null,
+    antiAliasingActive: Boolean(
+      spatialContext?.spatial_scaling.anti_aliasing_active,
+    ),
+    antiAliasingInactiveReason:
+      spatialContext?.spatial_scaling.anti_aliasing_inactive_reason ?? null,
   };
 }
 

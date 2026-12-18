@@ -46,7 +46,7 @@ namespace mako::layer {
 
     /// The owner of the real-frame cap applied to the latest game frame.
     enum class OverlayCapSource : uint8_t {
-        None, BaseFpsCap, Steady, RealFramePriority, SmoothCadence, ZinkPacing, GpuHeadroom,
+        None, BaseFpsCap, Steady, RealFramePriority, SmoothCadence, ZinkPacing, GpuHeadroom, Partitioned,
     };
 
     /// Present-thread facts copied a few times per second. The overlay worker
@@ -79,6 +79,9 @@ namespace mako::layer {
         // VKD3D-Proton games.
         std::optional<std::string_view> antiLag;
         size_t multiplier{2};
+        /// Partitioned's real FPS after Real FPS Limit. Zero for Fixed and Adaptive.
+        uint32_t partitionedRealFps{0};
+        std::optional<uint32_t> partitionedOutputLimitFps{};
         uint32_t targetFps{0};
         size_t adaptiveMaxMultiplier{0};
         std::optional<OverlayAdaptiveActivity> adaptiveActivity;
@@ -92,6 +95,12 @@ namespace mako::layer {
         std::optional<ls::FrameGenerationModel> modelPending;
         bool restartPending{false};
         bool recreationPending{false};
+        // The Fixed or Partitioned multiplier, or Adaptive ceiling, that
+        // waits for a game swapchain with room for it, usually after a game
+        // restart; Partitioned also carries its requested Real FPS.
+        std::optional<size_t> pendingMultiplier;
+        bool pendingAdaptive{false};
+        uint32_t pendingPartitionedRealFps{0};
         bool scalingEnabled{false};
         bool scalingActive{false};
         ls::ScalingMethod scalingMethod{ls::ScalingMethod::Native};
@@ -99,8 +108,14 @@ namespace mako::layer {
         VkExtent2D sourceExtent{};
         VkExtent2D outputExtent{};
         std::optional<std::string_view> scalingInactiveReason;
+        // Whether one of MAKO's launchers started the game, which decides how a
+        // process-wide scaling refusal is explained.
+        bool makoLaunch{true};
         std::optional<ls::ScalingMethod> scalingFallbackFrom;
         std::string scalingFallbackReason;
+        // SMAA before MAKO Scaler, or why saved anti-aliasing is not running.
+        bool scalingAntiAliasing{false};
+        std::string scalingAntiAliasingInactiveReason;
         // Saved factor when display or memory limits lower the active one.
         std::optional<double> scalingRequestedFactor;
         bool scalingLimitedByMemory{false};

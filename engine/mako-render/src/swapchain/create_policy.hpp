@@ -4,6 +4,7 @@
 
 #include "mako-common/configuration/config.hpp"
 #include "profile_update.hpp"
+#include "x11_presentation_target.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -35,6 +36,19 @@ namespace mako::layer {
             const uint32_t topLevelHeight) noexcept {
         return topLevelWidth == 1 && topLevelHeight == 1 &&
             (width > 1 || height > 1);
+    }
+
+    /// Wine can reparent the window between surface and swapchain creation.
+    /// Recheck at those boundaries, never while acquiring or presenting.
+    [[nodiscard]] inline std::optional<X11WindowNesting> offscreenX11Window(
+            const X11PresentationTarget& target) noexcept {
+        if (!target.connection)
+            return std::nullopt;
+        const auto nesting = queryX11WindowNesting(target);
+        if (!nesting || !x11WindowPresentsOffscreen(nesting->width,
+                nesting->height, nesting->topLevelWidth, nesting->topLevelHeight))
+            return std::nullopt;
+        return nesting;
     }
 
     /// Every private bridge output needs FIFO plus a distinct bounded future

@@ -38,6 +38,7 @@ zh|验证失败：找不到配置文件
 zh-TW|驗證失敗：找不到設定檔
 de|Validierung fehlgeschlagen: Konfigurationsdatei nicht gefunden
 ru|Ошибка проверки: файл конфигурации не найден
+tr|Doğrulama başarısız: yapılandırma dosyası bulunamadı
 MESSAGES
 
 run_failure "$cli" --lang=zh-TW benchmark --flow 0.1
@@ -47,6 +48,14 @@ run_failure "$cli" --lang=zh-TW benchmark --flow 0.1
 run_failure "$cli" --lang zh-TW debug --multiplier 1 .
 [[ $command_output == '錯誤：倍率至少為 2' ]] ||
     fail "Traditional Chinese debug message changed: $command_output"
+
+run_failure "$cli" --lang=tr benchmark --flow 0.1
+[[ $command_output == 'Hata: Akış ölçeği 0.25 ile 1.0 arasında olmalıdır' ]] ||
+    fail "Turkish benchmark message changed: $command_output"
+
+run_failure "$cli" --lang tr debug --multiplier 1 .
+[[ $command_output == 'Hata: Çarpan en az 2 olmalıdır' ]] ||
+    fail "Turkish debug message changed: $command_output"
 
 # The Decky contract checks the same Qt metadata against Steam's language list.
 qt_catalog="$(dirname "${BASH_SOURCE[0]}")/../../mako-ui/rsc/i18n/translations.json"
@@ -94,7 +103,9 @@ for method in ls1 ls1-performance; do
     for sharpness in 0 0.25 0.5 0.75 1; do
         run_failure "$cli" inspect-dll --dll /tmp/mako-cli-missing-lossless.dll \
             --ls1 "$method" --sharpness "$sharpness"
-        [[ $command_output == *'{"schema_version":1,"compatible":false}'* ]] ||
+        # A DLL outside any Steam library has an unknown branch, so a failure
+        # still suggests the lsfg-vk branch.
+        [[ $command_output == *'{"schema_version":1,"compatible":false,"tested":null,"branch_advice":"lsfg-vk"}'* ]] ||
             fail "selected LS1 inspection did not emit its status contract: $command_output"
     done
 done

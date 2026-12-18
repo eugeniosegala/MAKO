@@ -2,7 +2,16 @@
 
 This document owns MAKO's transitional compatibility and cleanup policy. It is not a general backlog. Add an entry when a change temporarily accepts, imports, rewrites, or rejects an older persisted representation and remove the entry when the compatibility code is removed.
 
-GPU Headroom adds optional `gpu_headroom_percent` (default `0`) to version-2 profiles and schema-5 runtime profile snapshots, and `gpu_headroom_state` to schema-5 context records. Decky accepts older records with reserve `0` and state `unavailable`; it must not infer support from a saved toggle. Keep these absent-field defaults until supported older Renderer installations can no longer produce schema-5 records. Configuration round-trip, runtime-reader and RPC contract tests cover the compatibility boundary. No wrapper or persisted-value migration is needed.
+## Setting and format changes
+
+Keep the following defaults until supported older Renderer installations can no longer produce schema-5 records that omit these fields. The additions require no wrapper or persisted-value migration. The [runtime status guide](engine/docs/RUNTIME-TRANSITIONS.md#context-records) describes current records.
+
+| Field and location | How MAKO Decky reads older data | Regression coverage |
+| --- | --- | --- |
+| `gpu_headroom_percent` in version-2 profiles and schema-5 snapshots, `gpu_headroom_state` in context records | Reserve `0`, state `unavailable`. A saved toggle does not establish telemetry support. | Configuration round-trip, runtime reader and RPC contracts |
+| `partitioned_real_fps` in version-2 profiles and schema-5 snapshots | `0` selects Fixed unless Adaptive is enabled. | Configuration round-trip and runtime reader |
+| `display_refresh_hz` and `partitioned_output_limit_fps` in schema-5 context records | Each missing rate is independently unknown. The editor checks Steam’s active display mode for missing refresh, then labels its 120 Hz assumption. An absent limit still allows a [live Steam reading](plugin/docs/FRONTEND-ARCHITECTURE.md#partitioned-preview-and-steam-limit). | Runtime reader, RPC and frontend display tests |
+| `pending.frame_generation_policy` in schema-5 context records | `null` shows no pending multiplier or Adaptive ceiling. A policy missing `partitioned_real_fps` defaults that field to `0`, so a pending non-Adaptive multiplier appears as Fixed. | Runtime status, runtime reader and RPC contracts |
 
 The persisted `allow_fp16` boolean remains the canonical global precision choice; upgrades preserve both true and false values. The corrected runtime applies false even under Ultra Performance and across LSFG and MAKO Scaler, and reports unavailable true requests rather than silently selecting FP32. LS1 always uses FP32 independently of this setting. No stored-value rewrite is needed or performed.
 
@@ -12,9 +21,11 @@ The optional `adaptive_target_refresh_rate` boolean defaults to false for existi
 
 The shader editor adds optional `mako-shader-tool` payload discovery while published older Renderer archives remain installable. Older archives cannot open the new editor; installing one removes a stale private helper, with rollback preserving it on failure. Remove this optional-package branch only when all supported install/rollback targets include the matching helper and effect-local parameter runtime. Legacy bare-name shader overrides are persisted user data and remain readable until a tested migration preserves their values for every effect.
 
-## Policy
-
 The unreleased HDR precision toggle has been replaced by `hdr_quality` without a saved-value migration or legacy-field reader. Older runtime records without this field decode as `quality`, matching their full-precision behavior; retain this missing-field default until all supported Renderers report HDR quality. Older shader binaries without the optional precision hook retain full precision.
+
+The MAKO FG Camera View setting (`fg_camera_view`) was removed without a migration or legacy-field reader, while Camera Control and Movement Control (`fg_camera_input` and `fg_movement_input`) remain. The Renderer and Decky parsers both treat `fg_camera_view` as an unknown key, so profiles that still contain it load unchanged, with their mapped controls, and lose it at the next canonical write; `watched-configuration` (`testRetiredMakoFgCameraViewKey`) and `test_retired_mako_fg_camera_view_key_is_inert` cover that. The Renderer sends no view in the host protocol's input flags and ignores the view value in its replies; the reply field stays on the wire for protocol 3.
+
+## Policy
 
 Generated files and user data have different lifecycles:
 
@@ -82,4 +93,4 @@ Before deleting a current obligation:
 5. Run the boundary-specific suite in `TESTING.md`; package/install changes also require local archive verification.
 6. Mention user-visible compatibility removals in the component release notes.
 
-Diagnostic input compatibility, stable package identifiers, and published archive names have their own contracts in `AGENTS.md`; do not treat them as generated-wrapper cleanup.
+Diagnostic input compatibility, stable package identifiers, and published archive names have their own contracts in [AGENTS.md](AGENTS.md#product-names-and-compatibility-identifiers); do not treat them as generated-wrapper cleanup.

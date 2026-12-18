@@ -107,6 +107,167 @@ namespace {
     }
 }
 
+namespace {
+    // RandR protocol layouts. libxcb-randr supplies the requests and list
+    // accessors; the portable build has no RandR headers, so the fixed
+    // protocol shapes are declared here.
+    struct RandrCookie {
+        unsigned int sequence;
+    };
+    struct RandrScreenResourcesReply {
+        uint8_t responseType;
+        uint8_t pad0;
+        uint16_t sequence;
+        uint32_t length;
+        uint32_t timestamp;
+        uint32_t configTimestamp;
+        uint16_t crtcCount;
+        uint16_t outputCount;
+        uint16_t modeCount;
+        uint16_t namesLength;
+        uint8_t pad1[8];
+    };
+    static_assert(sizeof(RandrScreenResourcesReply) == 32);
+    struct RandrModeInfo {
+        uint32_t id;
+        uint16_t width;
+        uint16_t height;
+        uint32_t dotClock;
+        uint16_t hsyncStart;
+        uint16_t hsyncEnd;
+        uint16_t htotal;
+        uint16_t hskew;
+        uint16_t vsyncStart;
+        uint16_t vsyncEnd;
+        uint16_t vtotal;
+        uint16_t nameLength;
+        uint32_t modeFlags;
+    };
+    static_assert(sizeof(RandrModeInfo) == 32);
+    struct RandrCrtcInfoReply {
+        uint8_t responseType;
+        uint8_t status;
+        uint16_t sequence;
+        uint32_t length;
+        uint32_t timestamp;
+        int16_t x;
+        int16_t y;
+        uint16_t width;
+        uint16_t height;
+        uint32_t mode;
+        uint16_t rotation;
+        uint16_t rotations;
+        uint16_t outputCount;
+        uint16_t possibleOutputCount;
+    };
+    static_assert(sizeof(RandrCrtcInfoReply) == 32);
+
+    struct XcbRandrFunctions {
+        using ResourcesRequest = RandrCookie (*)(xcb_connection_t*, xcb_window_t);
+        using ResourcesReply = RandrScreenResourcesReply* (*)(
+            xcb_connection_t*, RandrCookie, xcb_generic_error_t**);
+        using Crtcs = uint32_t* (*)(const RandrScreenResourcesReply*);
+        using Modes = RandrModeInfo* (*)(const RandrScreenResourcesReply*);
+        using Count = int (*)(const RandrScreenResourcesReply*);
+        using CrtcRequest = RandrCookie (*)(xcb_connection_t*, uint32_t, uint32_t);
+        using CrtcReply = RandrCrtcInfoReply* (*)(
+            xcb_connection_t*, RandrCookie, xcb_generic_error_t**);
+        decltype(&xcb_get_extension_data) extensionData{};
+        decltype(&xcb_get_geometry) getGeometry{};
+        decltype(&xcb_get_geometry_reply) geometryReply{};
+        decltype(&xcb_translate_coordinates) translate{};
+        decltype(&xcb_translate_coordinates_reply) translateReply{};
+        decltype(&xcb_connection_has_error) hasError{};
+        xcb_extension_t* randrExtension{};
+        ResourcesRequest resources{};
+        ResourcesReply resourcesReply{};
+        Crtcs crtcs{};
+        Count crtcCount{};
+        Modes modes{};
+        Count modeCount{};
+        CrtcRequest crtcInfo{};
+        CrtcReply crtcInfoReply{};
+        bool ready{false};
+
+        XcbRandrFunctions() {
+            void* const xcb = dlopen("libxcb.so.1", RTLD_NOW | RTLD_LOCAL);
+            void* const randr = dlopen("libxcb-randr.so.0", RTLD_NOW | RTLD_LOCAL);
+            this->randrExtension = randr
+                ? static_cast<xcb_extension_t*>(dlsym(randr, "xcb_randr_id")) : nullptr;
+            this->ready = xcb && randr && this->randrExtension &&
+                symbol(xcb, this->extensionData, "xcb_get_extension_data") &&
+                symbol(xcb, this->getGeometry, "xcb_get_geometry") &&
+                symbol(xcb, this->geometryReply, "xcb_get_geometry_reply") &&
+                symbol(xcb, this->translate, "xcb_translate_coordinates") &&
+                symbol(xcb, this->translateReply, "xcb_translate_coordinates_reply") &&
+                symbol(xcb, this->hasError, "xcb_connection_has_error") &&
+                symbol(randr, this->resources, "xcb_randr_get_screen_resources_current") &&
+                symbol(randr, this->resourcesReply, "xcb_randr_get_screen_resources_current_reply") &&
+                symbol(randr, this->crtcs, "xcb_randr_get_screen_resources_current_crtcs") &&
+                symbol(randr, this->crtcCount, "xcb_randr_get_screen_resources_current_crtcs_length") &&
+                symbol(randr, this->modes, "xcb_randr_get_screen_resources_current_modes") &&
+                symbol(randr, this->modeCount, "xcb_randr_get_screen_resources_current_modes_length") &&
+                symbol(randr, this->crtcInfo, "xcb_randr_get_crtc_info") &&
+                symbol(randr, this->crtcInfoReply, "xcb_randr_get_crtc_info_reply");
+        }
+    };
+
+    const XcbRandrFunctions& xcbRandrFunctions() {
+        static const XcbRandrFunctions functions;
+        return functions;
+    }
+}
+
+std::optional<double> mako::layer::queryX11RefreshHz(
+        const X11PresentationTarget& target) noexcept {
+    const auto& xcb = xcbRandrFunctions();
+    if (!xcb.ready || !target.connection || target.window == XCB_WINDOW_NONE ||
+            xcb.hasError(target.connection))
+        return std::nullopt;
+    // A request to an absent extension would close the application's
+    // connection, so check RandR first.
+    const auto* const extension = xcb.extensionData(target.connection, xcb.randrExtension);
+    if (!extension || !extension->present)
+        return std::nullopt;
+    const Reply<xcb_get_geometry_reply_t> geometry(xcb.geometryReply(target.connection,
+        xcb.getGeometry(target.connection, target.window), nullptr), &std::free);
+    if (!geometry)
+        return std::nullopt;
+    const Reply<xcb_translate_coordinates_reply_t> origin(xcb.translateReply(target.connection,
+        xcb.translate(target.connection, target.window, geometry->root, 0, 0), nullptr),
+        &std::free);
+    if (!origin)
+        return std::nullopt;
+    const int64_t centerX = int64_t{origin->dst_x} + geometry->width / 2;
+    const int64_t centerY = int64_t{origin->dst_y} + geometry->height / 2;
+    const Reply<RandrScreenResourcesReply> resources(xcb.resourcesReply(target.connection,
+        xcb.resources(target.connection, geometry->root), nullptr), &std::free);
+    if (!resources)
+        return std::nullopt;
+    const uint32_t* const crtcs = xcb.crtcs(resources.get());
+    const RandrModeInfo* const modes = xcb.modes(resources.get());
+    const int crtcCount = xcb.crtcCount(resources.get());
+    const int modeCount = xcb.modeCount(resources.get());
+    for (int index = 0; crtcs && index < crtcCount; ++index) {
+        const Reply<RandrCrtcInfoReply> crtc(xcb.crtcInfoReply(target.connection,
+            xcb.crtcInfo(target.connection, crtcs[index], resources->configTimestamp), nullptr),
+            &std::free);
+        if (!crtc || crtc->status != 0 || crtc->mode == 0 ||
+                centerX < crtc->x || centerX >= int64_t{crtc->x} + crtc->width ||
+                centerY < crtc->y || centerY >= int64_t{crtc->y} + crtc->height)
+            continue;
+        for (int mode = 0; modes && mode < modeCount; ++mode) {
+            if (modes[mode].id != crtc->mode)
+                continue;
+            const double refresh = x11ModeRefreshHz(modes[mode].dotClock, modes[mode].htotal,
+                modes[mode].vtotal, modes[mode].modeFlags);
+            return refresh > 0.0 ? std::optional<double>(refresh) : std::nullopt;
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 X11PresentationTarget mako::layer::x11PresentationTarget(
         const VkXcbSurfaceCreateInfoKHR& info) noexcept {
     return {.connection = info.connection, .window = info.window};
@@ -227,8 +388,10 @@ std::optional<X11PresentCompletionClock::TimePoint> X11PresentCompletionClock::p
         this->clockDomainValid = false;
         return TimePoint{};
     }
-    if (!this->latest || shown > *this->latest)
+    if (!this->latest || shown > *this->latest) {
+        this->limiter.observe(shown);
         this->latest = shown;
+    }
     return shown;
 }
 

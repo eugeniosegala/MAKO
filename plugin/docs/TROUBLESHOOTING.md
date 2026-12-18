@@ -3,7 +3,7 @@
 ## A game does not start or MAKO appears inactive
 
 1. Open MAKO Decky and select **Install MAKO Renderer**; installing the ZIP alone is not enough.
-2. For native Steam/Proton games, use this Launch Option, replacing the path if MAKO shows a different **Wrapper path for this device**:
+2. For native Steam/Proton games, use the launch option shown under **Usage Instructions** in MAKO Decky. With the default home directory, it is:
 
     ```text
     /home/deck/.local/bin/mako-run %command%
@@ -13,7 +13,7 @@
 4. Check **Matched Processes** and the feature's **Restart** requirements. For Frame Generation, start with Fixed 2x.
 5. Try **Disable MAKO Renderer on Next Launch** and restart to compare. Turn it off after testing.
 
-MAKO FG, MAKO Scaler, and Shaders work without Lossless Scaling. Only the optional Lossless Scaling frame generation model and LS1 need its default Steam version and a valid DLL path; without it, switch to MAKO FG or MAKO Scaler.
+If LSFG or LS1 fails, check the warning beside its picker and confirm **Lossless.dll Path**. MAKO FG and MAKO Scaler work without Lossless Scaling. [Lossless Scaling compatibility](CONFIGURATION.md#lossless-scaling-availability)
 
 ## Stutter or visual problems
 
@@ -28,6 +28,8 @@ Keep the normal launch option and capture the game profile after gameplay loads.
 Compatibility is unvalidated. Follow the [short off/on/off capture](../../engine/docs/LAYER-CHAINING.md#xr-gaming--breezy) and include the actual Breezy runtime archive.
 
 ## Bazzite and multi-GPU systems
+
+If Steam's on-screen **Paste** types a single `v`, delete the stray character from the game's Launch Options. Open **Usage Instructions → Add Launch Option to Games** in MAKO Decky and turn on the game to apply its launch option directly. [Launch option setup](CONFIGURATION.md#adding-the-launch-option-from-mako-decky) · [Bazzite issue #6225](https://github.com/ublue-os/bazzite/issues/6225)
 
 Use MAKO's displayed wrapper path. Clear an unnecessary **GPU** override; multi-GPU Frame Generation is unsupported. For an unsupported AArch64/Armada host, see [Armada support](ARMADA.md).
 

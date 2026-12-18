@@ -193,6 +193,105 @@ describe("authoritative live status", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
   });
 
+  test("names a multiplier that waits for a game restart", () => {
+    window.SP_REACT = React;
+    const waiting = {
+      ...EMPTY_RUNTIME_SCALING_UI_STATE,
+      hasContext: true,
+      frameGenerationEnabled: true,
+      frameGenerationMode: "fixed" as const,
+      frameGenerationMultiplier: 4,
+      frameGenerationPolicyPending: {
+        adaptive: false,
+        multiplier: 5,
+        partitioned_real_fps: 0,
+      },
+    };
+    const view = render(<RuntimeStatusCard runtimeState={waiting} />);
+    expect(
+      screen.getByText(
+        "Fixed 5× starts after a game restart. Set the highest multiplier you want before launch to switch live.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "A saved change is still applying or needs a restart.",
+      ),
+    ).toBeNull();
+    view.rerender(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...waiting,
+          frameGenerationPolicyPending: {
+            adaptive: true,
+            multiplier: 5,
+            partitioned_real_fps: 0,
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/^Adaptive up to 5× starts after a game restart\./),
+    ).toBeTruthy();
+    // A waiting Partitioned split names its Real FPS: a lower one needs the higher multiplier.
+    view.rerender(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...waiting,
+          frameGenerationMode: "partitioned",
+          frameGenerationRealFps: 60,
+          frameGenerationPolicyPending: {
+            adaptive: false,
+            multiplier: 4,
+            partitioned_real_fps: 30,
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Partitioned 30 FPS at 4× starts after a game restart. Choose the lowest Real FPS you plan to use before launch to switch live.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Fixed 4×/)).toBeNull();
+  });
+
+  test("shows the running Partitioned ratio and falls back to the ceiling without a rate", () => {
+    window.SP_REACT = React;
+    const state = {
+      ...EMPTY_RUNTIME_SCALING_UI_STATE,
+      hasContext: true,
+      frameGenerationActive: true,
+      frameGenerationEnabled: true,
+      frameGenerationMode: "partitioned" as const,
+      frameGenerationRealFps: 50,
+      frameGenerationMultiplier: 3,
+      displayRefreshHz: 120,
+    };
+    const view = render(<RuntimeStatusCard runtimeState={state} />);
+    expect(screen.getByText("Partitioned")).toBeTruthy();
+    expect(screen.queryByText("Fixed")).toBeNull();
+    expect(screen.getByText("Real FPS")).toBeTruthy();
+    expect(screen.getByText("50 FPS")).toBeTruthy();
+    expect(screen.getByText("Factor")).toBeTruthy();
+    expect(screen.getByText("2.4×")).toBeTruthy();
+    expect(screen.queryByText("Max factor")).toBeNull();
+    expect(screen.queryByText("3×")).toBeNull();
+
+    view.rerender(
+      <RuntimeStatusCard
+        runtimeState={{ ...state, partitionedOutputLimitFps: 90 }}
+      />,
+    );
+    expect(screen.getByText("1.8×")).toBeTruthy();
+    view.rerender(
+      <RuntimeStatusCard runtimeState={{ ...state, displayRefreshHz: null }} />,
+    );
+    expect(screen.getByText("Max factor")).toBeTruthy();
+    expect(screen.queryByText("Factor")).toBeNull();
+    expect(screen.getByText("3×")).toBeTruthy();
+  });
+
   test("combines the fixed menu policy and restart notice in the shared footer", () => {
     window.SP_REACT = React;
     const { container } = render(
@@ -273,6 +372,53 @@ describe("authoritative live status", () => {
 
     expect(screen.getByText("1440 × 810")).toBeTruthy();
     expect(screen.queryByText(/1440 × 810 →/)).toBeNull();
+  });
+
+  test.each([
+    [true, null, "SMAA anti-aliasing active."],
+    [
+      false,
+      "hdr-output",
+      "Anti-aliasing is off for HDR output; MAKO Scaler runs without it.",
+    ],
+    [false, "setup-failed", "Anti-aliasing could not start for this game."],
+  ])(
+    "reports MAKO Scaler anti-aliasing (active=%s, reason=%s)",
+    (antiAliasingActive, antiAliasingInactiveReason, notice) => {
+      window.SP_REACT = React;
+      render(
+        <RuntimeStatusCard
+          runtimeState={{
+            ...EMPTY_RUNTIME_SCALING_UI_STATE,
+            hasContext: true,
+            scalingActive: true,
+            scalingEnabled: true,
+            activeMethod: "mako",
+            antiAliasingActive,
+            antiAliasingInactiveReason,
+          }}
+        />,
+      );
+      expect(screen.getByText(notice)).toBeTruthy();
+    },
+  );
+
+  test("leaves a MAKO Scaler fallback to the scaling notices", () => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          scalingActive: true,
+          scalingEnabled: true,
+          requestedMethod: "mako",
+          activeMethod: "native",
+          antiAliasingInactiveReason: "scaler-unavailable",
+        }}
+      />,
+    );
+    expect(screen.queryByText(/Anti-aliasing/)).toBeNull();
   });
 
   test.each([

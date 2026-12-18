@@ -496,7 +496,13 @@ VulkanInstanceFuncs vk::initVulkanInstanceFuncs(VkInstance i, PFN_vkGetInstanceP
                 "vkGetPhysicalDeviceMemoryProperties2KHR"
             ),
         .CreateDevice = ipa<PFN_vkCreateDevice>(mpa, i, "vkCreateDevice"),
-        .GetDeviceProcAddr = ipa<PFN_vkGetDeviceProcAddr>(mpa, i, "vkGetDeviceProcAddr"),
+        // A layer asks the next layer, and the request can end at the loader
+        // terminator. Loaders built without unknown-function support, such as
+        // the one Chromium bundles, return null there. The layer replaces this
+        // pointer with the device chain's in vkCreateDevice, so it is optional.
+        .GetDeviceProcAddr = graphical
+            ? optionalIpa<PFN_vkGetDeviceProcAddr>(mpa, i, "vkGetDeviceProcAddr")
+            : ipa<PFN_vkGetDeviceProcAddr>(mpa, i, "vkGetDeviceProcAddr"),
 
         .GetPhysicalDeviceSurfaceCapabilitiesKHR = graphical ?
             ipa<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>(mpa, i,

@@ -173,6 +173,9 @@ vi.mock("@decky/ui", () => ({
   showModal: vi.fn(),
 }));
 vi.mock("../../src/components/MakoUi", async (importOriginal) => ({
+  MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
+    <div data-mako-revealed="true">{children}</div>
+  ),
   makoDialogButtonStyle: (
     await importOriginal<typeof import("../../src/components/MakoUi")>()
   ).makoDialogButtonStyle,
@@ -291,6 +294,7 @@ import {
   MANGOHUD_COUNT_REAL_FRAMES,
   MAILBOX_PRESENTATION_COMPATIBILITY,
   SWAPCHAIN_IMAGE_COUNT_COMPATIBILITY,
+  VKBASALT_SHARPENING_CAS,
   VKBASALT_SHARPENING_DLS,
   ZINK_GAMESCOPE_COMPOSITION,
   getDefaults,
@@ -345,7 +349,7 @@ describe("Configuration controls", () => {
   });
 
   test.each([
-    ["advanced", "Advanced Rendering Settings", "Base FPS Cap (Off)"],
+    ["advanced", "Advanced Rendering Settings", "MAKO Overlay"],
     ["compatibility", "Compatibility Settings", "Gamescope WSI (Restart)"],
   ] as const)(
     "opens the %s tab's controls even with a saved collapsed state",
@@ -524,6 +528,27 @@ describe("Configuration controls", () => {
         "Advanced options can be edited in /home/deck/.config/mako-render/vkbasalt/abc.conf. MAKO merges only the controls above and preserves every other setting. Manual advanced changes apply on the next launch. This file belongs to the selected profile and is removed when that profile is deleted.",
       ),
     ).toBeTruthy();
+  });
+
+  test("offers DLS denoise only while DLS sharpening is selected, as Qt does", () => {
+    render(
+      <ShadersConfigurationGroup
+        config={{
+          ...getDefaults(),
+          external_vulkan_layer: EXTERNAL_VULKAN_LAYER_VKBASALT,
+          vkbasalt_sharpening: VKBASALT_SHARPENING_CAS,
+          vkbasalt_sharpness: 0.55,
+          vkbasalt_dls_denoise: 0.2,
+        }}
+        isDefaultProfile={false}
+        profileName="final-fantasy"
+        vkBasaltConfigPath="/home/deck/.config/mako-render/vkbasalt/abc.conf"
+        onConfigChange={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.getByText("Sharpness (55%)")).toBeTruthy();
+    expect(screen.queryByText("DLS denoise (20%)")).toBeNull();
   });
 
   test("controller focus clears stale hover and ignores a previous effect's late blur", () => {
@@ -1320,7 +1345,7 @@ describe("Configuration controls", () => {
 
     expect(
       screen.getByText(
-        "Recovery disables Steady Base Cap and Base FPS Cap and resets Real Frame Priority to Automatic. Changing either cap or priority turns Recovery off.",
+        "Recovery disables Steady Base Cap and Real FPS Limit and resets Real Frame Priority to Automatic. Changing either limit or priority turns Recovery off.",
       ),
     ).toBeTruthy();
     expect(
@@ -1329,7 +1354,7 @@ describe("Configuration controls", () => {
     ).toBe(2);
   });
 
-  test("locks Base FPS Cap while the Frame Generation factor is 0x", () => {
+  test("locks Real FPS Limit while the Frame Generation factor is 0x", () => {
     render(
       <ConfigurationSection
         config={{
@@ -1346,7 +1371,7 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Base FPS Cap (Off)",
+          name: "Real FPS Limit (Off)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1695,6 +1720,7 @@ describe("Configuration controls", () => {
       adaptive_auto_base_fps_cap: false,
       adaptive_fractional_real_frame_priority: "auto",
       base_fps_cap: 0,
+      partitioned_real_fps: 0,
     });
   });
 
@@ -1786,13 +1812,13 @@ describe("Configuration controls", () => {
     );
   });
 
-  test("enabling the Base FPS Cap turns cadence recovery off", () => {
+  test("enabling the Real FPS Limit turns cadence recovery off", () => {
     const onConfigUpdate = vi.fn(async () => undefined);
     render(
       <ConfigurationSection
         config={{
           ...getDefaults(),
-          adaptive: false,
+          adaptive: true,
           adaptive_auto_base_fps_cap: false,
           base_fps_cap: 0,
           dynamic_cadence_recovery: true,
@@ -1802,11 +1828,10 @@ describe("Configuration controls", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Base FPS Cap (Off)"));
+    fireEvent.click(screen.getByText("Real FPS Limit (Off)"));
 
     expect(onConfigUpdate).toHaveBeenCalledWith({
       base_fps_cap: 30,
-      adaptive_fractional_real_frame_priority: "auto",
       dynamic_cadence_recovery: false,
     });
   });
@@ -1835,7 +1860,7 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Base FPS Cap (35 FPS)",
+          name: "Real FPS Limit (35 FPS)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -1858,25 +1883,83 @@ describe("Configuration controls", () => {
     expect(
       (
         screen.getByRole("button", {
-          name: "Base FPS Cap (35 FPS)",
+          name: "Real FPS Limit (35 FPS)",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
     expect(screen.queryByText(/Controlled by Real Frame Priority/)).toBeNull();
   });
 
-  test("offers manual Base FPS caps through 120 FPS", () => {
+  test("offers manual Real FPS Limits through 120 FPS", () => {
     render(
       <ConfigurationSection
-        config={getDefaults()}
+        config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
         onConfigChange={vi.fn(async () => undefined)}
         onConfigUpdate={vi.fn(async () => undefined)}
       />,
     );
 
     expect(
-      screen.getByText("Base FPS Cap (Off)").getAttribute("data-maximum"),
+      screen.getByText("Real FPS Limit (Off)").getAttribute("data-maximum"),
     ).toBe("120");
+  });
+
+  test("hides Real FPS Limit while Frame Generation is not loaded, as Qt does", () => {
+    render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), frame_generation_provisioned: false }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+
+    expect(screen.queryByText("Real FPS Limit (Off)")).toBeNull();
+    expect(screen.getByText("MAKO Overlay")).toBeTruthy();
+  });
+
+  test("shows Real FPS Limit in every Frame Generation Type", () => {
+    const { rerender } = render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={getDefaults()}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText("Real FPS Limit (Off)")).toBeTruthy();
+    rerender(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 50, base_fps_cap: 40 }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText("Real FPS Limit (40 FPS)")).toBeTruthy();
+    expect(screen.getByText(/Only real frames count toward this limit.*Steam’s frame limit counts both/)).toBeTruthy();
+  });
+
+  test("lists Real FPS Limit first in Advanced, above the MAKO Overlay", () => {
+    render(
+      <ConfigurationSection
+        groups={["advanced"]}
+        collapsible={false}
+        config={{ ...getDefaults(), adaptive: true, adaptive_auto_base_fps_cap: false }}
+        onConfigChange={vi.fn(async () => undefined)}
+        onConfigUpdate={vi.fn(async () => undefined)}
+      />,
+    );
+
+    const limit = screen.getByText("Real FPS Limit (Off)");
+    const overlay = screen.getByText("MAKO Overlay");
+    expect(
+      limit.compareDocumentPosition(overlay) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   test("enables and configures the per-profile refresh-rate guard", () => {

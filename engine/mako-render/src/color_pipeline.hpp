@@ -57,6 +57,31 @@ namespace mako::layer {
         return pipeline.generationSupported;
     }
 
+    /// Whether the scaler's source copy holds linear light: a blit from an
+    /// sRGB-format swapchain image into the UNORM exchange format decodes it.
+    [[nodiscard]] constexpr bool sourceCopyDecodesSrgb(const VkFormat applicationFormat) noexcept {
+        return applicationFormat == VK_FORMAT_R8G8B8A8_SRGB ||
+            applicationFormat == VK_FORMAT_B8G8R8A8_SRGB;
+    }
+
+    /// MAKO Scaler's SMAA stage detects edges in luma with SDR thresholds,
+    /// which needs gamma-encoded colour: SDR frames qualify in 8-bit or
+    /// high-precision storage, and the edge pass re-encodes a source copy that
+    /// sourceCopyDecodesSrgb() reports as linear. HDR10 PQ and linear scRGB
+    /// would need separately tuned thresholds. The blend pass writes RGBA8 or
+    /// RGBA16F.
+    enum class SpatialAntiAliasingColor { Supported, HdrOutput, InputFormat };
+    [[nodiscard]] constexpr SpatialAntiAliasingColor spatialAntiAliasingColor(
+            const backend::FrameEncoding encoding, const VkFormat inputFormat) noexcept {
+        if (encoding != backend::FrameEncoding::Sdr8 &&
+                encoding != backend::FrameEncoding::SdrHighPrecision)
+            return SpatialAntiAliasingColor::HdrOutput;
+        if (inputFormat != VK_FORMAT_R8G8B8A8_UNORM &&
+                inputFormat != VK_FORMAT_R16G16B16A16_SFLOAT)
+            return SpatialAntiAliasingColor::InputFormat;
+        return SpatialAntiAliasingColor::Supported;
+    }
+
     /// Classify a swapchain without relying on VkFormat enum ordering.
     /// Gamescope may consume the application's HDR colour space before lower
     /// layers see VkSwapchainCreateInfoKHR, so confirmed application feedback

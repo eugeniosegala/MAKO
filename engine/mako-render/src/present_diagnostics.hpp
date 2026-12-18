@@ -5,12 +5,16 @@
 #include "adaptive_scheduler.hpp"
 #include "bridge_present_timing.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include <vulkan/vulkan_core.h>
 
@@ -192,15 +196,18 @@ namespace mako::layer::present_diagnostics {
 
     [[nodiscard]] inline ApplicationPresentMode applicationPresentMode(
             VkPresentModeKHR createdMode, const void* chain) {
-        for (auto* node = static_cast<const VkBaseInStructure*>(chain);
-                node; node = node->pNext) {
-            if (node->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) {
-                const auto* modes = reinterpret_cast<const VkSwapchainPresentModeInfoEXT*>(node);
+        while (chain) {
+            // Read the shared Vulkan header without aliasing different pNext types.
+            VkBaseInStructure header;
+            std::memcpy(&header, chain, sizeof(header));
+            if (header.sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) {
+                const auto* modes = static_cast<const VkSwapchainPresentModeInfoEXT*>(chain);
                 // A multi-swapchain call has no per-context index here. Leave
                 // it explicitly unknown rather than attributing index zero.
                 return {modes->swapchainCount == 1 && modes->pPresentModes
                     ? static_cast<int64_t>(*modes->pPresentModes) : -1, true};
             }
+            chain = header.pNext;
         }
         return {static_cast<int64_t>(createdMode), false};
     }
@@ -271,6 +278,114 @@ namespace mako::layer::present_diagnostics {
     void recordApplicationPresentWait(VkDevice device, VkSwapchainKHR swapchain,
         PresentWaitApi api, uint64_t presentId, uint64_t timeout, VkResult result,
         Clock::time_point started, Clock::time_point finished);
+
+    enum class ApplicationSwapchainCall { Acquire, Present };
+
+    /// Where a result returned to the application came from. Origins shared
+    /// with `swapchain-recreation-observed` keep its `source` names.
+    enum class ApplicationSignalOrigin {
+        UpstreamOrDriver,
+        SurfaceBridge,
+        GuardedLiveProfileRequest,
+        SpatialScalingAdmissionRetry,
+        TransitionScopedAcquireTimeout,
+        LayerError,
+    };
+
+    /// Why an application replaced its swapchain. Each handle counts the
+    /// acquire and present calls MAKO returned and keeps the first SUBOPTIMAL
+    /// or error result among them. A destroyed handle that never received one
+    /// was replaced for a reason above MAKO: the application, its translation
+    /// layer, or Wine. Created handles reset any record of a reused value.
+    class ApplicationSwapchainLifetimes {
+    public:
+        struct Signal {
+            ApplicationSwapchainCall call;
+            VkResult result;
+            ApplicationSignalOrigin origin;
+            /// Presents returned before the signalling call.
+            uint64_t afterPresents;
+        };
+        struct Lifetime {
+            /// Creation when observed, otherwise the first observed call.
+            Clock::time_point started;
+            uint64_t context{};
+            uint64_t acquires{};
+            uint64_t presents{};
+            uint64_t signals{};
+            std::optional<Signal> firstSignal;
+        };
+        /// Handles leaked by a failed creation or a skipped destroy hook must
+        /// not grow the table for a whole session.
+        static constexpr size_t capacity = 64;
+
+        [[nodiscard]] static constexpr bool isSignal(VkResult result) noexcept {
+            return result == VK_SUBOPTIMAL_KHR || result < 0;
+        }
+
+        void created(VkSwapchainKHR swapchain, Clock::time_point now) {
+            this->lifetimes.erase(swapchain);
+            this->makeRoom();
+            this->lifetimes.emplace(swapchain, Lifetime{.started = now});
+        }
+
+        void observe(VkSwapchainKHR swapchain, ApplicationSwapchainCall call,
+                VkResult result, ApplicationSignalOrigin origin,
+                uint64_t context, Clock::time_point now) {
+            auto found = this->lifetimes.find(swapchain);
+            if (found == this->lifetimes.end()) {
+                this->makeRoom();
+                found = this->lifetimes.emplace(
+                    swapchain, Lifetime{.started = now}).first;
+            }
+            auto& lifetime = found->second;
+            if (context)
+                lifetime.context = context;
+            if (isSignal(result)) {
+                ++lifetime.signals;
+                if (!lifetime.firstSignal)
+                    lifetime.firstSignal = Signal{call, result, origin, lifetime.presents};
+            }
+            if (call == ApplicationSwapchainCall::Present)
+                ++lifetime.presents;
+            else
+                ++lifetime.acquires;
+        }
+
+        [[nodiscard]] std::optional<Lifetime> destroyed(VkSwapchainKHR swapchain) {
+            const auto found = this->lifetimes.find(swapchain);
+            if (found == this->lifetimes.end())
+                return std::nullopt;
+            const auto lifetime = found->second;
+            this->lifetimes.erase(found);
+            return lifetime;
+        }
+
+        [[nodiscard]] size_t size() const noexcept { return this->lifetimes.size(); }
+    private:
+        void makeRoom() {
+            if (this->lifetimes.size() < capacity)
+                return;
+            this->lifetimes.erase(std::ranges::min_element(this->lifetimes, {},
+                [](const auto& entry) { return entry.second.started; }));
+        }
+        std::unordered_map<VkSwapchainKHR, Lifetime> lifetimes;
+    };
+
+    /// Destroy-record fields for one handle, each preceded by a space.
+    [[nodiscard]] std::string applicationSwapchainLifetimeFields(
+        const std::optional<ApplicationSwapchainLifetimes::Lifetime>& lifetime,
+        Clock::time_point now);
+
+    /// These record only while present diagnostics are enabled.
+    void recordApplicationSwapchainCreated(VkSwapchainKHR swapchain) noexcept;
+    void recordApplicationSwapchainResult(VkSwapchainKHR swapchain,
+        ApplicationSwapchainCall call, VkResult result,
+        ApplicationSignalOrigin origin, uint64_t context = 0) noexcept;
+    /// Emit `swapchain-destroy-observed` with the handle's lifetime fields.
+    void recordApplicationSwapchainDestroyed(std::string_view role,
+        VkSwapchainKHR swapchain, VkSurfaceKHR surface,
+        bool allocationCallbacks) noexcept;
 
     template<typename Wait>
     VkResult observeApplicationPresentWait(VkDevice device, VkSwapchainKHR swapchain,

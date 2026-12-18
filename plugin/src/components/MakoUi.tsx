@@ -6,6 +6,7 @@ import {
   type GamepadButton,
   type NavEntryPositionPreferences,
 } from "@decky/ui";
+import { createContext, useContext } from "react";
 import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import { FiAlertTriangle, FiInfo, FiLink } from "react-icons/fi";
 
@@ -306,6 +307,53 @@ export function MakoSettingRelationship({ children }: { children: ReactNode }) {
       />
       <span style={{ minWidth: 0 }}>{children}</span>
     </MakoInfo>
+  );
+}
+
+// Steam's Quick Access fields reach 16 px past their row on both sides, where their focus highlight is
+// drawn (`.PanelSectionRow > :first-child` sets --field-negative-horizontal-margin). A revealed band spans
+// exactly that width and keeps the rows' own layout, so nothing shifts, narrows or sticks out of it.
+const REVEALED_FIELD_MARGIN = "16px";
+// One bar per level: MAKO's blue for the first, the purple of generated frames for the second.
+const REVEALED_ACCENTS = ["rgba(131, 191, 240, 0.6)", "rgba(169, 139, 216, 0.75)"];
+const RevealedDepthContext = createContext(0);
+
+// Rows that another setting reveals are tinted, with a blue bar at the left edge. MakoRevealed inside
+// another marks the options a revealed row reveals in turn: a purple bar beside the blue one, and the
+// tints add up. The bars sit above Steam's focus highlight so they stay visible on the focused row.
+export function MakoRevealed({ children }: { children: ReactNode }) {
+  const depth = useContext(RevealedDepthContext) + 1;
+  return (
+    <RevealedDepthContext.Provider value={depth}>
+      <div
+        data-mako-revealed="true"
+        data-mako-revealed-depth={depth}
+        style={{
+          position: "relative",
+          background: "rgba(131, 191, 240, 0.06)",
+          marginLeft: `-${REVEALED_FIELD_MARGIN}`,
+          marginRight: `-${REVEALED_FIELD_MARGIN}`,
+          paddingLeft: REVEALED_FIELD_MARGIN,
+          paddingRight: REVEALED_FIELD_MARGIN,
+        }}
+      >
+        {children}
+        <div
+          aria-hidden="true"
+          data-mako-revealed-accent="true"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: `${(depth - 1) * 6}px`,
+            width: "3px",
+            background: REVEALED_ACCENTS[Math.min(depth, REVEALED_ACCENTS.length) - 1],
+            pointerEvents: "none",
+            zIndex: 3,
+          }}
+        />
+      </div>
+    </RevealedDepthContext.Provider>
   );
 }
 

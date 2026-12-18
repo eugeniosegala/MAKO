@@ -11,15 +11,14 @@ import { ShadersConfigurationGroup } from "./settings/ShadersConfigurationGroup"
 import { ConfigurationSection } from "./ConfigurationSection";
 import { MakoInlineTip, MakoSectionHeader } from "./MakoUi";
 import { DEFAULT_PROFILE_NAME } from "../config/configSchema";
-import { ModelWarning, type ModelWarningProps } from "./ModelWarning";
+import type { ModelWarnings } from "../hooks/useModelWarnings";
+import { usePartitionedOutputLimit, usePartitionedRefresh } from "../hooks/usePartitionedRefresh";
 import { ModalityTabs, type ModalityId } from "./ModalityTabs";
 
 const ACTIVE_MODALITY_STORAGE_KEY = "mako-active-modality";
 
 interface FeatureSettingsProps extends ConfigurationEditorProps {
-  modelWarning?: ModelWarningProps;
-  losslessFrameGenerationAvailable?: boolean;
-  losslessScalingAvailable?: boolean;
+  modelWarnings?: ModelWarnings;
   runtimeState: RuntimeScalingUiState;
   profileName: string;
   vkBasaltConfigPath: string;
@@ -32,9 +31,7 @@ interface FeatureSettingsProps extends ConfigurationEditorProps {
 
 export function FeatureSettings({
   config,
-  modelWarning,
-  losslessFrameGenerationAvailable,
-  losslessScalingAvailable,
+  modelWarnings,
   runtimeState,
   profileName,
   vkBasaltConfigPath,
@@ -69,6 +66,16 @@ export function FeatureSettings({
     return "frame-generation";
   });
 
+  const displayRefreshHz = usePartitionedRefresh(
+    runtimeState.displayRefreshHz,
+    config.frame_generation_provisioned !== false &&
+      (activeModality === "frame-generation" || activeModality === "advanced"),
+  );
+  const outputLimitFps = usePartitionedOutputLimit(
+    runtimeState.partitionedOutputLimitFps,
+    config.frame_generation_provisioned !== false && activeModality === "frame-generation",
+  );
+
   const selectModality = (modality: ModalityId) => {
     setActiveModality(modality);
     try {
@@ -93,7 +100,6 @@ export function FeatureSettings({
           </MakoInlineTip>
         </div>
       </PanelSectionRow>
-      <ModelWarning {...modelWarning} />
       <ModalityTabs
         activeModality={activeModality}
         onModalityChange={selectModality}
@@ -113,7 +119,9 @@ export function FeatureSettings({
         {activeModality === "frame-generation" && (
           <FpsMultiplierControl
             config={config}
-            losslessAvailable={losslessFrameGenerationAvailable}
+            displayRefreshHz={displayRefreshHz}
+            partitionedOutputLimitFps={outputLimitFps}
+            modelWarning={modelWarnings?.frameGeneration}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}
           />
@@ -122,7 +130,7 @@ export function FeatureSettings({
         {activeModality === "spatial" && (
           <ScalingControl
             config={config}
-            losslessAvailable={losslessScalingAvailable}
+            modelWarning={modelWarnings?.scaling}
             runtimeActivationSupported={runtimeState.scalingActivationSupported}
             runtimeInactiveReason={runtimeState.inactiveReason}
             runtimeFactorCeiling={runtimeState.nonSupersamplingFactorCeiling}
@@ -160,6 +168,7 @@ export function FeatureSettings({
             groups={[activeModality]}
             collapsible={false}
             config={config}
+            displayRefreshHz={displayRefreshHz}
             onConfigChange={onConfigChange}
             onConfigUpdate={onConfigUpdate}
           />

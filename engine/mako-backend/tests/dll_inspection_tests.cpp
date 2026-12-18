@@ -2,6 +2,7 @@
 
 #include "extraction/content_hash.hpp"
 #include "extraction/dll_reader.hpp"
+#include "extraction/model_fingerprint.hpp"
 #include "extraction/model_resource_validation.hpp"
 #include "extraction/model_resources.hpp"
 #include "extraction/lsfg_shader_set.hpp"
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -23,9 +25,11 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -145,6 +149,33 @@ namespace {
         );
         if (!output)
             throw std::runtime_error("failed to write synthetic DLL fixture");
+    }
+
+    /// The DLL cache keys on inode, size, mtime and ctime. A same-size
+    /// rewrite whose mtime is restored differs only in ctime, and on
+    /// filesystems with coarse timestamps, such as bcachefs and ramfs, two
+    /// quick writes can share one. Wait until a write beside the file gets a
+    /// later ctime, so the rewrite that follows does too (issue #142).
+    void waitForChangeTimeToMove(const std::filesystem::path& path) {
+        struct stat before{};
+        if (::stat(path.c_str(), &before) != 0)
+            throw std::runtime_error("failed to stat the synthetic DLL fixture");
+        const auto probe = path.parent_path() / ".change-time-probe";
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        for (;;) {
+            writeFile(probe, {0U});
+            struct stat current{};
+            if (::stat(probe.c_str(), &current) != 0)
+                throw std::runtime_error("failed to stat the change-time probe");
+            if (current.st_ctim.tv_sec > before.st_ctim.tv_sec ||
+                    (current.st_ctim.tv_sec == before.st_ctim.tv_sec &&
+                        current.st_ctim.tv_nsec > before.st_ctim.tv_nsec))
+                break;
+            if (std::chrono::steady_clock::now() >= deadline)
+                throw std::runtime_error("the filesystem's change time did not move within 5 seconds");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::filesystem::remove(probe);
     }
 
     class TemporaryDirectory {
@@ -353,6 +384,8 @@ namespace {
         const auto shaders = loadLsfgShaderSet(fp32Archive, "synthetic.dll", false);
         require(!shaders.fp16 && shaders.translated && shaders.translated->size() == 48,
             "DirectX fallback misreported precision or lost stages");
+        require(shaders.sourceLane == LsfgLane::Dxbc,
+            "DirectX fallback did not report its source lane");
         require(calls() == begin + 48, "not every DirectX stage was translated once");
         const auto cached = loadLsfgShaderSet(fp32Archive, "synthetic.dll", false);
         require(cached.translated == shaders.translated && calls() == begin + 48,
@@ -385,6 +418,10 @@ namespace {
         const auto native = loadLsfgShaderSet({.resources = nativeResources}, "synthetic.dll", true);
         require(native.fp16 && !native.translated,
             "native Vulkan model did not take precedence over DirectX translation");
+        require(native.sourceLane == LsfgLane::SpirvFp16 &&
+            loadLsfgShaderSet({.resources = nativeResources}, "synthetic.dll", false).sourceLane ==
+                LsfgLane::SpirvFp32,
+            "native shader sets misreported their source lane");
     }
 
     void addLs1Table(Resources& resources, const int64_t offset) {
@@ -581,6 +618,7 @@ namespace {
             "DLL fingerprints were not emitted");
 
         const auto oldTime = std::filesystem::last_write_time(firstPath);
+        waitForChangeTimeToMove(firstPath);
         writeFile(firstPath, syntheticPe(
             {3U, 2U, 1U}, {
                 .extraRootResource = true,
@@ -689,6 +727,7 @@ namespace {
         }
         const auto modelTime = std::filesystem::last_write_time(modelPath);
         model[0x300U] = 0U;
+        waitForChangeTimeToMove(modelPath);
         writeFile(modelPath, model);
         std::filesystem::last_write_time(modelPath, modelTime);
         const auto replacement = mako::backend::loadDllResourceArchive(modelPath);
@@ -817,10 +856,103 @@ namespace {
     }
 }
 
+namespace {
+    void testModelFingerprints() {
+        using namespace mako::backend;
+        const auto hex = [](const std::string& digest) {
+            return digest.size() == 64 && std::ranges::all_of(digest, [](const char c) {
+                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            });
+        };
+        Resources canonical;
+        addLsfgTable(canonical, 0);
+        addLsfgDxbcTable(canonical, 0);
+        addLs1Table(canonical, 0);
+        const DllResourceArchive archive{.resources = canonical};
+        const std::array fingerprints{
+            lsfgModelFingerprint(archive, LsfgLane::SpirvFp32),
+            lsfgModelFingerprint(archive, LsfgLane::SpirvFp16),
+            lsfgModelFingerprint(archive, LsfgLane::Dxbc),
+            ls1ModelFingerprint(archive, Ls1Mode::Quality),
+            ls1ModelFingerprint(archive, Ls1Mode::Performance),
+        };
+        const std::array<std::string_view, 5> lanes{
+            "lsfg-spirv-fp32", "lsfg-spirv-fp16", "lsfg-dxbc", "ls1-quality", "ls1-performance"};
+        for (size_t index = 0; index < fingerprints.size(); ++index) {
+            require(fingerprints[index].lane == lanes[index], "fingerprint has the wrong lane");
+            require(hex(fingerprints[index].sha256), "fingerprint is not a SHA-256 digest");
+            for (size_t other = 0; other < index; ++other)
+                require(fingerprints[index].sha256 != fingerprints[other].sha256,
+                    "distinct lanes share a fingerprint");
+        }
+        require(lsfgModelFingerprint(archive, LsfgLane::SpirvFp32).sha256 ==
+            fingerprints[0].sha256, "a fingerprint is not deterministic");
+
+        // A renumbered table holds the same shaders, so it keeps its identity.
+        Resources relocated;
+        addLsfgTable(relocated, 1000);
+        addLsfgDxbcTable(relocated, 2000);
+        addLs1Table(relocated, 700);
+        const DllResourceArchive moved{.resources = relocated};
+        require(lsfgModelFingerprint(moved, LsfgLane::SpirvFp32).sha256 == fingerprints[0].sha256 &&
+            lsfgModelFingerprint(moved, LsfgLane::SpirvFp16).sha256 == fingerprints[1].sha256 &&
+            lsfgModelFingerprint(moved, LsfgLane::Dxbc).sha256 == fingerprints[2].sha256 &&
+            ls1ModelFingerprint(moved, Ls1Mode::Quality).sha256 == fingerprints[3].sha256 &&
+            ls1ModelFingerprint(moved, Ls1Mode::Performance).sha256 == fingerprints[4].sha256,
+            "relocating a table changed its fingerprint");
+
+        // The silent case: a changed shader that still passes every structural
+        // check loads normally but no longer matches its tested fingerprint.
+        auto changed = canonical;
+        auto& stage = changed.at(detail::lsfgResourceId(267U, false, false));
+        stage.at(8) ^= 0x5AU; // SPIR-V generator word, not checked structurally.
+        const DllResourceArchive edited{.resources = changed};
+        static_cast<void>(loadLsfgShaderSet(edited, "synthetic.dll", false));
+        require(lsfgModelFingerprint(edited, LsfgLane::SpirvFp32).sha256 != fingerprints[0].sha256,
+            "a changed shader kept its fingerprint");
+        require(lsfgModelFingerprint(edited, LsfgLane::SpirvFp16).sha256 == fingerprints[1].sha256,
+            "a change in one lane altered another lane's fingerprint");
+
+        const std::array<detail::TestedLosslessModel, 1> tested{{
+            {fingerprints[0].lane, fingerprints[0].sha256}}};
+        require(isTestedModel(fingerprints[0], tested), "a recorded fingerprint was untested");
+        require(!isTestedModel(fingerprints[1], tested), "an unrecorded lane was tested");
+        require(!isTestedModel({.lane = "lsfg-dxbc", .sha256 = fingerprints[0].sha256}, tested),
+            "a digest recorded for another lane was trusted");
+        require(!isTestedModel(lsfgModelFingerprint(edited, LsfgLane::SpirvFp32), tested),
+            "a changed shader was still tested");
+
+        // A failed LS1 check on its tested shaders points at the system, not
+        // the DLL; changed or missing shaders do not.
+        const std::array<detail::TestedLosslessModel, 1> ls1Tested{{
+            {fingerprints[3].lane, fingerprints[3].sha256}}};
+        require(ls1ShadersTested(archive, Ls1Mode::Quality, ls1Tested) &&
+                ls1ShadersTested(moved, Ls1Mode::Quality, ls1Tested),
+            "the tested LS1 shaders were not recognised");
+        require(!ls1ShadersTested(archive, Ls1Mode::Performance, ls1Tested),
+            "an unrecorded LS1 mode was treated as tested");
+        auto changedLs1 = canonical;
+        changedLs1.at(146U).back() ^= 0x5AU;
+        require(!ls1ShadersTested({.resources = changedLs1}, Ls1Mode::Quality, ls1Tested),
+            "changed LS1 shaders were treated as tested");
+        Resources withoutLs1;
+        addLsfgDxbcTable(withoutLs1, 0);
+        require(!ls1ShadersTested({.resources = withoutLs1}, Ls1Mode::Quality, ls1Tested),
+            "a DLL without LS1 shaders was treated as tested");
+
+        Resources dxbcOnly;
+        addLsfgDxbcTable(dxbcOnly, 0);
+        requireFailure([&] { static_cast<void>(lsfgModelFingerprint(
+            {.resources = dxbcOnly}, LsfgLane::SpirvFp32)); },
+            "a missing lane produced a fingerprint");
+    }
+}
+
 int main() {
     try {
         const TemporaryDirectory temporary;
         testSha256();
+        testModelFingerprints();
         testLsfgDxbcResolutionAndTranslation();
         testPeExtractionAndIdentity(temporary);
         testShaderContainersAndRequiredBindings();

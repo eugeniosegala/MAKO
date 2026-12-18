@@ -11,6 +11,9 @@ import "kofi.mjs" as KoFi
 
 ApplicationWindow {
     id: mainWindow
+    required property string releaseCodename
+    // The release this build belongs to; a local development build names the release in progress.
+    property string releaseVersion: Qt.application.version
     property var t: localization.strings
     property string profileErrorText: {
         switch (backend.profile_operation_error) {
@@ -28,7 +31,10 @@ ApplicationWindow {
     minimumWidth: 700
     minimumHeight: 400
     visible: true
-    onActiveChanged: if (active) backend.refreshLosslessScaling()
+    onActiveChanged: if (active) {
+        backend.refreshLosslessScaling()
+        backend.refreshPartitionedOutput()
+    }
     Component.onCompleted: backend.refreshRemotePlay()
     onClosing: function(close) { if (backend.remote_play_busy) close.accepted = false }
 
@@ -351,6 +357,45 @@ ApplicationWindow {
                 width: settings_scroll.availableWidth
                 spacing: 12
 
+                // The version and release codename, styled as MAKO Decky's identity line: the whole line at half
+                // opacity, a muted dash and the codename in MAKO's accent.
+                Row {
+                    objectName: "releaseIdentity"
+                    readonly property string text: "v" + mainWindow.releaseVersion
+                        + (mainWindow.releaseCodename ? " - " + mainWindow.releaseCodename : "")
+                    Layout.alignment: Qt.AlignHCenter
+                    opacity: 0.5
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+
+                    Label {
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.55
+                        text: "v" + mainWindow.releaseVersion
+                    }
+                    Label {
+                        visible: mainWindow.releaseCodename.length > 0
+                        leftPadding: 6
+                        rightPadding: 6
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: "#557f88"
+                        text: "-"
+                    }
+                    Label {
+                        visible: mainWindow.releaseCodename.length > 0
+                        textFormat: Text.PlainText
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.55
+                        color: "#83bff0"
+                        text: mainWindow.releaseCodename
+                    }
+                }
+
                 Group {
                     id: supportSection
                     name: t.supportTitle
@@ -496,6 +541,7 @@ ApplicationWindow {
 
                     GroupEntry {
                         title: t.editPowerMode
+                        revealDepth: 1
                         visible: backend.separate_power_modes
 
                         ComboBox {
@@ -537,46 +583,6 @@ ApplicationWindow {
                 }
 
                 Group {
-                    id: lossless_scaling_warning
-                    objectName: "lossless_scaling_warning"
-                    name: t.losslessWarningTitle
-                    visible: backend.lossless_scaling_fallback || backend.model_inspection_unavailable
-                        || backend.lsfg_incompatible || backend.ls1_incompatible
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.lossless_scaling_fallback
-                        text: "• " + t.losslessWarningRequired
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.lsfg_incompatible
-                        text: "• " + t.losslessLsfgIncompatible
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.ls1_incompatible
-                        text: "• " + t.losslessLs1Incompatible
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: backend.model_inspection_unavailable
-                        text: t.losslessInspectionWarning
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                Group {
                     name: t.frameGeneration
                     enabled: backend.available
 
@@ -594,47 +600,25 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: t.baseFpsCap
-                        description: t.baseFpsCapDesc
-                        readonly property bool synthesisActive:
-                            backend.frame_generation_provisioned
-                            && backend.frame_generation_enabled
-                        enabled: !(synthesisActive
-                                && backend.adaptive
-                                && backend.adaptive_auto_base_fps_cap)
-                            && !(synthesisActive
-                                && backend.fractional_adaptive
-                                && backend.adaptive_fractional_real_frame_priority !== "auto")
-
-                        SpinBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            from: backend.minimum_base_fps_cap
-                            to: backend.maximum_base_fps_cap
-                            editable: true
-
-                            value: backend.base_fps_cap
-                            textFromValue: function (value) {
-                                return value === 0 ? t.off : value + t.fps;
-                            }
-                            valueFromText: function (text) {
-                                var parsed = parseInt(text);
-                                return isNaN(parsed)
-                                    ? backend.minimum_base_fps_cap
-                                    : Math.max(
-                                        backend.minimum_base_fps_cap,
-                                        Math.min(backend.maximum_base_fps_cap, parsed)
-                                    );
-                            }
-                            onValueModified: backend.base_fps_cap = value
-                        }
-                    }
-
-                    GroupEntry {
+                        objectName: "fg_model"
                         title: t.fgModel
                         description: t.fgModelDesc
                         visible: backend.frame_generation_provisioned
                         compactRestartMarker: true
+                        // Every model stays selectable. The notice says what runs instead of
+                        // a missing or failed LSFG, and whether MAKO FG itself is missing.
+                        notice: [
+                            backend.lsfg_missing ? t.losslessLsfgMissing
+                                : backend.lsfg_incompatible ? t.losslessLsfgIncompatible
+                                : backend.lsfg_untested ? t.losslessLsfgUntested
+                                : backend.lsfg_unverified ? t.losslessInspectionWarning : "",
+                            // mako-cli names a branch only for a failed or untested
+                            // model, and never when the DLL is already on it.
+                            backend.lsfg_branch_advice !== ""
+                                ? t.losslessBranchTip.split("{branch}").join(backend.lsfg_branch_advice) : "",
+                            backend.mako_fg_warning ? t.makoFgMissing : ""
+                        ].filter(text => text !== "").join("\n\n")
+                        noticeIsWarning: !backend.lsfg_unverified || backend.mako_fg_warning
 
                         ModelComboBox {
                             id: fg_model_picker
@@ -655,7 +639,7 @@ ApplicationWindow {
                                 ? "mako-fg"
                                 : backend.performance_mode ? "lsfg-performance" : "lsfg-quality") }
                             selectionIndex: savedIndex()
-                            unavailableFromIndex: backend.lsfg_unavailable ? 1 : -1
+                            unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf("mako-fg")] : []
                             onChoiceActivated: index => {
                                 const choice = choices[index]
                                 backend.frame_generation_model = choice === "mako-fg" ? "mako-fg" : "lossless-scaling"
@@ -668,6 +652,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.makoFgMode
                         description: t.makoFgModeDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
 
                         ComboBox {
@@ -689,68 +674,109 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        objectName: "mako_fg_shaders"
-                        title: t.makoFgShaders
-                        // Why the last preparation failed, as the app's other warnings: after the description.
-                        description: !backend.mako_fg_shader_requested && backend.mako_fg_shader_state === "failed"
-                            && backend.mako_fg_shader_error !== ""
-                            ? t.makoFgShadersDesc + "\n\n" + t.makoFgShadersFailedReason.replace("{reason}", backend.mako_fg_shader_error)
-                            : t.makoFgShadersDesc
-                        // Hidden without MAKO FG, including in the sandboxed app.
+                        objectName: "fg_movement_input"
+                        title: t.fgMovementInput
+                        description: t.fgMovementInputDesc
+                        compactOptionalMarker: true
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
-                            && backend.mako_fg_shader_state !== "unavailable"
+                        // The Renderer reads input devices as the game's user, which may not read keyboards.
+                        notice: !backend.fg_movement_input_unreadable ? ""
+                            : backend.fg_movement_input === "wasd" || backend.fg_movement_input === "arrows"
+                                ? t.fgInputKeyboardUnreadable : t.fgInputGamepadUnreadable
 
-                        // The status wraps beside the button within the settings column.
-                        RowLayout {
-                            Layout.fillWidth: true
-
-                            Label {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignRight
-                                rightPadding: prepareButton.visible ? 0 : 8
-                                wrapMode: Text.Wrap
-                                textFormat: Text.PlainText
-                                text: {
-                                    if (backend.mako_fg_shader_requested)
-                                        return t.makoFgShadersStarting
-                                    switch (backend.mako_fg_shader_state) {
-                                    case "ready": return t.makoFgShadersReady
-                                    case "preparing": return t.makoFgShadersPreparing
-                                        .replace("{completed}", backend.mako_fg_shader_completed_steps)
-                                        .replace("{total}", backend.mako_fg_shader_total_steps)
-                                    case "failed": return t.makoFgShadersFailed
-                                    default: return t.makoFgShadersNotPrepared
-                                    }
-                                }
-                            }
-
-                            Button {
-                                id: prepareButton
-                                objectName: "mako_fg_shaders_prepare"
-                                text: t.makoFgShadersPrepare
-                                visible: !backend.mako_fg_shader_requested && (backend.mako_fg_shader_state === "failed"
-                                    || backend.mako_fg_shader_state === "not-prepared")
-                                onClicked: backend.prepareMakoFgShaders()
-                            }
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "left-stick", "right-stick", "wasd", "arrows"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "left-stick": t.fgInputLeftStick,
+                                "right-stick": t.fgInputRightStick,
+                                "wasd": t.fgInputWasd,
+                                "arrows": t.fgInputArrows
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_movement_input), 0)
+                            onActivated: backend.fg_movement_input = values[index]
                         }
                     }
 
                     GroupEntry {
-                        title: t.adaptiveFrameGen
-                        description: t.adaptiveFrameGenDesc
+                        objectName: "fg_camera_input"
+                        title: t.fgCameraInput
+                        description: t.fgCameraInputDesc
+                        compactOptionalMarker: true
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+                        // The Renderer reads input devices as the game's user, which may not read mice.
+                        notice: !backend.fg_camera_input_unreadable ? ""
+                            : backend.fg_camera_input === "mouse" ? t.fgInputMouseUnreadable : t.fgInputGamepadUnreadable
+
+                        ComboBox {
+                            Layout.alignment: Qt.AlignRight
+                            readonly property var values: ["off", "left-stick", "right-stick", "mouse"]
+                            readonly property var labels: ({
+                                "off": t.fgInputOff,
+                                "left-stick": t.fgInputLeftStick,
+                                "right-stick": t.fgInputRightStick,
+                                "mouse": t.fgInputMouse
+                            })
+                            model: values.map(value => labels[value])
+                            currentIndex: Math.max(values.indexOf(backend.fg_camera_input), 0)
+                            onActivated: backend.fg_camera_input = values[index]
+                        }
+                    }
+
+                    GroupEntry {
+                        objectName: "fg_motion_boost"
+                        title: t.fgMotionBoost
+                        description: t.fgMotionBoostDesc
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned && backend.frame_generation_model === "mako-fg"
+
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: boostSlider.levelName
+                        }
+                        Slider {
+                            id: boostSlider
+                            objectName: "fgMotionBoostSlider"
+                            Layout.fillWidth: true
+                            readonly property var values: ["off", "medium", "strong", "extreme"]
+                            readonly property var labels: [t.fgInputOff, t.fgBoostMedium, t.fgBoostStrong, t.fgBoostExtreme]
+                            readonly property string levelName: labels[Math.round(value)]
+                            Accessible.name: t.fgMotionBoost
+                            Accessible.description: levelName
+                            from: 0
+                            to: values.length - 1
+                            stepSize: 1
+                            snapMode: Slider.SnapAlways
+                            value: Math.max(values.indexOf(backend.fg_motion_boost), 0)
+                            onMoved: backend.fg_motion_boost = values[Math.round(value)]
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.frameGenerationType
+                        description: t.frameGenerationTypeDesc
                         visible: backend.frame_generation_provisioned
 
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            checked: backend.adaptive
-                            onToggled: backend.adaptive = checked
+                        ComboBox {
+                            objectName: "frameGenerationTypePicker"
+                            Layout.fillWidth: true
+                            // Fixed, Adaptive, then Partitioned, as in MAKO Decky.
+                            readonly property var values: ["fixed", "adaptive", "partitioned"]
+                            model: [t.frameGenerationTypeFixed, t.frameGenerationTypeAdaptive,
+                                t.frameGenerationTypePartitioned]
+                            currentIndex: Math.max(values.indexOf(backend.frame_generation_type), 0)
+                            onActivated: index => backend.selectFrameGenerationType(values[index], partitionedEntry.refreshHz)
                         }
                     }
 
                     GroupEntry {
                         title: t.fractionalAdaptive
                         description: t.fractionalAdaptiveDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
@@ -766,6 +792,7 @@ ApplicationWindow {
                             ? t.fallbackTargetFps : t.targetFps
                         description: backend.adaptive_target_refresh_rate
                             ? t.fallbackTargetFpsDesc : t.targetFpsDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         SpinBox {
@@ -784,6 +811,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.adaptiveTargetRefreshRate
                         description: t.adaptiveTargetRefreshRateDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
@@ -802,6 +830,7 @@ ApplicationWindow {
                                 + t.realFramePriorityActivePrefix
                                 + Number(backend.adaptive_fractional_real_frame_priority_cap.toFixed(1))
                                 + t.realFramePriorityActiveSuffix
+                        revealDepth: 2
                         visible: backend.frame_generation_provisioned
                             && backend.fractional_adaptive
 
@@ -831,6 +860,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.adaptiveFpsCapPrefix + (backend.target_fps / 2) + t.adaptiveFpsCapSuffix
                         description: t.adaptiveFpsCapDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         CheckBox {
@@ -844,6 +874,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.maxAdaptiveMultiplier
                         description: t.maxAdaptiveMultiplierDesc
+                        revealDepth: 1
                         visible: backend.frame_generation_provisioned && backend.adaptive
 
                         ComboBox {
@@ -857,13 +888,231 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.multiplier
                         description: t.multiplierDesc
-                        visible: backend.frame_generation_provisioned && !backend.adaptive
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned
+                            && backend.frame_generation_type === "fixed"
 
                         ComboBox {
                             Layout.fillWidth: true
                             model: ["0" + t.multiplierX, "2" + t.multiplierX, "3" + t.multiplierX, "4" + t.multiplierX, "5" + t.multiplierX]
                             currentIndex: backend.frame_generation_factor_index
                             onActivated: index => backend.frame_generation_factor_index = index
+                        }
+                    }
+
+                    GroupEntry {
+                        id: partitionedEntry
+                        // The real FPS that applies and the output ratio it delivers, such as 50 · 2.4x.
+                        title: t.partitionedRealFps + " (" + (paused ? t.partitionedPaused
+                            : appliedRealFps + " · " + ratioText + "x") + ")"
+                        description: t.partitionedRealFpsDesc
+                        revealDepth: 1
+                        visible: backend.frame_generation_provisioned
+                            && backend.frame_generation_type === "partitioned"
+                        // The game may be on a different screen. Use Qt's screen only without Renderer feedback.
+                        readonly property int refreshHz: backend.display_refresh_hz > 1 ? backend.display_refresh_hz
+                            : Screen.refreshRate > 1 ? Math.round(Screen.refreshRate) : 120
+                        readonly property int outputFps: backend.partitioned_output_limit_fps > 0
+                            ? Math.min(backend.partitioned_output_limit_fps, refreshHz) : refreshHz
+                        // The lowest real FPS 5x fills.
+                        readonly property int firstStop: Math.ceil(outputFps / 5)
+                        // The final step before pause leaves room for one generated frame.
+                        readonly property int lastStop: Math.max(firstStop, outputFps - 1)
+                        readonly property int maximumRealFps: backend.base_fps_cap > 0
+                            ? Math.max(firstStop, Math.min(backend.base_fps_cap, lastStop)) : lastStop
+                        // A temporary limit can consume the entire split without pausing generation in the profile.
+                        readonly property int realFps: backend.base_fps_cap > 0
+                            ? Math.min(backend.partitioned_real_fps, backend.base_fps_cap) : backend.partitioned_real_fps
+                        readonly property bool paused: !backend.frame_generation_enabled || realFps >= refreshHz
+                        readonly property int appliedRealFps: Math.min(realFps, outputFps)
+                        // The stop the handle stands on for the real FPS that applies.
+                        readonly property int appliedStop: Math.min(Math.max(appliedRealFps, firstStop), lastStop)
+                        readonly property int generatedFps: Math.max(0,
+                            Math.min(appliedRealFps * backend.multiplier, outputFps) - appliedRealFps)
+                        readonly property string ratioText: {
+                            const ratio = appliedRealFps > 0 ? (appliedRealFps + generatedFps) / appliedRealFps : 0
+                            if (Number.isInteger(ratio)) return ratio.toFixed(0)
+                            const rounded = ratio.toFixed(1)
+                            return rounded.endsWith(".0") ? ratio.toFixed(2) : rounded
+                        }
+                        // How the generated frames fall after each real frame: one count per slot, the first right
+                        // after a real frame, such as 50 and 20 for 50 real at 3x on 120 Hz.
+                        readonly property var slots: {
+                            const counts = []
+                            for (let slot = 0; slot < backend.multiplier - 1; ++slot) {
+                                const count = Math.min(appliedRealFps, generatedFps - slot * appliedRealFps)
+                                if (count <= 0)
+                                    break
+                                counts.push(count)
+                            }
+                            return counts
+                        }
+                        readonly property int slotCount: paused ? 0 : slots.length
+                        // Real frames in MAKO's accent and generated frames in purple, each slot in its own colour from
+                        // purple to rose, as in MAKO Decky.
+                        readonly property color realColor: "#83bff0"
+                        readonly property color generatedColor: "#a98bd8"
+                        readonly property var slotColors: [generatedColor, "#c590dd", "#dd94c8", "#e899a9"]
+                        notice: !paused && realFps < backend.partitioned_real_fps && realFps < outputFps
+                            ? t.partitionedLimitRelation.replace("{fps}", appliedRealFps) : ""
+                        noticeIsWarning: false
+                        // The split and its three labels get up to half the row.
+                        controlPreferredWidth: Math.max(160, Math.min(400, width * 0.5))
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Basic.Slider {
+                                id: partitionedSlider
+                                objectName: "partitionedSplit"
+                                Layout.fillWidth: true
+                                // Both the track and its handle span the combined output.
+                                from: 0
+                                to: partitionedEntry.outputFps
+                                // Arrow keys move one FPS. The handle snaps below to the stop that applies.
+                                stepSize: 1
+                                snapMode: Slider.NoSnap
+                                // The handle sits at the real FPS that applies, so a lower limit moves it.
+                                value: partitionedEntry.paused ? to : partitionedEntry.appliedRealFps
+                                // Pressing right at the Real FPS Limit pauses generation. Dragging stops
+                                // at the limit unless the user reaches the pause stop at the far right.
+                                onMoved: {
+                                    const pastLimit = !partitionedSlider.pressed && !partitionedEntry.paused
+                                        && value > partitionedEntry.appliedRealFps
+                                        && partitionedEntry.appliedStop >= partitionedEntry.maximumRealFps
+                                    const target = pastLimit
+                                            || value >= (partitionedEntry.lastStop + to) / 2
+                                        ? to
+                                        : Math.min(Math.max(Math.round(value), partitionedEntry.firstStop),
+                                            partitionedEntry.maximumRealFps)
+                                    if (target !== (partitionedEntry.paused ? to : partitionedEntry.appliedRealFps))
+                                        backend.setPartitionedSplit(target, partitionedEntry.refreshHz)
+                                    value = Qt.binding(() => partitionedEntry.paused ? to : partitionedEntry.appliedRealFps)
+                                }
+
+                                // The real piece covers the real FPS that applies, and each generated slot follows as its
+                                // own piece, all sized against the output target, with a small gap between.
+                                background: Item {
+                                    id: partitionedTrack
+                                    x: partitionedSlider.leftPadding
+                                    y: partitionedSlider.topPadding + partitionedSlider.availableHeight / 2 - height / 2
+                                    width: partitionedSlider.availableWidth
+                                    height: 6
+                                    readonly property real gap: 2
+                                    readonly property real realEnd: partitionedEntry.paused
+                                        ? width : span(partitionedEntry.appliedRealFps)
+                                    // The track width a count of frames covers.
+                                    function span(count) {
+                                        return count / partitionedEntry.outputFps * width
+                                    }
+                                    function slotStart(index) {
+                                        let before = 0
+                                        for (let slot = 0; slot < index; ++slot)
+                                            before += partitionedEntry.slots[slot]
+                                        return realEnd + span(before)
+                                    }
+                                    readonly property real filledEnd: Math.min(width,
+                                        slotStart(partitionedEntry.slotCount))
+
+                                    Rectangle {
+                                        width: Math.max(0, partitionedTrack.realEnd
+                                            - (partitionedTrack.realEnd < partitionedTrack.width ? partitionedTrack.gap / 2 : 0))
+                                        height: parent.height
+                                        radius: 3
+                                        color: partitionedEntry.realColor
+                                    }
+                                    Repeater {
+                                        model: partitionedEntry.slotCount
+                                        Rectangle {
+                                            required property int index
+                                            objectName: "partitionedSlotPiece"
+                                            readonly property real start: Math.min(partitionedTrack.width,
+                                                partitionedTrack.slotStart(index) + partitionedTrack.gap / 2)
+                                            readonly property real end: Math.min(partitionedTrack.width,
+                                                partitionedTrack.slotStart(index + 1) - partitionedTrack.gap / 2)
+                                            x: start
+                                            width: Math.max(0, end - start)
+                                            height: partitionedTrack.height
+                                            radius: 3
+                                            color: partitionedEntry.slotColors[index % partitionedEntry.slotColors.length]
+                                        }
+                                    }
+                                    // Refresh slots no frame fills, when the multiplier cannot reach the refresh rate.
+                                    Rectangle {
+                                        visible: !partitionedEntry.paused
+                                            && partitionedTrack.filledEnd + partitionedTrack.gap < partitionedTrack.width
+                                        x: partitionedTrack.filledEnd + partitionedTrack.gap / 2
+                                        width: Math.max(0, partitionedTrack.width - x)
+                                        height: parent.height
+                                        radius: 3
+                                        color: Qt.rgba(1, 1, 1, 0.12)
+                                    }
+                                }
+
+                                // A light handle that stands out on both colours, as MAKO Decky's slider.
+                                handle: Rectangle {
+                                    x: partitionedSlider.leftPadding
+                                        + partitionedSlider.visualPosition * (partitionedSlider.availableWidth - width)
+                                    y: partitionedSlider.topPadding + partitionedSlider.availableHeight / 2 - height / 2
+                                    implicitWidth: 18
+                                    implicitHeight: 18
+                                    radius: width / 2
+                                    color: partitionedSlider.pressed ? "#d4dce4" : "#eef2f6"
+                                    border.width: partitionedSlider.visualFocus ? 2 : 1
+                                    border.color: partitionedSlider.visualFocus
+                                        ? partitionedEntry.realColor : Qt.rgba(0, 0, 0, 0.35)
+                                }
+                            }
+
+                            // Each count at its end of the bar and the multiplier between them, on a line of its own when
+                            // the column is too narrow. The row has no width of its own, so it never widens the column.
+                            Item {
+                                id: partitionedLabels
+                                objectName: "partitionedSplitLabels"
+                                Layout.fillWidth: true
+                                readonly property int gap: 8
+                                readonly property bool oneLine: partitionedEntry.paused
+                                    || partitionedReal.implicitWidth + partitionedMultiplier.implicitWidth
+                                        + partitionedGenerated.implicitWidth + 2 * gap <= width
+                                implicitHeight: partitionedReal.implicitHeight
+                                    + (oneLine ? 0 : partitionedMultiplier.implicitHeight)
+
+                                Label {
+                                    id: partitionedReal
+                                    width: Math.min(implicitWidth, parent.width)
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 12
+                                    text: partitionedEntry.paused ? t.partitionedSplitPaused
+                                        : t.partitionedSplitReal.replace("{real}", partitionedEntry.appliedRealFps)
+                                    color: partitionedEntry.realColor
+                                }
+                                Label {
+                                    id: partitionedMultiplier
+                                    objectName: "partitionedSplitMultiplier"
+                                    visible: !partitionedEntry.paused
+                                    width: Math.min(implicitWidth, parent.width)
+                                    elide: Text.ElideRight
+                                    x: partitionedLabels.oneLine
+                                        ? partitionedReal.implicitWidth + (parent.width - partitionedReal.implicitWidth
+                                            - partitionedGenerated.implicitWidth - width) / 2
+                                        : (parent.width - width) / 2
+                                    y: partitionedLabels.oneLine ? 0 : partitionedReal.implicitHeight
+                                    font.pixelSize: 12
+                                    text: partitionedEntry.outputFps < partitionedEntry.refreshHz
+                                        ? t.partitionedSplitLimit.replace("{limit}", partitionedEntry.outputFps)
+                                        : t.partitionedSplitMultiplier.replace("{multiplier}", backend.multiplier)
+                                            .replace("{refresh}", partitionedEntry.refreshHz)
+                                }
+                                Label {
+                                    id: partitionedGenerated
+                                    visible: !partitionedEntry.paused
+                                    anchors.right: parent.right
+                                    font.pixelSize: 12
+                                    text: t.partitionedSplitGenerated.replace("{generated}", partitionedEntry.generatedFps)
+                                    color: partitionedEntry.generatedColor
+                                }
+                            }
                         }
                     }
 
@@ -928,10 +1177,22 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        objectName: "scaling_method"
                         title: t.scalingMethod
                         description: t.scalingMethodDesc
                         visible: backend.scaling_enabled
                         enabled: backend.scaling_enabled && !backend.ultra_performance
+                        // Every method stays selectable. The notice says when MAKO Scaler
+                        // runs instead of a missing or failed LS1.
+                        notice: [
+                            backend.ls1_missing ? t.losslessLs1Missing
+                                : backend.ls1_incompatible ? t.losslessLs1Incompatible
+                                : backend.ls1_untested ? t.losslessLs1Untested
+                                : backend.ls1_unverified ? t.losslessInspectionWarning : "",
+                            backend.ls1_branch_advice !== ""
+                                ? t.losslessBranchTip.split("{branch}").join(backend.ls1_branch_advice) : ""
+                        ].filter(text => text !== "").join("\n\n")
+                        noticeIsWarning: !backend.ls1_unverified
 
                         ModelComboBox {
                             Layout.fillWidth: true
@@ -944,7 +1205,6 @@ ApplicationWindow {
                                 return backend.ultra_performance || saved < 0 ? 1 : saved
                             }
                             selectionIndex: savedIndex()
-                            unavailableFromIndex: backend.ls1_unavailable ? methods.indexOf("ls1") : -1
                             onChoiceActivated: index => { backend.scaling_method = methods[index] }
                         }
                     }
@@ -983,7 +1243,10 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.scalingSharpness
                         description: t.scalingSharpnessDesc
+                        revealDepth: 1
                         visible: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === "mako" ||
+                            backend.scaling_method === "ls1" || backend.scaling_method === "ls1-performance")
+                        enabled: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === "mako" ||
                             backend.scaling_method === "ls1" || backend.scaling_method === "ls1-performance")
 
                         FlowSlider {
@@ -994,6 +1257,24 @@ ApplicationWindow {
 
                             value: backend.scaling_sharpness
                             onUpdate: value => backend.scaling_sharpness = value
+                        }
+                    }
+
+                    GroupEntry {
+                        objectName: "scaling_anti_aliasing"
+                        title: t.scalingAntiAliasing
+                        description: t.scalingAntiAliasingDesc
+                        revealDepth: 1
+                        // A MAKO Scaler stage, which Ultra Performance also selects.
+                        visible: backend.scaling_enabled &&
+                            (backend.ultra_performance || backend.scaling_method === "mako")
+                        enabled: visible
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+
+                            checked: backend.scaling_anti_aliasing
+                            onToggled: backend.scaling_anti_aliasing = checked
                         }
                     }
                 }
@@ -1194,6 +1475,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.shaderSharpness
                         description: t.shaderSharpnessDesc
+                        revealDepth: 1
                         visible: backend.enable_vkbasalt && backend.vkbasalt_sharpening !== "none"
 
                         FlowSlider {
@@ -1208,6 +1490,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.shaderDlsDenoise
                         description: t.shaderDlsDenoiseDesc
+                        revealDepth: 1
                         visible: backend.enable_vkbasalt && backend.vkbasalt_sharpening === "dls"
 
                         FlowSlider {
@@ -1278,31 +1561,6 @@ ApplicationWindow {
                     enabled: backend.available
 
                     GroupEntry {
-                        title: t.antiLag
-                        description: t.antiLagDesc
-                        experimentalLabel: t.experimentalLabel
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.anti_lag
-                            onToggled: backend.anti_lag = checked
-                        }
-                    }
-
-                    GroupEntry {
-                        title: t.disableSteamOverlay
-                        description: t.disableSteamOverlayDesc
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.disable_steam_overlay
-                            onToggled: backend.disable_steam_overlay = checked
-                        }
-                    }
-
-                    GroupEntry {
                         title: t.ultraPerformance
                         description: t.ultraPerformanceDesc
                         compactRestartMarker: true
@@ -1333,6 +1591,19 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        title: t.antiLag
+                        description: t.antiLagDesc
+                        experimentalLabel: t.experimentalLabel
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.anti_lag
+                            onToggled: backend.anti_lag = checked
+                        }
+                    }
+
+                    GroupEntry {
                         title: t.gpuHeadroom
                         description: t.gpuHeadroomDesc
                         CheckBox {
@@ -1344,6 +1615,7 @@ ApplicationWindow {
                     GroupEntry {
                         title: t.gpuHeadroomReserve
                         description: t.gpuHeadroomTradeoff
+                        revealDepth: 1
                         visible: backend.gpu_headroom_percent > 0
                         ComboBox {
                             Layout.fillWidth: true
@@ -1354,13 +1626,24 @@ ApplicationWindow {
                         }
                     }
 
+                    GroupEntry {
+                        title: t.disableSteamOverlay
+                        description: t.disableSteamOverlayDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.disable_steam_overlay
+                            onToggled: backend.disable_steam_overlay = checked
+                        }
+                    }
                 }
 
                 Group {
                     name: t.compatibilitySettings
-                    enabled: backend.available
 
                     GroupEntry {
+                        enabled: backend.available
                         title: t.gameSwapchainImages
                         description: t.gameSwapchainImagesDesc + "\n\n" + t.gameSwapchainImagesWarning
                         compactRestartMarker: true
@@ -1374,6 +1657,7 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
+                        enabled: backend.available
                         title: t.mailboxPresentation
                         description: t.mailboxPresentationDesc + "\n\n" + t.mailboxPresentationWarning
                         compactRestartMarker: true
@@ -1387,49 +1671,7 @@ ApplicationWindow {
                     }
 
                     GroupEntry {
-                        title: t.refreshRateGuard
-                        description: t.refreshRateGuardDesc
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-
-                            checked: backend.frame_generation_refresh_threshold > 0
-                            onToggled: backend.frame_generation_refresh_threshold = checked
-                                ? backend.frame_generation_refresh_threshold_preset
-                                : 0
-                        }
-                    }
-
-                    GroupEntry {
-                        visible: backend.frame_generation_refresh_threshold > 0
-                        title: t.refreshRateThreshold
-                        description: t.refreshRateThresholdDesc
-
-                        SpinBox {
-                            Layout.alignment: Qt.AlignRight
-                            from: 1
-                            to: backend.maximum_frame_generation_refresh_threshold
-                            editable: true
-
-                            value: backend.frame_generation_refresh_threshold
-                            textFromValue: function (value) {
-                                return value + " Hz";
-                            }
-                            valueFromText: function (text) {
-                                var parsed = parseInt(text);
-                                return isNaN(parsed) ? 1 : Math.max(
-                                    1,
-                                    Math.min(
-                                        backend.maximum_frame_generation_refresh_threshold,
-                                        parsed
-                                    )
-                                );
-                            }
-                            onValueModified: backend.frame_generation_refresh_threshold = value
-                        }
-                    }
-
-                    GroupEntry {
+                        enabled: backend.available
                         title: t.dynamicCadence
                         description: t.dynamicCadenceDesc
 
@@ -1443,8 +1685,10 @@ ApplicationWindow {
 
                     GroupEntry {
                         visible: backend.dynamic_cadence_recovery
+                        enabled: backend.available
                         title: t.dynamicCadenceProbeInterval
                         description: t.dynamicCadenceProbeIntervalDesc
+                        revealDepth: 1
 
                         ComboBox {
                             id: dynamic_cadence_probe_interval
@@ -1461,10 +1705,93 @@ ApplicationWindow {
                             onActivated: backend.dynamic_cadence_probe_interval_seconds = Number(model[index])
                         }
                     }
+
+                    GroupEntry {
+                        title: t.enableZink
+                        description: t.enableZinkDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.enable_zink
+                            onToggled: backend.enable_zink = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        visible: backend.enable_zink
+                        title: t.zinkGamescopeComposition
+                        description: t.zinkGamescopeCompositionDesc
+                        revealDepth: 1
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            objectName: "zinkGamescopeComposition"
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.zink_gamescope_composition
+                            onToggled: backend.zink_gamescope_composition = checked
+                        }
+                    }
+
+                    GroupEntry {
+                        title: t.forceAlsaAudio
+                        description: t.forceAlsaAudioDesc
+                        compactRestartMarker: true
+
+                        CheckBox {
+                            Layout.alignment: Qt.AlignRight
+                            checked: backend.force_alsa_audio
+                            onToggled: backend.force_alsa_audio = checked
+                        }
+                    }
                 }
 
                 Group {
                     name: t.advancedSettings
+
+                    GroupEntry {
+                        objectName: "base_fps_cap"
+                        title: t.baseFpsCap
+                        description: t.baseFpsCapDesc
+                        visible: backend.frame_generation_provisioned
+                        readonly property bool steadyOwnsLimit: backend.adaptive && backend.adaptive_auto_base_fps_cap
+                        readonly property bool priorityOwnsLimit: backend.fractional_adaptive
+                            && backend.adaptive_fractional_real_frame_priority !== "auto"
+                        // The Renderer applies no limit at a 0x Frame Generation factor.
+                        enabled: backend.available && backend.frame_generation_enabled
+                            && !steadyOwnsLimit && !priorityOwnsLimit
+                        // As in MAKO Decky: which setting owns the limit, or what changing it turns off.
+                        notice: steadyOwnsLimit
+                            ? t.baseFpsCapSteadyRelation.replace("{fps}", backend.target_fps / 2)
+                            : priorityOwnsLimit
+                                ? t.baseFpsCapPriorityRelation.replace("{fps}",
+                                    Number(backend.adaptive_fractional_real_frame_priority_cap.toFixed(1)))
+                                : backend.dynamic_cadence_recovery ? t.baseFpsCapRecoveryRelation : ""
+                        noticeIsWarning: false
+
+                        SpinBox {
+                            Layout.alignment: Qt.AlignRight
+
+                            from: backend.minimum_base_fps_cap
+                            to: backend.maximum_base_fps_cap
+                            editable: true
+
+                            value: backend.base_fps_cap
+                            textFromValue: function (value) {
+                                return value === 0 ? t.off : value + t.fps;
+                            }
+                            valueFromText: function (text) {
+                                var parsed = parseInt(text);
+                                return isNaN(parsed)
+                                    ? backend.minimum_base_fps_cap
+                                    : Math.max(
+                                        backend.minimum_base_fps_cap,
+                                        Math.min(backend.maximum_base_fps_cap, parsed)
+                                    );
+                            }
+                            onValueModified: backend.setGameFpsLimit(value, partitionedEntry.refreshHz)
+                        }
+                    }
 
                     GroupEntry {
                         title: t.enableHdr
@@ -1483,6 +1810,7 @@ ApplicationWindow {
                         visible: backend.enable_hdr
                         title: t.hdrQuality
                         description: t.hdrQualityDesc
+                        revealDepth: 1
 
                         ComboBox {
                             Layout.alignment: Qt.AlignRight
@@ -1508,6 +1836,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlayStyle
                         description: t.overlayStyleDesc
+                        revealDepth: 1
 
                         ModelComboBox {
                             objectName: "overlayStyle"
@@ -1523,6 +1852,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlayPosition
                         description: t.overlayPositionDesc
+                        revealDepth: 1
 
                         ModelComboBox {
                             objectName: "overlayPosition"
@@ -1544,6 +1874,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlaySize
                         description: t.overlaySizeDesc
+                        revealDepth: 1
 
                         ModelComboBox {
                             Layout.alignment: Qt.AlignRight
@@ -1558,6 +1889,7 @@ ApplicationWindow {
                         visible: backend.overlay
                         title: t.overlayOpacity
                         description: t.overlayOpacityDesc
+                        revealDepth: 1
 
                         FlowSlider {
                             Layout.fillWidth: true
@@ -1571,48 +1903,49 @@ ApplicationWindow {
                         }
                     }
 
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: t.standaloneLaunchDesc
-                        color: Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.7)
-                    }
-
                     GroupEntry {
-                        title: t.enableZink
-                        description: t.enableZinkDesc
-                        compactRestartMarker: true
+                        enabled: backend.available
+                        title: t.refreshRateGuard
+                        description: t.refreshRateGuardDesc
 
                         CheckBox {
                             Layout.alignment: Qt.AlignRight
-                            checked: backend.enable_zink
-                            onToggled: backend.enable_zink = checked
+
+                            checked: backend.frame_generation_refresh_threshold > 0
+                            onToggled: backend.frame_generation_refresh_threshold = checked
+                                ? backend.frame_generation_refresh_threshold_preset
+                                : 0
                         }
                     }
 
                     GroupEntry {
-                        visible: backend.enable_zink
-                        title: t.zinkGamescopeComposition
-                        description: t.zinkGamescopeCompositionDesc
-                        compactRestartMarker: true
+                        visible: backend.frame_generation_refresh_threshold > 0
+                        enabled: backend.available
+                        title: t.refreshRateThreshold
+                        description: t.refreshRateThresholdDesc
+                        revealDepth: 1
 
-                        CheckBox {
-                            objectName: "zinkGamescopeComposition"
+                        SpinBox {
                             Layout.alignment: Qt.AlignRight
-                            checked: backend.zink_gamescope_composition
-                            onToggled: backend.zink_gamescope_composition = checked
-                        }
-                    }
+                            from: 1
+                            to: backend.maximum_frame_generation_refresh_threshold
+                            editable: true
 
-                    GroupEntry {
-                        title: t.forceAlsaAudio
-                        description: t.forceAlsaAudioDesc
-                        compactRestartMarker: true
-
-                        CheckBox {
-                            Layout.alignment: Qt.AlignRight
-                            checked: backend.force_alsa_audio
-                            onToggled: backend.force_alsa_audio = checked
+                            value: backend.frame_generation_refresh_threshold
+                            textFromValue: function (value) {
+                                return value + " Hz";
+                            }
+                            valueFromText: function (text) {
+                                var parsed = parseInt(text);
+                                return isNaN(parsed) ? 1 : Math.max(
+                                    1,
+                                    Math.min(
+                                        backend.maximum_frame_generation_refresh_threshold,
+                                        parsed
+                                    )
+                                );
+                            }
+                            onValueModified: backend.frame_generation_refresh_threshold = value
                         }
                     }
                 }
@@ -1639,6 +1972,7 @@ ApplicationWindow {
                         visible: backend.enable_mangohud
                         title: t.mangoHudCountRealFrames
                         description: t.mangoHudCountRealFramesDesc
+                        revealDepth: 1
                         compactRestartMarker: true
 
                         CheckBox {
@@ -1758,6 +2092,58 @@ ApplicationWindow {
                                 wrapMode: Text.Wrap
                                 color: "#f4a259"
                                 visible: remoteStatus.attention
+                            }
+                        }
+                    }
+                }
+
+                // One cache serves every MAKO FG profile, so this section does not follow the selected profile. It is
+                // hidden without MAKO FG, including in the sandboxed app.
+                Group {
+                    name: t.makoFgShaders
+                    objectName: "makoFgShadersGroup"
+                    visible: backend.mako_fg_shader_state !== "unavailable"
+
+                    GroupEntry {
+                        objectName: "mako_fg_shaders"
+                        title: t.makoFgShadersStatus
+                        // Why the last preparation failed, as the app's other warnings: after the description.
+                        description: !backend.mako_fg_shader_requested && backend.mako_fg_shader_state === "failed"
+                            && backend.mako_fg_shader_error !== ""
+                            ? t.makoFgShadersDesc + "\n\n" + t.makoFgShadersFailedReason.replace("{reason}", backend.mako_fg_shader_error)
+                            : t.makoFgShadersDesc
+
+                        // The status wraps beside the button within the settings column.
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                rightPadding: prepareButton.visible ? 0 : 8
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                text: {
+                                    if (backend.mako_fg_shader_requested)
+                                        return t.makoFgShadersStarting
+                                    switch (backend.mako_fg_shader_state) {
+                                    case "ready": return t.makoFgShadersReady
+                                    case "preparing": return t.makoFgShadersPreparing
+                                        .replace("{completed}", backend.mako_fg_shader_completed_steps)
+                                        .replace("{total}", backend.mako_fg_shader_total_steps)
+                                    case "failed": return t.makoFgShadersFailed
+                                    default: return t.makoFgShadersNotPrepared
+                                    }
+                                }
+                            }
+
+                            Button {
+                                id: prepareButton
+                                objectName: "mako_fg_shaders_prepare"
+                                text: t.makoFgShadersPrepare
+                                visible: !backend.mako_fg_shader_requested && (backend.mako_fg_shader_state === "failed"
+                                    || backend.mako_fg_shader_state === "not-prepared")
+                                onClicked: backend.prepareMakoFgShaders()
                             }
                         }
                     }

@@ -42,12 +42,15 @@ import {
   OVERLAY_SIZE_SMALL,
 } from "../../config/configSchema";
 import {
-  baseFpsCapChanges,
   fractionalRealFramePriorityCap,
   isFractionalAdaptivePresetEnabled,
 } from "../../config/fractionalAdaptivePreset";
+import {
+  gameFpsLimitChanges,
+  partitionedRefreshHz,
+} from "../../config/frameGenerationType";
 import t from "../../i18n/i18n";
-import { MakoSettingRelationship } from "../MakoUi";
+import { MakoRevealed, MakoSettingRelationship } from "../MakoUi";
 import type { ConfigurationUpdateGroupProps } from "./types";
 import { CollapseControl } from "./CollapseControl";
 
@@ -57,7 +60,11 @@ export function AdvancedRenderingConfigurationGroup({
   onConfigUpdate,
   collapsed,
   onToggle,
-}: ConfigurationUpdateGroupProps) {
+  displayRefreshHz = null,
+}: ConfigurationUpdateGroupProps & {
+  /** The same display rate as Partitioned's Real FPS slider. */
+  displayRefreshHz?: number | null;
+}) {
   const steadyBaseFpsCap = Math.max(
     ADAPTIVE_MINIMUM_BASE_FPS,
     config.target_fps / 2,
@@ -80,9 +87,6 @@ export function AdvancedRenderingConfigurationGroup({
   const fractionalPriorityOwnsCap =
     isFractionalAdaptivePresetEnabled(config) &&
     fractionalPriorityCapLabel !== undefined;
-  const synthesisActive = Boolean(
-    config.frame_generation_provisioned && config.frame_generation_enabled,
-  );
   const bar = config.overlay_style === OVERLAY_STYLE_BAR;
   const overlayStyleOptions = [
     { data: OVERLAY_STYLE_RECTANGLE, label: t("OVERLAY_STYLE_RECTANGLE", "Rectangle") },
@@ -141,6 +145,67 @@ export function AdvancedRenderingConfigurationGroup({
 
       {!collapsed && (
         <>
+          {/* The Renderer applies the limit only with Frame Generation loaded. */}
+          {config.frame_generation_provisioned !== false && (
+            <PanelSectionRow>
+              <SliderField
+                label={`${t("CONFIG_BASE_FPS_CAP", "Real FPS Limit")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
+                description={
+                  <>
+                    <div>
+                      {t(
+                        "CONFIG_BASE_FPS_CAP_DESC",
+                        "Only real frames count toward this limit. Generated frames can raise total FPS above it. Steam’s frame limit counts both. Works with DirectX, OpenGL through Zink, and Vulkan.",
+                      )}
+                    </div>
+                    {config.adaptive && config.adaptive_auto_base_fps_cap ? (
+                      <MakoSettingRelationship>
+                        {t(
+                          "CONFIG_BASE_FPS_CAP_STEADY_RELATION",
+                          "Controlled by Steady Base Cap ({fps} FPS). Your manual value remains saved.",
+                          { fps: steadyBaseFpsCapLabel },
+                        )}
+                      </MakoSettingRelationship>
+                    ) : fractionalPriorityOwnsCap ? (
+                      <MakoSettingRelationship>
+                        {t(
+                          "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION",
+                          "Controlled by Real Frame Priority ({fps} FPS). Your manual value remains saved.",
+                          { fps: fractionalPriorityCapLabel },
+                        )}
+                      </MakoSettingRelationship>
+                    ) : config.dynamic_cadence_recovery ? (
+                      <MakoSettingRelationship>
+                        {t(
+                          "CONFIG_BASE_FPS_CAP_RECOVERY_RELATION",
+                          "Changing this limit turns Dynamic Cadence Recovery off.",
+                        )}
+                      </MakoSettingRelationship>
+                    ) : null}
+                  </>
+                }
+                value={config.base_fps_cap}
+                min={BASE_FPS_CAP_MIN}
+                max={BASE_FPS_CAP_UI_MAX}
+                step={1}
+                disabled={
+                  !config.frame_generation_enabled ||
+                  (config.adaptive && config.adaptive_auto_base_fps_cap) ||
+                  fractionalPriorityOwnsCap
+                }
+                onChange={(value) =>
+                  onConfigUpdate(
+                    gameFpsLimitChanges(
+                      value,
+                      config,
+                      partitionedRefreshHz(displayRefreshHz),
+                    ),
+                  )
+                }
+              />
+            </PanelSectionRow>
+          )}
+
           <PanelSectionRow>
             <ToggleField
               label={t("CONFIG_MAKO_OVERLAY", "MAKO Overlay")}
@@ -154,145 +219,88 @@ export function AdvancedRenderingConfigurationGroup({
           </PanelSectionRow>
 
           {config.overlay && (
-            <PanelSectionRow>
-              <Field
-                label={t("CONFIG_OVERLAY_STYLE", "Overlay Style")}
-                description={t(
-                  "CONFIG_OVERLAY_STYLE_DESC",
-                  "Choose a full panel, a horizontal bar or just the total FPS.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={config.overlay_style}
-                  rgOptions={overlayStyleOptions}
-                  onChange={(option) =>
-                    onConfigChange(OVERLAY_STYLE, String(option.data))
-                  }
+            <MakoRevealed>
+              <PanelSectionRow>
+                <Field
+                  label={t("CONFIG_OVERLAY_STYLE", "Overlay Style")}
+                  description={t(
+                    "CONFIG_OVERLAY_STYLE_DESC",
+                    "Choose a full panel, a horizontal bar or just the total FPS.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={config.overlay_style}
+                    rgOptions={overlayStyleOptions}
+                    onChange={(option) =>
+                      onConfigChange(OVERLAY_STYLE, String(option.data))
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <Field
+                  label={t("CONFIG_OVERLAY_POSITION", "Overlay Position")}
+                  description={t(
+                    "CONFIG_OVERLAY_POSITION_DESC",
+                    "Where the MAKO Overlay appears on screen.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={
+                      bar ? config.overlay_bar_position : config.overlay_position
+                    }
+                    rgOptions={bar ? barPositionOptions : overlayPositionOptions}
+                    onChange={(option) =>
+                      onConfigChange(
+                        bar ? OVERLAY_BAR_POSITION : OVERLAY_POSITION,
+                        String(option.data),
+                      )
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <Field
+                  label={t("CONFIG_OVERLAY_SIZE", "Overlay Size")}
+                  description={t(
+                    "CONFIG_OVERLAY_SIZE_DESC",
+                    "Medium and Small are about 25% and 50% smaller than Large.",
+                  )}
+                  childrenLayout="below"
+                  childrenContainerWidth="max"
+                >
+                  <Dropdown
+                    selectedOption={config.overlay_size}
+                    rgOptions={overlaySizeOptions}
+                    onChange={(option) =>
+                      onConfigChange(OVERLAY_SIZE, String(option.data))
+                    }
+                  />
+                </Field>
+              </PanelSectionRow>
+
+              <PanelSectionRow>
+                <SliderField
+                  label={`${t("CONFIG_OVERLAY_OPACITY", "Overlay Opacity")} (${config.overlay_opacity}%)`}
+                  description={t(
+                    "CONFIG_OVERLAY_OPACITY_DESC",
+                    "Adjusts the opacity of the background, text and frame graph together.",
+                  )}
+                  value={config.overlay_opacity}
+                  min={OVERLAY_OPACITY_MIN}
+                  max={OVERLAY_OPACITY_MAX}
+                  step={OVERLAY_OPACITY_STEP}
+                  onChange={(value) => onConfigChange(OVERLAY_OPACITY, value)}
                 />
-              </Field>
-            </PanelSectionRow>
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
-
-          {config.overlay && (
-            <PanelSectionRow>
-              <Field
-                label={t("CONFIG_OVERLAY_POSITION", "Overlay Position")}
-                description={t(
-                  "CONFIG_OVERLAY_POSITION_DESC",
-                  "Where the MAKO Overlay appears on screen.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={
-                    bar ? config.overlay_bar_position : config.overlay_position
-                  }
-                  rgOptions={bar ? barPositionOptions : overlayPositionOptions}
-                  onChange={(option) =>
-                    onConfigChange(
-                      bar ? OVERLAY_BAR_POSITION : OVERLAY_POSITION,
-                      String(option.data),
-                    )
-                  }
-                />
-              </Field>
-            </PanelSectionRow>
-          )}
-
-          {config.overlay && (
-            <PanelSectionRow>
-              <Field
-                label={t("CONFIG_OVERLAY_SIZE", "Overlay Size")}
-                description={t(
-                  "CONFIG_OVERLAY_SIZE_DESC",
-                  "Medium and Small are about 25% and 50% smaller than Large.",
-                )}
-                childrenLayout="below"
-                childrenContainerWidth="max"
-              >
-                <Dropdown
-                  selectedOption={config.overlay_size}
-                  rgOptions={overlaySizeOptions}
-                  onChange={(option) =>
-                    onConfigChange(OVERLAY_SIZE, String(option.data))
-                  }
-                />
-              </Field>
-            </PanelSectionRow>
-          )}
-
-          {config.overlay && (
-            <PanelSectionRow>
-              <SliderField
-                label={`${t("CONFIG_OVERLAY_OPACITY", "Overlay Opacity")} (${config.overlay_opacity}%)`}
-                description={t(
-                  "CONFIG_OVERLAY_OPACITY_DESC",
-                  "Adjusts the opacity of the background, text and frame graph together.",
-                )}
-                value={config.overlay_opacity}
-                min={OVERLAY_OPACITY_MIN}
-                max={OVERLAY_OPACITY_MAX}
-                step={OVERLAY_OPACITY_STEP}
-                onChange={(value) => onConfigChange(OVERLAY_OPACITY, value)}
-              />
-            </PanelSectionRow>
-          )}
-
-          <PanelSectionRow>
-            <SliderField
-              label={`${t("CONFIG_BASE_FPS_CAP", "Base FPS Cap")}${config.base_fps_cap > 0 ? ` (${config.base_fps_cap} FPS)` : ` (${t("CONFIG_BASE_FPS_CAP_OFF", "Off")})`}`}
-              description={
-                <>
-                  <div>
-                    {t(
-                      "CONFIG_BASE_FPS_CAP_DESC",
-                      "Caps real application frames whenever MAKO Renderer is loaded—including Scaling-only launches and Frame Generation paused at 0x. Steady / Real Frame Priority override it only while synthesis is active. Works with DirectX, OpenGL through Zink, and Vulkan.",
-                    )}
-                  </div>
-                  {synthesisActive &&
-                  config.adaptive &&
-                  config.adaptive_auto_base_fps_cap ? (
-                    <MakoSettingRelationship>
-                      {t(
-                        "CONFIG_BASE_FPS_CAP_STEADY_RELATION",
-                        "Controlled by Steady Base Cap ({fps} FPS). Your manual value remains saved.",
-                        { fps: steadyBaseFpsCapLabel },
-                      )}
-                    </MakoSettingRelationship>
-                  ) : synthesisActive && fractionalPriorityOwnsCap ? (
-                    <MakoSettingRelationship>
-                      {t(
-                        "CONFIG_BASE_FPS_CAP_FRACTIONAL_PRIORITY_RELATION",
-                        "Controlled by Real Frame Priority ({fps} FPS). Your manual value remains saved.",
-                        { fps: fractionalPriorityCapLabel },
-                      )}
-                    </MakoSettingRelationship>
-                  ) : config.dynamic_cadence_recovery ? (
-                    <MakoSettingRelationship>
-                      {t(
-                        "CONFIG_BASE_FPS_CAP_RECOVERY_RELATION",
-                        "Changing this cap turns Dynamic Cadence Recovery off.",
-                      )}
-                    </MakoSettingRelationship>
-                  ) : null}
-                </>
-              }
-              value={config.base_fps_cap}
-              min={BASE_FPS_CAP_MIN}
-              max={BASE_FPS_CAP_UI_MAX}
-              step={1}
-              disabled={
-                (synthesisActive &&
-                  config.adaptive &&
-                  config.adaptive_auto_base_fps_cap) ||
-                (synthesisActive && fractionalPriorityOwnsCap)
-              }
-              onChange={(value) => onConfigUpdate(baseFpsCapChanges(value))}
-            />
-          </PanelSectionRow>
 
           <PanelSectionRow>
             <ToggleField
@@ -317,7 +325,7 @@ export function AdvancedRenderingConfigurationGroup({
               )}
               description={t(
                 "CONFIG_FRAME_GENERATION_REFRESH_GUARD_DESC",
-                "Pauses generation at or below the chosen Gamescope refresh rate; resumes above it. Requires refresh feedback.",
+                "Pauses generation at or below the chosen refresh rate; resumes above it. Uses Gamescope's rate in Gaming Mode, or the game window's display rate for X11 games in Desktop Mode.",
               )}
               bottomSeparator={
                 config.frame_generation_refresh_threshold > 0
@@ -335,25 +343,27 @@ export function AdvancedRenderingConfigurationGroup({
           </PanelSectionRow>
 
           {config.frame_generation_refresh_threshold > 0 && (
-            <PanelSectionRow>
-              <SliderField
-                label={`${t(
-                  "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD",
-                  "Refresh Rate Threshold",
-                )} (${config.frame_generation_refresh_threshold} Hz)`}
-                description={t(
-                  "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD_DESC",
-                  "Choose the highest refresh rate where frame generation should remain paused.",
-                )}
-                value={config.frame_generation_refresh_threshold}
-                min={FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN}
-                max={FRAME_GENERATION_REFRESH_THRESHOLD_MAX}
-                step={1}
-                onChange={(value) =>
-                  onConfigChange(FRAME_GENERATION_REFRESH_THRESHOLD, value)
-                }
-              />
-            </PanelSectionRow>
+            <MakoRevealed>
+              <PanelSectionRow>
+                <SliderField
+                  label={`${t(
+                    "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD",
+                    "Refresh Rate Threshold",
+                  )} (${config.frame_generation_refresh_threshold} Hz)`}
+                  description={t(
+                    "CONFIG_FRAME_GENERATION_REFRESH_THRESHOLD_DESC",
+                    "Choose the highest refresh rate where frame generation should remain paused.",
+                  )}
+                  value={config.frame_generation_refresh_threshold}
+                  min={FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN}
+                  max={FRAME_GENERATION_REFRESH_THRESHOLD_MAX}
+                  step={1}
+                  onChange={(value) =>
+                    onConfigChange(FRAME_GENERATION_REFRESH_THRESHOLD, value)
+                  }
+                />
+              </PanelSectionRow>
+            </MakoRevealed>
           )}
         </>
       )}

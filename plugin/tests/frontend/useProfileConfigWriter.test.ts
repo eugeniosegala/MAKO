@@ -140,7 +140,7 @@ describe("profile configuration writer", () => {
     expect(loadProfileConfig).not.toHaveBeenCalled();
   });
 
-  test("restarts the Base FPS Cap trailing window for edits spaced over time", async () => {
+  test("restarts the Real FPS Limit trailing window for edits spaced over time", async () => {
     const updateProfileConfigFields = vi.fn().mockResolvedValue({
       success: true,
       config: {

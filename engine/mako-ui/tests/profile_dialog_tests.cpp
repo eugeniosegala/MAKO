@@ -30,10 +30,10 @@ ApplicationWindow {
     ModelComboBox {
         objectName: "model_picker"
         model: ["MAKO FG", "LSFG Quality", "LSFG Performance"]
-        property int savedSelection: 0
+        property int savedSelection: 1
         property int writes: 0
         selectionIndex: savedSelection
-        unavailableFromIndex: 1
+        unavailableIndexes: [0]
         onChoiceActivated: index => { savedSelection = index; writes++ }
     }
     FileEdit {
@@ -63,18 +63,18 @@ ApplicationWindow {
         application.processEvents();
         auto* picker = engine.rootObjects().front()->findChild<QObject*>(QStringLiteral("model_picker"));
         require(picker, "optional model picker is missing");
-        picker->setProperty("currentIndex", 2);
-        require(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 2)), "could not activate model picker");
-        require(picker->property("writes").toInt() == 0 && picker->property("currentIndex").toInt() == 0,
-            "an unavailable Lossless Scaling choice changed the selection");
-        picker->setProperty("unavailableFromIndex", -1);
+        picker->setProperty("currentIndex", 0);
+        require(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 0)), "could not activate model picker");
+        require(picker->property("writes").toInt() == 0 && picker->property("currentIndex").toInt() == 1,
+            "an unavailable MAKO FG changed the selection");
         require(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 2)), "could not activate available model");
-        require(picker->property("savedSelection").toInt() == 2 && picker->property("writes").toInt() == 1,
-            "installed Lossless Scaling could not be selected");
-        picker->setProperty("unavailableFromIndex", 1);
+        require(picker->property("savedSelection").toInt() == 2 && picker->property("writes").toInt() == 1 &&
+                picker->property("currentIndex").toInt() == 2,
+            "an available choice could not be selected beside an unavailable one");
+        picker->setProperty("unavailableIndexes", QVariantList{});
         require(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 0)), "could not select MAKO FG");
         require(picker->property("savedSelection").toInt() == 0 && picker->property("writes").toInt() == 2,
-            "missing Lossless Scaling blocked the default MAKO model");
+            "an installed MAKO FG could not be selected");
         auto* fileEdit = engine.rootObjects().front()->findChild<QObject*>(QStringLiteral("file_edit"));
         auto* browse = fileEdit ? fileEdit->findChild<QObject*>(QStringLiteral("file_edit_browse")) : nullptr;
         QObject* field = nullptr;

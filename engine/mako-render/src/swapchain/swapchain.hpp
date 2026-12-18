@@ -136,6 +136,9 @@ namespace mako::layer {
         // worker-thread presents also read private acquire waits as FIFO
         // backlog evidence; every other engine keeps ordinary pacing.
         bool applicationAcquireWindow{false};
+        // The presenting device's translation layer is a DXVK whose latency
+        // sleep Anti-Lag turns on (anti_lag.hpp).
+        bool antiLagLatencySleep{false};
 
         [[nodiscard]] SwapchainColorPipeline classifyColor(bool gamescopeHdrActive) const {
             return classifySwapchainColor(format, colorSpace, gamescopeHdrActive, zinkWaylandSdr);
@@ -277,6 +280,10 @@ namespace mako::layer {
         /// application destruction.
         [[nodiscard]] bool waitForPresentRetirement(
             const vk::Vulkan& vk, uint64_t timeoutNs);
+        /// Hand over the present fences that have not signalled yet. A forced
+        /// retirement keeps them alive after this context is destroyed,
+        /// because the presentation engine may still signal them.
+        [[nodiscard]] std::vector<vk::Fence> takePendingPresentRetirementFences();
         [[nodiscard]] bool presentRetirementEnabled() const {
             return !this->presentRetirementFences.empty();
         }
@@ -287,7 +294,21 @@ namespace mako::layer {
             bool active, uint64_t runtimeStateRevision);
 
         /// Update the compositor scanout budget without rebuilding resources.
+        /// Desktop sessions get no Gamescope feedback and keep their RandR rate.
         void updateGamescopeRefreshRate(std::optional<uint32_t> refreshHz);
+        /// The display refresh Match Display Refresh Rate follows: Gamescope's,
+        /// or RandR's outside Gamescope.
+        [[nodiscard]] std::optional<uint32_t> displayTargetRefreshHz() const {
+            return this->desktopRefreshHz ? this->desktopRefreshHz : this->gamescopeRefreshHz;
+        }
+        /// Outside Gamescope the refresh guard pauses generation at or below
+        /// its threshold on RandR's rate. Only that paused state publishes the
+        /// rate to the Gamescope-fed rules, so while generation runs every
+        /// other desktop policy keeps its no-feedback behaviour.
+        [[nodiscard]] std::optional<uint32_t> desktopGuardRefreshHz(
+                const ls::GameConf& profile) const {
+            return desktopRefreshGuard(profile, this->desktopRefreshHz);
+        }
         void updateGamescopePresentationFeedback(
             const GamescopePresentationFeedback& feedback);
         void updateGamescopeFocus(const GamescopeFocusFeedback& focus) {
@@ -307,6 +328,10 @@ namespace mako::layer {
             void* next_chain, uint32_t imageIdx,
             std::span<const VkSemaphore> semaphores);
         void applyGamescopeFocus(std::chrono::steady_clock::time_point now);
+        void updatePartitionedOutputLimit(std::chrono::steady_clock::time_point now);
+        [[nodiscard]] std::optional<uint32_t> gamescopeOutputRate() const noexcept {
+            return this->partitionedOutputLimitFps ? this->partitionedOutputLimitFps : this->gamescopeRefreshHz;
+        }
         GamescopeFocusFeedback gamescopeFocus;
         GenerationPolicyResetGate generationPolicyResetGate;
         bool steamMenuSuspended{false};
@@ -448,13 +473,23 @@ namespace mako::layer {
         struct SpatialResourceRequest {
             ls::ScalingMethod method{ls::ScalingMethod::Native};
             float sharpness{0.5F};
+            // The saved choice; only MAKO Scaler applies it.
+            bool antiAliasing{false};
             ls::HdrQuality hdrQuality{ls::HdrQuality::Quality};
 
+            [[nodiscard]] bool appliesAntiAliasing() const {
+                return this->antiAliasing && this->method == ls::ScalingMethod::Mako;
+            }
+
+            // Requests that build the same scaler compare equal, so a dormant
+            // anti-aliasing edit keeps a prepared scaler; the transition still
+            // stores the newest saved choice for the commit.
             friend bool operator==(
                     const SpatialResourceRequest& left,
                     const SpatialResourceRequest& right) {
                 return left.method == right.method &&
                     left.sharpness == right.sharpness &&
+                    left.appliesAntiAliasing() == right.appliesAntiAliasing() &&
                     ls::hdrCompactBuffers(left.hdrQuality) == ls::hdrCompactBuffers(right.hdrQuality);
             }
         };
@@ -512,6 +547,8 @@ namespace mako::layer {
             vk::Semaphore readySemaphore;
             vk::Fence completionFence;
             bool completionInFlight{false};
+            // The current recording carries the SMAA lookup-table upload.
+            bool uploadsLookupTables{false};
             SpatialCommandRecording recording;
         };
         std::optional<SpatialScaler> spatialScaler;
@@ -562,6 +599,9 @@ namespace mako::layer {
         RuntimeStatusPublisher runtimeStatusPublisher;
         RuntimeStatusState runtimeStatusState;
         LiveProfileResourceRecreation liveProfileResourceRecreation;
+        // A recreation signal reached the game and this swapchain has not
+        // presented since; the next present means the game ignored it.
+        bool liveRecreationSignalOutstanding{false};
         std::optional<std::chrono::steady_clock::time_point>
             spatialScalingAdmissionRetryAfter;
         bool spatialScalingAdmissionRetrySignaled{false};
@@ -577,8 +617,13 @@ namespace mako::layer {
         // inferred again from the current SDR/HDR colour pipeline.
         bool privateOrderedTransport{false};
         std::optional<uint32_t> gamescopeRefreshHz;
+        /// The display's refresh from RandR outside Gamescope, read once at
+        /// creation; only a real-FPS limit's refresh budget uses it.
+        std::optional<uint32_t> desktopRefreshHz;
         GamescopePresentationFeedback gamescopePresentationFeedback;
         FixedRefreshBudget fixedRefreshBudget;
+        std::optional<uint32_t> bridgeLimiterFps;
+        std::optional<uint32_t> partitionedOutputLimitFps;
         RealFramePacer realFramePacer;
         SourceIntervalOutputSpacing sourceIntervalSpacing;
         std::shared_ptr<present_diagnostics::GpuLoadMonitor> gpuLoadMonitor;
@@ -607,6 +652,8 @@ namespace mako::layer {
         uint64_t displayAnchors{0};
         uint64_t displayAnchorMisses{0};
         uint32_t displayAnchorConsecutiveMisses{0};
+        // Capped batches ready after their first output slot (scheduleLateOutputs).
+        uint64_t lateOutputBatches{0};
         uint32_t wsiTimingPresentsSinceDrain{0};
         bool wsiPresentTimingLogged{false};
         SmoothCadenceBaseCap smoothCadenceBaseCap;
@@ -641,6 +688,9 @@ namespace mako::layer {
             SpatialScalingPass& pass, VkImage applicationImage,
             VkImage frameGenerationSource = VK_NULL_HANDLE);
         void invalidateSpatialScalingRecordings() noexcept;
+        /// A pass's completion fence signalled: it may be reused, and if it
+        /// carried the SMAA lookup-table upload, the tables are resident.
+        void spatialScalingPassCompleted(SpatialScalingPass& pass) noexcept;
         [[nodiscard]] bool spatialScalingPassesReady(
             const vk::Vulkan& vk);
         void configureDirectSpatialFrameGenerationOutputs(
@@ -664,6 +714,7 @@ namespace mako::layer {
             bool supersamplingActive{false};
             bool displayCeilingOwnsConstraint{false};
             bool memoryConstraintApplies{false};
+            std::optional<PendingFrameGenerationPolicy> frameGenerationPolicyPending;
         };
         [[nodiscard]] LiveStatusFacts liveStatusFacts() const;
         [[nodiscard]] PerformanceOverlayStatus performanceOverlayStatus() const;

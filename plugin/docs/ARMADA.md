@@ -4,7 +4,7 @@
 
 MAKO Decky can identify Armada and other native AArch64 hosts, but the current MAKO Renderer payload is **not supported or activated there**. Published host and Flatpak packages are built for an x86_64 native host; their 64-bit and 32-bit entries describe Vulkan client-process coverage, not native AArch64 host compatibility.
 
-This is an intentional release boundary, not a claim that Armada support is complete. Games continue through Armada's normal FEX launch path without MAKO frame generation.
+This is an intentional release boundary, not a claim that Armada support is complete. Games continue through Armada's normal FEX launch path without MAKO: frame generation, Scaling and Shaders stay off.
 
 | Situation | Current behavior |
 | --- | --- |
@@ -36,7 +36,7 @@ package.json host_architectures
 
 `host_environment.py` owns native-host detection for installation, startup, wrapper generation, Flatpak activation, backend status, and the install button. Do not add a second Armada detector or rely only on `platform.machine()`, which may describe a translated process rather than the host.
 
-The wrapper checks compatibility before setting MAKO, Vulkan, WSI/HDR, diagnostic, profile, or conflict-guard variables. On Armada it preserves `armada-game-launch` exactly once. Staging remains deterministic and user-owned rather than crossing a translated `/tmp` boundary.
+The wrapper checks compatibility before setting MAKO, Vulkan, WSI/HDR, diagnostic, profile, or conflict-guard variables. On Armada it preserves `armada-game-launch` exactly once. Installation stages archive files under MAKO's user-owned data directory rather than FEX's translated `/tmp` mount, which has produced permission errors with native Vulkan-layer files.
 
 MAKO must not rewrite FEX's global `Config.json`, install an always-on system layer, or download an opaque AArch64 binary. Native support requires a reviewable package built and validated through MAKO's normal release path.
 

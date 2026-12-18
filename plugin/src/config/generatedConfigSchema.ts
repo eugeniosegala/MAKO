@@ -34,11 +34,13 @@ export type FlatpakRuntimeI18nKey =
 
 // Shared backend validation and Decky UI limits
 export const BASE_FPS_CAP_MIN = 0 as const;
-export const BASE_FPS_CAP_MAX = 240 as const;
+export const BASE_FPS_CAP_MAX = 1000 as const;
 export const BASE_FPS_CAP_UI_MAX = 120 as const;
+export const PARTITIONED_REAL_FPS_MAX = 1000 as const;
 export const GPU_HEADROOM_PERCENT_VALUES = [0, 5, 10, 15, 20] as const;
 export const TARGET_FPS_MIN = 30 as const;
-export const TARGET_FPS_MAX = 240 as const;
+export const TARGET_FPS_MAX = 1000 as const;
+export const TARGET_FPS_UI_MAX = 240 as const;
 export const ADAPTIVE_MAX_MULTIPLIER_MIN = 2 as const;
 export const ADAPTIVE_MAX_MULTIPLIER_MAX = 5 as const;
 export const ADAPTIVE_MINIMUM_BASE_FPS = 10 as const;
@@ -188,6 +190,9 @@ export enum ConfigFieldType {
 // Field name constants for type-safe access
 export const FRAME_GENERATION_MODEL = "frame_generation_model" as const;
 export const MAKO_FG_MODE = "mako_fg_mode" as const;
+export const FG_CAMERA_INPUT = "fg_camera_input" as const;
+export const FG_MOVEMENT_INPUT = "fg_movement_input" as const;
+export const FG_MOTION_BOOST = "fg_motion_boost" as const;
 export const DLL = "dll" as const;
 export const ALLOW_FP16 = "allow_fp16" as const;
 export const SCALING_ENABLED = "scaling_enabled" as const;
@@ -195,11 +200,13 @@ export const SCALING_METHOD = "scaling_method" as const;
 export const SCALING_FACTOR = "scaling_factor" as const;
 export const SCALING_SUPERSAMPLING = "scaling_supersampling" as const;
 export const SCALING_SHARPNESS = "scaling_sharpness" as const;
+export const SCALING_ANTI_ALIASING = "scaling_anti_aliasing" as const;
 export const FRAME_GENERATION_PROVISIONED = "frame_generation_provisioned" as const;
 export const FRAME_GENERATION_ENABLED = "frame_generation_enabled" as const;
 export const FRAME_GENERATION_REFRESH_THRESHOLD = "frame_generation_refresh_threshold" as const;
 export const GPU_HEADROOM_PERCENT = "gpu_headroom_percent" as const;
 export const BASE_FPS_CAP = "base_fps_cap" as const;
+export const PARTITIONED_REAL_FPS = "partitioned_real_fps" as const;
 export const MULTIPLIER = "multiplier" as const;
 export const ADAPTIVE = "adaptive" as const;
 export const ADAPTIVE_AUTO_BASE_FPS_CAP = "adaptive_auto_base_fps_cap" as const;
@@ -266,6 +273,24 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     default: "balanced",
     description: "how often MAKO FG solves motion: quality, balanced, performance or extra-performance; higher modes free GPU time and can add artifacts"
   },
+  fg_camera_input: {
+    name: "fg_camera_input",
+    fieldType: ConfigFieldType.STRING,
+    default: "off",
+    description: "optional control that turns the camera, read by MAKO FG: off, right-stick, left-stick or mouse"
+  },
+  fg_movement_input: {
+    name: "fg_movement_input",
+    fieldType: ConfigFieldType.STRING,
+    default: "off",
+    description: "optional control that moves the character, read by MAKO FG: off, left-stick, right-stick, wasd or arrows"
+  },
+  fg_motion_boost: {
+    name: "fg_motion_boost",
+    fieldType: ConfigFieldType.STRING,
+    default: "off",
+    description: "motion smoothing on MAKO FG generated frames: off, medium, strong or extreme"
+  },
   dll: {
     name: "dll",
     fieldType: ConfigFieldType.STRING,
@@ -308,6 +333,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     default: 0.8,
     description: "scaling sharpness from zero to one"
   },
+  scaling_anti_aliasing: {
+    name: "scaling_anti_aliasing",
+    fieldType: ConfigFieldType.BOOLEAN,
+    default: false,
+    description: "anti-alias SDR frames with SMAA before MAKO Scaler reconstructs them; dormant for other methods"
+  },
   frame_generation_provisioned: {
     name: "frame_generation_provisioned",
     fieldType: ConfigFieldType.BOOLEAN,
@@ -324,7 +355,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "frame_generation_refresh_threshold",
     fieldType: ConfigFieldType.INTEGER,
     default: 0,
-    description: "pause frame generation at or below a confirmed Gamescope refresh rate; zero disables the guard"
+    description: "pause frame generation at or below a confirmed Gamescope refresh rate, or outside Gamescope the X11 game window's display refresh rate; zero disables the guard"
   },
   gpu_headroom_percent: {
     name: "gpu_headroom_percent",
@@ -337,6 +368,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.INTEGER,
     default: 0,
     description: "backend-independent real framerate cap applied before frame generation"
+  },
+  partitioned_real_fps: {
+    name: "partitioned_real_fps",
+    fieldType: ConfigFieldType.INTEGER,
+    default: 0,
+    description: "Partitioned real FPS outside Adaptive: another real framerate cap, the lower of it and base_fps_cap applies, and generation fills the display refresh up to the multiplier; zero is Fixed"
   },
   multiplier: {
     name: "multiplier",
@@ -594,7 +631,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "anti_lag",
     fieldType: ConfigFieldType.BOOLEAN,
     default: false,
-    description: "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead and starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart"
+    description: "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead, and in DXVK 2.6 to 3.1 by starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart"
   },
 };
 
@@ -602,6 +639,9 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
 export interface ConfigurationData {
   frame_generation_model: string;
   mako_fg_mode: string;
+  fg_camera_input: string;
+  fg_movement_input: string;
+  fg_motion_boost: string;
   dll: string;
   allow_fp16: boolean;
   scaling_enabled: boolean;
@@ -609,11 +649,13 @@ export interface ConfigurationData {
   scaling_factor: number;
   scaling_supersampling: boolean;
   scaling_sharpness: number;
+  scaling_anti_aliasing: boolean;
   frame_generation_provisioned: boolean;
   frame_generation_enabled: boolean;
   frame_generation_refresh_threshold: number;
   gpu_headroom_percent: number;
   base_fps_cap: number;
+  partitioned_real_fps: number;
   multiplier: number;
   adaptive: boolean;
   adaptive_auto_base_fps_cap: boolean;
@@ -671,6 +713,9 @@ export function getDefaults(): ConfigurationData {
   return {
     frame_generation_model: "mako-fg",
     mako_fg_mode: "balanced",
+    fg_camera_input: "off",
+    fg_movement_input: "off",
+    fg_motion_boost: "off",
     dll: "",
     allow_fp16: true,
     scaling_enabled: false,
@@ -678,11 +723,13 @@ export function getDefaults(): ConfigurationData {
     scaling_factor: 1.5,
     scaling_supersampling: false,
     scaling_sharpness: 0.8,
+    scaling_anti_aliasing: false,
     frame_generation_provisioned: true,
     frame_generation_enabled: true,
     frame_generation_refresh_threshold: 0,
     gpu_headroom_percent: 0,
     base_fps_cap: 0,
+    partitioned_real_fps: 0,
     multiplier: 2,
     adaptive: false,
     adaptive_auto_base_fps_cap: true,
@@ -733,6 +780,9 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
   return {
     frame_generation_model: ConfigFieldType.STRING,
     mako_fg_mode: ConfigFieldType.STRING,
+    fg_camera_input: ConfigFieldType.STRING,
+    fg_movement_input: ConfigFieldType.STRING,
+    fg_motion_boost: ConfigFieldType.STRING,
     dll: ConfigFieldType.STRING,
     allow_fp16: ConfigFieldType.BOOLEAN,
     scaling_enabled: ConfigFieldType.BOOLEAN,
@@ -740,11 +790,13 @@ export function getFieldTypes(): Record<string, ConfigFieldType> {
     scaling_factor: ConfigFieldType.FLOAT,
     scaling_supersampling: ConfigFieldType.BOOLEAN,
     scaling_sharpness: ConfigFieldType.FLOAT,
+    scaling_anti_aliasing: ConfigFieldType.BOOLEAN,
     frame_generation_provisioned: ConfigFieldType.BOOLEAN,
     frame_generation_enabled: ConfigFieldType.BOOLEAN,
     frame_generation_refresh_threshold: ConfigFieldType.INTEGER,
     gpu_headroom_percent: ConfigFieldType.INTEGER,
     base_fps_cap: ConfigFieldType.INTEGER,
+    partitioned_real_fps: ConfigFieldType.INTEGER,
     multiplier: ConfigFieldType.INTEGER,
     adaptive: ConfigFieldType.BOOLEAN,
     adaptive_auto_base_fps_cap: ConfigFieldType.BOOLEAN,

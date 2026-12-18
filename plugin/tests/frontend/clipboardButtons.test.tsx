@@ -10,11 +10,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   checkFgmodDirectory: vi.fn(),
-  copyWithVerification: vi.fn(),
   getLaunchOption: vi.fn(),
   showClipboardErrorToast: vi.fn(),
   showModal: vi.fn(),
 }));
+
+const execCommand = vi.fn<typeof document.execCommand>();
+const readText = vi.fn<() => Promise<string>>();
+const writeText = vi.fn<(text: string) => Promise<void>>();
+const deviceCommand = "'/var/home/test user/.local/bin/mako-run' %command%";
 
 vi.mock("@decky/ui", () => ({
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
@@ -36,9 +40,6 @@ vi.mock("../../src/api/makoApi", () => ({
   DEFAULT_STEAM_LAUNCH_OPTION: "/home/deck/.local/bin/mako-run %command%",
   getLaunchOption: mocks.getLaunchOption,
 }));
-vi.mock("../../src/utils/clipboardUtils", () => ({
-  copyWithVerification: mocks.copyWithVerification,
-}));
 vi.mock("../../src/utils/toastUtils", () => ({
   showClipboardErrorToast: mocks.showClipboardErrorToast,
 }));
@@ -59,14 +60,26 @@ describe("clipboard buttons", () => {
   afterEach(() => {
     cleanup();
     delete (globalThis as Record<string, unknown>).SteamClient;
+    Reflect.deleteProperty(document, "execCommand");
+    Reflect.deleteProperty(navigator, "clipboard");
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
     window.SP_REACT = React;
-    mocks.copyWithVerification.mockResolvedValue({
-      success: true,
-      verified: true,
+    let clipboard = "previous text";
+    execCommand.mockReturnValue(false);
+    readText.mockImplementation(async () => clipboard);
+    writeText.mockImplementation(async (text) => {
+      clipboard = text;
+    });
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: execCommand,
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText, writeText },
     });
   });
 
@@ -77,9 +90,69 @@ describe("clipboard buttons", () => {
     fireEvent.click(screen.getByText("Copy Launch Option"));
 
     await screen.findByText("Copied to clipboard");
-    expect(mocks.copyWithVerification).toHaveBeenCalledWith(
+    expect(writeText).toHaveBeenCalledWith(
       "/home/deck/.local/bin/mako-run %command%",
     );
+    expect(mocks.showClipboardErrorToast).not.toHaveBeenCalled();
+  });
+
+  test("copies the full selection and restores focus without a second write", async () => {
+    mocks.getLaunchOption.mockResolvedValue({ launch_option: deviceCommand });
+    let selection = "";
+    execCommand.mockImplementation(() => {
+      const input = document.activeElement as HTMLTextAreaElement;
+      selection = input.value.slice(input.selectionStart, input.selectionEnd);
+      return true;
+    });
+    readText.mockImplementation(async () => selection);
+    render(
+      <>
+        <button>Other action</button>
+        <SmartClipboardButton />
+      </>,
+    );
+    const previousFocus = screen.getByRole("button", { name: "Other action" });
+    previousFocus.focus();
+
+    fireEvent.click(screen.getByText("Copy Launch Option"));
+    await screen.findByText("Copied to clipboard");
+    expect(execCommand).toHaveBeenCalledExactlyOnceWith("copy");
+    expect(selection).toBe(deviceCommand);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(previousFocus);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  test("reports a stale clipboard and retries the full device-specific command", async () => {
+    mocks.getLaunchOption.mockResolvedValue({ launch_option: deviceCommand });
+    execCommand.mockReturnValue(true);
+    // Both writes initially claim success while the clipboard still holds old text.
+    writeText.mockResolvedValueOnce(undefined);
+    render(<SmartClipboardButton />);
+
+    fireEvent.click(screen.getByText("Copy Launch Option"));
+    await waitFor(() =>
+      expect(mocks.showClipboardErrorToast).toHaveBeenCalledOnce(),
+    );
+    expect(screen.queryByText("Copied to clipboard")).toBeNull();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(deviceCommand);
+
+    fireEvent.click(screen.getByText("Copy Launch Option"));
+    await screen.findByText("Copied to clipboard");
+    expect(await readText()).toBe(deviceCommand);
+  });
+
+  test("accepts a successful write when Steam blocks clipboard reads", async () => {
+    execCommand.mockImplementation(() => {
+      throw new Error("Copy unavailable");
+    });
+    readText.mockRejectedValueOnce(new Error("Read permission denied"));
+    mocks.getLaunchOption.mockResolvedValue({ launch_option: deviceCommand });
+    render(<SmartClipboardButton />);
+
+    fireEvent.click(screen.getByText("Copy Launch Option"));
+    await screen.findByText("Copied to clipboard");
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(deviceCommand);
     expect(mocks.showClipboardErrorToast).not.toHaveBeenCalled();
   });
 
@@ -147,7 +220,8 @@ describe("clipboard buttons", () => {
     await waitFor(() =>
       expect(mocks.showClipboardErrorToast).toHaveBeenCalledOnce(),
     );
-    expect(mocks.copyWithVerification).not.toHaveBeenCalled();
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
     expect(screen.getByText("Copy MAKO + DeckyFG")).toBeTruthy();
   });
 });

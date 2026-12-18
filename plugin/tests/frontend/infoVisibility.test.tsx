@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type GamepadEvent } from "@decky/ui";
+import { PanelSectionRow, type GamepadEvent } from "@decky/ui";
 
 const panelNavigation = vi.hoisted(() => ({
   scroll: undefined as
@@ -75,6 +75,20 @@ vi.mock("@decky/ui", () => ({
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="navigation-row">{children}</div>
   ),
+  Field: ({
+    description,
+    children,
+  }: React.PropsWithChildren<{ description?: React.ReactNode }>) => (
+    <div>
+      <div className="Steam_FieldDescription">{description}</div>
+      {children}
+    </div>
+  ),
+  Dropdown: ({ menuLabel }: { menuLabel?: string }) => (
+    <button>{menuLabel}</button>
+  ),
+  SliderField: () => null,
+  ToggleField: () => null,
   ButtonItem: ({
     children,
     onClick,
@@ -94,7 +108,15 @@ vi.mock("../../src/components/LaunchOptionGamesModal", () => ({
   LaunchOptionGamesModal: () => null,
 }));
 vi.mock("../../src/i18n/i18n", () => ({
-  default: (_key: string, fallback: string) => fallback,
+  default: (
+    _key: string,
+    fallback: string,
+    replacements: Record<string, string | number> = {},
+  ) =>
+    Object.entries(replacements).reduce(
+      (text, [name, value]) => text.split(`{${name}}`).join(String(value)),
+      fallback,
+    ),
 }));
 
 import { InfoVisibility } from "../../src/components/InfoVisibility";
@@ -105,10 +127,11 @@ import { UsageInstructions } from "../../src/components/UsageInstructions";
 import { StatusDisplay } from "../../src/components/StatusDisplay";
 import { RuntimeStatusCard } from "../../src/components/RuntimeStatusCard";
 import { EMPTY_RUNTIME_SCALING_UI_STATE } from "../../src/utils/runtimeScalingUtils";
-import {
-  ModelWarning,
-  type ModelWarningProps,
-} from "../../src/components/ModelWarning";
+import { FpsMultiplierControl } from "../../src/components/FpsMultiplierControl";
+import { ScalingControl } from "../../src/components/ScalingControl";
+import { ModelWarning, type ModelFamily } from "../../src/components/ModelWarning";
+import { getDefaults } from "../../src/config/configSchema";
+import type { ModelFamilyWarning } from "../../src/hooks/useModelWarnings";
 import {
   MakoExperimentalSettingLabel,
   MakoInlineTip,
@@ -119,6 +142,16 @@ import {
 
 const animationFrames = new Map<number, FrameRequestCallback>();
 let frameId = 0;
+const modelWarning = (
+  changes: Partial<ModelFamilyWarning> = {},
+): ModelFamilyWarning => ({
+  missing: false,
+  incompatible: false,
+  untested: false,
+  unverified: false,
+  branchAdvice: null,
+  ...changes,
+});
 
 beforeEach(() => {
   window.SP_REACT = React;
@@ -281,6 +314,10 @@ test("renders option descriptions two pixels smaller in both Steam UI modes", ()
   );
   expect(styles).toContain(
     ".DesktopUI .Mako_InfoVisibility .Steam_FieldDescription,\n        .DesktopUI .Mako_InfoVisibility .Mako_OptionDescription,\n        .DesktopUI .Mako_InfoVisibility .Mako_OptionMessage {\n          font-size: 11px !important;\n          line-height: 16px !important;",
+  );
+  // Live state kept in a description, such as Partitioned's split bar, survives Hide info.
+  expect(styles).toContain(
+    '.Mako_InfoHidden .Steam_FieldDescription:has([data-mako-info-keep="true"]) {\n          display: block !important;',
   );
   expect(
     screen.getByText("Option message").closest(".Mako_OptionMessage"),
@@ -1094,7 +1131,13 @@ test.each(["support", "development"])(
           isUninstalling={false}
           onInstall={vi.fn(async () => undefined)}
         />
-        <ModelWarning dllMissing />
+        {/* The picker's row hosts its warning. */}
+        <PanelSectionRow>
+          <ModelWarning
+            family="frame-generation"
+            warning={modelWarning({ missing: true })}
+          />
+        </PanelSectionRow>
         <UsageInstructions />
         <StatusDisplay
           dllDetected
@@ -1231,7 +1274,12 @@ test("a newly missing DLL warning appears while info is hidden, alongside the su
         isUninstalling={false}
         onInstall={vi.fn(async () => undefined)}
       />
-      <ModelWarning dllMissing={missing} />
+      <PanelSectionRow>
+        <ModelWarning
+          family="frame-generation"
+          warning={modelWarning({ missing })}
+        />
+      </PanelSectionRow>
       <button>Option</button>
     </InfoVisibility>
   );
@@ -1247,145 +1295,124 @@ test("a newly missing DLL warning appears while info is hidden, alongside the su
   expect(isDisplayed(screen.getByRole("alert"))).toBe(true);
 });
 
-test.each<{ name: string; status: ModelWarningProps }>([
-  { name: "detected missing DLL", status: { dllMissing: true } },
+// Render the real pickers so Hide info also applies to Steam's enclosing description.
+function modelPanel(family: ModelFamily, warning: ModelFamilyWarning) {
+  const props = {
+    config: {
+      ...getDefaults(),
+      frame_generation_model: "lossless-scaling",
+      scaling_enabled: true,
+      scaling_method: "ls1",
+    },
+    modelWarning: warning,
+    onConfigChange: vi.fn(),
+  };
+  return (
+    <InfoVisibility>
+      {family === "frame-generation" ? (
+        <FpsMultiplierControl {...props} onConfigUpdate={vi.fn()} />
+      ) : (
+        <ScalingControl {...props} />
+      )}
+    </InfoVisibility>
+  );
+}
+
+test.each([
   {
-    name: "model check's missing DLL",
-    status: { lsfg: { compatible: false, reason: "dll-unavailable" } },
+    family: "frame-generation" as const,
+    help: /^MAKO FG installs alongside/,
+    message:
+      "Lossless Scaling was not found, so MAKO FG runs instead. Your LSFG choice stays saved for when it is installed.",
+  },
+  {
+    family: "scaling" as const,
+    help: /^Choose the scaling model/,
+    message:
+      "Lossless Scaling was not found, so MAKO Scaler runs instead. Your LS1 choice stays saved for when it is installed.",
   },
 ])(
-  "$name warning stays readable when reopening with info hidden",
-  ({ status }) => {
-    const message = "Lossless Scaling unavailable.";
+  "the $family missing-DLL warning stays readable when reopening with info hidden",
+  ({ family, help, message }) => {
     localStorage.setItem("mako-info-hidden", "true");
-    render(
-      <InfoVisibility>
-        <ModelWarning {...status} />
-        <MakoInlineTip tone="warning">Optional advice</MakoInlineTip>
-      </InfoVisibility>,
-    );
+    render(modelPanel(family, modelWarning({ missing: true })));
     const warning = screen.getByRole("alert");
-    expect(warning.textContent).toContain(message);
-    expect(screen.getByRole("listitem").textContent).toContain(message);
-    expect(warning.textContent).not.toContain("Some Lossless Scaling features");
+    expect(warning.textContent).toBe(message);
+    expect(warning.getAttribute("data-mako-info")).not.toBe("true");
+    expect(warning.querySelector("button")).toBeNull();
     expect(isDisplayed(warning.querySelector('[role="note"]')!)).toBe(true);
-    expect(screen.queryByText("Optional advice")).toBeNull();
+    expect(screen.queryByText(help)).toBeNull();
+    expect(screen.queryByText(/^How scaling works/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show info" }));
-    fireEvent.click(screen.getByRole("button", { name: "Hide info" }));
+    expect(isDisplayed(screen.getByText(help))).toBe(true);
+    expect(isDisplayed(warning)).toBe(true);
+    pressButton(screen.getByRole("button", { name: /Frame Generation Model|Scaling Method/ }));
     expect(screen.getByRole("alert")).toBe(warning);
     expect(isDisplayed(warning)).toBe(true);
+    expect(screen.queryByText(help)).toBeNull();
   },
 );
 
-test("one model notice follows missing-DLL, unverified, and recovered states", () => {
-  const unverified = { compatible: null, reason: "inspection-unavailable" };
-  const panel = (status: ModelWarningProps) => (
-    <InfoVisibility>
-      <ModelWarning {...status} />
-    </InfoVisibility>
-  );
-  const { rerender } = render(panel({ dllMissing: true }));
-  const warning = screen.getByRole("alert");
-  expect(
-    screen.getAllByRole("listitem").map((item) => item.textContent),
-  ).toEqual([
-    "Lossless Scaling unavailable. Unavailable models switch to MAKO automatically. FG model changes need a game restart; Shaders remain available.",
-  ]);
-  expect(warning.querySelector("button")).toBeNull();
-  rerender(panel({ dllMissing: true, lsfg: unverified, ls1Incompatible: true }));
-  expect(screen.getByRole("alert")).toBe(warning);
-  expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  rerender(panel({ lsfg: unverified }));
+test("a picker notice follows missing-DLL, unverified, and recovered states", () => {
+  localStorage.setItem("mako-info-hidden", "true");
+  const panel = (warning: ModelFamilyWarning) =>
+    modelPanel("frame-generation", warning);
+  const { rerender } = render(panel(modelWarning()));
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status").textContent).toContain(
-    "Unverified selections are unchanged.",
+  rerender(panel(modelWarning({ missing: true })));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "so MAKO FG runs instead",
   );
-  expect(screen.getByRole("status").querySelector("button")).toBeNull();
-  // The editor supplies the confirmed incompatibility only for a visible picker.
-  rerender(
-    panel({
-      ls1: { compatible: false, reason: "ls1-unavailable" },
-      lsfg: { compatible: true, reason: null },
-    }),
+  rerender(panel(modelWarning({ unverified: true })));
+  expect(screen.queryByRole("alert")).toBeNull();
+  const notice = screen.getByRole("status");
+  expect(notice.textContent).toBe(
+    "Lossless Scaling compatibility could not be fully verified. Unverified selections are unchanged.",
   );
+  expect(notice.querySelector('[data-tone="info"]')).not.toBeNull();
+  expect(notice.querySelector("button")).toBeNull();
+  rerender(panel(modelWarning()));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-test("one incompatibility banner explains both disabled models with info hidden", () => {
-  localStorage.setItem("mako-info-hidden", "true");
-  render(
-    <InfoVisibility>
-      <ModelWarning lsfgIncompatible ls1Incompatible />
-      <MakoInlineTip tone="warning">Optional advice</MakoInlineTip>
-    </InfoVisibility>,
-  );
-  const warning = screen.getByRole("alert");
-  expect(isDisplayed(warning)).toBe(true);
-  expect(screen.queryByText("Optional advice")).toBeNull();
-  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "LSFG failed the compatibility check. Affected selections switch to MAKO FG.",
-    "LS1 failed the compatibility check. Affected selections switch to MAKO Scaler.",
-  ]);
-});
-
-test.each<{ name: string; status: ModelWarningProps }>([
+test.each([
   {
-    name: "LS1 only",
-    status: { ls1: { compatible: false, reason: "dll-unavailable" } },
+    family: "frame-generation" as const,
+    incompatible: "LSFG failed the compatibility check; MAKO FG runs instead.",
+    untested:
+      "LSFG: this Lossless Scaling version is untested with MAKO and may show glitches.",
   },
   {
-    name: "LSFG only",
-    status: { lsfg: { compatible: false, reason: "dll-unavailable" } },
-  },
-  {
-    name: "both model families",
-    status: {
-      ls1: { compatible: false, reason: "dll-unavailable" },
-      lsfg: { compatible: false, reason: "dll-unavailable" },
-    },
-  },
-  {
-    name: "a DLL report alongside a model failure",
-    status: {
-      ls1: { compatible: false, reason: "dll-unavailable" },
-      lsfg: { compatible: false, reason: "lsfg-unavailable" },
-    },
+    family: "scaling" as const,
+    incompatible: "LS1 failed the compatibility check; MAKO Scaler runs instead.",
+    untested:
+      "LS1: this Lossless Scaling version is untested with MAKO and may show glitches.",
   },
 ])(
-  "a missing DLL keeps independent-feature guidance visible for $name",
-  ({ status }) => {
-    const panel = (modelStatus: ModelWarningProps) => (
-      <InfoVisibility>
-        <ModelWarning {...modelStatus} />
-      </InfoVisibility>
+  "failed and untested $family models warn at their picker with the branch tip",
+  ({ family, incompatible, untested }) => {
+    localStorage.setItem("mako-info-hidden", "true");
+    const panel = (warning: ModelFamilyWarning) => modelPanel(family, warning);
+    const { rerender } = render(
+      panel(modelWarning({ incompatible: true, branchAdvice: "lsfg-vk" })),
     );
-    const { rerender } = render(panel(status));
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Shaders remain available.",
+    const warning = screen.getByRole("alert");
+    expect(isDisplayed(warning)).toBe(true);
+    expect(warning.getAttribute("data-mako-model-warning")).toBe(family);
+    expect(warning.textContent).toContain(incompatible);
+    expect(warning.querySelector("[data-mako-branch-tip]")?.textContent).toBe(
+      "If Lossless Scaling isn't on its lsfg-vk branch, switch to it: in Steam, open Lossless Scaling's Properties > Betas and select lsfg-vk.",
     );
-    expect(screen.getByRole("alert").querySelector("button")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Hide info" }));
-    expect(screen.getByRole("alert").getAttribute("data-mako-info")).not.toBe(
-      "true",
-    );
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Shaders remain available.",
-    );
-    rerender(
-      panel({
-        lsfg: { compatible: false, reason: "lsfg-unavailable" },
-      }),
-    );
-    expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();
-    rerender(panel(status));
-    expect(screen.queryByRole("button", { name: "Use MAKO FG" })).toBeNull();
-    rerender(panel({}));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByTestId("navigation-row")).toBeNull();
+    // Already on the branch: the same warning without the tip.
+    rerender(panel(modelWarning({ incompatible: true })));
+    expect(screen.getByRole("alert").textContent).toBe(incompatible);
+    expect(screen.getByRole("alert").querySelector("[data-mako-branch-tip]")).toBeNull();
+    rerender(panel(modelWarning({ untested: true, branchAdvice: "lsfg-vk" })));
+    expect(screen.getByRole("alert").textContent).toContain(untested);
+    expect(
+      screen.getByRole("alert").querySelector("[data-mako-branch-tip]"),
+    ).not.toBeNull();
   },
 );
 

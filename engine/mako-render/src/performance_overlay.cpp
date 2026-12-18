@@ -68,6 +68,31 @@ namespace {
         return fixed(std::round(value), 0);
     }
 
+    struct PartitionedLabel {
+        uint32_t realFps;
+        std::string factor;
+
+        std::string policy() const {
+            return "Partitioned " + std::to_string(realFps) + " · " + factor;
+        }
+    };
+
+    // Match the editors' split. The saved multiplier caps the output, while
+    // Delivery reports the frames actually presented over the last second.
+    PartitionedLabel partitionedLabel(const PerformanceOverlayStatus& status) {
+        const auto output = status.partitionedOutputLimitFps.value_or(status.refreshHz.value_or(0));
+        if (!output)
+            return {status.partitionedRealFps, "≤" + std::to_string(status.multiplier) + "×"};
+        const auto real = std::min(status.partitionedRealFps, output);
+        const double ratio = std::min<double>(status.multiplier, static_cast<double>(output) / real);
+        if (ratio == std::floor(ratio))
+            return {real, whole(ratio) + "×"};
+        // Round halves up like the editors' toFixed(1), keeping stops next to
+        // a whole factor distinguishable from the exact integer.
+        const auto tenths = std::round(ratio * 10.0L) / 10.0L;
+        return {real, (tenths == std::floor(tenths) ? fixed(ratio, 2) : fixed(tenths, 1)) + "×"};
+    }
+
     /// The profile's Flow Scale, then the one MAKO FG opened with when its
     /// resolution rule lowered it.
     std::string flowLabel(const PerformanceOverlayStatus& status) {
@@ -103,6 +128,16 @@ namespace {
         return model == ls::FrameGenerationModel::MakoFg ? "MAKO FG" : "LSFG";
     }
 
+    // The waiting policy in the policy row's own terms: "Fixed 5×", "Adaptive ≤5×" or "Partitioned 35 · 4×".
+    std::string pendingPolicyLabel(const PerformanceOverlayStatus& status) {
+        if (status.pendingAdaptive)
+            return "Adaptive ≤" + std::to_string(*status.pendingMultiplier) + "×";
+        if (status.pendingPartitionedRealFps)
+            return "Partitioned " + std::to_string(status.pendingPartitionedRealFps) + " · " +
+                std::to_string(*status.pendingMultiplier) + "×";
+        return "Fixed " + std::to_string(*status.pendingMultiplier) + "×";
+    }
+
     const char* priorityLabel(const ls::AdaptiveFractionalRealFramePriority priority) noexcept {
         switch (priority) {
             case ls::AdaptiveFractionalRealFramePriority::Low: return "Low";
@@ -134,7 +169,8 @@ namespace {
 
     std::string capSourceLabel(const OverlayCapSource source, const uint32_t headroomPercent) {
         switch (source) {
-            case OverlayCapSource::BaseFpsCap: return "Base FPS Cap";
+            case OverlayCapSource::BaseFpsCap: return "Real FPS Limit";
+            case OverlayCapSource::Partitioned: return "Partitioned";
             case OverlayCapSource::Steady: return "Steady";
             case OverlayCapSource::RealFramePriority: return "Real Frame Priority";
             case OverlayCapSource::SmoothCadence: return "Smooth Cadence";
@@ -176,6 +212,16 @@ namespace {
         std::string result(reason);
         std::replace(result.begin(), result.end(), '-', ' ');
         return result;
+    }
+
+    // Why scaling is inactive, in words. In Gaming Mode the Renderer refuses scaling for the whole
+    // game (`process-unsupported`) while HDR may pass through Gamescope's WSI layer. MAKO's
+    // launchers turn that layer off, so through them only Gamescope WSI Compatibility with HDR gets
+    // here; without them, Steam's own WSI does. Both fixes need a game restart.
+    std::string scalingInactiveLabel(std::string_view reason, const bool makoLaunch) {
+        if (reason == "process-unsupported")
+            return makoLaunch ? "turn off WSI or HDR" : "use MAKO's launch option";
+        return words(reason);
     }
 
     std::string extentLabel(const VkExtent2D extent) {
@@ -340,9 +386,14 @@ namespace {
                 field(Core, "FG", {{"unavailable", Tone::Warning}});
             } else if (!fgEnabled) {
                 field(Core, "FG", {{"off", Tone::Muted}});
+            } else if (delivering && !status.adaptive && status.partitionedRealFps) {
+                const auto split = partitionedLabel(status);
+                field(Core, modelLabel(status.model), {{split.policy(), Tone::Value}},
+                    Tone::Label, "FG " + split.factor);
             } else {
-                std::string policy = status.adaptive ? (status.adaptiveSteady ? "Steady" : "Fractional")
-                                                     : std::to_string(status.multiplier) + "×";
+                std::string policy = status.adaptive
+                    ? (status.adaptiveSteady ? "Steady" : "Fractional")
+                    : std::to_string(status.multiplier) + "×";
                 if (status.frameGenerationPaused)
                     policy = "paused";
                 else if (!status.frameGenerationActive)
@@ -351,6 +402,9 @@ namespace {
                 field(Core, modelLabel(status.model), {{detail, status.frameGenerationPaused ? Tone::Warning : Tone::Value}},
                     Tone::Label, status.adaptive && delivering ? policy : "FG " + policy);
             }
+            if (status.frameGenerationProvisioned && status.pendingMultiplier)
+                field(Primary, "Pending", {{(status.pendingAdaptive ? "≤" : "") +
+                    std::to_string(*status.pendingMultiplier) + "× after restart", Tone::Warning}});
             if (fgEnabled && status.adaptive && status.targetFps)
                 field(Primary, "Target", {{std::to_string(status.targetFps) + " FPS", Tone::Value}});
             if (fgEnabled)
@@ -485,15 +539,24 @@ namespace {
                 policy.push_back({std::string(status.adaptiveSteady ? "Steady" : "Fractional") + " > " +
                     std::to_string(status.targetFps) + " · ≤" +
                     std::to_string(status.adaptiveMaxMultiplier) + "×", Tone::Value});
+            else if (status.partitionedRealFps)
+                policy.push_back({partitionedLabel(status).policy(), Tone::Value});
             else
                 policy.push_back({"Fixed " + std::to_string(status.multiplier) + "×", Tone::Value});
-            policy.push_back({" · Flow " + flowLabel(status), Tone::Muted});
-            text("", std::move(policy));
-
             std::string options;
             const auto option = [&](const std::string& value) {
                 options += (options.empty() ? "" : " · ") + value;
             };
+            if (!status.adaptive && status.partitionedRealFps && status.partitionedOutputLimitFps)
+                option(std::to_string(*status.partitionedOutputLimitFps) + " FPS limit");
+            const auto flow = "Flow " + flowLabel(status);
+            if (!status.adaptive && status.partitionedRealFps &&
+                    utf8Length(policy.front().text) + utf8Length(" · ") + utf8Length(flow) > columns - labelColumns)
+                option(flow);
+            else
+                policy.push_back({" · " + flow, Tone::Muted});
+            text("", std::move(policy));
+
             if (status.adaptive && status.smoothCadence)
                 option("Smooth Cadence");
             if (status.adaptive && !status.adaptiveSteady &&
@@ -503,10 +566,16 @@ namespace {
                 option("Refresh target");
             if (status.cadenceRecovery)
                 option("Cadence Recovery");
-            if (status.antiLag)
+            // Anti-Lag takes its own row rather than lose its qualifier to the ellipsis.
+            const bool antiLagRow = status.antiLag && !options.empty() &&
+                utf8Length(options) + utf8Length(" · ") + utf8Length(*status.antiLag) >
+                    columns - labelColumns;
+            if (status.antiLag && !antiLagRow)
                 option(std::string(*status.antiLag));
             if (!options.empty())
                 text("", {{std::move(options), Tone::Muted}});
+            if (antiLagRow)
+                antiLagLine();
 
             if (!status.frameGenerationPaused) {
                 std::vector<TextRun> delivery;
@@ -527,19 +596,27 @@ namespace {
             note(std::string(modelLabel(*status.modelPending)) + " starts after a game restart", Tone::Muted);
         else if (status.restartPending)
             note("Some changes need a game restart", Tone::Muted);
-        if (status.recreationPending)
+        // A multiplier the game's swapchain has no room for starts when the game recreates it, which most games
+        // do only at a restart.
+        if (status.frameGenerationProvisioned && status.pendingMultiplier)
+            note(pendingPolicyLabel(status) + " starts after a game restart", Tone::Warning);
+        else if (status.recreationPending)
             note("Changes wait for a resolution change", Tone::Muted);
 
         // The cap handed to the real-frame pacer for the latest game frame,
-        // named by its owner; GPU Headroom gets its own row when it is set
-        // but another owner holds the lower cap.
+        // named by its owner unless the Frame Gen line already names it, as
+        // Partitioned and Steady do; GPU Headroom gets its own row when it is
+        // set but another owner holds the lower cap.
         if (status.liveCapFps > 0.0) {
             const bool integral = std::abs(status.liveCapFps - std::round(status.liveCapFps)) < 0.05;
-            text("Real cap", {
-                {fixed(status.liveCapFps, integral ? 0 : 1) + " FPS", Tone::Value},
-                {" · " + capSourceLabel(status.liveCapSource, status.gpuHeadroomPercent),
-                    status.liveCapSource == OverlayCapSource::GpuHeadroom ? Tone::Warning : Tone::Muted},
-            });
+            const bool namedAbove = !status.adaptive
+                ? status.partitionedRealFps && status.liveCapSource == OverlayCapSource::Partitioned
+                : status.adaptiveSteady && status.liveCapSource == OverlayCapSource::Steady;
+            std::vector<TextRun> cap{{fixed(status.liveCapFps, integral ? 0 : 1) + " FPS", Tone::Value}};
+            if (!namedAbove)
+                cap.push_back({" · " + capSourceLabel(status.liveCapSource, status.gpuHeadroomPercent),
+                    status.liveCapSource == OverlayCapSource::GpuHeadroom ? Tone::Warning : Tone::Muted});
+            text("Real cap", std::move(cap));
         }
         if (status.gpuHeadroomPercent > 0 && status.liveCapSource != OverlayCapSource::GpuHeadroom)
             text("Headroom", {{std::to_string(status.gpuHeadroomPercent) + "%", Tone::Value},
@@ -550,11 +627,12 @@ namespace {
         } else if (!status.scalingActive) {
             std::string inactive = "Inactive";
             if (status.scalingInactiveReason)
-                inactive += " · " + words(*status.scalingInactiveReason);
+                inactive += " · " + scalingInactiveLabel(*status.scalingInactiveReason, status.makoLaunch);
             text("Scaling", {{std::move(inactive), Tone::Muted}});
         } else {
             text("Scaling", {{std::string(scalingMethodLabel(status.scalingMethod)) + " " +
-                fixed(status.scalingFactor, 2) + "×", Tone::Value}});
+                fixed(status.scalingFactor, 2) + "×" + (status.scalingAntiAliasing ? " · SMAA" : ""),
+                Tone::Value}});
             text("", {{extentLabel(status.sourceExtent) + " > " + extentLabel(status.outputExtent),
                 Tone::Muted}});
             if (status.scalingRequestedFactor)
@@ -567,6 +645,15 @@ namespace {
                 if (!status.scalingFallbackReason.empty())
                     fallback += " · " + words(status.scalingFallbackReason);
                 text("", {{std::move(fallback), Tone::Warning}});
+            }
+            // A MAKO Scaler fallback is already named above. HDR output is a
+            // documented limit; any other reason is a failure.
+            const auto& antiAliasingReason = status.scalingAntiAliasingInactiveReason;
+            if (!antiAliasingReason.empty() && antiAliasingReason != "scaler-unavailable" &&
+                    antiAliasingReason != "method") {
+                const bool expected = antiAliasingReason == "hdr-output";
+                text("", {{"SMAA off · " + words(antiAliasingReason),
+                    expected ? Tone::Muted : Tone::Warning}});
             }
         }
 

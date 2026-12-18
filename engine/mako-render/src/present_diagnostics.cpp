@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <locale>
+#include <mutex>
 #include <sstream>
 #include <string_view>
 
@@ -272,6 +273,127 @@ void recordApplicationPresentWait(const VkDevice device, const VkSwapchainKHR sw
     line << '\n';
     std::cerr << line.str();
 }
+
+namespace {
+    const char* recreationSignalName(const VkResult result) {
+        switch (result) {
+        case VK_SUBOPTIMAL_KHR: return "suboptimal";
+        case VK_ERROR_OUT_OF_DATE_KHR: return "out-of-date";
+        case VK_ERROR_SURFACE_LOST_KHR: return "surface-lost";
+        case VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT: return "exclusive-mode-lost";
+        case VK_ERROR_DEVICE_LOST: return "device-lost";
+        default: return "error";
+        }
+    }
+
+    const char* signalOriginName(const ApplicationSignalOrigin origin) {
+        switch (origin) {
+        case ApplicationSignalOrigin::UpstreamOrDriver: return "upstream-or-driver";
+        case ApplicationSignalOrigin::SurfaceBridge: return "surface-bridge";
+        case ApplicationSignalOrigin::GuardedLiveProfileRequest:
+            return "guarded-live-profile-request";
+        case ApplicationSignalOrigin::SpatialScalingAdmissionRetry:
+            return "spatial-scaling-admission-retry";
+        case ApplicationSignalOrigin::TransitionScopedAcquireTimeout:
+            return "transition-scoped-acquire-timeout";
+        case ApplicationSignalOrigin::LayerError: return "layer-error";
+        }
+        return "unknown";
+    }
+
+    // Acquire, present and destroy may run on different application threads.
+    struct ApplicationSwapchainRegistry {
+        std::mutex mutex;
+        ApplicationSwapchainLifetimes lifetimes;
+    };
+
+    ApplicationSwapchainRegistry& applicationSwapchains() {
+        static ApplicationSwapchainRegistry registry;
+        return registry;
+    }
+}
+
+std::string applicationSwapchainLifetimeFields(
+        const std::optional<ApplicationSwapchainLifetimes::Lifetime>& lifetime,
+        const Clock::time_point now) {
+    std::ostringstream fields;
+    fields.imbue(std::locale::classic());
+    if (!lifetime) {
+        fields << " acquires=0 presents=0 signals=0 recreation_signal=none";
+        return fields.str();
+    }
+    fields << " context=" << lifetime->context
+           << " lifetime_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(
+                  now - lifetime->started).count()
+           << " acquires=" << lifetime->acquires
+           << " presents=" << lifetime->presents
+           << " signals=" << lifetime->signals;
+    if (!lifetime->firstSignal) {
+        fields << " recreation_signal=none";
+        return fields.str();
+    }
+    const auto& signal = *lifetime->firstSignal;
+    fields << " recreation_signal=" << recreationSignalName(signal.result)
+           << " signal_result=" << static_cast<int>(signal.result)
+           << " signal_call="
+           << (signal.call == ApplicationSwapchainCall::Present ? "present" : "acquire")
+           << " signal_origin=" << signalOriginName(signal.origin)
+           << " signal_after_presents=" << signal.afterPresents;
+    return fields.str();
+}
+
+void recordApplicationSwapchainCreated(const VkSwapchainKHR swapchain) noexcept {
+    if (!enabled())
+        return;
+    try {
+        auto& registry = applicationSwapchains();
+        const std::lock_guard lock(registry.mutex);
+        registry.lifetimes.created(swapchain, Clock::now());
+    } catch (...) {
+        // Evidence loss cannot change swapchain creation.
+    }
+}
+
+void recordApplicationSwapchainResult(const VkSwapchainKHR swapchain,
+        const ApplicationSwapchainCall call, const VkResult result,
+        const ApplicationSignalOrigin origin, const uint64_t context) noexcept {
+    if (!enabled())
+        return;
+    try {
+        auto& registry = applicationSwapchains();
+        const std::lock_guard lock(registry.mutex);
+        registry.lifetimes.observe(swapchain, call, result, origin, context,
+            Clock::now());
+    } catch (...) {
+        // Observing a returned result cannot change it.
+    }
+}
+
+void recordApplicationSwapchainDestroyed(const std::string_view role,
+        const VkSwapchainKHR swapchain, const VkSurfaceKHR surface,
+        const bool allocationCallbacks) noexcept {
+    if (!enabled())
+        return;
+    try {
+        std::optional<ApplicationSwapchainLifetimes::Lifetime> lifetime;
+        {
+            auto& registry = applicationSwapchains();
+            const std::lock_guard lock(registry.mutex);
+            lifetime = registry.lifetimes.destroyed(swapchain);
+        }
+        RecordLine() << "MAKO Renderer: present diagnostics: "
+                        "operation=swapchain-destroy-observed"
+                     << " role=" << role
+                     << " swapchain=" << swapchain
+                     << " surface=" << surface
+                     << " allocation_callbacks=" << (allocationCallbacks ? 1 : 0)
+                     << applicationSwapchainLifetimeFields(lifetime, Clock::now())
+                     << '\n';
+    } catch (...) {
+        // Destruction proceeds without its diagnostic record.
+    }
+}
+
 namespace {
     std::atomic<uint32_t> nextContextSequence{1};
     thread_local uint64_t activeContextId{0};

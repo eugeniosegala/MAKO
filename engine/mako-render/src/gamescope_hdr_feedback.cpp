@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "gamescope_hdr_feedback.hpp"
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -44,6 +45,7 @@ namespace {
     constexpr char gamescopeVrrActiveProperty[] = "GAMESCOPE_VRR_FEEDBACK";
     constexpr char gamescopeAllowTearingProperty[] =
         "GAMESCOPE_ALLOW_TEARING";
+    constexpr char gamescopeLimiterProperty[] = "GAMESCOPE_LIMITER_FEEDBACK";
 
 }
 
@@ -97,6 +99,7 @@ struct GamescopeHdrFeedbackReader::Impl {
     std::mutex monitorWaitMutex;
     std::condition_variable monitorWake;
     GamescopeFocusTracker focusTracker;
+    std::atomic<SteamLimitReader> steamLimitReader{nullptr};
     std::optional<uint32_t> focusGamescopePid;
     const std::optional<uint32_t> applicationId = [] {
         const auto environment = [](const char* name) -> std::string_view {
@@ -556,9 +559,13 @@ struct GamescopeHdrFeedbackReader::Impl {
                     gamescopeAllowTearingProperty
                 )
             );
+            sample.presentation.limiterEnabled = this->readCardinal(
+                this->display, this->root, gamescopeLimiterProperty) == 1;
         }
         if (sample.gamescopeDetected && sample.xwaylandServerId == 0 &&
                 this->applicationId) {
+            if (const auto readLimit = this->steamLimitReader.load(std::memory_order_relaxed))
+                sample.presentation.steamFrameLimitFps = readLimit(*this->applicationId);
             const auto graphics = this->readCardinal(
                 this->display, this->root, "GAMESCOPE_FOCUSED_APP_GFX");
             const auto input = this->readCardinal(
@@ -727,6 +734,10 @@ GamescopeHdrFeedbackReader::GamescopeHdrFeedbackReader(
     GamescopeHdrFeedbackReader&&) noexcept = default;
 GamescopeHdrFeedbackReader& GamescopeHdrFeedbackReader::operator=(
     GamescopeHdrFeedbackReader&&) noexcept = default;
+
+void GamescopeHdrFeedbackReader::setSteamLimitReader(SteamLimitReader reader) noexcept {
+    this->impl->steamLimitReader.store(reader, std::memory_order_relaxed);
+}
 
 std::optional<bool> GamescopeHdrFeedbackReader::sample() const {
     std::scoped_lock lock(this->impl->sampleMutex);

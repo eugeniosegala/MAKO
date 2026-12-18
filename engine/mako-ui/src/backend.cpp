@@ -308,24 +308,7 @@ Backend::Backend(std::filesystem::path procRoot, QString remotePlayHelper, QStri
     refreshLosslessScaling();
     initializeModelInspection();
     initializeMakoFgShaders();
-}
-
-bool Backend::selectAvailableModels() {
-    if (!isValidProfileIndex()) return false;
-    updateModelInspectionKeys();
-    auto& profile = editingProfile();
-    // A missing file can return, as an unmounted SD card does, so the saved choice stays and the Renderer uses MAKO until then.
-    if (m_lossless_scaling_missing) return false;
-    bool changed = false;
-    if (losslessFrameGenerationShown() && isLsfgUnavailable()) {
-        profile.frame_generation_model = ls::FrameGenerationModel::MakoFg;
-        changed = true;
-    }
-    if (losslessScalingShown() && isLs1Unavailable()) {
-        profile.scaling_method = ls::ScalingMethod::Mako;
-        changed = true;
-    }
-    return changed;
+    initializePartitionedOutput();
 }
 
 void Backend::refreshLosslessScaling() {
@@ -348,12 +331,11 @@ void Backend::refreshLosslessScaling() {
     const auto previousLsfgState = m_lsfg_inspection.state;
     const auto previousLs1State = m_ls1_inspection.state;
     m_lossless_scaling_missing = missing;
-    const bool selected = selectAvailableModels();
-    if (selected) {
-        m_config_dirty = true;
-        m_save_timer.start();
-    }
-    if (changed || selected || previousLsfgState != m_lsfg_inspection.state ||
+    // Saved choices never change here: a missing, failed or untested model
+    // keeps its selection, the Renderer runs MAKO instead of a failed one,
+    // and the choice resumes once a later check passes.
+    if (isValidProfileIndex()) updateModelInspectionKeys();
+    if (changed || previousLsfgState != m_lsfg_inspection.state ||
         previousLs1State != m_ls1_inspection.state)
         emit refreshUI();
     m_model_inspection_timer.start();
@@ -1170,7 +1152,6 @@ bool Backend::applyProfileChange(const std::function<void()>& change,
         for (const auto& path : paths) files.emplace_back(path);
         changed = true;
         change();
-        selectAvailableModels();
         m_config_dirty = true;
         if (!savePendingChanges(false))
             throw std::runtime_error("unable to persist profile operation");

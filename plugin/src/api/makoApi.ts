@@ -51,6 +51,10 @@ export interface DllDetectionResult {
 export interface ModelStatusResult {
   compatible: boolean | null;
   reason: string | null;
+  /** Only for a compatible model: whether MAKO was tested with these shaders. */
+  tested: boolean | null;
+  /** The Lossless Scaling Steam branch to suggest, or null when it would not help. */
+  branch_advice: string | null;
 }
 
 // Use centralized configuration data type
@@ -233,9 +237,11 @@ export interface RuntimeProfileSnapshot {
   scaling_factor: number;
   scaling_supersampling: boolean;
   scaling_sharpness: number;
+  scaling_anti_aliasing: boolean;
   hdr_quality: "quality" | "balanced" | "performance";
   frame_generation_refresh_threshold: number;
   base_fps_cap: number;
+  partitioned_real_fps: number;
   gpu_headroom_percent: number;
   adaptive: boolean;
   adaptive_auto_base_fps_cap: boolean;
@@ -255,11 +261,19 @@ export interface RuntimeProfileSnapshot {
   required_generated_capacity: number;
 }
 
+export interface RuntimePendingFrameGenerationPolicy {
+  adaptive: boolean;
+  multiplier: number;
+  // The requested Partitioned Real FPS, or 0 for Fixed, Adaptive or an older Renderer.
+  partitioned_real_fps: number;
+}
+
 export interface RuntimePendingState {
   frame_generation_private: boolean;
   spatial_private: boolean;
   swapchain_recreation: boolean;
   process_restart: boolean;
+  frame_generation_policy: Nullable<RuntimePendingFrameGenerationPolicy>;
 }
 
 export type RuntimeScalingMethod =
@@ -294,6 +308,9 @@ export interface RuntimeSpatialScalingState {
   pipeline: RuntimeScalingPipeline;
   supersampling_active: boolean;
   fallback_reason: Nullable<string>;
+  anti_aliasing_active: boolean;
+  /** hdr-output, setup-failed or scaler-unavailable; older or defensive builds may name others. */
+  anti_aliasing_inactive_reason: Nullable<string>;
   non_supersampling_factor_ceiling: Nullable<number>;
 }
 
@@ -311,6 +328,9 @@ export interface RuntimeContextState {
   frame_generation_active: boolean;
   frame_generation_unavailable: Nullable<RuntimeFrameGenerationUnavailable>;
   gpu_headroom_state: string;
+  /** The display refresh Partitioned fills, or null when the Renderer reports none. */
+  display_refresh_hz: Nullable<number>;
+  partitioned_output_limit_fps: Nullable<number>;
   spatial_scaling: RuntimeSpatialScalingState;
   requested: RuntimeProfileSnapshot;
   applied: RuntimeProfileSnapshot;
@@ -446,6 +466,10 @@ export const getRuntimeStatus = callable<
   [profileName?: string, appId?: string],
   RuntimeStatusResult
 >("get_runtime_status");
+export const setSteamFrameLimit = callable<
+  [appId: number, fps: number | null],
+  boolean
+>("set_steam_frame_limit");
 export interface RemotePlayResult {
   success: boolean;
   message: string;

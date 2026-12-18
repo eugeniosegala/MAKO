@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
+#include "fg_input_monitor.hpp"
 #include "swapchain/swapchain.hpp"
 #include "layer_role.hpp"
 #include "swapchain/present/internal.hpp"
@@ -101,6 +102,9 @@ namespace {
             return OverlayCapSource::Steady;
         if (fractionalRealFramePriorityActive(profile))
             return OverlayCapSource::RealFramePriority;
+        if (!profile.adaptive && profile.partitioned_real_fps > 0 &&
+                (profile.base_fps_cap == 0 || profile.partitioned_real_fps <= profile.base_fps_cap))
+            return OverlayCapSource::Partitioned;
         return OverlayCapSource::BaseFpsCap;
     }
 }
@@ -341,6 +345,8 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
 
     const auto limiterArrival = DiagnosticsClock::now();
     this->applyGamescopeFocus(limiterArrival);
+    if (this->info.gamescopeSession)
+        this->updatePartitionedOutputLimit(limiterArrival);
     const bool ownedTimingControlsOutput = this->presentTiming.controlsOutput(
         this->gamescopeRefreshHz.value_or(0));
     const bool compositorOutputTiming = this->info.gamescopeScalingSurface ||
@@ -1018,6 +1024,7 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     if (!bypassGeneratedFrames) {
         const auto scheduleStarted = startPresentDiagnostic();
         try {
+            attachMappedFrameInput(*this->instance, this->ctx.get(), this->profile);
             this->instance->scheduleFrames(
                 this->ctx.get(), plan.scheduledGeneratedFrames.timestamps(),
                 this->frameState.backendSourceInterval(
@@ -1058,7 +1065,7 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
     // whole refreshes from a displayed time. VRR shows them when submitted:
     // the source-clock deadlines are already exact there.
     const auto displayStepHz = this->gamescopePresentationFeedback.variableRefreshRequested()
-        ? std::optional<uint32_t>{} : this->gamescopeRefreshHz;
+        ? std::optional<uint32_t>{} : this->gamescopeOutputRate();
     const auto displayStepPeriod = displayStepHz.value_or(0) > 0
         ? std::optional{std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>(1.0 / static_cast<double>(*displayStepHz)))}
@@ -1073,20 +1080,27 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
             return std::nullopt;
         return shown;
     }();
-    if (sourceDeadlinePacing && !plan.historyWarmupActive &&
-            (this->profile.adaptive || plan.scheduledGeneratedFrames.size() ==
+    // A compositor-limited split can alternate one and two outputs. Keep
+    // one clock across both turns, including the real-only turns.
+    const bool limitedSplit = this->partitionedOutputLimitFps &&
+        *this->partitionedOutputLimitFps > baseFpsCap;
+    const bool capOutputClock = sourceDeadlinePacing && !plan.historyWarmupActive &&
+            (limitedSplit || this->profile.adaptive || plan.scheduledGeneratedFrames.size() ==
                 this->configuredFixedGeneratedFrames) &&
             plan.scheduledGeneratedFrames.size() ==
-                plan.requestedGeneratedFrames.size()) {
+                plan.requestedGeneratedFrames.size();
+    double capOutputFps = this->profile.adaptive
+        ? std::min<double>(this->profile.target_fps,
+            this->gamescopeRefreshHz.value_or(this->profile.target_fps))
+        : baseFpsCap * this->profile.multiplier;
+    if (this->partitionedOutputLimitFps)
+        capOutputFps = std::min<double>(capOutputFps, *this->partitionedOutputLimitFps);
+    if (capOutputClock) {
         invocation.pacedOutputs = this->realFramePacer.scheduleOutputs(
-            DiagnosticsClock::now(), limiterDeadline,
-            this->profile.adaptive
-                ? std::min<double>(this->profile.target_fps,
-                    this->gamescopeRefreshHz.value_or(this->profile.target_fps))
-                : baseFpsCap * this->profile.multiplier,
+            DiagnosticsClock::now(), limiterDeadline, capOutputFps,
             plan.scheduledGeneratedFrames.size() + 1,
-            this->adaptiveScheduler &&
-                this->adaptiveScheduler->snapshot().targetOutputClockActive);
+            limitedSplit || (this->adaptiveScheduler &&
+                this->adaptiveScheduler->snapshot().targetOutputClockActive));
         // A cap output clock on whole refreshes keeps one vblank phase, which
         // can sit on a latch whenever the cap deadline rebases. Every capped
         // batch, real-only ones included, therefore moves a first output near
@@ -1149,7 +1163,13 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
             // Fractional mixes batch sizes, and its real-only frames go out
             // when ready: holding its spaced batches for their mid-refresh
             // slot would shift them against those frames by up to a refresh.
-            !(this->profile.adaptive && !this->profile.adaptive_auto_base_fps_cap));
+            !(this->profile.adaptive && !this->profile.adaptive_auto_base_fps_cap),
+            // Whichever cap applies (manual, Steady, priority, Zink or
+            // Headroom) times this frame's arrival on its deadline.
+            std::isfinite(baseFpsCap) && baseFpsCap > 0.0
+                ? std::optional{std::chrono::duration_cast<DiagnosticsClock::duration>(
+                    std::chrono::duration<double>(1.0 / baseFpsCap))}
+                : std::nullopt);
         if (invocation.pacedOutputs)
             invocation.originalPresentDeadline = invocation.pacedOutputs->at(
                 invocation.pacedOutputs->count - 1);
@@ -1174,22 +1194,59 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
         // A capped batch that still pairs on consecutive refreshes may come
         // from a game idling in its own limiter. Returning it a few ms early
         // once tells: a work-bound game arrives that much earlier. Nothing
-        // is held, and the outputs move earlier by the same lead.
+        // is held, and the outputs move earlier by the same lead. Without
+        // time for that, control returns a few ms late instead and the
+        // outputs, already presented, stay where they are.
         const auto outputInterval = baseFpsCap > 0.0
             ? std::chrono::duration_cast<DiagnosticsClock::duration>(std::chrono::duration<double>(
                 1.0 / (baseFpsCap * static_cast<double>(plan.scheduledGeneratedFrames.size() + 1))))
             : DiagnosticsClock::duration::zero();
         const auto now = DiagnosticsClock::now();
-        if (!invocation.pacedOutputs && sourceDeadlinePacing && limiterDeadline > now &&
+        if (!invocation.pacedOutputs && sourceDeadlinePacing &&
                 !plan.scheduledGeneratedFrames.empty() && this->displayCompletionClock &&
                 this->displayCompletionClock->usable() &&
                 SourceIntervalOutputSpacing::displayStep(outputInterval,
                     plan.scheduledGeneratedFrames.size() + 1, displayStepHz.value_or(0)))
             if (const auto lead = this->sourceIntervalSpacing.capProbe(
                     limiterArrival, limiterDeadline - limiterArrival, limiterDeadline - now)) {
-                invocation.originalPresentDeadline = limiterDeadline - *lead;
-                sourceCapCompletion.deadline = limiterDeadline - *lead;
+                if (*lead > DiagnosticsClock::duration::zero()) {
+                    invocation.originalPresentDeadline = limiterDeadline - *lead;
+                    sourceCapCompletion.deadline = limiterDeadline - *lead;
+                } else {
+                    // Preparing may already have passed the deadline.
+                    sourceCapCompletion.deadline = std::max(limiterDeadline, now) - *lead;
+                }
             }
+    }
+    // A batch ready after its first slot on the cap's output clock, with
+    // no spacing above, would hold each output to the deadline control
+    // returns at and show all together after a source interval without a
+    // new image (Fractional 4.5x at 120 Hz). The running clock's later
+    // slots, or else the time left up to that deadline, a cap probe's
+    // included, space it; control's return stays on sourceCapCompletion.
+    if (!invocation.pacedOutputs && capOutputClock && !bypassGeneratedFrames &&
+            !plan.scheduledGeneratedFrames.empty() && invocation.originalPresentDeadline) {
+        const auto lateReadyAt = DiagnosticsClock::now();
+        invocation.pacedOutputs = this->realFramePacer.scheduleLateOutputs(
+            lateReadyAt, *invocation.originalPresentDeadline, capOutputFps,
+            plan.scheduledGeneratedFrames.size() + 1);
+        if (invocation.pacedOutputs)
+            invocation.originalPresentDeadline = invocation.pacedOutputs->at(
+                invocation.pacedOutputs->count - 1);
+        const auto batches = invocation.pacedOutputs ? ++this->lateOutputBatches : 0;
+        if (presentDiagnosticsEnabled() && (batches == 1 || (batches > 0 && batches % 100 == 0))) {
+            std::ostringstream line;
+            line.imbue(std::locale::classic());
+            line << "MAKO Renderer: present diagnostics: operation=late-output-batch"
+                 << " context=" << this->diagnosticsState.contextId
+                 << " batches=" << batches
+                 << " outputs=" << invocation.pacedOutputs->count
+                 << " clock=" << (invocation.pacedOutputs->first < lateReadyAt ? "kept" : "deadline")
+                 << " interval_ms=" << std::chrono::duration<double, std::milli>(
+                        invocation.pacedOutputs->interval).count()
+                 << " frame=" << this->frameState.realFrameIndex << '\n';
+            std::cerr << line.str();
+        }
     }
     if (bypassGeneratedFrames) {
         // A real frame planned without generated output, as in an 80 + 40

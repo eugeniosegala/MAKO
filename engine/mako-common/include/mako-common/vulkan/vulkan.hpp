@@ -49,6 +49,8 @@ namespace vk {
     /// @param mpa function to get instance proc addresses
     /// @param graphical whether the device is graphical (rather than compute)
     /// @return initialized function pointers
+    /// For a graphical (layer) instance, GetDeviceProcAddr may be null: the
+    /// layer takes it from the device chain in vkCreateDevice instead.
     VulkanInstanceFuncs initVulkanInstanceFuncs(VkInstance instance, PFN_vkGetInstanceProcAddr mpa,
         bool graphical);
 

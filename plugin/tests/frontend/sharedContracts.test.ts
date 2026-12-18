@@ -28,6 +28,7 @@ import {
   SCALING_SHARPNESS_MIN,
   SUPPORTED_FLATPAK_RUNTIMES,
   TARGET_FPS_MAX,
+  TARGET_FPS_UI_MAX,
   TARGET_FPS_MIN,
   getDefaults,
 } from "../../src/config/generatedConfigSchema";
@@ -82,6 +83,7 @@ describe("generated cross-language contracts", () => {
       baseFpsCap: [BASE_FPS_CAP_MIN, BASE_FPS_CAP_MAX],
       baseFpsCapUiMax: BASE_FPS_CAP_UI_MAX,
       targetFps: [TARGET_FPS_MIN, TARGET_FPS_MAX],
+      targetFpsUiMax: TARGET_FPS_UI_MAX,
       adaptiveMaxMultiplier: [
         ADAPTIVE_MAX_MULTIPLIER_MIN,
         ADAPTIVE_MAX_MULTIPLIER_MAX,
@@ -103,9 +105,10 @@ describe("generated cross-language contracts", () => {
       fixedMultiplierUi: [FIXED_MULTIPLIER_UI_MIN, FIXED_MULTIPLIER_UI_MAX],
       externalVulkanLayers: [...EXTERNAL_VULKAN_LAYER_VALUES],
     }).toEqual({
-      baseFpsCap: [0, 240],
+      baseFpsCap: [0, 1000],
       baseFpsCapUiMax: 120,
-      targetFps: [30, 240],
+      targetFps: [30, 1000],
+      targetFpsUiMax: 240,
       adaptiveMaxMultiplier: [2, 5],
       adaptiveMinimumBaseFps: 10,
       dynamicCadenceProbeIntervals: [

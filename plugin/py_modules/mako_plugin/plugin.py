@@ -82,8 +82,8 @@ class Plugin:
 
         await self._stop_flatpak_vrr_monitor()
         await self._start_flatpak_vrr_monitor()
-        # A new MAKO FG release or Renderer prepares its shaders again before the next game.
-        await self.mako_fg_shader_service.start_preparation()
+        # A replacement ZIP can install new shaders under the same release number.
+        await self.mako_fg_shader_service.start_preparation(after_install=True)
 
         refresh = self.flatpak_service.refresh_installed_extensions()
         updated_versions = refresh.get("updated_versions", [])
@@ -257,6 +257,10 @@ class Plugin:
         the Renderer matched it to another profile.
         """
         return self.runtime_state_service.get_status(profile_name, app_id)
+
+    async def set_steam_frame_limit(self, app_id: int, fps: int | None) -> bool:
+        """Relay the active game's live Steam limit without editing its profile."""
+        return self.runtime_state_service.set_steam_frame_limit(app_id, fps)
 
     async def get_mako_fg_shader_status(self) -> MakoFgShaderStatusResponse:
         """Report whether MAKO FG's GPU shaders are compiled for the installed release and driver."""
@@ -749,6 +753,12 @@ class Plugin:
         # preparation compares its record and returns at once when nothing changed.
         await self.mako_fg_shader_service.start_preparation()
 
+    def _stop_runtime_services(self) -> None:
+        self._end_flatpak_vrr_monitor()
+        self._stop_frame_recording_shortcut()
+        if runtime := getattr(self, "runtime_state_service", None):
+            runtime.release_steam_frame_limit()
+
     async def _unload(self):
         """
         Cleanup tasks when the plugin is unloaded.
@@ -758,8 +768,7 @@ class Plugin:
         socket right after SIGTERM, and its listener can then monopolize the
         event loop, so this and _uninstall must finish without suspending.
         """
-        self._end_flatpak_vrr_monitor()
-        self._stop_frame_recording_shortcut()
+        self._stop_runtime_services()
         decky.logger.info("MAKO Decky unloaded")
 
     async def _uninstall(self):
@@ -772,8 +781,7 @@ class Plugin:
         decky.logger.info("MAKO Decky is being uninstalled")
 
         # Run inline: Decky Loader may never resume a suspended _uninstall.
-        self._end_flatpak_vrr_monitor()
-        self._stop_frame_recording_shortcut()
+        self._stop_runtime_services()
 
         # Native launchers and the Remote Play override are self-contained.
         # Their lifetime belongs to explicit Renderer removal, not Decky Loader.

@@ -550,6 +550,56 @@ void testLines() {
     lowered.appliedFlowScale = 0.8F * 2.0F / 3.0F;
     expect(contains(overlayLines(lowered, metrics), "|Fixed 2× · Flow 80% > 53%"),
         "a Flow Scale lowered by MAKO FG's resolution rule shows both values");
+    auto partitioned = status;
+    partitioned.multiplier = 3;
+    partitioned.refreshHz = 120;
+    partitioned.partitionedRealFps = 50;
+    partitioned.liveCapFps = 50;
+    partitioned.liveCapSource = OverlayCapSource::Partitioned;
+    const auto partitionedLines = overlayLines(partitioned, metrics);
+    expect(contains(partitionedLines, "|Partitioned 50 · 2.4× · Flow 80%") &&
+            contains(partitionedLines, "Real cap|50 FPS") && !contains(partitionedLines, "50 FPS · Partitioned") &&
+            contains(partitionedLines, "Delivery|2.0× now") && !contains(partitionedLines, "3×"),
+        "Partitioned shows the expected split separately from measured delivery");
+    const auto bar = overlayLines(partitioned, metrics, ls::OverlayStyle::Bar);
+    const auto* generation = find(bar, "MAKO FG");
+    expect(generation && joined(*generation) == "MAKO FG|Partitioned 50 · 2.4×" &&
+            generation->compactText == "FG 2.4×" && contains(bar, "Delivery|2.0×"),
+        "the full and compact bars keep the Partitioned factor");
+    auto limited = partitioned;
+    limited.partitionedRealFps = 40;
+    limited.liveCapFps = 40;
+    limited.partitionedOutputLimitFps = 60;
+    const auto limitedLines = overlayLines(limited, metrics);
+    expect(contains(limitedLines, "|Partitioned 40 · 1.5× · Flow 80%") && contains(limitedLines, "60 FPS limit") &&
+            contains(limitedLines, "Display|120 Hz") && contains(limitedLines, "Real cap|40 FPS"),
+        "a lower Steam limit changes the split while the panel refresh stays visible");
+    limited.partitionedOutputLimitFps = 90;
+    limited.appliedFlowScale = lowered.appliedFlowScale;
+    const auto longSplit = overlayLines(limited, metrics);
+    expect(contains(longSplit, "|Partitioned 40 · 2.3×") &&
+            contains(longSplit, "|90 FPS limit · Flow 80% > 53%"),
+        "half-tenths round like the editor and a long Flow Scale fits beside the limit");
+    limited.appliedFlowScale.reset();
+    limited.partitionedOutputLimitFps = 30;
+    expect(contains(overlayLines(limited, metrics), "|Partitioned 30 · 1× ·"),
+        "real frames alone can fill the output limit");
+    auto split = partitioned;
+    split.partitionedRealFps = 61;
+    expect(contains(overlayLines(split, metrics), "|Partitioned 61 · 1.97× ·"),
+        "a split next to an integer stays distinct from that integer");
+    split.partitionedRealFps = 20;
+    expect(contains(overlayLines(split, metrics), "|Partitioned 20 · 3× ·"),
+        "the saved ceiling bounds a split that cannot fill the display");
+    split.refreshHz.reset();
+    expect(contains(overlayLines(split, metrics), "|Partitioned 20 · ≤3× ·"),
+        "without a known output rate only the ceiling is available");
+    partitioned.partitionedRealFps = 45;
+    partitioned.liveCapFps = 45;
+    partitioned.liveCapSource = OverlayCapSource::BaseFpsCap;
+    const auto capped = overlayLines(partitioned, metrics);
+    expect(contains(capped, "Real cap|45 FPS · Real FPS Limit") && contains(capped, "|Partitioned 45 · 2.7×"),
+        "a lower Real FPS Limit sets the split and keeps its name on Partitioned's cap");
     expect(contains(lines, "Delivery|2.0× now") && !contains(lines, "skipped"),
         "Fixed delivery reports the live ratio without a shortfall");
     expect(contains(lines, "Shaders|CAS · HDR Look (SDR)"), "active shaders use Decky's names in order");
@@ -583,24 +633,69 @@ void testLines() {
     status.antiLag = "Anti-Lag";
     lines = overlayLines(status, metrics);
     expect(contains(lines, "|Cadence Recovery · Anti-Lag"), "Anti-Lag joins the policy options");
+    status.antiLag = "Anti-Lag (queue cap only)";
+    lines = overlayLines(status, metrics);
+    const auto row = [&](const std::string_view text) {
+        return std::any_of(lines.begin(), lines.end(), [&](const Line& line) { return joined(line) == text; });
+    };
+    expect(row("|Cadence Recovery") && row("|Anti-Lag (queue cap only)") &&
+            std::count_if(lines.begin(), lines.end(), [](const Line& line) {
+                return joined(line).find("Anti-Lag") != std::string::npos;
+            }) == 1,
+        "a qualified Anti-Lag label too long for the options row takes its own row, once");
     status.antiLag.reset();
     using mako::layer::antiLagOverlayLabel;
     using Label = std::optional<std::string_view>;
-    expect(antiLagOverlayLabel("1", true, true) == Label("Anti-Lag") &&
-            antiLagOverlayLabel("1", true, false) == Label("Anti-Lag") &&
-            antiLagOverlayLabel("1", false, true) == Label("Anti-Lag (no effect)") &&
-            antiLagOverlayLabel(nullptr, false, true) == Label("Anti-Lag (no effect)") &&
-            antiLagOverlayLabel(nullptr, true, true) == Label("Anti-Lag (not applied)") &&
-            antiLagOverlayLabel("0", true, true) == Label("Anti-Lag (not applied)") &&
-            !antiLagOverlayLabel("0", true, false) &&
-            !antiLagOverlayLabel(nullptr, true, false),
+    expect(antiLagOverlayLabel("1", true, true, true) == Label("Anti-Lag") &&
+            antiLagOverlayLabel("1", true, true, false) == Label("Anti-Lag") &&
+            antiLagOverlayLabel("1", false, false, true) == Label("Anti-Lag (no effect)") &&
+            antiLagOverlayLabel(nullptr, false, false, true) == Label("Anti-Lag (no effect)") &&
+            antiLagOverlayLabel(nullptr, true, true, true) == Label("Anti-Lag (not applied)") &&
+            antiLagOverlayLabel("0", true, false, true) == Label("Anti-Lag (not applied)") &&
+            !antiLagOverlayLabel("0", true, true, false) &&
+            !antiLagOverlayLabel(nullptr, true, true, false),
         "Anti-Lag shows what the launch applied, and a profile request it could not apply");
+    expect(antiLagOverlayLabel("1", true, false, true) == Label("Anti-Lag (queue cap only)") &&
+            antiLagOverlayLabel("1", true, false, false) == Label("Anti-Lag (queue cap only)"),
+        "Anti-Lag without DXVK's latency sleep says it only caps the game's queue");
+    {
+        using mako::layer::dxvkHasLatencySleep;
+        using mako::layer::dxvkVersionName;
+        const auto dxvk = [](const std::uint32_t major, const std::uint32_t minor,
+                const std::uint32_t patch) {
+            return (major << 22U) | (minor << 12U) | patch;
+        };
+        expect(!dxvkHasLatencySleep(dxvk(2, 5, 0)) && dxvkHasLatencySleep(dxvk(2, 6, 0)) &&
+                dxvkHasLatencySleep(dxvk(2, 7, 1)) && dxvkHasLatencySleep(dxvk(3, 0, 0)) &&
+                dxvkHasLatencySleep(dxvk(3, 1, 0)) && !dxvkHasLatencySleep(dxvk(3, 2, 0)) &&
+                !dxvkHasLatencySleep(dxvk(3, 2, 1)) && !dxvkHasLatencySleep(dxvk(4, 0, 0)) &&
+                !dxvkHasLatencySleep(0),
+            "DXVK has its latency sleep from 2.6 until 3.2 removed it");
+        expect(dxvkVersionName(dxvk(3, 2, 1)) == "3.2.1" && dxvkVersionName(0) == "none",
+            "the runtime state names the DXVK version");
+        using mako::layer::antiLagLatencySleepEngine;
+        expect(antiLagLatencySleepEngine("DXVK", dxvk(3, 1, 0)) &&
+                !antiLagLatencySleepEngine("DXVK", dxvk(3, 2, 0)) &&
+                !antiLagLatencySleepEngine("vkd3d", dxvk(3, 1, 0)) &&
+                !antiLagLatencySleepEngine("mesa zink", dxvk(3, 1, 0)) &&
+                !antiLagLatencySleepEngine("", 0),
+            "only a swapchain DXVK presents gets DXVK's latency sleep, never VKD3D-Proton's");
+        auto& version = mako::layer::antiLagDxvkVersion();
+        mako::layer::noteAntiLagInstanceEngine("mesa zink", dxvk(9, 9, 9));
+        expect(version.load() == 0, "other engines leave the DXVK version unset");
+        mako::layer::noteAntiLagInstanceEngine("DXVK", dxvk(3, 2, 1));
+        mako::layer::noteAntiLagInstanceEngine("vkd3d", dxvk(3, 0, 0));
+        expect(version.load() == dxvk(3, 2, 1) && mako::layer::antiLagEngineSeen().load(),
+            "the DXVK version survives a later VKD3D-Proton instance");
+        version.store(0);
+        mako::layer::antiLagEngineSeen().store(false);
+    }
     expect(mako::layer::antiLagApplied("1", true) &&
             !mako::layer::antiLagApplied("1", false) &&
             !mako::layer::antiLagApplied("0", true) &&
             !mako::layer::antiLagApplied(nullptr, true),
         "Anti-Lag counts as applied only when the launch set it for DXVK or VKD3D-Proton");
-    expect(contains(lines, "Real cap|60 FPS · Base FPS Cap"), "the live cap names its owner");
+    expect(contains(lines, "Real cap|60 FPS · Real FPS Limit"), "the live cap names its owner");
 
     // Fractional Adaptive with every option, Ultra and GPU Headroom limiting.
     metrics.outputFps = 120;
@@ -644,6 +739,27 @@ void testLines() {
             contains(lines, "|Limited from 2.00× by display") &&
             contains(lines, "|LS1 Quality failed · ls1 shader translation failed"),
         "scaling lists model, extents, a lowered factor and a fallback");
+    expect(!contains(lines, "|SMAA off · hdr output"), "anti-aliasing stays silent when it was not saved");
+    const auto antiAliasingNote = [&](const std::string_view text) -> std::optional<Tone> {
+        for (const auto& line : overlayLines(status, metrics))
+            if (joined(line) == text)
+                return line.runs.back().tone;
+        return std::nullopt;
+    };
+    status.scalingAntiAliasingInactiveReason = "hdr-output";
+    expect(antiAliasingNote("|SMAA off · hdr output") == Tone::Muted,
+        "HDR output names the anti-aliasing limit");
+    status.scalingAntiAliasingInactiveReason = "setup-failed";
+    expect(antiAliasingNote("|SMAA off · setup failed") == Tone::Warning,
+        "an anti-aliasing failure is a warning");
+    status.scalingAntiAliasingInactiveReason = "scaler-unavailable";
+    expect(!contains(overlayLines(status, metrics), "SMAA off"),
+        "a MAKO Scaler fallback is left to the scaling row");
+    status.scalingAntiAliasingInactiveReason.clear();
+    status.scalingAntiAliasing = true;
+    expect(contains(overlayLines(status, metrics), "Scaling|MAKO Scaler 1.50× · SMAA"),
+        "active anti-aliasing is named on the scaling row");
+    status.scalingAntiAliasing = false;
     expect(contains(lines, "Display|90 Hz · VRR · FIFO · HDR10"), "VRR and HDR are reported");
     expect(std::none_of(lines.begin(), lines.end(), [](const Line& line) {
             return joined(line).find("→") != std::string::npos; }),
@@ -654,9 +770,9 @@ void testLines() {
     status.liveCapSource = OverlayCapSource::Steady;
     lines = overlayLines(status, metrics);
     expect(contains(lines, "|Steady > 120 · ≤3× · Flow 80%") && contains(lines, "|Smooth Cadence · Refresh target") &&
-            contains(lines, "Delivery|2.0× now · up to 2×") && contains(lines, "Real cap|52.5 FPS · Steady") &&
-            contains(lines, "Headroom|10% · not limiting"),
-        "Steady hides Fractional-only priority, names its own cap and keeps Headroom visible");
+            contains(lines, "Delivery|2.0× now · up to 2×") && contains(lines, "Real cap|52.5 FPS") &&
+            !contains(lines, "52.5 FPS · Steady") && contains(lines, "Headroom|10% · not limiting"),
+        "Steady hides Fractional-only priority, shows its own cap without repeating Steady and keeps Headroom visible");
 
     // Model fallback, pending restart and pending recreation notes.
     status = activeStatus();
@@ -676,6 +792,29 @@ void testLines() {
     status.modelPending.reset();
     expect(contains(overlayLines(status, metrics), "Note|Some changes need a game restart"),
         "other restart-bound changes get a generic note");
+
+    // A multiplier the game's swapchain has no room for keeps the old one running; name the one that waits.
+    status = activeStatus();
+    status.multiplier = 4;
+    status.recreationPending = true;
+    status.pendingMultiplier = 5;
+    lines = overlayLines(status, metrics);
+    expect(contains(lines, "|Fixed 4×") && contains(lines, "Note|Fixed 5× starts after a game restart") &&
+            !contains(lines, "Changes wait for a resolution change"),
+        "a waiting Fixed multiplier is named beside the one that runs");
+    status.pendingPartitionedRealFps = 35;
+    expect(contains(overlayLines(status, metrics), "Note|Partitioned 35 · 5× starts after a game restart"),
+        "a waiting Partitioned multiplier is named with its Real FPS, not as Fixed");
+    status.pendingPartitionedRealFps = 0;
+    status.pendingAdaptive = true;
+    expect(contains(overlayLines(status, metrics), "Note|Adaptive ≤5× starts after a game restart"),
+        "a waiting Adaptive ceiling is named in the policy row's terms");
+    lines = overlayLines(status, metrics, ls::OverlayStyle::Bar);
+    expect(contains(lines, "MAKO FG|4×") && contains(lines, "Pending|≤5× after restart"),
+        "the bar keeps the running multiplier and adds the waiting one");
+    status.pendingMultiplier.reset();
+    expect(!find(overlayLines(status, metrics, ls::OverlayStyle::Bar), "Pending"),
+        "nothing waits once the multiplier applies");
 
     status = activeStatus();
     status.model = ls::FrameGenerationModel::LosslessScaling;
@@ -741,6 +880,25 @@ void testLines() {
     status.scalingInactiveReason = "variable-surface-memory-budget";
     expect(contains(overlayLines(status, Metrics{}), "Scaling|Inactive · variable surface memory budget"),
         "inactive scaling explains why in words");
+    // A process-wide refusal says what to change: through MAKO's launchers only Gamescope WSI
+    // Compatibility with HDR refuses scaling; without them, the launch itself does.
+    status.scalingInactiveReason = "process-unsupported";
+    expect(contains(overlayLines(status, Metrics{}), "Scaling|Inactive · turn off WSI or HDR"),
+        "a MAKO launch refusing scaling names the two toggles");
+    status.makoLaunch = false;
+    expect(contains(overlayLines(status, Metrics{}), "Scaling|Inactive · use MAKO's launch option"),
+        "a launch outside MAKO's launchers points to the launch option");
+    for (const bool launched : {true, false}) {
+        status.makoLaunch = launched;
+        for (const auto& line : overlayLines(status, Metrics{}))
+            if (line.label == "Scaling") {
+                size_t cells = 0;
+                for (const auto& run : line.runs)
+                    cells += static_cast<size_t>(std::count_if(run.text.begin(), run.text.end(),
+                        [](const char byte) { return (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U; }));
+                expect(cells <= columns - labelColumns, "the scaling reason fits its row");
+            }
+    }
     status = activeStatus();
     status.gpuHeadroomPercent = 15;
     expect(contains(overlayLines(status, Metrics{}), "Headroom|15% · not limiting") &&

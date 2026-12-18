@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QThread>
 #include <QJsonObject>
+#include <QFileSystemWatcher>
 #include <QProcess>
 
 #include "process_detection.hpp"
@@ -16,11 +17,13 @@
 #include "mako-common/configuration/config.hpp"
 #include "mako-common/configuration/launch.hpp"
 #include "mako-common/configuration/vkbasalt.hpp"
+#include "mako-common/helpers/input_devices.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <map>
 #include <utility>
 
@@ -59,12 +62,20 @@ namespace mako::ui {
 
         Q_PROPERTY(QString dll READ getDll WRITE dllUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool lossless_scaling_missing READ isLosslessScalingMissing NOTIFY refreshUI)
-        Q_PROPERTY(bool lossless_scaling_fallback READ losslessScalingFallback NOTIFY refreshUI)
-        Q_PROPERTY(bool lsfg_unavailable READ isLsfgUnavailable NOTIFY refreshUI)
-        Q_PROPERTY(bool ls1_unavailable READ isLs1Unavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_missing READ isLsfgMissing NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_missing READ isLs1Missing NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_incompatible READ isLsfgIncompatible NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_incompatible READ isLs1Incompatible NOTIFY refreshUI)
-        Q_PROPERTY(bool model_inspection_unavailable READ isModelInspectionUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_unverified READ isLsfgUnverified NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_unverified READ isLs1Unverified NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_untested READ isLsfgUntested NOTIFY refreshUI)
+        Q_PROPERTY(bool ls1_untested READ isLs1Untested NOTIFY refreshUI)
+        Q_PROPERTY(QString lsfg_branch_advice READ lsfgBranchAdvice NOTIFY refreshUI)
+        Q_PROPERTY(QString ls1_branch_advice READ ls1BranchAdvice NOTIFY refreshUI)
+        Q_PROPERTY(bool mako_fg_unavailable READ isMakoFgUnavailable NOTIFY refreshUI)
+        Q_PROPERTY(bool mako_fg_warning READ makoFgWarning NOTIFY refreshUI)
+        Q_PROPERTY(bool fg_camera_input_unreadable READ isFgCameraInputUnreadable NOTIFY refreshUI)
+        Q_PROPERTY(bool fg_movement_input_unreadable READ isFgMovementInputUnreadable NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_shader_state READ makoFgShaderState NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_completed_steps READ makoFgShaderCompletedSteps NOTIFY makoFgShaderStatusChanged)
         Q_PROPERTY(int mako_fg_shader_total_steps READ makoFgShaderTotalSteps NOTIFY makoFgShaderStatusChanged)
@@ -103,6 +114,9 @@ namespace mako::ui {
         Q_PROPERTY(bool frame_generation_provisioned READ getFrameGenerationProvisioned WRITE frameGenerationProvisionedUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_model READ getFrameGenerationModel WRITE frameGenerationModelUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_mode READ getMakoFgMode WRITE makoFgModeUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_camera_input READ getFgCameraInput WRITE fgCameraInputUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_movement_input READ getFgMovementInput WRITE fgMovementInputUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString fg_motion_boost READ getFgMotionBoost WRITE fgMotionBoostUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool frame_generation_enabled READ getFrameGenerationEnabled WRITE frameGenerationEnabledUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint frame_generation_factor_index READ getFrameGenerationFactorIndex WRITE frameGenerationFactorIndexUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_enabled READ getScalingEnabled WRITE scalingEnabledUpdated NOTIFY refreshUI)
@@ -119,13 +133,18 @@ namespace mako::ui {
         Q_PROPERTY(float scaling_factor READ getScalingFactor WRITE scalingFactorUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool scaling_supersampling READ getScalingSupersampling WRITE scalingSupersamplingUpdated NOTIFY refreshUI)
         Q_PROPERTY(float scaling_sharpness READ getScalingSharpness WRITE scalingSharpnessUpdated NOTIFY refreshUI)
+        Q_PROPERTY(bool scaling_anti_aliasing READ getScalingAntiAliasing WRITE scalingAntiAliasingUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString hdr_quality READ getHdrQuality WRITE hdrQualityUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint frame_generation_refresh_threshold READ getFrameGenerationRefreshThreshold WRITE frameGenerationRefreshThresholdUpdated NOTIFY refreshUI)
         Q_PROPERTY(uint gpu_headroom_percent READ getGpuHeadroomPercent WRITE gpuHeadroomPercentUpdated NOTIFY refreshUI)
         Q_PROPERTY(QVariantList gpu_headroom_presets READ getGpuHeadroomPresets CONSTANT)
         Q_PROPERTY(uint base_fps_cap READ getBaseFPSCap WRITE baseFPSCapUpdated NOTIFY refreshUI)
+        Q_PROPERTY(uint partitioned_real_fps READ getPartitionedRealFps WRITE partitionedRealFpsUpdated NOTIFY refreshUI)
+        Q_PROPERTY(uint display_refresh_hz READ displayRefreshHz NOTIFY partitionedOutputChanged)
+        Q_PROPERTY(uint partitioned_output_limit_fps READ partitionedOutputLimitFps NOTIFY partitionedOutputChanged)
         Q_PROPERTY(bool adaptive READ getAdaptive WRITE adaptiveUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool fractional_adaptive READ getFractionalAdaptive WRITE fractionalAdaptiveUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString frame_generation_type READ getFrameGenerationType WRITE frameGenerationTypeUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool adaptive_auto_base_fps_cap READ getAdaptiveAutoBaseFPSCap WRITE adaptiveAutoBaseFPSCapUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString adaptive_fractional_real_frame_priority READ getAdaptiveFractionalRealFramePriority WRITE adaptiveFractionalRealFramePriorityUpdated NOTIFY refreshUI)
         Q_PROPERTY(double adaptive_fractional_real_frame_priority_cap READ getAdaptiveFractionalRealFramePriorityCap NOTIFY refreshUI)
@@ -197,12 +216,38 @@ namespace mako::ui {
         Q_INVOKABLE bool deleteSelectedCustomShaders();
         Q_INVOKABLE void refreshLosslessScaling();
         [[nodiscard]] bool isLosslessScalingMissing() const { return m_lossless_scaling_missing; }
-        [[nodiscard]] bool losslessScalingFallback() const;
+        /// LSFG cannot run, so the Renderer would use MAKO FG.
         [[nodiscard]] bool isLsfgUnavailable() const;
-        [[nodiscard]] bool isLs1Unavailable() const;
+        /// The visible selection's Lossless.dll is missing; MAKO FG or MAKO Scaler runs instead.
+        [[nodiscard]] bool isLsfgMissing() const;
+        [[nodiscard]] bool isLs1Missing() const;
         [[nodiscard]] bool isLsfgIncompatible() const;
         [[nodiscard]] bool isLs1Incompatible() const;
-        [[nodiscard]] bool isModelInspectionUnavailable() const;
+        /// The visible selection's check could not finish; the choice is unchanged.
+        [[nodiscard]] bool isLsfgUnverified() const;
+        [[nodiscard]] bool isLs1Unverified() const;
+        /// The selected model loads, but MAKO was not tested with its shaders.
+        [[nodiscard]] bool isLsfgUntested() const;
+        [[nodiscard]] bool isLs1Untested() const;
+        /// The Lossless Scaling Steam branch mako-cli suggests for a failed or
+        /// untested selection; empty when switching branch would not help.
+        [[nodiscard]] QString lsfgBranchAdvice() const;
+        [[nodiscard]] QString ls1BranchAdvice() const;
+        /// This app's MAKO Renderer has no mako-fg-host, as after a source build that
+        /// staged no MAKO FG release. A sandboxed app cannot see the host's install
+        /// and never reports it missing.
+        [[nodiscard]] bool isMakoFgUnavailable() const { return m_mako_fg_unavailable; }
+        /// Frame Generation would run the missing MAKO FG: it is the visible
+        /// selection, or the Renderer would use it instead of an unavailable LSFG.
+        [[nodiscard]] bool makoFgWarning() const;
+        /// The mapped Camera or Movement Control's device is connected, but this
+        /// user can read none of that kind, so the Renderer, which opens input
+        /// devices as the game's user, cannot read it. A sandboxed app cannot
+        /// see the host's devices and never reports it.
+        [[nodiscard]] bool isFgCameraInputUnreadable() const;
+        [[nodiscard]] bool isFgMovementInputUnreadable() const;
+        /// Check which kinds of input device are connected and readable again.
+        void refreshFgInputAccess();
         /// The shared MAKO FG shader cache: not-prepared, preparing, ready, failed or unavailable.
         [[nodiscard]] QString makoFgShaderState() const { return m_mako_fg_shader_state; }
         [[nodiscard]] int makoFgShaderCompletedSteps() const { return m_mako_fg_shader_completed_steps; }
@@ -213,6 +258,7 @@ namespace mako::ui {
         [[nodiscard]] bool makoFgShaderRequested() const { return m_mako_fg_shader_requested; }
         /// Prepare now, after a failed or interrupted preparation.
         Q_INVOKABLE void prepareMakoFgShaders();
+
         /// Compile MAKO FG's shaders in the background after a MAKO or driver update. The app starts it;
         /// tests construct the backend without it.
         void startMakoFgShaderPreparation();
@@ -228,6 +274,101 @@ namespace mako::ui {
             conf.adaptive_auto_base_fps_cap = !enabled;
             if (enabled)
                 conf.adaptive = true;
+        }
+
+        /// Frame Generation Type, as in MAKO Decky. Fixed multiplies every real frame; Partitioned keeps its own Real
+        /// FPS and the Renderer generates the rest up to the display refresh rate, at most the multiplier; Adaptive
+        /// targets an output FPS, Steady by default, with Fractional Adaptive inside it. The Real FPS Limit is separate
+        /// and applies in every type; with Partitioned the lower of the two applies.
+        [[nodiscard]] static QString frameGenerationType(
+                const ls::GameConf& conf) {
+            if (conf.adaptive)
+                return QStringLiteral("adaptive");
+            return conf.partitioned_real_fps > 0
+                ? QStringLiteral("partitioned") : QStringLiteral("fixed");
+        }
+
+        [[nodiscard]] uint displayRefreshHz() const { return m_display_refresh_hz; }
+        [[nodiscard]] uint partitionedOutputLimitFps() const { return m_partitioned_output_limit_fps; }
+        Q_INVOKABLE void refreshPartitionedOutput();
+
+        /// Start at half the available output, rounded up to a whole real frame.
+        [[nodiscard]] static uint partitionedDefaultRealFps(const uint outputFps) noexcept {
+            return (outputFps + 1) / 2;
+        }
+
+        /// The slider's first stop: the lowest real FPS that 5x still fills.
+        [[nodiscard]] static uint partitionedSliderMinimum(const uint outputFps) noexcept {
+            return (outputFps + 4) / 5;
+        }
+
+        /// The smallest multiplier that fills the display at this real FPS, as in MAKO Decky. The Renderer generates
+        /// only what fits, so it is a ceiling: it matters only when the game falls short of its real FPS.
+        [[nodiscard]] static size_t partitionedMultiplier(
+                const uint realFps, const uint refreshHz) noexcept {
+            const double needed = std::ceil(static_cast<double>(refreshHz) /
+                static_cast<double>(std::max(realFps, 1U)) - 1e-9);
+            return static_cast<size_t>(std::clamp(needed, 2.0, 5.0));
+        }
+
+        /// A Real FPS Limit can push the applied rate below the slider's first stop.
+        [[nodiscard]] static uint partitionedAppliedRealFps(const ls::GameConf& conf, const uint refreshHz) noexcept {
+            const uint applied = conf.base_fps_cap > 0
+                ? std::min(conf.partitioned_real_fps, conf.base_fps_cap) : conf.partitioned_real_fps;
+            return std::min(applied, refreshHz - 1);
+        }
+
+        /// The Real FPS Limit. In Partitioned a change also re-picks the smallest multiplier that fills the display at
+        /// the real FPS that then applies, so a lower limit still fills it and a higher one steps back down.
+        static void applyGameFpsLimit(ls::GameConf& conf, const uint limit, const uint refreshHz) noexcept {
+            conf.base_fps_cap = std::min(limit, static_cast<uint>(ls::GameConfLimits::maximumBaseFpsCap));
+            if (conf.base_fps_cap > 0)
+                conf.dynamic_cadence_recovery = false;
+            if (conf.adaptive || conf.partitioned_real_fps == 0)
+                return;
+            const uint refresh = refreshHz > 1 ? refreshHz : 120;
+            conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
+        }
+
+        /// The slider spans the available output. Reserve the multiplier for the full display so lifting a
+        /// temporary Steam limit never requires editing the profile.
+        static void applyPartitionedSplit(ls::GameConf& conf, const uint realFps,
+                const uint refreshHz, const uint limitFps = 0) noexcept {
+            const uint refresh = refreshHz > 1 ? refreshHz : 120;
+            const uint output = limitFps ? std::min(limitFps, refresh) : refresh;
+            if (realFps >= output) {
+                conf.frame_generation_enabled = false;
+                return;
+            }
+            const uint minimum = partitionedSliderMinimum(output);
+            // A set Real FPS Limit caps real frames in every type, so the slider stops at the limit.
+            const uint cap = conf.base_fps_cap > 0 ? std::min(conf.base_fps_cap, output - 1) : output - 1;
+            conf.frame_generation_enabled = true;
+            conf.partitioned_real_fps = std::clamp(realFps, minimum, std::max(minimum, cap));
+            conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
+            conf.dynamic_cadence_recovery = false;
+        }
+
+        static bool applyFrameGenerationType(
+                ls::GameConf& conf, const QString& type, const uint refreshHz = 120, const uint limitFps = 0) noexcept {
+            const uint refresh = refreshHz > 1 ? refreshHz : 120;
+            if (type == QStringLiteral("adaptive")) {
+                // Preserve the saved Steady or Fractional preset.
+                conf.adaptive = true;
+            } else if (type == QStringLiteral("fixed")) {
+                conf.adaptive = false;
+                conf.partitioned_real_fps = 0;
+            } else if (type == QStringLiteral("partitioned")) {
+                conf.adaptive = false;
+                if (conf.partitioned_real_fps == 0)
+                    conf.partitioned_real_fps = partitionedDefaultRealFps(limitFps ? std::min(limitFps, refresh) : refresh);
+                // At the real FPS that applies, so a lower Real FPS Limit still fills the display.
+                conf.multiplier = partitionedMultiplier(partitionedAppliedRealFps(conf, refresh), refresh);
+                conf.dynamic_cadence_recovery = false;
+            } else {
+                return false;
+            }
+            return true;
         }
 
         [[nodiscard]] static uint frameGenerationFactorIndex(
@@ -473,6 +614,18 @@ namespace mako::ui {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::makoFgModeName(ls::GameConfDefaults::makoFgMode)))
             return QString::fromUtf8(ls::makoFgModeName(conf.mako_fg_mode));
         }
+        [[nodiscard]] QString getFgCameraInput() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgCameraInputName(ls::GameConfDefaults::fgCameraInput)))
+            return QString::fromUtf8(ls::fgCameraInputName(conf.fg_camera_input));
+        }
+        [[nodiscard]] QString getFgMovementInput() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgMovementInputName(ls::GameConfDefaults::fgMovementInput)))
+            return QString::fromUtf8(ls::fgMovementInputName(conf.fg_movement_input));
+        }
+        [[nodiscard]] QString getFgMotionBoost() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::fgMotionBoostName(ls::GameConfDefaults::fgMotionBoost)))
+            return QString::fromUtf8(ls::fgMotionBoostName(conf.fg_motion_boost));
+        }
         [[nodiscard]] QString getScalingMethod() const {
             VALIDATE_AND_GET_PROFILE(
                 QString::fromUtf8(
@@ -498,6 +651,10 @@ namespace mako::ui {
         [[nodiscard]] float getScalingSharpness() const {
             VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::scalingSharpness)
             return conf.scaling_sharpness;
+        }
+        [[nodiscard]] bool getScalingAntiAliasing() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::scalingAntiAliasing)
+            return conf.scaling_anti_aliasing;
         }
         [[nodiscard]] uint getFrameGenerationRefreshThreshold() const {
             VALIDATE_AND_GET_PROFILE(
@@ -526,6 +683,14 @@ namespace mako::ui {
         [[nodiscard]] bool getFractionalAdaptive() const {
             VALIDATE_AND_GET_PROFILE(false)
             return isFractionalAdaptivePresetEnabled(conf);
+        }
+        [[nodiscard]] uint getPartitionedRealFps() const {
+            VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::partitionedRealFps)
+            return conf.partitioned_real_fps;
+        }
+        [[nodiscard]] QString getFrameGenerationType() const {
+            VALIDATE_AND_GET_PROFILE(QStringLiteral("fixed"))
+            return frameGenerationType(conf);
         }
         [[nodiscard]] bool getAdaptiveAutoBaseFPSCap() const {
             VALIDATE_AND_GET_PROFILE(ls::GameConfDefaults::adaptiveAutoBaseFpsCap)
@@ -820,8 +985,7 @@ namespace mako::ui {
         void powerModeSelected(int mode) {
             if (mode < 0 || mode > 2 || (mode > 0 && !getSeparatePowerModes())) return;
             m_power_mode = mode;
-            if (selectAvailableModels()) { MARK_DIRTY() }
-            else emit refreshUI();
+            emit refreshUI();
         }
         void separatePowerModesUpdated(bool enabled) {
             if (!isValidProfileIndex()) return;
@@ -834,7 +998,6 @@ namespace mako::ui {
                 base.power_profiles.clear();
                 m_power_mode = 0;
             }
-            selectAvailableModels();
             MARK_DIRTY()
         }
 
@@ -949,12 +1112,34 @@ namespace mako::ui {
             conf.mako_fg_mode = *mode;
             MARK_DIRTY()
         }
+        void fgCameraInputUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto mapping = ls::fgCameraInputFromName(value.toStdString());
+            if (!mapping) return;
+            conf.fg_camera_input = *mapping;
+            this->refreshFgInputAccess();
+            MARK_DIRTY()
+        }
+        void fgMovementInputUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto mapping = ls::fgMovementInputFromName(value.toStdString());
+            if (!mapping) return;
+            conf.fg_movement_input = *mapping;
+            this->refreshFgInputAccess();
+            MARK_DIRTY()
+        }
+        void fgMotionBoostUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto boost = ls::fgMotionBoostFromName(value.toStdString());
+            if (!boost || conf.fg_motion_boost == *boost) return;
+            conf.fg_motion_boost = *boost;
+            MARK_DIRTY()
+        }
         void frameGenerationModelUpdated(const QString& value) {
             VALIDATE_AND_GET_PROFILE()
             const auto model = ls::frameGenerationModelFromName(value.toStdString());
             if (!model) return;
             conf.frame_generation_model = *model;
-            selectAvailableModels();
             if (conf.ultra_performance) conf.flow_scale = ls::effectiveFlowScale(conf);
             MARK_DIRTY()
         }
@@ -966,7 +1151,6 @@ namespace mako::ui {
             );
             if (!parsed) return;
             conf.scaling_method = *parsed;
-            selectAvailableModels();
             MARK_DIRTY()
         }
         void scalingFactorUpdated(float scaling_factor) {
@@ -994,6 +1178,11 @@ namespace mako::ui {
             );
             MARK_DIRTY()
         }
+        void scalingAntiAliasingUpdated(bool scaling_anti_aliasing) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.scaling_anti_aliasing = scaling_anti_aliasing;
+            MARK_DIRTY()
+        }
         void frameGenerationRefreshThresholdUpdated(
                 uint frame_generation_refresh_threshold) {
             VALIDATE_AND_GET_PROFILE()
@@ -1014,11 +1203,22 @@ namespace mako::ui {
         }
         void baseFPSCapUpdated(uint base_fps_cap) {
             VALIDATE_AND_GET_PROFILE()
-            conf.base_fps_cap = std::min(
-                base_fps_cap,
+            applyGameFpsLimit(conf, base_fps_cap, 120);
+            MARK_DIRTY()
+        }
+        /// Set the Real FPS Limit from its entry, which knows its screen's refresh for Partitioned's multiplier.
+        Q_INVOKABLE void setGameFpsLimit(uint base_fps_cap, uint refresh_hz) {
+            VALIDATE_AND_GET_PROFILE()
+            applyGameFpsLimit(conf, base_fps_cap, refresh_hz);
+            MARK_DIRTY()
+        }
+        void partitionedRealFpsUpdated(uint partitioned_real_fps) {
+            VALIDATE_AND_GET_PROFILE()
+            conf.partitioned_real_fps = std::min(
+                partitioned_real_fps,
                 static_cast<uint>(ls::GameConfLimits::maximumBaseFpsCap)
             );
-            if (conf.base_fps_cap > 0)
+            if (conf.partitioned_real_fps > 0)
                 conf.dynamic_cadence_recovery = false;
             MARK_DIRTY()
         }
@@ -1030,6 +1230,22 @@ namespace mako::ui {
         void fractionalAdaptiveUpdated(bool fractional_adaptive) {
             VALIDATE_AND_GET_PROFILE()
             applyFractionalAdaptivePreset(conf, fractional_adaptive);
+            MARK_DIRTY()
+        }
+        /// The picker and the slider use the same live limit. Only direct edits save a split.
+        Q_INVOKABLE void selectFrameGenerationType(const QString& type, uint refresh_hz) {
+            VALIDATE_AND_GET_PROFILE()
+            if (!applyFrameGenerationType(conf, type, refresh_hz, partitionedOutputLimitFps())) return;
+            MARK_DIRTY()
+        }
+        Q_INVOKABLE void setPartitionedSplit(uint real_fps, uint refresh_hz) {
+            VALIDATE_AND_GET_PROFILE()
+            applyPartitionedSplit(conf, real_fps, refresh_hz, partitionedOutputLimitFps());
+            MARK_DIRTY()
+        }
+        void frameGenerationTypeUpdated(const QString& type) {
+            VALIDATE_AND_GET_PROFILE()
+            if (!applyFrameGenerationType(conf, type)) return;
             MARK_DIRTY()
         }
         void adaptiveAutoBaseFPSCapUpdated(bool adaptive_auto_base_fps_cap) {
@@ -1087,6 +1303,7 @@ namespace mako::ui {
                 conf.adaptive_fractional_real_frame_priority =
                     ls::AdaptiveFractionalRealFramePriority::Auto;
                 conf.base_fps_cap = 0;
+                conf.partitioned_real_fps = 0;
                 conf.gpu_headroom_percent = 0;
             }
             MARK_DIRTY()
@@ -1185,9 +1402,16 @@ namespace mako::ui {
         void shaderParametersChanged();
         void refreshUI();
         void runningGamesChanged();
+        void partitionedOutputChanged();
         void makoFgShaderStatusChanged();
 
     private:
+        void initializePartitionedOutput();
+        QFileSystemWatcher m_runtime_watcher{this};
+        QString m_runtime_profile;
+        uint m_display_refresh_hz{0};
+        uint m_partitioned_output_limit_fps{0};
+
         std::filesystem::path m_proc_root;
         std::vector<RunningGame> m_running_games;
         std::unique_ptr<QThread> m_detection_thread;
@@ -1227,6 +1451,8 @@ namespace mako::ui {
             QStringList arguments;
             ModelInspectionState state{ModelInspectionState::Unchecked};
             qint64 checkedAt{0};
+            bool untested{false};
+            QString branchAdvice;
         };
         ModelInspection m_lsfg_inspection;
         ModelInspection m_ls1_inspection;
@@ -1239,9 +1465,10 @@ namespace mako::ui {
         void initializeModelInspection();
         void updateModelInspectionKeys();
         void inspectSelectedModels();
-        bool selectAvailableModels();
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
+        bool m_mako_fg_unavailable{false};
+        std::optional<ls::FgInputDeviceAccess> m_fg_input_access;
         QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};
         int m_mako_fg_shader_completed_steps{0};
         int m_mako_fg_shader_total_steps{0};

@@ -102,6 +102,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "pt-PT": {"Experimental", "Nostalgia", "LSFG Q"},
             "es": {"Error", "Error:", "Experimental", "Factor", "Nostalgia", "Sepia"},
             "de": {"Details", "Installation", "Name", "Sepia", "Vignette", "Alpha", "Lossless Scaling (optional)", "LSFG Q"},
+            "tr": {"Bleach Bypass", "LSFG P", "LSFG Q", "Model", "Noir"},
         }
         for component, language, catalog, english in self.localized_catalogs():
             allowed = invariant_names | same_spelling.get(language, set())
@@ -113,7 +114,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_localized_catalogs_do_not_mix_scripts_or_english_feature_names(self):
         cyrillic = r"[\u0400-\u04ff]"
         east_asian = r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]"
-        latin_locales = {"pt-BR", "pt-PT", "es", "de"}
+        latin_locales = {"pt-BR", "pt-PT", "es", "de", "tr"}
         untranslated_features = (
             "LS1 Quality", "LS1 Performance", "HDR Look", "Ultra Performance",
             "Frame-gen", "Frame-Gen",
@@ -142,11 +143,20 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_new_shared_control_names_agree_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         controls = {
+            "CONFIG_BASE_FPS_CAP": "baseFpsCap",
             "CONFIG_FLOW_SCALE": "flowScale",
             "CONFIG_MAKO_FG_MODE_QUALITY": "makoFgModeQuality",
             "CONFIG_MAKO_FG_MODE_BALANCED": "makoFgModeBalanced",
             "CONFIG_MAKO_FG_MODE_PERFORMANCE": "makoFgModePerformance",
             "CONFIG_MAKO_FG_MODE_EXTRA_PERFORMANCE": "makoFgModeExtraPerformance",
+            "CONFIG_FG_CAMERA_INPUT": "fgCameraInput",
+            "CONFIG_FG_MOVEMENT_INPUT": "fgMovementInput",
+            "CONFIG_FG_INPUT_OFF": "fgInputOff",
+            "CONFIG_FG_INPUT_RIGHT_STICK": "fgInputRightStick",
+            "CONFIG_FG_INPUT_LEFT_STICK": "fgInputLeftStick",
+            "CONFIG_FG_INPUT_MOUSE": "fgInputMouse",
+            "CONFIG_FG_INPUT_WASD": "fgInputWasd",
+            "CONFIG_FG_INPUT_ARROWS": "fgInputArrows",
             "CONFIG_ULTRA_PERFORMANCE": "ultraPerformance",
             "SUPPORT_TITLE": "supportTitle",
             "ADAPTIVE_TARGET_REFRESH_RATE": "adaptiveTargetRefreshRate",
@@ -168,6 +178,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "REMOTE_PLAY_ATTENTION": "remotePlayAttention",
             "SCALING_METHOD_LS1": "scalingMethodLs1",
             "SCALING_METHOD_LS1_PERFORMANCE": "scalingMethodLs1Performance",
+            "SCALING_ANTI_ALIASING": "scalingAntiAliasing",
         }
         for component, language, decky, _ in self.localized_catalogs():
             if component != "Decky":
@@ -179,11 +190,14 @@ class LocalizationLanguageContractTests(unittest.TestCase):
     def test_lossless_scaling_notice_copy_agrees_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         messages = {
-            "MODEL_WARNING_TITLE": "losslessWarningTitle",
-            "LOSSLESS_WARNING_REQUIRED": "losslessWarningRequired",
+            "MODEL_WARNING_LSFG_MISSING": "losslessLsfgMissing",
+            "MODEL_WARNING_LS1_MISSING": "losslessLs1Missing",
             "MODEL_WARNING_INSPECTION_UNAVAILABLE": "losslessInspectionWarning",
             "MODEL_WARNING_LSFG_INCOMPATIBLE": "losslessLsfgIncompatible",
             "MODEL_WARNING_LS1_INCOMPATIBLE": "losslessLs1Incompatible",
+            "MODEL_WARNING_LSFG_UNTESTED": "losslessLsfgUntested",
+            "MODEL_WARNING_LS1_UNTESTED": "losslessLs1Untested",
+            "MODEL_WARNING_BRANCH_TIP": "losslessBranchTip",
         }
         for language, catalog in renderer.items():
             source = DECKY_I18N_ROOT / ("template.json" if language == "en" else f"{language}.json")
@@ -227,6 +241,7 @@ class LocalizationLanguageContractTests(unittest.TestCase):
         self.assertEqual(steam_aliases["portuguese"], "pt-PT")
         self.assertEqual(steam_aliases["german"], "de")
         self.assertEqual(steam_aliases["russian"], "ru")
+        self.assertEqual(steam_aliases["turkish"], "tr")
 
     def test_shared_mangohud_guidance_matches_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
@@ -247,16 +262,26 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             RENDERER_TRANSLATIONS.read_text(encoding="utf-8")
         )["catalogs"]
         shared_controls = {
-            "ADAPTIVE_TITLE": "adaptiveFrameGen",
+            "FRAME_GENERATION_TYPE": "frameGenerationType",
+            "FRAME_GENERATION_TYPE_FIXED": "frameGenerationTypeFixed",
+            "FRAME_GENERATION_TYPE_PARTITIONED": "frameGenerationTypePartitioned",
+            "FRAME_GENERATION_TYPE_ADAPTIVE": "frameGenerationTypeAdaptive",
             "FRACTIONAL_ADAPTIVE_PRESET": "fractionalAdaptive",
+            "PARTITIONED_REAL_FPS": "partitionedRealFps",
+            "PARTITIONED_SPLIT_REAL": "partitionedSplitReal",
+            "PARTITIONED_SPLIT_GENERATED": "partitionedSplitGenerated",
+            "PARTITIONED_SPLIT_MULTIPLIER": "partitionedSplitMultiplier",
+            "PARTITIONED_SPLIT_LIMIT": "partitionedSplitLimit",
+            "PARTITIONED_SPLIT_PAUSED": "partitionedSplitPaused",
+            "PARTITIONED_PAUSED": "partitionedPaused",
+            "PARTITIONED_LIMIT_RELATION": "partitionedLimitRelation",
             "ADAPTIVE_MAX_MULTIPLIER": "maxAdaptiveMultiplier",
             "FIXED_MULTIPLIER": "multiplier",
-            "CONFIG_BASE_FPS_CAP": "baseFpsCap",
             "SCALING_FACTOR": "scalingFactor",
             "SCALING_SUPERSAMPLING": "scalingSupersampling",
         }
 
-        for language in ("ja", "de", "ru", "zh-TW"):
+        for language in ("ja", "de", "ru", "zh-TW", "tr"):
             decky = json.loads(
                 (DECKY_I18N_ROOT / f"{language}.json").read_text(encoding="utf-8")
             )

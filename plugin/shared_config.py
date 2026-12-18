@@ -41,10 +41,16 @@ PER_GAME_WRAPPER_FLATPAK_APP_IDS = (
 # ceiling separate from the canonical profile validation range.
 GPU_HEADROOM_PERCENT_VALUES = (0, 5, 10, 15, 20)
 BASE_FPS_CAP_MIN = 0
-BASE_FPS_CAP_MAX = 240
+# Accept what the Renderer and the configuration app save; the panel's slider stops at BASE_FPS_CAP_UI_MAX.
+BASE_FPS_CAP_MAX = 1000
 BASE_FPS_CAP_UI_MAX = 120
+# Partitioned's Real FPS follows the display refresh rate, so it accepts what the
+# Renderer and the configuration app accept rather than the Real FPS Limit range.
+PARTITIONED_REAL_FPS_MAX = 1000
 TARGET_FPS_MIN = 30
-TARGET_FPS_MAX = 240
+# Accept what the Renderer and the configuration app save; the panel's slider stops at TARGET_FPS_UI_MAX.
+TARGET_FPS_MAX = 1000
+TARGET_FPS_UI_MAX = 240
 ADAPTIVE_MAX_MULTIPLIER_MIN = 2
 ADAPTIVE_MAX_MULTIPLIER_MAX = 5
 ADAPTIVE_MINIMUM_BASE_FPS = 10
@@ -247,6 +253,9 @@ class ConfigFieldDefinition(TypedDict):
 
 FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
+FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
+FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")
+FG_MOTION_BOOST_VALUES = ("off", "medium", "strong", "extreme")
 
 CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "frame_generation_model": {
@@ -259,6 +268,24 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "fieldType": ConfigFieldType.STRING,
         "default": "balanced",
         "description": "how often MAKO FG solves motion: quality, balanced, performance or extra-performance; higher modes free GPU time and can add artifacts",
+        "location": "toml"
+    },
+    "fg_camera_input": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": "off",
+        "description": "optional control that turns the camera, read by MAKO FG: off, right-stick, left-stick or mouse",
+        "location": "toml"
+    },
+    "fg_movement_input": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": "off",
+        "description": "optional control that moves the character, read by MAKO FG: off, left-stick, right-stick, wasd or arrows",
+        "location": "toml"
+    },
+    "fg_motion_boost": {
+        "fieldType": ConfigFieldType.STRING,
+        "default": "off",
+        "description": "motion smoothing on MAKO FG generated frames: off, medium, strong or extreme",
         "location": "toml"
     },
     "dll": {
@@ -310,6 +337,13 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "location": "toml"
     },
 
+    "scaling_anti_aliasing": {
+        "fieldType": ConfigFieldType.BOOLEAN,
+        "default": False,
+        "description": "anti-alias SDR frames with SMAA before MAKO Scaler reconstructs them; dormant for other methods",
+        "location": "toml"
+    },
+
     "frame_generation_provisioned": {
         "fieldType": ConfigFieldType.BOOLEAN,
         "default": True,
@@ -327,7 +361,7 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "frame_generation_refresh_threshold": {
         "fieldType": ConfigFieldType.INTEGER,
         "default": 0,
-        "description": "pause frame generation at or below a confirmed Gamescope refresh rate; zero disables the guard",
+        "description": "pause frame generation at or below a confirmed Gamescope refresh rate, or outside Gamescope the X11 game window's display refresh rate; zero disables the guard",
         "location": "toml"
     },
 
@@ -342,6 +376,13 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
         "fieldType": ConfigFieldType.INTEGER,
         "default": 0,
         "description": "backend-independent real framerate cap applied before frame generation",
+        "location": "toml"
+    },
+
+    "partitioned_real_fps": {
+        "fieldType": ConfigFieldType.INTEGER,
+        "default": 0,
+        "description": "Partitioned real FPS outside Adaptive: another real framerate cap, the lower of it and base_fps_cap applies, and generation fills the display refresh up to the multiplier; zero is Fixed",
         "location": "toml"
     },
 
@@ -649,7 +690,7 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "anti_lag": {
         "fieldType": ConfigFieldType.BOOLEAN,
         "default": False,
-        "description": "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead and starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart",
+        "description": "minimize input lag in DXVK and VKD3D-Proton games by stopping them queuing frames ahead, and in DXVK 2.6 to 3.1 by starting each frame just in time; may lower FPS or make pacing less even in GPU-heavy games; launchers apply it before the game starts, so it requires a restart",
         "location": "profile"
     }
 }

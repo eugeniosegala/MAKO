@@ -83,6 +83,31 @@ bool Swapchain::resetGenerationScheduler(
     return true;
 }
 
+void Swapchain::updatePartitionedOutputLimit(const DiagnosticsClock::time_point now) {
+    // The bridge supplies the actual cycle. On ordinary Gamescope surfaces
+    // prefer the game's live Steam setting, even under VRR or with Quick
+    // Access open. Reset the estimator while an explicit setting owns it.
+    auto observed = this->info.gamescopeScalingSurface ? this->bridgeLimiterFps
+        : this->gamescopePresentationFeedback.steamFrameLimitFps;
+    if (this->displayCompletionClock) {
+        const bool measuring = !observed && !this->profile.adaptive && this->profile.partitioned_real_fps &&
+            this->gamescopePresentationFeedback.limiterEnabled &&
+            this->gamescopePresentationFeedback.vrrActive != true;
+        const auto estimate = this->displayCompletionClock->limiterFps(
+            measuring && !this->steamMenuSuspended ? this->gamescopeRefreshHz.value_or(0) : 0, now);
+        if (measuring)
+            observed = this->steamMenuSuspended ? this->partitionedOutputLimitFps : estimate;
+    }
+    const auto limit = partitionedOutputLimit(this->profile, this->gamescopeRefreshHz, observed);
+    if (limit == this->partitionedOutputLimitFps)
+        return;
+    this->partitionedOutputLimitFps = limit;
+    this->fixedRefreshBudget.reset();
+    this->realFramePacer.resetOutputs();
+    this->sourceIntervalSpacing.reset();
+    this->publishRuntimeStatus("partitioned-output-limit");
+}
+
 void Swapchain::applyGamescopeFocus(const DiagnosticsClock::time_point now) {
     const auto focused = this->gamescopeFocus.fresh(now)
         ? this->gamescopeFocus.gameFocused : std::nullopt;
@@ -209,7 +234,9 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->info.spatialScalingActivationSupported,
         spatialScalingEffectiveExtentUnchanged,
         spatialSupersamplingEffectiveExtentUnchanged,
-        this->gamescopeRefreshHz,
+        // The target and the refresh guard read the display's rate, which
+        // outside Gamescope is RandR's.
+        this->displayTargetRefreshHz(),
         this->colorPipeline.encoding == backend::FrameEncoding::Hdr10Pq ||
             this->colorPipeline.encoding == backend::FrameEncoding::Hdr10PqPacked,
         hdrFrameGenerationPrecisionChanged, this->info.bridgeDisplayResize
@@ -272,6 +299,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
             .method = this->info.bridgeDisplayResize ? ls::ScalingMethod::Native
                 : ls::effectiveScalingMethod(nextProfile),
             .sharpness = this->info.bridgeDisplayResize ? 0.0F : nextProfile.scaling_sharpness,
+            .antiAliasing = !this->info.bridgeDisplayResize &&
+                nextProfile.scaling_anti_aliasing,
             .hdrQuality = nextProfile.hdr_quality,
         };
         if (this->spatialTransition.pendingRequest() &&
@@ -293,13 +322,17 @@ ProfileUpdateDecision Swapchain::updateProfile(
                           request.method)
                       << " requested_sharpness="
                       << request.sharpness
+                      << " requested_anti_aliasing="
+                      << request.antiAliasing
                       << " action=rebuild-private-scaler\n";
         }
     } else if ((this->info.bridgeDisplayResize ||
             (ls::effectiveScalingMethod(nextProfile) ==
                 ls::effectiveScalingMethod(this->profile) &&
             nextProfile.scaling_sharpness ==
-                this->profile.scaling_sharpness)) &&
+                this->profile.scaling_sharpness &&
+            ls::effectiveScalingAntiAliasing(nextProfile) ==
+                ls::effectiveScalingAntiAliasing(this->profile))) &&
             ls::hdrCompactBuffers(nextProfile.hdr_quality) == ls::hdrCompactBuffers(this->profile.hdr_quality)) {
         this->spatialTransition.cancel();
         this->preparedSpatialScaler.reset();
@@ -310,7 +343,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
             this->instance && resourcesAvailable &&
                 this->colorPipeline.generationSupported,
             this->presentRetirementEnabled(), this->gamescopeDetected,
-            spatialScalingOwnedByLayer()
+            spatialScalingOwnedByLayer(), frameGenerationLayer
         );
     this->liveProfileResourceRecreation.update(
         this->profile,
@@ -408,6 +441,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
     if (!this->colorPipeline.generationSupported || !this->instance ||
             !resourcesAvailable) {
         this->profile = std::move(plan.appliedProfile);
+        if (this->desktopRefreshHz)
+            this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
         this->publishRuntimeStatus("configuration-update");
         return decision;
     }
@@ -420,6 +455,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
         // Keep harmless metadata and dormant-policy values current even when
         // the active policy itself must wait for a documented boundary.
         this->profile = std::move(plan.appliedProfile);
+        if (this->desktopRefreshHz)
+            this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
         this->publishRuntimeStatus("configuration-update");
         return decision;
     }
@@ -428,8 +465,14 @@ ProfileUpdateDecision Swapchain::updateProfile(
     const bool generationWasEnabled = effectiveFrameGenerationEnabled(
         this->profile, this->gamescopeRefreshHz
     );
+    // Outside Gamescope the guard's refresh depends on the profile's own
+    // threshold, so judge the new profile against the rate it will see: a
+    // threshold raised to the desktop's rate pauses generation and must run
+    // the disabling cleanup.
     const bool generationWillBeEnabled = effectiveFrameGenerationEnabled(
-        plan.appliedProfile, this->gamescopeRefreshHz
+        plan.appliedProfile, this->desktopRefreshHz
+            ? this->desktopGuardRefreshHz(plan.appliedProfile)
+            : this->gamescopeRefreshHz
     );
     const bool enabling = !generationWasEnabled && generationWillBeEnabled;
     const bool disabling = generationWasEnabled && !generationWillBeEnabled;
@@ -465,6 +508,8 @@ ProfileUpdateDecision Swapchain::updateProfile(
         this->gamescopeFocus.fresh(profileUpdateNow) &&
         this->gamescopeFocus.gameFocused == false;
     this->profile = std::move(plan.appliedProfile);
+    if (this->desktopRefreshHz)
+        this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
     this->configuredFixedGeneratedFrames = fixedGeneratedFrameCount(
         this->profile.multiplier, this->destinationImages.size()
     );
@@ -601,6 +646,7 @@ ProfileUpdateDecision Swapchain::updateProfile(
                   << " multiplier=" << this->profile.multiplier
                   << " gpu_headroom_percent=" << this->profile.gpu_headroom_percent
                   << " base_fps_cap=" << this->profile.base_fps_cap
+                  << " partitioned_real_fps=" << this->profile.partitioned_real_fps
                   << " adaptive_auto_base_fps_cap="
                   << this->profile.adaptive_auto_base_fps_cap
                   << " adaptive_fractional_real_frame_priority="
@@ -620,6 +666,10 @@ ProfileUpdateDecision Swapchain::updateProfile(
                   << " effective_dynamic_cadence_recovery="
                   << updatedDynamicCadenceRecoveryActive
                   << " anti_lag_applied=" << antiLagApplied()
+                  << " anti_lag_latency_sleep="
+                  << (antiLagApplied() && this->info.antiLagLatencySleep)
+                  << " dxvk_version=" << dxvkVersionName(
+                      antiLagDxvkVersion().load(std::memory_order_relaxed))
                   << " effective_flow_scale="
                   << ls::effectiveFlowScale(this->profile)
                   << " lighter_model="
@@ -640,6 +690,14 @@ ProfileUpdateDecision Swapchain::updateProfile(
 
 bool Swapchain::requestLiveProfileResourceRecreationAfterPresent(
         const VkResult lowerPresentResult) {
+    if (this->liveRecreationSignalOutstanding) {
+        // Status hid the waiting multiplier while the request was armed. The
+        // game presented this swapchain again after the signal instead of
+        // recreating it, so the multiplier still waits: name it now rather
+        // than at some later unrelated status event.
+        this->liveRecreationSignalOutstanding = false;
+        this->publishRuntimeStatus("swapchain-recreation-ignored");
+    }
     if (lowerPresentResult != VK_SUCCESS &&
             lowerPresentResult != VK_SUBOPTIMAL_KHR) {
         return false;
@@ -664,6 +722,7 @@ bool Swapchain::requestLiveProfileResourceRecreationAfterPresent(
                   << " signal=VK_ERROR_OUT_OF_DATE_KHR"
                   << " delivery=one-shot-after-retirement-fence-attachment\n";
     }
+    this->liveRecreationSignalOutstanding = true;
     return true;
 }
 
@@ -742,7 +801,7 @@ bool Swapchain::requestOrderedAcquireRecreationAfterPresent(
 
 void Swapchain::updateGamescopeRefreshRate(
         const std::optional<uint32_t> refreshHz) {
-    if (refreshHz == this->gamescopeRefreshHz)
+    if (this->desktopRefreshHz || refreshHz == this->gamescopeRefreshHz)
         return;
     const bool generationWasEnabled = effectiveFrameGenerationEnabled(
         this->profile, this->gamescopeRefreshHz

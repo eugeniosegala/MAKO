@@ -11,6 +11,14 @@ constexpr size_t maxOutputs=32;
 constexpr int hostDescriptor=3;
 enum Op:uint32_t {Hello=1,Devices,Supports,Open,Schedule,Ready,EnableProfiling,ReadProfile};
 // Schedule's `interval` is the time in seconds between the batch's two real frames, 0 when unknown.
+// Schedule also carries optional mapped input in fields that only Open otherwise reads, so a Renderer without a mapped
+// control leaves them zero and an older host ignores them: `period` holds the FrameInput flags and the last four
+// `times` slots, from inputSlot, hold camera x/y and movement x/y. A batch with input has at most inputSlot timestamps.
+// Schedule width selects Motion Boost (0 off, 1 medium, 2 strong, 3 extreme). This optional use
+// of an existing Open field leaves the message layout intact. Earlier peers send zero or ignore it.
+// The second reply word echoes an accepted Motion Boost level, or zero for an earlier or incompatible host.
+// A Schedule reply's first value is the camera view the host used, which this Renderer ignores.
+constexpr size_t inputSlot=maxOutputs-4;
 struct alignas(8) Request {
     uint32_t op,count;uint64_t timeout;int32_t device,encoding,period;uint32_t half,width,height;
     float flow,times[maxOutputs],interval;

@@ -51,9 +51,11 @@ scaling_method = 'mako'
 scaling_factor = 1.5
 scaling_supersampling = false
 scaling_sharpness = 0.8
+scaling_anti_aliasing = false
 frame_generation_refresh_threshold = 0
 base_fps_cap = 0
 gpu_headroom_percent = 0
+partitioned_real_fps = 0
 adaptive = false
 adaptive_auto_base_fps_cap = true
 adaptive_fractional_real_frame_priority = 'auto'
@@ -74,6 +76,9 @@ overlay_bar_position = 'top'
 overlay_position = 'top-left'
 overlay_size = 'medium'
 overlay_opacity = 100 # whole-panel opacity in percent (10-100)
+fg_camera_input = 'off' # MAKO FG camera control: off, right-stick, left-stick or mouse
+fg_movement_input = 'off' # MAKO FG movement control: off, left-stick, right-stick, wasd or arrows
+fg_motion_boost = 'off' # MAKO FG motion smoothing: off, medium, strong or extreme
 
 [[profile]]
 name = "2x FG / 100%"
@@ -111,10 +116,12 @@ ConfigFile::ConfigFile() {
         .scaling_factor = GameConfDefaults::scalingFactor,
         .scaling_supersampling = GameConfDefaults::scalingSupersampling,
         .scaling_sharpness = GameConfDefaults::scalingSharpness,
+        .scaling_anti_aliasing = GameConfDefaults::scalingAntiAliasing,
         .frame_generation_refresh_threshold =
             GameConfDefaults::frameGenerationRefreshThreshold,
         .base_fps_cap = GameConfDefaults::baseFpsCap,
         .gpu_headroom_percent = GameConfDefaults::gpuHeadroomPercent,
+        .partitioned_real_fps = GameConfDefaults::partitionedRealFps,
         .adaptive = GameConfDefaults::adaptive,
         .adaptive_auto_base_fps_cap =
             GameConfDefaults::adaptiveAutoBaseFpsCap,
@@ -196,6 +203,22 @@ namespace {
         if (const auto parsed = overlayStyleFromName(value))
             return *parsed;
         throw ls::error("overlay_style must be 'rectangle', 'bar' or 'fps-only'");
+    }
+    FgCameraInput fgCameraInputFromString(const std::string& value) {
+        if (const auto parsed = fgCameraInputFromName(value))
+            return *parsed;
+        throw ls::error("fg_camera_input must be 'off', 'right-stick', 'left-stick' or 'mouse'");
+    }
+    FgMotionBoost fgMotionBoostFromString(const std::string& value) {
+        if (const auto parsed = fgMotionBoostFromName(value))
+            return *parsed;
+        throw ls::error("fg_motion_boost must be 'off', 'medium', 'strong' or 'extreme'");
+    }
+
+    FgMovementInput fgMovementInputFromString(const std::string& value) {
+        if (const auto parsed = fgMovementInputFromName(value))
+            return *parsed;
+        throw ls::error("fg_movement_input must be 'off', 'left-stick', 'right-stick', 'wasd' or 'arrows'");
     }
     OverlayBarPosition overlayBarPositionFromString(const std::string& value) {
         if (const auto parsed = overlayBarPositionFromName(value))
@@ -282,6 +305,10 @@ namespace {
         }
         if (conf.gpu_headroom_percent > 20 || conf.gpu_headroom_percent % 5 != 0)
             throw ls::error("gpu_headroom_percent must be 0, 5, 10, 15 or 20");
+        if (conf.partitioned_real_fps > GameConfLimits::maximumBaseFpsCap)
+            throw ls::error(
+                "partitioned_real_fps must be 0 or between 1 and " +
+                std::to_string(GameConfLimits::maximumBaseFpsCap));
         if (conf.base_fps_cap > GameConfLimits::maximumBaseFpsCap)
             throw ls::error(
                 "base_fps_cap must be " + std::to_string(
@@ -373,6 +400,12 @@ namespace {
             throw ls::error("anti_lag must be true or false");
         if (tbl.contains("overlay_style") && !tbl["overlay_style"].is_string())
             throw ls::error("overlay_style must be a string");
+        if (tbl.contains("fg_camera_input") && !tbl["fg_camera_input"].is_string())
+            throw ls::error("fg_camera_input must be a string");
+        if (tbl.contains("fg_movement_input") && !tbl["fg_movement_input"].is_string())
+            throw ls::error("fg_movement_input must be a string");
+        if (tbl.contains("fg_motion_boost") && !tbl["fg_motion_boost"].is_string())
+            throw ls::error("fg_motion_boost must be a string");
         if (tbl.contains("overlay_bar_position") && !tbl["overlay_bar_position"].is_string())
             throw ls::error("overlay_bar_position must be a string");
         if (tbl.contains("overlay_position") && !tbl["overlay_position"].is_string())
@@ -439,6 +472,9 @@ namespace {
             .scaling_sharpness = tbl["scaling_sharpness"].value_or(
                 GameConfDefaults::scalingSharpness
             ),
+            .scaling_anti_aliasing = tbl["scaling_anti_aliasing"].value_or(
+                GameConfDefaults::scalingAntiAliasing
+            ),
             .hdr_quality = hdrQualityFromString(tbl["hdr_quality"].value_or<std::string>(
                 hdrQualityName(GameConfDefaults::hdrQuality)
             )),
@@ -448,6 +484,7 @@ namespace {
                 ),
             .base_fps_cap = tbl["base_fps_cap"].value_or(GameConfDefaults::baseFpsCap),
             .gpu_headroom_percent = headroom,
+            .partitioned_real_fps = tbl["partitioned_real_fps"].value_or(GameConfDefaults::partitionedRealFps),
             .adaptive = tbl["adaptive"].value_or(GameConfDefaults::adaptive),
             .adaptive_auto_base_fps_cap =
                 tbl["adaptive_auto_base_fps_cap"].value_or(
@@ -508,7 +545,13 @@ namespace {
                     overlaySizeName(GameConfDefaults::overlaySize)
                 )
             ),
-            .overlay_opacity = overlayOpacity
+            .overlay_opacity = overlayOpacity,
+            .fg_camera_input = fgCameraInputFromString(tbl["fg_camera_input"].value_or<std::string>(
+                fgCameraInputName(GameConfDefaults::fgCameraInput))),
+            .fg_movement_input = fgMovementInputFromString(tbl["fg_movement_input"].value_or<std::string>(
+                fgMovementInputName(GameConfDefaults::fgMovementInput))),
+            .fg_motion_boost = fgMotionBoostFromString(tbl["fg_motion_boost"].value_or<std::string>(
+                fgMotionBoostName(GameConfDefaults::fgMotionBoost)))
         };
 
         if (conf.gpu && conf.gpu->empty()) conf.gpu.reset();
@@ -518,6 +561,7 @@ namespace {
             conf.adaptive_fractional_real_frame_priority =
                 AdaptiveFractionalRealFramePriority::Auto;
             conf.base_fps_cap = 0;
+            conf.partitioned_real_fps = 0;
             conf.gpu_headroom_percent = 0;
         }
         return conf;
@@ -560,6 +604,7 @@ namespace {
         profile.insert("scaling_factor", conf.scaling_factor);
         profile.insert("scaling_supersampling", conf.scaling_supersampling);
         profile.insert("scaling_sharpness", conf.scaling_sharpness);
+        profile.insert("scaling_anti_aliasing", conf.scaling_anti_aliasing);
         profile.insert("hdr_quality", hdrQualityName(conf.hdr_quality));
         profile.insert(
             "frame_generation_refresh_threshold",
@@ -567,6 +612,7 @@ namespace {
         );
         profile.insert("base_fps_cap", static_cast<int64_t>(conf.base_fps_cap));
         profile.insert("gpu_headroom_percent", static_cast<int64_t>(conf.gpu_headroom_percent));
+        profile.insert("partitioned_real_fps", static_cast<int64_t>(conf.partitioned_real_fps));
         profile.insert("adaptive", conf.adaptive);
         profile.insert(
             "adaptive_auto_base_fps_cap", conf.adaptive_auto_base_fps_cap
@@ -601,6 +647,9 @@ namespace {
         profile.insert("overlay_position", overlayPositionName(conf.overlay_position));
         profile.insert("overlay_size", overlaySizeName(conf.overlay_size));
         profile.insert("overlay_opacity", static_cast<int64_t>(conf.overlay_opacity));
+        profile.insert("fg_camera_input", fgCameraInputName(conf.fg_camera_input));
+        profile.insert("fg_movement_input", fgMovementInputName(conf.fg_movement_input));
+        profile.insert("fg_motion_boost", fgMotionBoostName(conf.fg_motion_boost));
 
         return profile;
     }
@@ -641,10 +690,12 @@ namespace {
             .scaling_factor = GameConfDefaults::scalingFactor,
             .scaling_supersampling = GameConfDefaults::scalingSupersampling,
             .scaling_sharpness = GameConfDefaults::scalingSharpness,
+            .scaling_anti_aliasing = GameConfDefaults::scalingAntiAliasing,
             .frame_generation_refresh_threshold =
                 GameConfDefaults::frameGenerationRefreshThreshold,
             .base_fps_cap = GameConfDefaults::baseFpsCap,
             .gpu_headroom_percent = GameConfDefaults::gpuHeadroomPercent,
+            .partitioned_real_fps = GameConfDefaults::partitionedRealFps,
             .adaptive = GameConfDefaults::adaptive,
             .adaptive_auto_base_fps_cap =
                 GameConfDefaults::adaptiveAutoBaseFpsCap,
@@ -708,6 +759,11 @@ namespace {
         const char* scaling_sharpness = std::getenv("MAKO_SCALING_SHARPNESS");
         if (scaling_sharpness)
             conf.scaling_sharpness = std::stof(scaling_sharpness);
+        const char* scaling_anti_aliasing =
+            std::getenv("MAKO_SCALING_ANTI_ALIASING");
+        if (scaling_anti_aliasing)
+            conf.scaling_anti_aliasing =
+                std::string(scaling_anti_aliasing) != "0";
         const char* hdr_quality = std::getenv("MAKO_HDR_QUALITY");
         if (hdr_quality)
             conf.hdr_quality = hdrQualityFromString(hdr_quality);
@@ -727,6 +783,8 @@ namespace {
         const char* base_fps_cap = std::getenv("MAKO_BASE_FPS_CAP");
         if (base_fps_cap)
             conf.base_fps_cap = static_cast<uint32_t>(std::stoul(base_fps_cap));
+        if (const char* partitioned = std::getenv("MAKO_PARTITIONED_REAL_FPS"))
+            conf.partitioned_real_fps = static_cast<uint32_t>(std::stoul(partitioned));
         const char* adaptive = std::getenv("MAKO_ADAPTIVE");
         if (adaptive) conf.adaptive = std::string(adaptive) == "1";
         const char* adaptive_auto_base_fps_cap =
@@ -796,6 +854,12 @@ namespace {
             conf.overlay_size = overlaySizeFromString(size);
         if (const char* opacity = std::getenv("MAKO_OVERLAY_OPACITY"))
             conf.overlay_opacity = overlayOpacityFromString(opacity);
+        if (const char* value = std::getenv("MAKO_FG_CAMERA_INPUT"))
+            conf.fg_camera_input = fgCameraInputFromString(value);
+        if (const char* value = std::getenv("MAKO_FG_MOVEMENT_INPUT"))
+            conf.fg_movement_input = fgMovementInputFromString(value);
+        if (const char* value = std::getenv("MAKO_FG_MOTION_BOOST"))
+            conf.fg_motion_boost = fgMotionBoostFromString(value);
 
         validateGameConf(conf);
         if (conf.dynamic_cadence_recovery) {
@@ -803,6 +867,7 @@ namespace {
             conf.adaptive_fractional_real_frame_priority =
                 AdaptiveFractionalRealFramePriority::Auto;
             conf.base_fps_cap = 0;
+            conf.partitioned_real_fps = 0;
             conf.gpu_headroom_percent = 0;
         }
         return conf;

@@ -111,6 +111,9 @@ QString Localization::language_for_locale(const QLocale& locale) {
     if (locale.language() == QLocale::Russian) {
         return QStringLiteral("ru");
     }
+    if (locale.language() == QLocale::Turkish) {
+        return QStringLiteral("tr");
+    }
     return QString::fromLatin1(DEFAULT_LANGUAGE);
 }
 

@@ -22,6 +22,12 @@ version="$(tr -d '[:space:]' < "$repo_root/VERSION")"
 default_output="$repo_root/out/MAKO-Renderer-v$version-linux.tar.xz"
 output_path=""
 build_32_bit=true
+# Local test packages name the release in progress in the Qt app, as their MAKO Decky
+# frontend does; release builds name only engine/VERSION.
+ui_local_release_build=OFF
+if [[ "${MAKO_LOCAL_RELEASE_BUILD:-0}" == "1" ]]; then
+    ui_local_release_build=ON
+fi
 
 usage() {
     cat <<'EOF'
@@ -29,6 +35,9 @@ Usage: scripts/package-local.sh [--64-bit-only] [output-path]
 
 Build and verify a local Linux engine archive. --64-bit-only omits the 32-bit
 layer and manifest for faster native 64-bit Deck/Steam Machine test builds.
+
+MAKO_LOCAL_RELEASE_BUILD=1 makes the Qt app name the version and codename in
+RELEASE_NOTES.md even when they are newer than VERSION (local test packages).
 
 Every package carries MAKO FG beside the Renderer: the mako-fg-host program
 and model of the active open-weight release in engine/models/mako-fg.
@@ -109,6 +118,7 @@ if [[ "$containerized_build" != "1" && ( "$(uname -s)" != "Linux" || "$portable_
         -e MAKO_PACKAGE_CONTAINERIZED=1 \
         -e MAKO_VULKAN_HEADERS_REVISION="$vulkan_headers_revision" \
         -e MAKO_RELEASE_SKIP_TESTS="${MAKO_RELEASE_SKIP_TESTS:-0}" \
+        -e MAKO_LOCAL_RELEASE_BUILD="${MAKO_LOCAL_RELEASE_BUILD:-0}" \
         -e MAKO_VKBASALT_LOCAL_ARCHIVE="$local_vkbasalt_archive" \
         -v "$monorepo_root:/workspace" \
         -w /workspace/engine \
@@ -289,6 +299,7 @@ cmake -S "$repo_root" -B "$build64_dir" -G Ninja \
     -DMAKO_REQUIRE_FG=ON \
     -DMAKO_BUILD_VK_LAYER=ON \
     -DMAKO_BUILD_UI=ON \
+    -DMAKO_UI_LOCAL_RELEASE_BUILD="$ui_local_release_build" \
     -DMAKO_BUILD_CLI=ON \
     -DMAKO_INSTALL_XDG_FILES=ON \
     -DMAKO_LAYER_LIBRARY_PATH="../../../lib/libmako-render.so" \

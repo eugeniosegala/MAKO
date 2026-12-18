@@ -25,6 +25,7 @@
 
 extern "C" {
     void mako_test_surface_mode(int);
+    void mako_test_surface_parent(uint16_t);
     void mako_test_surface_protocol(uint32_t);
     uint64_t mako_test_surface_present_serial();
     void mako_test_surface_staged_timing(uint64_t, uint64_t, uint64_t, uint64_t);
@@ -661,6 +662,75 @@ int main() {
     }
     expect(forwardedAcquires == 12,
         "acquisition diagnostics retried or skipped an application call");
+    {
+        using present_diagnostics::ApplicationSignalOrigin;
+        using present_diagnostics::ApplicationSwapchainCall;
+        using present_diagnostics::ApplicationSwapchainLifetimes;
+        using present_diagnostics::applicationSwapchainLifetimeFields;
+        constexpr auto acquire = ApplicationSwapchainCall::Acquire;
+        constexpr auto present = ApplicationSwapchainCall::Present;
+        constexpr auto lower = ApplicationSignalOrigin::UpstreamOrDriver;
+        ApplicationSwapchainLifetimes lifetimes;
+        const auto looping = fakeHandle<VkSwapchainKHR>(91);
+        lifetimes.created(looping, start);
+        lifetimes.observe(looping, acquire, VK_SUCCESS, lower, 0, start + 1ms);
+        lifetimes.observe(looping, present, VK_SUCCESS, lower, 7, start + 2ms);
+        lifetimes.observe(looping, acquire, VK_TIMEOUT, lower, 0, start + 3ms);
+        lifetimes.observe(looping, acquire, VK_NOT_READY, lower, 0, start + 4ms);
+        lifetimes.observe(looping, acquire, VK_SUBOPTIMAL_KHR, lower, 0, start + 5ms);
+        lifetimes.observe(looping, present, VK_ERROR_OUT_OF_DATE_KHR,
+            ApplicationSignalOrigin::GuardedLiveProfileRequest, 7, start + 6ms);
+        const auto looped = lifetimes.destroyed(looping);
+        expect(looped && looped->acquires == 4 && looped->presents == 2 &&
+                looped->signals == 2 && looped->context == 7 && looped->firstSignal &&
+                looped->firstSignal->call == acquire &&
+                looped->firstSignal->result == VK_SUBOPTIMAL_KHR &&
+                looped->firstSignal->origin == lower &&
+                looped->firstSignal->afterPresents == 1,
+            "swapchain lifetime lost the first recreation signal or counted waits as signals");
+        expect(applicationSwapchainLifetimeFields(looped, start + 40ms) ==
+                " context=7 lifetime_ms=40 acquires=4 presents=2 signals=2"
+                " recreation_signal=suboptimal signal_result=1000001003"
+                " signal_call=acquire signal_origin=upstream-or-driver"
+                " signal_after_presents=1",
+            "swapchain destroy record changed its machine-readable fields");
+        expect(!lifetimes.destroyed(looping) && lifetimes.size() == 0,
+            "a destroyed swapchain kept its lifetime");
+
+        const auto replaced = fakeHandle<VkSwapchainKHR>(92);
+        lifetimes.observe(replaced, present, VK_ERROR_OUT_OF_DATE_KHR,
+            ApplicationSignalOrigin::SurfaceBridge, 0, start);
+        lifetimes.created(replaced, start + 10ms);
+        lifetimes.observe(replaced, present, VK_SUCCESS, lower, 8, start + 11ms);
+        const auto unsignalled = lifetimes.destroyed(replaced);
+        expect(unsignalled && unsignalled->presents == 1 && unsignalled->signals == 0 &&
+                !unsignalled->firstSignal &&
+                applicationSwapchainLifetimeFields(unsignalled, start + 12ms) ==
+                    " context=8 lifetime_ms=2 acquires=0 presents=1 signals=0"
+                    " recreation_signal=none",
+            "a reused swapchain handle inherited the previous lifetime's signal");
+        expect(applicationSwapchainLifetimeFields(std::nullopt, start) ==
+                " acquires=0 presents=0 signals=0 recreation_signal=none",
+            "an unobserved swapchain must report no calls and no signal");
+
+        for (uintptr_t handle = 1; handle <= ApplicationSwapchainLifetimes::capacity; ++handle)
+            lifetimes.created(fakeHandle<VkSwapchainKHR>(1000 + handle),
+                start + std::chrono::milliseconds(handle));
+        lifetimes.observe(fakeHandle<VkSwapchainKHR>(5000), present, VK_SUCCESS,
+            lower, 0, start + 1h);
+        expect(lifetimes.size() == ApplicationSwapchainLifetimes::capacity &&
+                !lifetimes.destroyed(fakeHandle<VkSwapchainKHR>(1001)) &&
+                lifetimes.destroyed(fakeHandle<VkSwapchainKHR>(1002)) &&
+                lifetimes.destroyed(fakeHandle<VkSwapchainKHR>(5000)),
+            "leaked swapchain lifetimes grew without bound or evicted a newer handle");
+
+        // The process-wide recorder follows the diagnostics switch and never throws.
+        present_diagnostics::recordApplicationSwapchainCreated(looping);
+        present_diagnostics::recordApplicationSwapchainResult(looping, present,
+            VK_SUBOPTIMAL_KHR, lower, 3);
+        present_diagnostics::recordApplicationSwapchainDestroyed("frame-generation",
+            looping, VK_NULL_HANDLE, false);
+    }
     const VkPresentModeKHR requestedMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
     const VkSwapchainPresentModeInfoEXT dynamicMode{
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT,
@@ -822,6 +892,35 @@ int main() {
         .sType = VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
         .connection = reinterpret_cast<xcb_connection_t*>(1), .window = 71,
     };
+    {
+        GamescopeScalingSurface bridge;
+        expect(bridge.connect(), "offscreen fixture connection");
+        mako_test_surface_resize(2560, 1440);
+        VkSurfaceKHR surface{};
+        const VkXlibSurfaceCreateInfoKHR xlib{
+            .sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR,
+            .dpy = reinterpret_cast<Display*>(1), .window = info.window,
+        };
+        mako_test_surface_parent(1);
+        expect(!bridge.create({}, next, info, nullptr, &surface) &&
+            !bridge.create({}, next, xlib, nullptr, &surface) && !surface,
+            "Wine's hidden XCB and Xlib windows must keep native X11 dispatch");
+        mako_test_surface_parent(720);
+        expect(bridge.create({}, next, info, nullptr, &surface) == VK_SUCCESS,
+            "a smaller fullscreen transition parent must permit bridging");
+        auto create = swapchainInfo(surface);
+        mako_test_surface_parent(1);
+        expect(bridge.prepareSwapchain({}, create, surfaceFormats) == VK_ERROR_SURFACE_LOST_KHR,
+            "a detached bridge needs a new surface even in SDR");
+        bridge.destroy(surface);
+        mako_test_surface_parent(0);
+        expect(bridge.create({}, next, xlib, nullptr, &surface) == VK_SUCCESS,
+            "a visible replacement must be eligible again");
+        create = swapchainInfo(surface);
+        expect(bridge.prepareSwapchain({}, create, surfaceFormats) == VK_SUCCESS,
+            "the previous window must not disable the replacement");
+        bridge.destroy(surface);
+    }
     // The OLED panel and an external HDR monitor share the same capability
     // contract. A Deck-sized SDR panel must not gain HDR from its resolution.
     const struct DisplayCase {
@@ -1596,23 +1695,24 @@ int main() {
         expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 1,
                 nullptr, std::nullopt, nullptr, true) == VK_SUCCESS,
             "legacy limiter first output");
+        std::optional<uint32_t> limiter;
         const auto spacing = [&](const std::optional<uint64_t> cycle, const bool followCycle = true) {
             if (cycle)
                 mako_test_surface_refresh_cycle(*cycle);
             const auto previous = mako_test_surface_present_time();
             expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 1,
-                    nullptr, std::nullopt, nullptr, followCycle) == VK_SUCCESS,
+                    nullptr, std::nullopt, nullptr, followCycle, &limiter) == VK_SUCCESS,
                 "legacy limiter output");
             return mako_test_surface_present_time() - previous;
         };
         expect(spacing(std::nullopt) == 8333333, "legacy bridge lost refresh spacing");
-        expect(spacing(16666666) == 16666666,
+        expect(spacing(16666666) == 16666666 && limiter == 60,
             "legacy limiter cycle did not constrain the output ceiling");
-        expect(spacing(0) == 8333333, "an invalid legacy cycle became a numeric rate");
-        expect(spacing(4166666) == 8333333,
+        expect(spacing(0) == 8333333 && !limiter, "an invalid legacy cycle became a numeric rate");
+        expect(spacing(4166666) == 8333333 && !limiter,
             "a legacy cycle shorter than the refresh raised the output ceiling");
-        expect(spacing(33333332) == 33333332, "legacy limiter change was not applied");
-        expect(spacing(8333333) == 8333333, "removing the legacy limiter kept its spacing");
+        expect(spacing(33333332) == 33333332 && limiter == 30, "legacy limiter change was not applied");
+        expect(spacing(8333333) == 8333333 && !limiter, "removing the legacy limiter kept its spacing");
         expect(spacing(16666666, false) == 8333333,
             "an Adaptive plan followed the legacy limiter cycle");
         expect(spacing(std::nullopt, true) == 16666666,
@@ -1677,9 +1777,10 @@ int main() {
             // refresh spacing. The variable-refresh sentinel is never
             // treated as a duration.
             mako_test_surface_timing_properties(16666666, UINT64_MAX);
+            std::optional<uint32_t> limiter;
             const auto previous = mako_test_surface_present_time();
             expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
-                    nullptr, std::nullopt, nullptr, true) == VK_SUCCESS &&
+                    nullptr, std::nullopt, nullptr, true, &limiter) == VK_SUCCESS && limiter == 60 &&
                 mako_test_surface_present_time() - previous == 16666666,
                 "V2 compositor duration did not constrain a Fixed plan's output ceiling");
             const auto beforeAdaptive = mako_test_surface_present_time();
@@ -1692,9 +1793,14 @@ int main() {
                 "V2 compositor duration did not constrain native output");
             mako_test_surface_timing_properties(UINT64_MAX, 0);
             const auto limited = mako_test_surface_present_time();
-            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2) == VK_SUCCESS &&
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
+                    nullptr, std::nullopt, nullptr, true, &limiter) == VK_SUCCESS && !limiter &&
                 mako_test_surface_present_time() - limited == 8333333,
                 "unknown V2 timing properties poisoned the refresh clock");
+            mako_test_surface_timing_properties(16666666, 33333333);
+            expect(bridge.preparePresent(surface, handle, 120, 120, 2, true, 2,
+                    nullptr, std::nullopt, nullptr, true, &limiter) == VK_SUCCESS && !limiter,
+                "a V2 duration shorter than the refresh interval became a limiter");
             const int delivered = mako_test_surface_delivered_events();
             const int reads = mako_test_surface_reads();
             mako_test_surface_wire_event(false);

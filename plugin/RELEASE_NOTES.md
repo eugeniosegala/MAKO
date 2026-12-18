@@ -1,36 +1,68 @@
-## What's new in MAKO Decky v5.5.0
+## What's new in MAKO Decky v5.8.0
 
-<img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/deep-sea.png" alt="Deep Sea release artwork: the blue-and-white MAKO shark swims beside a glowing brass orrery in an ocean trench" width="100%">
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora.png" alt="Pixel art of the blue-and-white MAKO shark chasing a golden star from Pandora’s box across a fiery eclipse" width="100%">
+</p>
 
 <p align="center">
   <a href="https://ko-fi.com/F0Q429XXET"><img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/kofi-button.svg" align="middle" hspace="4" alt="Support MAKO on Ko-fi" /></a>
   <a href="https://github.com/eugeniosegala/MAKO/releases" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/github/downloads/eugeniosegala/MAKO/total?style=flat&amp;label=total%20downloads&amp;color=0f766e" width="201" align="middle" hspace="4" alt="Total downloads across all MAKO Renderer and MAKO Decky release assets" /></a>
 </p>
 
-### Release codename: Deep Sea
+### Release codename: Pandora
 
-> _“Where the deep has no dawn, we count the hours by the turning of the stars.”_
+> _“Pandora called the golden star in her box ‘bait’. We laughed until a fin broke the sky.”_
 >
 > **Sela Marrow, _Soundings of the Lower Tide_**
 
 ---
 
-**Spectral Edge debuts in MAKO 5.5, which ships with MAKO FG V1.30.** MAKO’s proprietary GPU algorithm reduces ghosting around moving edges in generated frames. In a fast camera-turn test at 2× Balanced, large colour errors affected **50% fewer pixels on a moving character’s head** than with V1.24. V1.30 is now the default in MAKO Decky’s bundled Renderer. We plan to expand Spectral Edge in upcoming releases.
+Pandora brings **Spectral Edge v2** for cleaner outlines and **Motion Boost** for smoother turns at low frame rates. MAKO FG V1.33 produced **40.8% fewer pixels in ghost outlines** than V1.30 across 55 scenes in Balanced mode. With Extra Performance at 4×, it used **37% less GPU time for frame generation** in one 800p driving scene.
 
-- **Less ghosting in fast turns:** The **50% reduction** above was measured at 2× Balanced. In the same test at 4× Balanced, **26% fewer pixels** on the character’s head showed large colour errors. [Benchmark results](https://github.com/eugeniosegala/MAKO/blob/render-v5.5.0/engine/docs/mako-fg/MODEL_CARD.md#evaluation)
-- **Steadier repeating detail:** In a separate 2× Quality test, average track-marking placement error fell **75% on the first lap** and **50% on the second** compared with V1.24.
-- **Faster first launches with MAKO FG:** Decky prepares the shared shader cache after Renderer installation and on plugin load. The install card shows progress, readiness and failure details. Start or retry with **Prepare MAKO FG shaders**. Games launched during preparation compile remaining shaders. Flatpaks fill per-app caches. [Shader preparation](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#shader-preparation)
-- **Traditional Chinese (Taiwan):** The whole panel follows Steam’s language, including the new 5.5 controls. Translation by SunnyYang. [#129](https://github.com/eugeniosegala/MAKO/pull/129)
-- **MAKO Overlay:** Enable **Advanced > MAKO Overlay** and choose **Rectangle**, **Horizontal Bar** or **FPS only**. The rectangle and counter share seven positions, and the bar spans the top or bottom edge. Adjust size and whole-panel opacity while playing. The bar includes a frame-time graph. The rectangle also shows the active profile and detailed FPS, timing and colour-coded system readings. [Overlay setup](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#mako-overlay)
-- **Anti-Lag (experimental):** **Performance > Anti-Lag (Restart)** limits frame queueing per profile and can reduce input lag with or without Frame Generation. Off by default, it may lower FPS or disrupt pacing in GPU-heavy games. MAKO Overlay shows launch status. [Performance settings](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#performance-settings) · [#46](https://github.com/eugeniosegala/MAKO/issues/46)
-- **MangoHud FPS limits:** Decky detects MangoHud caps from config files and the environment, including overrides that clear a cap. Detected caps request real-frame counting so generated output can exceed the game cap. [MangoHud limits](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/LAYER-CHAINING.md#mangohud-frame-counting) · [#114](https://github.com/eugeniosegala/MAKO/issues/114)
-- **Lossless Scaling notice:** Warnings above **Image Processing** apply to the selected profile and power mode. Missing files leave your selection intact. On confirmed incompatibility, MAKO switches the affected setting to MAKO FG or MAKO Scaler and explains why.
-- **Support MAKO:** The button replaces the community notice, stays visible when R1 hides explanations and opens a dialog with a Ko-fi link and QR code.
-- **Recording with native Steam Input:** L3 + R3 now saves test recordings in native Steam Input games without a virtual gamepad. [Record test frames](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#record-test-frames)
-- **Reset a profile:** **Reset** restores defaults for **Default** or a saved profile, even mid-game. It disables separate power settings and clears active shader effects, preserving the name, process matches, shared settings, and custom shader registrations and adjustments.
-- **Game profiles:** In the profile menu, matching game names (including duplicate non-Steam shortcut titles) show their saved names in brackets. Capture skips renamed Wine threads and the MAKO FG helper. Live Status shows the applied profile if it differs from the one you’re editing.
-- **Per-game launch options:** Search **Usage Instructions > Add Launch Option to Games** to toggle a game’s launch option. Decky preserves other options and shows where to edit shortcuts manually. Icons and instructions distinguish adding from copying, including **Copy MAKO + DeckyFG**. Contributed by Bruno Viana. [Launch option guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#adding-the-launch-option-from-mako-decky)
-- **Clearer setup dialogs:** Hover and focus highlights distinguish game, app and runtime rows in **Add Launch Option to Games** and **Flatpak Setup**.
-- **Adaptive recovery:** Real FPS recovers sooner even with Smooth Cadence. Fractional can use more real frames as games recover and smooth pacing when rendering waits for display. Fractional Automatic switches more smoothly between real-only output and frame generation in Gaming Mode. [#117](https://github.com/eugeniosegala/MAKO/issues/117)
-- **Steam Remote Play:** On load, Decky can migrate enabled overrides to Steam’s newer streaming client or reapply them after updates. If the panel reports an update, close streams and select **Reapply Remote Play Override**. A verified original client can stream without MAKO if the runtime can’t start system Python. [Hugo Uchôas Borges, #124](https://github.com/eugeniosegala/MAKO/pull/124) · [Fix for #123](https://github.com/eugeniosegala/MAKO/issues/123) · [Remote Play guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/REMOTE-PLAY.md)
-- **Bundled Renderer compatibility:** Frame Generation and Scaling support native Wayland Zink games using ordinary 8-bit SDR and apps with internally synchronized Vulkan queues (mpv with `vo=gpu-next`). Gamescope WSI compatibility preserves Zink game pacing. Queue fix by Guido Cella. [#113](https://github.com/eugeniosegala/MAKO/pull/113)
+- **Clearer outlines in motion:** **Spectral Edge v2** works in all four MAKO FG modes. Roof tiles and fences stay steadier during jumps and turns. Road markings stay clearer near the screen edges and subtitles fade out in place.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora-quality.png" alt="In Balanced mode, MAKO FG V1.33 produced 40.8% fewer pixels in ghost outlines around characters and vehicles than V1.30. At 2×, the pixel count fell by 41.5% and the average colour error by 9.0%. At 3×, the pixel count fell by 38.7% and the average colour error by 8.6%. At 4×, the pixel count fell by 41.8% and the average colour error by 7.8%." width="70%"><br>
+  <em>We tested 511 generated frames at 80% Flow Scale (V1.33 pre-release vs V1.30). Fine detail can look softer.</em>
+</p>
+
+- **Map your controls in MAKO Decky:** Try this if you see **ghost trails when you stop or turn sharply**. Under **MAKO FG Mode**, set **Camera Control** to your camera stick or mouse and **Movement Control** to your movement stick or keys. When you start, stop, reverse direction or change speed sharply, MAKO FG checks the latest frames so generated frames are less likely to follow the old direction. Mapping works in every mode at every multiplier. The game still receives every input. Mapping uses extra GPU time and can make trails worse in some games. If that happens, set both controls back to **Off** (the default). [MAKO FG guide](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/MAKO-FG.md#mapped-controls)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora-controls.webp" alt="A sphere labelled “Estimated motion” follows a knight. A cyan arrow shows the left stick moving the knight and an amber ring shows the right stick turning the camera. The indicator switches from tracking motion to rechecking frames when an input changes suddenly." width="70%"><br>
+  <em>The sphere illustrates estimated motion. Your controls tell MAKO FG when to check. It compares two consecutive frames to estimate what moved and how far, without access to the game’s motion vectors.</em>
+</p>
+
+- **Less GPU time at 4×:** In one demanding 800p driving scene, MAKO FG V1.33 used less GPU time than V1.30 in **all four modes**. **Extra Performance** saw the biggest drop. Generating all three frames between two real frames took **1.270 ms** on average, down from **2.016 ms**.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora-benchmarks.png" alt="In one demanding scene at 800p and 4×, a pre-release build of MAKO FG V1.33 used 37% less GPU time for frame generation than V1.30 in Extra Performance, 18.9% less in Quality, 7.5% less in Balanced and 29.2% less in Performance." width="70%"><br>
+  <em>We timed frame generation alone on an AMD Steam Machine at 80% Flow Scale using a pre-release build of V1.33 and V1.30. Results vary by scene and multiplier. <a href="https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/mako-fg/MODEL_CARD.md#evaluation">See the separate 2× results</a>.</em>
+</p>
+
+- **Partitioned frame generation:** Choose **Partitioned** beside **Fixed** and **Adaptive**, then set **Real FPS**. MAKO generates the remaining frames up to your display’s refresh rate or a lower Steam FPS limit.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora-partitioned.gif" alt="At 120 Hz, the Real FPS slider changes the split between game-rendered frames in blue and generated frames in purple." width="70%">
+</p>
+
+- **Motion Boost:** Camera turns can feel snappier on Steam Deck, especially at low frame rates. On a **60 Hz** display, **2×** takes a game from **30 to 60 FPS** by adding one frame between each pair the game renders. Motion Boost softens moving detail in those extra frames. On MAKO Decky’s **Frame-gen** tab, select **MAKO FG** and look below **Camera Control**. Move the slider from **Off** (default) to **Medium**, **Strong** or **Extreme** while playing. The effect scales with the frame resolution. Higher levels trade sharpness for smoothness.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/pandora-motion-boost.webp" alt="Four views of the same camera turn at Off, Medium, Strong and Extreme. The torch in gold brackets gets softer with each level while the knight stays sharp. All four views match when the camera stops." width="70%"><br>
+  <em>Watch the torch in the gold brackets. This illustration exaggerates the softening so you can compare the four levels. Motion Boost changes how turns look without reducing input latency.</em>
+</p>
+
+- **Clearer panel:** Options that another setting reveals are tinted, and **Performance** starts with the settings you change most. Base FPS Cap is now **Real FPS Limit**, first under **Advanced**.
+
+- **Turkish support:** Set Steam’s interface language to **Türkçe** and MAKO Decky follows automatically. Thanks to MAKHMUDuz for the Turkish translation. [PR #143](https://github.com/eugeniosegala/MAKO/pull/143)
+
+- **Anti-Alias Before Scaling:** MAKO Scaler adds a live SMAA toggle for SDR, shown in **Live Status**. Thanks to LaurensBosscher for the prototype. [PR #131](https://github.com/eugeniosegala/MAKO/pull/131)
+
+- **Live multipliers:** You can raise Fixed and Adaptive limits during play. If the game needs a restart, **Live Status** shows the pending setting.
+
+- **Lossless Scaling:** LSFG and LS1 choices stay saved, and warnings explain fallbacks and flag untested shaders. [Compatibility guide](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#lossless-scaling-availability)
+
+- **Anti-Lag:** With DXVK 3.2 or later, now in Proton Experimental, or with VKD3D-Proton, Anti-Lag only caps the game's frame queue, and the MAKO Overlay says so. [Anti-Lag](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/CONFIGURATION-REFERENCE.md#anti-lag)
+
+- **Fixes:** MAKO FG no longer freezes games running near the display refresh rate. Capped desktop games pace more steadily, and Desktop Mode X11 games follow their display's refresh rate. NVIDIA games no longer freeze when minimized, Chromium, Edge and Electron apps no longer crash, VKD3D-Proton games no longer lock at about 17 FPS, and Flatpak-launched games get Game Mode VRR on Btrfs. A Real FPS Limit or Target FPS above 240 set in Qt no longer resets the profile, and **Copy launch options** retries failed clipboard writes. [#137](https://github.com/eugeniosegala/MAKO/issues/137) · [#138](https://github.com/eugeniosegala/MAKO/issues/138) · [#141](https://github.com/eugeniosegala/MAKO/issues/141)

@@ -5,6 +5,8 @@
 #include "profile_update.hpp"
 
 #include <atomic>
+#include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <fstream>
 #include <iomanip>
@@ -269,11 +271,13 @@ namespace {
                << ",\"scaling_supersampling\":"
                << profile.scaling_supersampling
                << ",\"scaling_sharpness\":" << profile.scaling_sharpness
+               << ",\"scaling_anti_aliasing\":" << profile.scaling_anti_aliasing
                << ",\"hdr_quality\":\"" << ls::hdrQualityName(profile.hdr_quality) << "\""
                << ",\"frame_generation_refresh_threshold\":"
                << profile.frame_generation_refresh_threshold
                << ",\"gpu_headroom_percent\":" << profile.gpu_headroom_percent
                << ",\"base_fps_cap\":" << profile.base_fps_cap
+               << ",\"partitioned_real_fps\":" << profile.partitioned_real_fps
                << ",\"adaptive\":" << profile.adaptive
                << ",\"adaptive_auto_base_fps_cap\":"
                << profile.adaptive_auto_base_fps_cap
@@ -342,7 +346,14 @@ std::string mako::layer::runtimeStatusJson(
            << ",\"swapchain_recreation\":"
            << status.swapchainRecreationPending
            << ",\"process_restart\":" << status.processRestartPending
-           << '}'
+           << ",\"frame_generation_policy\":";
+    if (status.pendingFrameGenerationMultiplier)
+        stream << "{\"adaptive\":" << status.pendingFrameGenerationAdaptive
+               << ",\"multiplier\":" << *status.pendingFrameGenerationMultiplier
+               << ",\"partitioned_real_fps\":" << status.pendingFrameGenerationPartitionedRealFps << '}';
+    else
+        stream << "null";
+    stream << '}'
            << ",\"applied_generated_capacity\":"
            << status.appliedGeneratedCapacity
            << ",\"frame_generation_active\":"
@@ -356,6 +367,17 @@ std::string mako::layer::runtimeStatusJson(
     }
     stream
            << ",\"gpu_headroom_state\":" << jsonString(status.gpuHeadroomState)
+           << ",\"display_refresh_hz\":";
+    if (status.displayRefreshHz)
+        stream << *status.displayRefreshHz;
+    else
+        stream << "null";
+    stream << ",\"partitioned_output_limit_fps\":";
+    if (status.partitionedOutputLimitFps)
+        stream << *status.partitionedOutputLimitFps;
+    else
+        stream << "null";
+    stream
            << ",\"spatial_scaling\":{"
            << "\"active\":" << scalingActive
            << ",\"activation_supported\":"
@@ -394,6 +416,13 @@ std::string mako::layer::runtimeStatusJson(
         stream << jsonString(*status.spatialFallbackReason);
     else
         stream << "null";
+    stream << ",\"anti_aliasing_active\":"
+           << (scalingActive && status.spatialAntiAliasingActive)
+           << ",\"anti_aliasing_inactive_reason\":";
+    if (scalingActive && status.spatialAntiAliasingInactiveReason)
+        stream << jsonString(*status.spatialAntiAliasingInactiveReason);
+    else
+        stream << "null";
     stream << ",\"non_supersampling_factor_ceiling\":";
     if (status.nonSupersamplingFactorCeiling)
         stream << *status.nonSupersamplingFactorCeiling;
@@ -409,6 +438,37 @@ std::string mako::layer::runtimeStatusJson(
         stream << "null";
     stream << "}\n";
     return stream.str();
+}
+
+std::optional<uint32_t> mako::layer::readSteamFrameLimit(const uint32_t appId) {
+    static const auto path = ls::findConfigurationFile().parent_path() /
+        "runtime-state" / "steam-frame-limit";
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0)
+        return std::nullopt;
+
+    // Only the writer holds an exclusive lock. A stale file after a crash,
+    // a different app or a different owner cannot supply a limit.
+    struct stat status{};
+    char buffer[16]; // uint32 app ID, space, up to four FPS digits, newline
+    const bool live = ::fstat(fd, &status) == 0 && S_ISREG(status.st_mode) &&
+        status.st_uid == ::geteuid() && status.st_size > 0 &&
+        status.st_size <= static_cast<off_t>(sizeof(buffer)) &&
+        ::flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    const auto count = live ? ::read(fd, buffer, sizeof(buffer)) : 0;
+    ::close(fd);
+    if (count < 4 || count != status.st_size || buffer[count - 1] != '\n')
+        return std::nullopt;
+
+    const auto end = buffer + count - 1;
+    uint32_t id{}, fps{};
+    const auto first = std::from_chars(buffer, end, id);
+    if (first.ec != std::errc{} || first.ptr == end || *first.ptr != ' ' || id != appId)
+        return std::nullopt;
+    const auto second = std::from_chars(first.ptr + 1, end, fps);
+    if (second.ec != std::errc{} || second.ptr != end || fps > 1000)
+        return std::nullopt;
+    return fps;
 }
 
 mako::layer::RuntimeStatusPublisher::RuntimeStatusPublisher(

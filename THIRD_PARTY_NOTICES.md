@@ -76,6 +76,26 @@ MAKO Renderer and MAKO Decky include `Vibrance.fx`, `Curves.fx`, `Technicolor.fx
 
 MAKO also includes `ReShade.fxh` from [crosire/reshade-shaders `slim` commit `6db142b4b1a05c764222e5b0bd9a644b7ccfe1dc`](https://github.com/crosire/reshade-shaders/commit/6db142b4b1a05c764222e5b0bd9a644b7ccfe1dc), which declares [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode). MAKO's Clarity and Levels Plus are original GPL-3.0-or-later effects with comparable purposes to third-party effects, not redistributed copies. Exact provenance and complete SweetFX and Colourfulness license texts are kept with the canonical sources under `plugin/py_modules/mako_plugin/vkbasalt_shaders/` and installed with MAKO Renderer under `share/mako-render/vkbasalt-shaders/`.
 
+## SMAA anti-aliasing
+
+MAKO Scaler's optional anti-aliasing is a compute port of [SMAA at commit `71c806a838bdd7d517df19192a20f0c61b3ca29d`](https://github.com/iryoku/smaa/tree/71c806a838bdd7d517df19192a20f0c61b3ca29d) in [`engine/mako-render/src/shaders/smaa.comp`](engine/mako-render/src/shaders/smaa.comp). Its lookup tables in [`engine/mako-render/src/shaders/smaa_lookup_tables.hpp`](engine/mako-render/src/shaders/smaa_lookup_tables.hpp) are generated from that commit's `Textures/AreaTex.h` and `Textures/SearchTex.h` by [`engine/scripts/generate-smaa-lookup-tables.py`](engine/scripts/generate-smaa-lookup-tables.py), which keeps only the band SMAA 1x reads. Both files keep the upstream notice. The port's design takes nothing from iMMERSE or other SMAA variants. SMAA is distributed under the following terms:
+
+> Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
+>
+> Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
+>
+> Copyright (C) 2013 Belen Masia (bmasia@unizar.es)
+>
+> Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com)
+>
+> Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. As clarification, there is no requirement that the copyright notice and permission be included in binary distributions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## MAKO Overlay glyphs
 
 MAKO Renderer embeds anti-aliased bitmap glyphs for the opt-in MAKO Overlay in [`engine/mako-render/src/overlay_font.hpp`](engine/mako-render/src/overlay_font.hpp). [`engine/scripts/generate-overlay-font.py`](engine/scripts/generate-overlay-font.py) rasterizes them from DejaVu Sans Mono at fixed pixel sizes and records the source font's SHA-256 in the generated header. DejaVu changes are in the public domain; the glyphs derive from Bitstream Vera, which is distributed under the following terms. The rasterized derivative is not named Bitstream or Vera, is not sold by itself, and no font file is distributed.

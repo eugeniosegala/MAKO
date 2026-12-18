@@ -64,6 +64,9 @@ vi.mock("@decky/ui", () => ({
   ),
 }));
 vi.mock("../../src/components/MakoUi", () => ({
+  MakoRevealed: ({ children }: { children: import("react").ReactNode }) => (
+    <div data-mako-revealed="true">{children}</div>
+  ),
   MakoRestartLabel: ({ label }: { label: string }) => label,
   MakoExperimentalSettingLabel: ({
     label,
@@ -135,6 +138,25 @@ describe("Performance Settings", () => {
     const options = screen.getByRole("combobox", {
       name: "Reserved GPU capacity",
     });
+    expect(options.closest('[data-mako-revealed="true"]')).toBeTruthy();
+    // Ultra Performance, Flow Scale, Anti-Lag, GPU Headroom and its reserve, Disable Steam Overlay, then Allow FP16.
+    const order = [
+      /^Ultra Performance \(Restart\)/,
+      /^Flow Scale/,
+      /^Anti-Lag \(Restart\)/,
+      /^GPU Headroom$/,
+      options,
+      /^Disable Steam Overlay \(Restart\)/,
+      /^Allow FP16 \(Restart\)/,
+    ].map((label) =>
+      label instanceof RegExp ? screen.getAllByText(label)[0] : label,
+    );
+    order.slice(1).forEach((element, index) =>
+      expect(
+        order[index].compareDocumentPosition(element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy(),
+    );
     expect(
       [...options.querySelectorAll("option")].map((o) => o.textContent),
     ).toEqual(["5%", "10%", "15%", "20%"]);

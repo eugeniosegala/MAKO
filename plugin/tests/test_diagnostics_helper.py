@@ -71,6 +71,7 @@ MAKO Renderer: live profile resource change requested a game-owned swapchain rec
 MAKO Renderer: present diagnostics: operation=runtime-transition-recreation-requested context=1 state_revision=2 reason=profile-resources lower_present_result=0 signal=VK_ERROR_OUT_OF_DATE_KHR delivery=one-shot-after-semaphore-consumption
 MAKO Renderer: present diagnostics: operation=original-present-recreation-propagate context=2 frame=10 sequence=20 result=-1000001004 action=application-image-submitted-before-recreation
 MAKO Renderer: present diagnostics: operation=swapchain-recreation-observed context=2 role=frame-generation swapchain=1234 source=upstream-or-driver
+MAKO Renderer: present diagnostics: operation=swapchain-destroy-observed role=frame-generation swapchain=1234 surface=5678 allocation_callbacks=0 context=2 lifetime_ms=70 acquires=2 presents=1 signals=1 recreation_signal=suboptimal signal_result=1000001003 signal_call=acquire signal_origin=upstream-or-driver signal_after_presents=1
 MAKO Renderer: present diagnostics: operation=replacement-wsi-prime context=2 reason=null-old-swapchain spatial_scaling_active=1 wait_semaphores=1 frame=0 sequence=1 action=direct-application-present-before-spatial-work
 MAKO Renderer: present diagnostics: operation=replacement-backend-stabilization context=2 phase=started duration_ms=250 action=scaled-real-frame-only
 MAKO Renderer: present diagnostics: operation=runtime-state-applied context=2 state_revision=2 adaptive=1 target_fps=110 effective_flow_scale=0.75 lighter_model=1 generated_frame_capacity=3 hdr=1
@@ -99,6 +100,8 @@ MAKO Renderer: spatial scaling swapchain policy: requested=854x532; surface_curr
 MAKO Renderer: spatial scaling swapchain policy: requested=1280x800; surface_current=1280x800; surface_extent_mode=fixed; advertised_source=854x532; advertised_presentation=1280x800; actual_source=1280x800; actual_presentation=1280x800; policy_revision=4; contract_policy_revision=4; query_generation=9; selected_source=0x0; selected_presentation=0x0; format=44; format_supported=1; shape_supported=1; queue_presentation_support=not-checked; queue_commands_supported=1; variable_feedback_suppressed=0; inactive_reason=application-extent-override-no-source-presentation-split; source_presentation_split=0; active=0
 MAKO Renderer: spatial scaling active: source=854x532; presentation=1280x800; factor=1.5; requested_method=ls1; active_method=ls1; sharpness=0.5; ls1_model_variant=2; ls1_translator=/runtime/libvkd3d-shader.so.1; working_format=37; pipeline=pre-frame-generation; placement_reason=presentation-within-low-resolution-budget
 MAKO Renderer: LS1 scaling unavailable; using MAKO fallback: test translator unavailable
+MAKO Renderer: requested scaling model unavailable; using mako fallback: test translator unavailable
+MAKO Renderer: requested scaling anti-aliasing unavailable: anti-aliasing supports SDR frames; HDR output runs MAKO Scaler without it
 MAKO Renderer: fg-model operation=fallback requested=lossless-scaling next=mako-fg reason=backend-initialization-failed
 - test DLL unavailable
 MAKO Renderer: temporarily bypassing frame generation after backend scheduling failure; native presentation retained: Unable to schedule frames
@@ -424,6 +427,35 @@ class DiagnosticsHelperTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.splitlines(), records)
 
+    def test_settled_rung_check_outcomes_survive_focused_collection(self):
+        # The settled first-rung check ends in native fallback or a retained
+        # rung; focused presets that show its probe must also show the result.
+        records = [
+            "MAKO Renderer: present diagnostics: operation=adaptive-settled-rung-native-check context=1 generated_limit=1 baseline_base_fps=80 current_base_fps=72 projected_output_fps=144 reason=settled-unpaid-real-frame-cost",
+            "MAKO Renderer: present diagnostics: operation=dynamic-cadence-probe-start context=1 generated_limit=1 baseline_base_fps=80 measured_base_fps=0 confirmed_samples=0 native_frames=0 native_ms=0 reason=settled-unpaid-real-frame-cost layer_share_max=unknown",
+            "MAKO Renderer: present diagnostics: operation=dynamic-cadence-recovered context=1 generated_limit=0 baseline_base_fps=80 measured_base_fps=86 confirmed_samples=12 native_frames=12 native_ms=140 reason=settled-unpaid-real-frame-cost layer_share_max=unknown",
+            "MAKO Renderer: present diagnostics: operation=adaptive-load-shed context=1 previous_generated_limit=0 tested_generated_limit=1 previous_base_fps=86 current_base_fps=72 previous_output_fps=86 current_output_fps=144 reason=settled-unpaid-real-frame-cost",
+            "MAKO Renderer: present diagnostics: operation=adaptive-settled-rung-retained context=1 generated_limit=1 baseline_base_fps=70 current_base_fps=72 projected_output_fps=144 reason=scene-native-not-faster",
+        ]
+        producer = (
+            REPOSITORY_ROOT / "engine/mako-render/src/adaptive_scheduler.cpp"
+        ).read_text(encoding="utf-8")
+        for operation in ("adaptive-settled-rung-native-check", "adaptive-settled-rung-retained"):
+            self.assertIn(f'"{operation}"', producer)
+        self.assertIn('"settled-unpaid-real-frame-cost"', producer)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settled-rung.log"
+            path.write_text("\n".join(records) + "\n", encoding="utf-8")
+            for preset in ("all", "adaptive", "recovery", "performance"):
+                with self.subTest(preset=preset):
+                    result = self._run("--log", str(path), preset)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    kept = result.stdout.splitlines()
+                    for record in records:
+                        if preset == "recovery" and "operation=dynamic-cadence-" in record:
+                            continue
+                        self.assertIn(record, kept)
+
     def test_context_anchors_isolate_layer_roles_and_processes(self):
         records = []
         for role in ("frame-generation", "spatial-scaling"):
@@ -611,6 +643,8 @@ class DiagnosticsHelperTests(unittest.TestCase):
         self.assertIn("ls1_model_variant=2", result.stdout)
         self.assertIn("pipeline=pre-frame-generation", result.stdout)
         self.assertIn("LS1 scaling unavailable; using MAKO fallback", result.stdout)
+        self.assertIn("requested scaling model unavailable; using mako fallback", result.stdout)
+        self.assertIn("requested scaling anti-aliasing unavailable: anti-aliasing supports SDR frames", result.stdout)
         self.assertIn("fg-model operation=fallback requested=lossless-scaling next=mako-fg", result.stdout)
         self.assertIn("test DLL unavailable", result.stdout)
         self.assertIn("MAKO FG host stopped responding", result.stdout)
@@ -828,6 +862,8 @@ class DiagnosticsHelperTests(unittest.TestCase):
         self.assertIn("original-present-recreation-propagate", result.stdout)
         self.assertIn("application-image-submitted-before-recreation", result.stdout)
         self.assertIn("swapchain-recreation-observed", result.stdout)
+        self.assertIn("recreation_signal=suboptimal", result.stdout)
+        self.assertIn("signal_origin=upstream-or-driver", result.stdout)
         self.assertNotIn("adaptive-ramp", result.stdout)
 
     def test_performance_preset_includes_fixed_multiplier_telemetry(self):

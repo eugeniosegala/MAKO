@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -139,6 +140,18 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             PFN_vkGetPastPresentationTimingGOOGLE>(vk.fi().GetDeviceProcAddr(
                 vk.dev(), "vkGetPastPresentationTimingGOOGLE"));
     }
+    // Outside Gamescope nothing reports the display's refresh. RandR's mode
+    // under the window lets a real-FPS limit fill the display instead of
+    // queueing every generated frame behind vsync.
+    if (frameGenerationLayer && !this->info.gamescopeSession &&
+            this->info.x11PresentationTarget.connection) {
+        if (const auto refresh = queryX11RefreshHz(this->info.x11PresentationTarget);
+                refresh && OrderedPresentTimeline::validRate(*refresh))
+            this->desktopRefreshHz = static_cast<uint32_t>(std::lround(*refresh));
+        std::clog << "MAKO Renderer: desktop refresh: source=randr; hz="
+                  << this->desktopRefreshHz.value_or(0) << '\n';
+        this->gamescopeRefreshHz = this->desktopGuardRefreshHz(this->profile);
+    }
     // Ordered Gamescope FIFO gives no output clock; the window's X Present
     // completions let self-paced spacing step outputs by whole refreshes.
     if (frameGenerationLayer && this->privateOrderedTransport &&
@@ -158,7 +171,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
     this->runtimeStatusState.backendInitializationError = std::move(backendInitializationError);
     this->profile.target_fps = adaptiveTargetFpsForDisplay(
         this->profile.target_fps, this->profile.adaptive,
-        this->profile.adaptive_target_refresh_rate, this->gamescopeRefreshHz
+        this->profile.adaptive_target_refresh_rate, this->displayTargetRefreshHz()
     );
     this->runtimeStatusState.stateRevision = runtimeStateRevision;
     const DiagnosticsContextScope diagnosticsContext(
@@ -218,8 +231,11 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             this->info.bridgeDisplayResize ? ls::ScalingMethod::Native
                 : ls::effectiveScalingMethod(this->profile),
             this->profile.scaling_sharpness,
+            !this->info.bridgeDisplayResize &&
+                ls::effectiveScalingAntiAliasing(this->profile),
             scalingShaderDll, this->fp16Requested, this->colorPipeline.encoding,
-            ls::hdrCompactBuffers(this->profile.hdr_quality)
+            ls::hdrCompactBuffers(this->profile.hdr_quality),
+            sourceCopyDecodesSrgb(this->info.format)
         );
         this->configureDirectSpatialPresentationOutputs(
             vk, *this->spatialScaler, "swapchain-created");
@@ -256,6 +272,10 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                   << "; active_method="
                   << ls::scalingMethodName(activeScalingMethod)
                   << "; sharpness=" << this->profile.scaling_sharpness
+                  << "; anti_aliasing="
+                  << (this->spatialScaler->antiAliasingActive() ? "smaa"
+                      : this->spatialScaler->antiAliasingRequested() ? "unavailable"
+                      : "off")
                   << "; ls1_model_variant=";
         if (!ls::licensedScalingModelRequested(activeScalingMethod))
             std::cerr << "none";
@@ -287,6 +307,10 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
             std::cerr << "MAKO Renderer: requested scaling model unavailable; using "
                       << ls::scalingMethodName(activeScalingMethod) << " fallback: "
                       << this->spatialScaler->fallbackReason() << '\n';
+        }
+        if (!this->spatialScaler->antiAliasingFallbackReason().empty()) {
+            std::cerr << "MAKO Renderer: requested scaling anti-aliasing unavailable: "
+                      << this->spatialScaler->antiAliasingFallbackReason() << '\n';
         }
     }
 
@@ -333,6 +357,7 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                   << " multiplier=" << this->profile.multiplier
                   << " gpu_headroom_percent=" << this->profile.gpu_headroom_percent
                   << " base_fps_cap=" << this->profile.base_fps_cap
+                  << " partitioned_real_fps=" << this->profile.partitioned_real_fps
                   << " adaptive_auto_base_fps_cap="
                   << this->profile.adaptive_auto_base_fps_cap
                   << " adaptive_fractional_real_frame_priority="
@@ -350,6 +375,10 @@ Swapchain::Swapchain(const vk::Vulkan& vk, backend::Instance* backend,
                   << " effective_dynamic_cadence_recovery="
                   << initialDynamicCadenceRecoveryActive
                   << " anti_lag_applied=" << antiLagApplied()
+                  << " anti_lag_latency_sleep="
+                  << (antiLagApplied() && this->info.antiLagLatencySleep)
+                  << " dxvk_version=" << dxvkVersionName(
+                      antiLagDxvkVersion().load(std::memory_order_relaxed))
                   << " effective_flow_scale="
                   << ls::effectiveFlowScale(this->profile)
                   << " applied_flow_scale="

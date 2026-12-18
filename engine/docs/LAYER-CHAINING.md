@@ -1,10 +1,10 @@
 # Optional graphics integrations
 
-Use MAKO's managed integration controls. Restart the game after changing layer activation.
+This guide covers the tools that can run alongside MAKO Renderer: bundled vkBasalt for Shaders, host MangoHud, the Gamescope WSI layer, and game-local Proton integrations. Enable them through MAKO's managed controls, and restart the game after changing which layers load.
 
 ## Default MAKO Decky launch
 
-Keep the normal Steam launch option:
+Keep the launch option shown under [Usage Instructions](../../plugin/README.md#install-and-use). The examples here use the default Steam Deck path.
 
 ```text
 /home/deck/.local/bin/mako-run %command%
@@ -18,7 +18,7 @@ vkBasalt is bundled; no separate installation is needed.
 
 1. Open **MAKO Renderer Configuration** and select the game's profile.
 2. Enable **Shaders**.
-3. Copy the complete launch option shown by the UI into Steam.
+3. [Save the game match](CONFIGURATION.md#quick-start) and copy the full command from **Profile Matching Saved** into Steam. Keep both `MAKO_PROFILE` and `VKBASALT_CONFIG_FILE`.
 4. Restart the game.
 
 For manual native or Proton activation:
@@ -33,15 +33,11 @@ To choose an advanced vkBasalt configuration:
 ENABLE_VKBASALT=1 VKBASALT_CONFIG_FILE="$HOME/.config/vkBasalt/game-name.conf" ~/.local/bin/mako-launch %command%
 ```
 
-Flatpak apps require [Flatpak shader setup](FLATPAK-GUIDE.md#optional-private-vkbasalt-chain). To disable Shaders, turn them off in the UI and use its updated launch option:
-
-```text
-~/.local/bin/mako-launch %command%
-```
+Flatpak apps require [Flatpak shader setup](FLATPAK-GUIDE.md#optional-private-vkbasalt-chain). To disable Shaders, turn them off, copy the [updated launch option](CONFIGURATION.md#native-launch-options) into Steam and restart. For manual activation, remove `ENABLE_VKBASALT` and `VKBASALT_CONFIG_FILE` and keep your profile selection.
 
 ## Standalone MAKO Renderer with MangoHud
 
-Select a profile in the Qt UI and enable **External Tools → Enable MangoHud (Restart)**. Install host MangoHud and Python 3 first; **Refresh MangoHud** checks availability without blocking the UI. Copy the updated launch option into Steam and restart the game. Disabling MangoHud also requires copying the updated option. The profile selection is stored in the same `profile-wrapper-settings.json` field used by Decky.
+Select a profile in the Qt UI and enable **External Tools → Enable MangoHud (Restart)**. Install host MangoHud and Python 3 first; **Refresh MangoHud** checks availability without blocking the UI. Copy the [updated launch option](CONFIGURATION.md#native-launch-options) into Steam and restart the game. Disabling MangoHud also requires copying the updated option. The profile selection is stored in the same `profile-wrapper-settings.json` field used by Decky.
 
 For manual native or Proton activation:
 

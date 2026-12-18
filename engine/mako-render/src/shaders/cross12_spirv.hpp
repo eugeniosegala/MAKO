@@ -2,7 +2,7 @@
 
 // Generated from cross12.comp with glslangValidator -V -Os.
 // cross12.comp sha256:
-// ceec78f9656c5e16e1ebbf01d80ebaa7630700da407633789e8697c550958ba9
+// 973cd0c94bee501e4b83d5e4f3930d06ffa7e60767bf5eb36a8d32da454fb293
 #pragma once
 
 #include <array>

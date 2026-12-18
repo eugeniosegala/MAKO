@@ -59,6 +59,14 @@ check-flatpak-runtimes:
 check-gamescope-compatibility:
     python3 engine/scripts/check-gamescope-compatibility.py
 
+# Generate the Renderer's tested Lossless Scaling shader fingerprints from their record.
+generate-lossless-tested-models:
+    python3 engine/scripts/generate-lossless-tested-models.py
+
+# Check the tested Lossless Scaling fingerprints without changing files.
+check-lossless-tested-models:
+    python3 engine/scripts/generate-lossless-tested-models.py --check
+
 # Generate Flatpak's build-only Vulkan-Headers module from the shared pin.
 generate-flatpak-headers:
     python3 engine/scripts/generate-flatpak-vulkan-headers.py

@@ -17,7 +17,9 @@ const navigation = vi.hoisted(() => ({
   takeFocus: vi.fn(),
 }));
 
+const findModuleExport = vi.hoisted(() => vi.fn());
 vi.mock("@decky/ui", () => ({
+  findModuleExport,
   GamepadButton: { DIR_UP: 9, DIR_DOWN: 10, DIR_LEFT: 11, DIR_RIGHT: 12 },
   PanelSectionRow: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
@@ -120,7 +122,12 @@ vi.mock("../../src/components/MakoUi", () => ({
   makoDialogButtonStyle: () => ({}),
 }));
 vi.mock("../../src/components/FpsMultiplierControl", () => ({
-  FpsMultiplierControl: () => <div>Frame Generation controls</div>,
+  FpsMultiplierControl: ({ displayRefreshHz, partitionedOutputLimitFps }: {
+    displayRefreshHz: number | null;
+    partitionedOutputLimitFps: number | null;
+  }) => (
+    <div data-hz={displayRefreshHz} data-limit={partitionedOutputLimitFps}>Frame Generation controls</div>
+  ),
 }));
 vi.mock("../../src/components/ScalingControl", () => ({
   ScalingControl: () => <div>Upscaling controls</div>,
@@ -132,9 +139,9 @@ vi.mock("../../src/components/settings/ShadersConfigurationGroup", () => ({
   ShadersConfigurationGroup: () => <div>Shader controls</div>,
 }));
 vi.mock("../../src/components/ConfigurationSection", () => ({
-  ConfigurationSection: ({ groups }: { groups: string[] }) => (
+  ConfigurationSection: ({ groups, displayRefreshHz }: { groups: string[]; displayRefreshHz: number | null }) => (
     <div>
-      {groups.includes("advanced") && <div>FG advanced controls</div>}
+      {groups.includes("advanced") && <div data-hz={displayRefreshHz}>FG advanced controls</div>}
       {groups.includes("compatibility") && <div>Compatibility controls</div>}
     </div>
   ),
@@ -158,7 +165,80 @@ beforeEach(() => {
   navigation.takeFocus.mockClear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("Partitioned and Real FPS Limit share Steam's active mode until the Renderer takes over", async () => {
+  const getState = vi.fn().mockResolvedValue({
+    displays: [{
+      is_primary: true,
+      current_mode_id: 0,
+      modes: [{ id: 1, refresh_hz: 120 }, { id: 0, refresh_hz: 90 }],
+    }],
+  });
+  vi.stubGlobal("SystemDisplayManagerStore", { GetState: getState });
+  const onConfigUpdate = vi.fn();
+  const settings = (displayRefreshHz: number | null) => (
+    <FeatureSettings
+      config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 30 }}
+      runtimeState={{ ...EMPTY_RUNTIME_SCALING_UI_STATE, displayRefreshHz }}
+      profileName="game"
+      vkBasaltConfigPath=""
+      onConfigChange={vi.fn()}
+      onConfigUpdate={onConfigUpdate}
+    />
+  );
+  const view = render(settings(null));
+  await act(async () => {});
+  expect(screen.getByText("Frame Generation controls").dataset.hz).toBe("90");
+  fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
+  expect(screen.getByText("FG advanced controls").dataset.hz).toBe("90");
+  view.rerender(settings(60));
+  expect(screen.getByText("FG advanced controls").dataset.hz).toBe("60");
+  fireEvent.click(screen.getByRole("tab", { name: "Frame-gen" }));
+  expect(screen.getByText("Frame Generation controls").dataset.hz).toBe("60");
+  expect(getState).toHaveBeenCalledOnce();
+  expect(onConfigUpdate).not.toHaveBeenCalled();
+});
+
+test("the frame editor receives Steam's limit even with a known Renderer refresh", async () => {
+  vi.stubGlobal("settingsStore", { clientSettings: {
+    gamescope_enable_app_target_framerate: true,
+    gamescope_disable_framelimit: false,
+    gamescope_app_target_framerate: 90,
+  } });
+  const unregister = vi.fn();
+  vi.stubGlobal("SteamClient", { Settings: { RegisterForSettingsArrayChanges: () => ({ unregister }) } });
+  findModuleExport.mockReturnValueOnce({
+    GetState: async () => ({
+      BSuccess: () => true,
+      Body: () => ({ toObject: () => ({ state: {
+        is_service_available: true, is_app_refresh_rate_supported: true,
+      } }) }),
+    }),
+  });
+  const onConfigUpdate = vi.fn();
+  render(
+    <FeatureSettings
+      config={{ ...getDefaults(), adaptive: false, partitioned_real_fps: 60 }}
+      runtimeState={{ ...EMPTY_RUNTIME_SCALING_UI_STATE, displayRefreshHz: 120 }}
+      profileName="game"
+      vkBasaltConfigPath=""
+      onConfigChange={vi.fn()}
+      onConfigUpdate={onConfigUpdate}
+    />,
+  );
+  await act(async () => {});
+  const editor = screen.getByText("Frame Generation controls");
+  expect(editor.dataset.hz).toBe("120");
+  expect(editor.dataset.limit).toBe("90");
+  fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
+  expect(screen.getByText("FG advanced controls").dataset.hz).toBe("120");
+  expect(unregister).toHaveBeenCalledOnce();
+  expect(onConfigUpdate).not.toHaveBeenCalled();
+});
 
 test.each([
   ["ArrowLeft", GamepadButton.DIR_LEFT, [null, 0, 1, null, 3, 4]],

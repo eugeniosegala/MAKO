@@ -131,6 +131,9 @@ namespace {
         // found through the dispatch key a physical device shares with it.
         std::unordered_map<const void*, std::string> instanceEngineNames;
         std::unordered_map<VkDevice, std::string> deviceEngineNames;
+        // The engine version each instance reported, kept the same way.
+        std::unordered_map<const void*, uint32_t> instanceEngineVersions;
+        std::unordered_map<VkDevice, uint32_t> deviceEngineVersions;
         struct RetiredSwapchain {
             VkDevice device{VK_NULL_HANDLE};
             VkSurfaceKHR surface{VK_NULL_HANDLE};
@@ -142,6 +145,15 @@ namespace {
         std::mutex retiredSwapchainsMutex;
         std::unordered_map<VkSwapchainKHR, RetiredSwapchain>
             retiredSwapchains;
+        // Present fences of a forced retirement that had not signalled.
+        // Guarded by retiredSwapchainsMutex; device destruction releases
+        // what remains.
+        struct AbandonedPresentFence {
+            VkDevice device{VK_NULL_HANDLE};
+            ls::R<vk::Vulkan> vk;
+            vk::Fence fence;
+        };
+        std::vector<AbandonedPresentFence> abandonedPresentFences;
         // Surface creation uses the exact instance, including when a process
         // creates both Zink and ordinary Vulkan instances.
         struct SurfaceDispatch {
@@ -159,6 +171,13 @@ namespace {
         const auto found = instance_info->deviceEngineNames.find(device);
         return found == instance_info->deviceEngineNames.end()
             ? instance_info->engineName : found->second;
+    }
+
+    // Zero when the device's instance is unknown.
+    uint32_t deviceEngineVersion(const VkDevice device) {
+        const auto found = instance_info->deviceEngineVersions.find(device);
+        return found == instance_info->deviceEngineVersions.end()
+            ? 0 : found->second;
     }
 
     // Loaders before Vulkan-Loader's terminator fix, such as 1.3.239 in
@@ -206,11 +225,48 @@ namespace {
 
     bool initializeLayerInfo();
 
+    /// Keep the present fences that a forced retirement could not prove idle,
+    /// so they are not destroyed while the presentation engine may still
+    /// signal them. The caller holds retiredSwapchainsMutex.
+    size_t abandonPendingPresentFences(
+            const VkDevice device, const ls::R<vk::Vulkan> vk,
+            Swapchain& context) {
+        auto& abandoned = instance_info->abandonedPresentFences;
+        std::erase_if(abandoned, [](const auto& entry) {
+            try {
+                return entry.fence.wait(entry.vk.get(), 0);
+            } catch (const std::exception&) {
+                return false;
+            }
+        });
+        auto pending = context.takePendingPresentRetirementFences();
+        for (auto& fence : pending) {
+            abandoned.push_back(InstanceInfo::AbandonedPresentFence{
+                .device = device,
+                .vk = vk,
+                .fence = std::move(fence),
+            });
+        }
+        return pending.size();
+    }
+
+    /// What a retirement wait does when its budget expires.
+    enum class RetirementTimeout : uint8_t {
+        /// Keep the swapchain retained for a later boundary.
+        Defer,
+        /// The boundary cannot complete while the lower swapchain exists.
+        Force,
+    };
+
     bool finalizeRetiredSwapchain(
             const VkSwapchainKHR swapchain, const uint64_t timeoutNs,
-            const std::string_view trigger) {
+            const std::string_view trigger,
+            const RetirementTimeout onTimeout = RetirementTimeout::Defer) {
+        const bool force = onTimeout == RetirementTimeout::Force;
+        // A forced boundary must own the registry even with no budget left.
         const auto retirementLock = lockSwapchainRetirement(
-            instance_info->retiredSwapchainsMutex, timeoutNs
+            instance_info->retiredSwapchainsMutex,
+            force ? UINT64_MAX : timeoutNs
         );
         if (!retirementLock.owns_lock())
             return false;
@@ -218,31 +274,42 @@ namespace {
         if (retired == instance_info->retiredSwapchains.end())
             return true;
         uint64_t remainingTimeoutNs = timeoutNs;
+        bool proven = true;
         const auto now = std::chrono::steady_clock::now();
         if (now < retired->second.notBefore) {
-            if (timeoutNs == 0)
-                return false;
             const auto delay = std::chrono::duration_cast<
                 std::chrono::nanoseconds>(
                     retired->second.notBefore - now
                 );
-            if (timeoutNs != UINT64_MAX &&
-                    static_cast<uint64_t>(delay.count()) > timeoutNs) {
-                return false;
+            if (timeoutNs == 0 || (timeoutNs != UINT64_MAX &&
+                    static_cast<uint64_t>(delay.count()) > timeoutNs)) {
+                if (!force)
+                    return false;
+                proven = false;
+            } else {
+                std::this_thread::sleep_for(delay);
+                remainingTimeoutNs = remainingSwapchainRetirementTimeoutNs(
+                    timeoutNs, delay.count()
+                );
             }
-            std::this_thread::sleep_for(delay);
-            if (timeoutNs != UINT64_MAX)
-                remainingTimeoutNs -= static_cast<uint64_t>(delay.count());
         }
-        if (retired->second.context &&
+        if (proven && retired->second.context &&
                 !retired->second.context->waitForPresentRetirement(
                     retired->second.vk.get(), remainingTimeoutNs
                 )) {
-            return false;
+            if (!force)
+                return false;
+            proven = false;
         }
 
         auto node = instance_info->retiredSwapchains.extract(retired);
         auto& state = node.mapped();
+        size_t abandonedFences = 0;
+        if (!proven && state.context) {
+            abandonedFences = abandonPendingPresentFences(
+                state.device, state.vk, *state.context
+            );
+        }
         state.context.reset();
         state.vk.get().df().DestroySwapchainKHR(
             state.device, swapchain, VK_NULL_HANDLE
@@ -250,21 +317,36 @@ namespace {
         instance_info->retiredSwapchainCount.fetch_sub(
             1, std::memory_order_acq_rel
         );
+        if (!proven) {
+            // A sweep shares one budget across its candidates, so name
+            // what was left for this one rather than the sweep's total.
+            std::cerr << "MAKO Renderer: swapchain retirement did not "
+                         "complete within its remaining "
+                      << timeoutNs / 1'000'000 << " ms budget; destroying the "
+                         "retained swapchain for " << trigger
+                      << "; pending present fences kept: "
+                      << abandonedFences << '\n';
+        }
         if (present_diagnostics::enabled()) {
             std::cerr << "MAKO Renderer: present diagnostics: "
                          "operation=swapchain-retirement-complete"
                       << " role=" << layerRoleName
                       << " swapchain=" << swapchain
                       << " trigger=" << trigger
+                      << " forced=" << !proven
                       << " pending="
                       << instance_info->retiredSwapchains.size() << '\n';
         }
         return true;
     }
 
-    void collectRetiredSwapchains(
-            const VkDevice device, const uint64_t timeoutNs,
-            const std::string_view trigger) {
+    /// Retire every matching retained swapchain at a terminal boundary. The
+    /// candidates share one bounded budget; whatever is still unproven when
+    /// it expires is destroyed, because the boundary cannot complete while
+    /// the lower swapchain exists.
+    template <typename Matches>
+    void forceRetireSwapchains(
+            const Matches& matches, const std::string_view trigger) {
         if (instance_info->retiredSwapchainCount.load(
                 std::memory_order_acquire) == 0) {
             return;
@@ -278,24 +360,21 @@ namespace {
             candidates.reserve(instance_info->retiredSwapchains.size());
             for (const auto& [swapchain, retired] :
                     instance_info->retiredSwapchains) {
-                if (retired.device == device)
+                if (matches(retired))
                     candidates.push_back(swapchain);
             }
         }
         for (const auto swapchain : candidates) {
-            uint64_t remainingTimeoutNs = timeoutNs;
-            if (timeoutNs != UINT64_MAX) {
-                const auto elapsed = std::chrono::duration_cast<
-                    std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - started
-                    ).count();
-                remainingTimeoutNs = elapsed >=
-                        static_cast<int64_t>(timeoutNs)
-                    ? 0
-                    : timeoutNs - static_cast<uint64_t>(elapsed);
-            }
             static_cast<void>(finalizeRetiredSwapchain(
-                swapchain, remainingTimeoutNs, trigger
+                swapchain,
+                remainingSwapchainRetirementTimeoutNs(
+                    swapchainRetirementTimeoutNs,
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - started
+                    ).count()
+                ),
+                trigger,
+                RetirementTimeout::Force
             ));
         }
     }
@@ -365,61 +444,32 @@ namespace {
         return std::nullopt;
     }
 
-    void forceFinalizeRetiredSwapchains(const VkDevice device) {
-        std::vector<VkSwapchainKHR> candidates;
-        {
-            const std::lock_guard retirementLock(
-                instance_info->retiredSwapchainsMutex
-            );
-            for (const auto& [swapchain, retired] :
-                    instance_info->retiredSwapchains) {
-                if (retired.device == device)
-                    candidates.push_back(swapchain);
-            }
-        }
-        for (const auto swapchain : candidates) {
-            const std::lock_guard retirementLock(
-                instance_info->retiredSwapchainsMutex
-            );
-            auto node = instance_info->retiredSwapchains.extract(swapchain);
-            if (node.empty())
-                continue;
-            auto& state = node.mapped();
-            std::cerr << "MAKO Renderer: forcing pending swapchain retirement "
-                         "during device destruction\n";
-            state.context.reset();
-            state.vk.get().df().DestroySwapchainKHR(
-                state.device, swapchain, VK_NULL_HANDLE
-            );
-            instance_info->retiredSwapchainCount.fetch_sub(
-                1, std::memory_order_acq_rel
-            );
-        }
+    void retireSwapchainsForDevice(const VkDevice device) {
+        forceRetireSwapchains(
+            [device](const InstanceInfo::RetiredSwapchain& retired) {
+                return retired.device == device;
+            },
+            "device-destroy"
+        );
+        // The parent device is going away, so its fences cannot outlive it.
+        const std::lock_guard retirementLock(
+            instance_info->retiredSwapchainsMutex
+        );
+        std::erase_if(instance_info->abandonedPresentFences,
+            [device](const InstanceInfo::AbandonedPresentFence& entry) {
+                return entry.device == device;
+            });
     }
 
-    void collectRetiredSwapchainsForSurface(const VkSurfaceKHR surface) {
-        if (instance_info->retiredSwapchainCount.load(
-                std::memory_order_acquire) == 0) {
-            return;
-        }
-        std::vector<VkSwapchainKHR> candidates;
-        {
-            const std::lock_guard retirementLock(
-                instance_info->retiredSwapchainsMutex
-            );
-            candidates.reserve(instance_info->retiredSwapchains.size());
-            for (const auto& [swapchain, retired] :
-                    instance_info->retiredSwapchains) {
-                if (retiredSwapchainBelongsToSurface(
-                        retired.surface, surface)) {
-                    candidates.push_back(swapchain);
-                }
-            }
-        }
-        for (const auto swapchain : candidates)
-            static_cast<void>(finalizeRetiredSwapchain(
-                swapchain, UINT64_MAX, "surface-destroy"
-            ));
+    void retireSwapchainsForSurface(const VkSurfaceKHR surface) {
+        forceRetireSwapchains(
+            [surface](const InstanceInfo::RetiredSwapchain& retired) {
+                return retiredSwapchainBelongsToSurface(
+                    retired.surface, surface
+                );
+            },
+            "surface-destroy"
+        );
     }
 
     struct LayerQueueFamily {
@@ -578,22 +628,12 @@ namespace {
             return VK_ERROR_INITIALIZATION_FAILED;
         }
 
-        bool lowerInstanceCreated = false;
-        const auto rollbackCreatedInstance = [&]() noexcept {
-            if (!lowerInstanceCreated || !instance || *instance == VK_NULL_HANDLE)
-                return;
-
-            auto* vkDestroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(
-                layer_info->GetInstanceProcAddr(*instance, "vkDestroyInstance"));
-            if (vkDestroyInstance) {
-                vkDestroyInstance(*instance, alloc);
-                *instance = VK_NULL_HANDLE;
-            } else {
-                std::cerr << "MAKO Renderer: failed to roll back a lower Vulkan instance "
-                             "after layer initialization failed\n";
-            }
-            lowerInstanceCreated = false;
-        };
+        // A failure after the lower instance exists is returned without
+        // calling the lower vkDestroyInstance. The loader destroys the driver
+        // instances itself when vkCreateInstance fails. Its terminator for
+        // vkDestroyInstance frees the driver list but leaves the instance
+        // pointing at it, so destroying here makes the loader free that list
+        // twice, which Chromium's allocator traps (exit code 133).
         const auto releaseIdleLayerState = []() noexcept {
             if (instance_info)
                 return;
@@ -686,7 +726,6 @@ namespace {
                     auto res = vkCreateInstance(newInfo, alloc, instance);
                     if (res != VK_SUCCESS)
                         throw ls::vulkan_error(res, "vkCreateInstance() failed");
-                    lowerInstanceCreated = true;
                 }
             );
 
@@ -720,7 +759,9 @@ namespace {
             const std::string instanceEngine =
                 info->pApplicationInfo && info->pApplicationInfo->pEngineName
                     ? info->pApplicationInfo->pEngineName : "";
-            noteAntiLagInstanceEngine(instanceEngine);
+            const uint32_t instanceEngineVersion =
+                info->pApplicationInfo ? info->pApplicationInfo->engineVersion : 0;
+            noteAntiLagInstanceEngine(instanceEngine, instanceEngineVersion);
             InstanceInfo::SurfaceDispatch dispatch;
             // Gamescope may create a lower Wayland surface on behalf of X11.
             // Only the application-facing role knows which surface API Zink used.
@@ -738,6 +779,8 @@ namespace {
             }
             instance_info->instanceEngineNames.insert_or_assign(
                 dispatchKey(*instance), instanceEngine);
+            instance_info->instanceEngineVersions.insert_or_assign(
+                dispatchKey(*instance), instanceEngineVersion);
             instance_info->handles.push_back(*instance);
             if (present_diagnostics::enabled()) {
                 std::cerr << "MAKO Renderer: present diagnostics: "
@@ -747,18 +790,18 @@ namespace {
                           << " instances=" << instance_info->handles.size()
                           << '\n';
             }
-            lowerInstanceCreated = false;
 
             return VK_SUCCESS;
         } catch (const ls::vulkan_error& e) {
-            rollbackCreatedInstance();
             releaseIdleLayerState();
             if (e.error() == VK_ERROR_EXTENSION_NOT_PRESENT)
                 std::cerr << "MAKO Renderer: required Vulkan instance extensions are not present. "
                     "Your GPU driver is not supported.\n";
+            else
+                std::cerr << "MAKO Renderer: instance initialization failed:\n"
+                          << "- " << e.what() << '\n';
             return e.error();
         } catch (const std::exception& e) {
-            rollbackCreatedInstance();
             releaseIdleLayerState();
             std::cerr << "MAKO Renderer: instance initialization failed:\n";
             std::cerr << "- " << e.what() << '\n';
@@ -1159,6 +1202,12 @@ namespace {
                 instance_info->deviceEngineNames.insert_or_assign(
                     *device, engine->second);
             }
+            if (const auto version = instance_info->instanceEngineVersions.find(
+                    dispatchKey(physdev));
+                    version != instance_info->instanceEngineVersions.end()) {
+                instance_info->deviceEngineVersions.insert_or_assign(
+                    *device, version->second);
+            }
 
             // Queue handles are stable for the device lifetime. Register
             // every ordinary queue the application requested so scaling can
@@ -1233,10 +1282,7 @@ namespace {
         if (!instance_info)
             return;
 
-        collectRetiredSwapchains(
-            device, 250'000'000, "device-destroy"
-        );
-        forceFinalizeRetiredSwapchains(device);
+        retireSwapchainsForDevice(device);
 
         // destroy layer instance
         auto it = instance_info->devices.find(device);
@@ -1250,6 +1296,7 @@ namespace {
         );
         instance_info->nativeDevices.erase(device);
         instance_info->deviceEngineNames.erase(device);
+        instance_info->deviceEngineVersions.erase(device);
         instance_info->presentRetirementDevices.erase(device);
         instance_info->gamescopeTimingDevices.erase(device);
         instance_info->presentTimingDevices.erase(device);
@@ -1278,8 +1325,10 @@ namespace {
             const std::lock_guard lock(instance_info->surfaceScalingMutex);
             instance_info->surfaceDispatch.erase(instance);
         }
-        if (instance)
+        if (instance) {
             instance_info->instanceEngineNames.erase(dispatchKey(instance));
+            instance_info->instanceEngineVersions.erase(dispatchKey(instance));
+        }
 
         const bool lastInstance = instance_info->handles.empty();
 
@@ -1954,22 +2003,6 @@ namespace {
             ? X11PresentationTarget{} : found->second;
     }
 
-    /// Wine can move a surface's window offscreen after creating the surface,
-    /// so read its nesting when each swapchain is created.
-    [[nodiscard]] std::optional<X11WindowNesting> offscreenX11Window(
-            const VkSurfaceKHR surface) {
-        if (!frameGenerationLayer || !instance_info)
-            return std::nullopt;
-        const auto target = recordedX11PresentationTarget(surface);
-        if (!target.connection)
-            return std::nullopt;
-        const auto nesting = queryX11WindowNesting(target);
-        if (!nesting || !x11WindowPresentsOffscreen(nesting->width,
-                nesting->height, nesting->topLevelWidth, nesting->topLevelHeight))
-            return std::nullopt;
-        return nesting;
-    }
-
     void logUnprovenSplitSurfaceOnce(const VkSurfaceKHR surface, const SpatialSurfaceOrigin origin) {
         if (!instance_info || !spatialScalingLayer)
             return;
@@ -2040,7 +2073,9 @@ namespace {
             }
             const auto selection =
                 layer_info->root.modifySurfaceCapabilities(candidate);
-            if (!selection) {
+            // Wine copies the native window. Advertising a smaller source
+            // here would leave an unusable extent when scaling is bypassed.
+            if (!selection || offscreenX11Window(recordedX11PresentationTarget(surface))) {
                 clearFixedSurfaceScalingContract(physicalDevice, surface);
                 return VK_SUCCESS;
             }
@@ -2298,9 +2333,10 @@ namespace {
         if (instance_info) {
             // Destroying the application surface is an explicit terminal
             // boundary: no replacement swapchain on this surface can follow.
-            // Drain the maintenance1 lifetime proof and release every deferred
-            // lower swapchain before forwarding the surface destruction.
-            collectRetiredSwapchainsForSurface(surface);
+            // Drain the maintenance1 lifetime proof within the bounded budget
+            // and release every deferred lower swapchain before forwarding
+            // the surface destruction.
+            retireSwapchainsForSurface(surface);
             {
                 const std::lock_guard lock(
                     instance_info->surfaceScalingMutex
@@ -2581,6 +2617,10 @@ namespace {
             // querying live memory for the replacement. Otherwise admission
             // charges the old WSI/private buffers against their replacement
             // and can permanently discard a valid scaling envelope.
+            // The wait is bounded: the application's presenting thread is
+            // blocked here, so a driver that signals the last present's fence
+            // only after a later present to the window would otherwise hang
+            // the game. On timeout the retained swapchain is destroyed anyway.
             // Keep the copied surface proof above; non-null oldSwapchain
             // contexts remain application-owned and are not retired here.
             bool retiredNullOldReplacement{false};
@@ -2591,16 +2631,12 @@ namespace {
                     info->oldSwapchain
                 );
             if (retainedOldSwapchain) {
-                if (!finalizeRetiredSwapchain(
-                        *retainedOldSwapchain,
-                        UINT64_MAX,
-                        "replacement-create")) {
-                    throw ls::vulkan_error(
-                        VK_ERROR_INITIALIZATION_FAILED,
-                        "retained swapchain retirement failed "
-                        "before null-old replacement"
-                    );
-                }
+                static_cast<void>(finalizeRetiredSwapchain(
+                    *retainedOldSwapchain,
+                    swapchainRetirementTimeoutNs,
+                    "replacement-create",
+                    RetirementTimeout::Force
+                ));
                 retiredNullOldReplacement = true;
                 if (present_diagnostics::enabled()) {
                     std::cerr << "MAKO Renderer: present diagnostics: "
@@ -2624,9 +2660,10 @@ namespace {
             // SDR policy. EGL paces that source with wl_surface.frame.
             const bool frameCallbackPacedSource =
                 provenance.zinkWaylandSdr != ZinkWaylandSdr::Unidentified;
-            bool spatialScalingActivationSupported =
+            const auto offscreenWindow = offscreenX11Window(
+                recordedX11PresentationTarget(info->surface));
+            bool spatialScalingActivationSupported = !offscreenWindow &&
                 spatialSplitSurfaceScalingSupported(spatialScalingLayer, provenance.origin);
-            const auto offscreenWindow = offscreenX11Window(info->surface);
             if (offscreenWindow) {
                 const auto& nesting = *offscreenWindow;
                 std::cerr << "MAKO Renderer: offscreen X11 presentation window: "
@@ -2677,7 +2714,9 @@ namespace {
                                 it->second.physdev(), driverInfo,
                                 instance_info->funcs.GetPhysicalDeviceSurfaceFormatsKHR);
                             if (prepared != VK_SUCCESS)
-                                throw ls::vulkan_error(prepared, "HDR surface format is unavailable");
+                                throw ls::vulkan_error(prepared, prepared == VK_ERROR_SURFACE_LOST_KHR
+                                    ? "X11 window moved offscreen; recreate the surface"
+                                    : "HDR surface format is unavailable");
                         }
 #if defined(VK_EXT_present_timing) && defined(VK_KHR_present_id2)
                         // The bridge already owns protocol timing. Native and
@@ -2854,11 +2893,12 @@ namespace {
                 modification.variableSurface =
                     lowerCreateRelay->contract.variableSurface;
                 modification.spatialScalingMemoryConstrained = false;
-                modification.spatialScalingInactiveReason =
-                    lowerCreateRelay->contract.inactiveReason;
+                if (!offscreenWindow)
+                    modification.spatialScalingInactiveReason =
+                        lowerCreateRelay->contract.inactiveReason;
                 newInfo.imageExtent = info->imageExtent;
-                spatialScalingActivationSupported = lowerCreateRelay->contract
-                    .spatialSurfaceScalingSupported;
+                spatialScalingActivationSupported = !offscreenWindow &&
+                    lowerCreateRelay->contract.spatialSurfaceScalingSupported;
                 std::cerr << "MAKO Renderer: spatial scaling create relay applied: "
                           << "role=" << layerRoleName
                           << "; source=" << info->imageExtent.width << 'x'
@@ -3093,7 +3133,11 @@ namespace {
                     deviceEngineName(device), info->minImageCount,
                     newInfo.minImageCount, modification.surfaceMinImageCount
                 ),
+                .antiLagLatencySleep = antiLagLatencySleepEngine(
+                    deviceEngineName(device), deviceEngineVersion(device)
+                ),
             }).first->second;
+            present_diagnostics::recordApplicationSwapchainCreated(*swapchain);
 
             // An enabled implicit layer can run in a process that does not
             // match a configured game profile (launchers and helper processes
@@ -3324,11 +3368,7 @@ namespace {
                     info->swapchainCount, containsManagedMakoContext)) {
                 constexpr VkResult unsupported =
                     VK_ERROR_UNKNOWN;
-                if (info->pResults) {
-                    std::fill_n(
-                        info->pResults, info->swapchainCount, unsupported
-                    );
-                }
+                writeRemainingPresentResults(*info, 0, unsupported);
                 std::cerr << "MAKO Renderer: multi-swapchain managed present "
                              "rejected before semaphore consumption; batch "
                              "frame generation and scaling are not supported\n";
@@ -3345,8 +3385,16 @@ namespace {
                         metadata->second.surface, info->pSwapchains[i]);
                     if (prepared != VK_SUCCESS) {
                         const auto mapping = instance_info->swapchains.find(info->pSwapchains[i]);
-                        if (mapping == instance_info->swapchains.end())
+                        if (mapping == instance_info->swapchains.end()) {
+                            writeRemainingPresentResults(
+                                *info, 0, VK_ERROR_INITIALIZATION_FAILED);
                             return VK_ERROR_INITIALIZATION_FAILED;
+                        }
+                        present_diagnostics::recordApplicationSwapchainResult(
+                            info->pSwapchains[i],
+                            present_diagnostics::ApplicationSwapchainCall::Present,
+                            prepared,
+                            present_diagnostics::ApplicationSignalOrigin::SurfaceBridge);
                         return completeRejectedPresent(mapping->second.get().df().QueueSubmit,
                             queue, *info, prepared);
                     }
@@ -3365,10 +3413,20 @@ namespace {
 
             const auto mapping = instance_info->swapchains.find(swapchain);
             if (mapping == instance_info->swapchains.end()) {
+                writeRemainingPresentResults(
+                    *info, 0, VK_ERROR_INITIALIZATION_FAILED);
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
             const VkResult nativeResult =
                 mapping->second.get().df().QueuePresentKHR(queue, info);
+            for (uint32_t j = 0; j < info->swapchainCount; ++j) {
+                present_diagnostics::recordApplicationSwapchainResult(
+                    info->pSwapchains[j],
+                    present_diagnostics::ApplicationSwapchainCall::Present,
+                    info->pResults && info->swapchainCount > 1
+                        ? info->pResults[j] : nativeResult,
+                    present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver);
+            }
             // A prior managed swapchain may still be retiring on this surface.
             // Preserve native forwarding, then check its completion without waiting.
             collectRetiredSwapchainsAfterPresent(queue, *info);
@@ -3419,10 +3477,14 @@ namespace {
 
             const auto& it = instance_info->swapchains.find(swapchain);
             if (it == instance_info->swapchains.end()) {
+                writeRemainingPresentResults(
+                    *info, i, VK_ERROR_INITIALIZATION_FAILED);
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
 
             std::optional<uint64_t> presentingContextId;
+            auto signalOrigin =
+                present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver;
             try {
                 const auto metadata =
                     instance_info->swapchainInfos.find(swapchain);
@@ -3542,6 +3604,12 @@ namespace {
                                   << " action=application-image-submitted-before-recreation\n";
                     }
                     result = VK_ERROR_OUT_OF_DATE_KHR;
+                    using Origin = present_diagnostics::ApplicationSignalOrigin;
+                    signalOrigin = liveProfileRecreationRequested
+                        ? Origin::GuardedLiveProfileRequest
+                        : scalingAdmissionRetryRequested
+                            ? Origin::SpatialScalingAdmissionRetry
+                            : Origin::TransitionScopedAcquireTimeout;
                 }
                 if (result == VK_ERROR_OUT_OF_DATE_KHR &&
                         present_diagnostics::enabled()) {
@@ -3580,14 +3648,24 @@ namespace {
                 }
 
                 result = e.error();
+                // Only lower presentation results reach here as queued
+                // rejections; anything else means MAKO's own work failed.
+                if (!queuedPresentRejectionPriority(result))
+                    signalOrigin =
+                        present_diagnostics::ApplicationSignalOrigin::LayerError;
             } catch (const std::exception& e) {
                 std::cerr << "MAKO Renderer: swapchain presentation failed:\n";
                 std::cerr << "- " << e.what() << '\n';
                 result = VK_ERROR_UNKNOWN;
+                signalOrigin =
+                    present_diagnostics::ApplicationSignalOrigin::LayerError;
             }
+            present_diagnostics::recordApplicationSwapchainResult(swapchain,
+                present_diagnostics::ApplicationSwapchainCall::Present, result,
+                signalOrigin, presentingContextId.value_or(0));
 
-            if (result != VK_SUCCESS && info->pResults)
-                info->pResults[i] = result;
+            // Write success too: the lower present never sees this array.
+            writePresentResult(*info, i, result);
 
             if (result == VK_ERROR_OUT_OF_DATE_KHR)
                 swapchainOutOfDate = true;
@@ -3599,6 +3677,14 @@ namespace {
         // one-shot live-scaling recreation request, across the present batch.
         return swapchainOutOfDate ? VK_ERROR_OUT_OF_DATE_KHR : result;
 #pragma clang diagnostic pop
+    }
+
+    VkResult recordApplicationAcquire(const VkSwapchainKHR swapchain,
+            const VkResult result,
+            const present_diagnostics::ApplicationSignalOrigin origin) {
+        present_diagnostics::recordApplicationSwapchainResult(swapchain,
+            present_diagnostics::ApplicationSwapchainCall::Acquire, result, origin);
+        return result;
     }
 
     VkResult bridgeAcquisitionResult(const VkSwapchainKHR swapchain) {
@@ -3619,18 +3705,21 @@ namespace {
 
         const auto extentResult = bridgeAcquisitionResult(swapchain);
         if (extentResult != VK_SUCCESS)
-            return extentResult;
-        return present_diagnostics::observeApplicationAcquire(
-            device, swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr,
-            timeout, [&] {
-                return acquireWithinApplicationBudget(swapchain, timeout, [&] {
-                    return timeApplicationAcquire(swapchain, [&] {
-                        return mapping->second.get().df().AcquireNextImageKHR(
-                            device, swapchain, timeout, semaphore, fence,
-                            imageIndex);
+            return recordApplicationAcquire(swapchain, extentResult,
+                present_diagnostics::ApplicationSignalOrigin::SurfaceBridge);
+        return recordApplicationAcquire(swapchain,
+            present_diagnostics::observeApplicationAcquire(
+                device, swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr,
+                timeout, [&] {
+                    return acquireWithinApplicationBudget(swapchain, timeout, [&] {
+                        return timeApplicationAcquire(swapchain, [&] {
+                            return mapping->second.get().df().AcquireNextImageKHR(
+                                device, swapchain, timeout, semaphore, fence,
+                                imageIndex);
+                        });
                     });
-                });
-            });
+                }),
+            present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver);
     }
 
     VkResult myvkAcquireNextImage2KHR(VkDevice device,
@@ -3645,17 +3734,20 @@ namespace {
             return VK_ERROR_EXTENSION_NOT_PRESENT;
         const auto extentResult = bridgeAcquisitionResult(info->swapchain);
         if (extentResult != VK_SUCCESS)
-            return extentResult;
-        return present_diagnostics::observeApplicationAcquire(
-            device, info->swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr2,
-            info->timeout, [&] {
-                return acquireWithinApplicationBudget(info->swapchain,
-                        info->timeout, [&] {
-                    return timeApplicationAcquire(info->swapchain, [&] {
-                        return lower(device, info, imageIndex);
+            return recordApplicationAcquire(info->swapchain, extentResult,
+                present_diagnostics::ApplicationSignalOrigin::SurfaceBridge);
+        return recordApplicationAcquire(info->swapchain,
+            present_diagnostics::observeApplicationAcquire(
+                device, info->swapchain, present_diagnostics::ApplicationFrameApi::AcquireKhr2,
+                info->timeout, [&] {
+                    return acquireWithinApplicationBudget(info->swapchain,
+                            info->timeout, [&] {
+                        return timeApplicationAcquire(info->swapchain, [&] {
+                            return lower(device, info, imageIndex);
+                        });
                     });
-                });
-            });
+                }),
+            present_diagnostics::ApplicationSignalOrigin::UpstreamOrDriver);
     }
 
     void myvkDestroySwapchainKHR(
@@ -3689,15 +3781,9 @@ namespace {
                 surface, swapchain
             );
         }
-        if (present_diagnostics::enabled()) {
-            std::cerr << "MAKO Renderer: present diagnostics: "
-                         "operation=swapchain-destroy-observed"
-                      << " role=" << layerRoleName
-                      << " swapchain=" << swapchain
-                      << " surface=" << surface
-                      << " allocation_callbacks=" << (alloc ? 1 : 0)
-                      << '\n';
-        }
+        present_diagnostics::recordApplicationSwapchainDestroyed(
+            layerRoleName, swapchain, surface, alloc != nullptr
+        );
         auto context = layer_info->root.takeSwapchainContext(swapchain);
         instance_info->swapchainInfos.erase(swapchain);
         instance_info->swapchains.erase(swapchain);
@@ -3765,12 +3851,23 @@ namespace {
         // ends with this call. The same synchronous wait also covers
         // layer-owned fences recorded before an upstream present-fence owner
         // was observed. A valid owner has already made this wait immediately
-        // satisfiable before requesting destruction.
+        // satisfiable before requesting destruction. The wait is bounded like
+        // every other blocking retirement boundary.
         if (context && !context->waitForPresentRetirement(
-                it->second, UINT64_MAX)) {
+                it->second, swapchainRetirementTimeoutNs)) {
+            size_t abandonedFences = 0;
+            {
+                const std::lock_guard retirementLock(
+                    instance_info->retiredSwapchainsMutex
+                );
+                abandonedFences = abandonPendingPresentFences(
+                    device, ls::R<vk::Vulkan>(it->second), *context
+                );
+            }
             std::cerr << "MAKO Renderer: synchronous swapchain retirement "
-                         "failed; forwarding lower destruction without a "
-                         "completed layer-owned fence\n";
+                         "did not complete; forwarding lower destruction "
+                         "without a completed layer-owned fence; pending "
+                         "present fences kept: " << abandonedFences << '\n';
         }
         context.reset();
         it->second.df().DestroySwapchainKHR(device, swapchain, alloc);
