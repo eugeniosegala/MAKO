@@ -3,6 +3,7 @@
 #include "shader_registry.hpp"
 #include "spirv_image_format.hpp"
 #include "spirv_output_split.hpp"
+#include "spirv_fp16.hpp"
 #include "../shaders/color_conversion_spirv.hpp"
 #include "model_resource_validation.hpp"
 #include "lsfg_shader_set.hpp"
@@ -64,13 +65,20 @@ namespace {
             const DllResourceArchive& archive,
             const LsfgShaderSet& selection, const bool splitOutputs) {
         const auto& contract = shaderSpec(id, perf).contract;
-        // These five Quality convolutions have four independent outputs. Their
+        // These Quality convolutions have four independent outputs. Their
         // chain owners bind disjoint RGBA scratch banks, retaining the original
-        // dependency before and after the pair of dispatches.
-        if (splitOutputs && !perf && selection.fp16 && !selection.translated &&
-                (id == 270 || id == 260 || id == 261 || id == 264 || id == 265)) {
-            if (auto split = detail::splitIndependentImageWrites(
-                    getShaderSource(id, perf, archive, selection))) {
+        // dependency before and after the pair of dispatches. FP32 also gains
+        // from splitting three lighter stages; at FP16 they measured no gain.
+        const bool fp32Only = id == 259 || id == 263 || id == 269;
+        if (splitOutputs && !perf &&
+                (id == 270 || id == 260 || id == 261 || id == 264 || id == 265 ||
+                    (fp32Only && !selection.fp16))) {
+            const auto& source = getShaderSource(id, perf, archive, selection);
+            // Native shaders use the strict straight-line splitter; converted
+            // ones need dead-code elimination to drop the other pair's work.
+            if (auto split = selection.translated
+                    ? detail::splitConvertedImageWrites(source)
+                    : detail::splitIndependentImageWrites(source)) {
                 return vk::Shader(vk, split->at(0), contract.sampledImages,
                     contract.storageImages, contract.uniformBuffers,
                     contract.samplers, split->at(1));
@@ -122,11 +130,33 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
                 throw ls::error("LSFG 4 needs format-less storage writes, which this GPU "
                     "lacks for format " + std::to_string(static_cast<int>(format)));
         registry.lsfg4Stages.reserve(detail::lsfg4ShaderSpecs().size());
-        for (const auto& spec : detail::lsfg4ShaderSpecs())
-            registry.lsfg4Stages.emplace_back(vk,
-                selection.resource(archive, spec.resourceId, false),
-                spec.contract.sampledImages, spec.contract.storageImages,
-                spec.contract.uniformBuffers, spec.contract.samplers);
+        // As for LSFG 3.1 Quality on RADV, these four-output stages run as two
+        // pipelines that each write one pair, lowering register pressure:
+        // about 7% at FP16 and 37% at FP32 on Navi 33. Splitting 411, 419 or
+        // 432 measured slower.
+        const bool split = splitOutputPipelinesSupported(vk);
+        const auto splitsWell = [](const uint32_t id) {
+            return (id >= 406U && id <= 409U) || (id >= 412U && id <= 414U) ||
+                id == 420U || id == 421U;
+        };
+        size_t splitStages = 0;
+        for (const auto& spec : detail::lsfg4ShaderSpecs()) {
+            const auto& source = selection.resource(archive, spec.resourceId, false);
+            std::optional<std::array<std::vector<uint8_t>, 2>> halves;
+            if (split && splitsWell(spec.resourceId))
+                halves = detail::splitConvertedImageWrites(source);
+            splitStages += halves ? 1U : 0U;
+            if (halves)
+                registry.lsfg4Stages.emplace_back(vk, halves->at(0),
+                    spec.contract.sampledImages, spec.contract.storageImages,
+                    spec.contract.uniformBuffers, spec.contract.samplers, halves->at(1));
+            else
+                registry.lsfg4Stages.emplace_back(vk, source,
+                    spec.contract.sampledImages, spec.contract.storageImages,
+                    spec.contract.uniformBuffers, spec.contract.samplers);
+        }
+        if (splitStages)
+            std::clog << "MAKO Renderer: LSFG split_output_stages=" << splitStages << '\n';
     } else {
         registry.lsfg31Stages.emplace(buildLsfg31Shaders(vk, archive, selection));
     }
@@ -136,8 +166,7 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
 namespace {
 Lsfg31Shaders buildLsfg31Shaders(const vk::Vulkan& vk,
         const DllResourceArchive& archive, const LsfgShaderSet& selection) {
-    const bool splitOutputs = selection.fp16 && !selection.translated &&
-        splitOutputPipelinesSupported(vk);
+    const bool splitOutputs = splitOutputPipelinesSupported(vk);
     // patch the generate shader
     std::vector<uint8_t> generate_data = getShaderSource(256, false, archive, selection);
     std::vector<uint8_t> generate_data_hdr = generate_data;

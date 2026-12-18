@@ -3,6 +3,8 @@
 #include "spirv_fp16.hpp"
 #include "mako-common/helpers/errors.hpp"
 
+#include <algorithm>
+
 #ifdef MAKO_LSFG_FP16_CONVERSION
 #include <spirv-tools/optimizer.hpp>
 #include <spirv/unified1/spirv.hpp11>
@@ -191,6 +193,106 @@ bool mako::backend::detail::lsfgFp16ConversionAvailable() {
     return true;
 #else
     return false;
+#endif
+}
+
+std::optional<std::array<std::vector<uint8_t>, 2>>
+mako::backend::detail::splitConvertedImageWrites(const std::span<const uint8_t> source) {
+#ifdef MAKO_LSFG_FP16_CONVERSION
+    if (source.size() < 5 * sizeof(uint32_t) || source.size() % sizeof(uint32_t) != 0)
+        return std::nullopt;
+    std::vector<uint32_t> words(source.size() / sizeof(uint32_t));
+    std::memcpy(words.data(), source.data(), source.size());
+    // Storage-image variables by output index (UAV registers map to 48-51).
+    std::unordered_map<uint32_t, uint32_t> bindings;
+    for (size_t i = 5; i < words.size();) {
+        const uint32_t count = words[i] >> 16U;
+        if (count == 0 || i + count > words.size()) return std::nullopt;
+        const auto opcode = static_cast<spv::Op>(words[i] & 0xffffU);
+        if (opcode == spv::Op::OpDecorate && count >= 4 &&
+                words[i + 2] == static_cast<uint32_t>(spv::Decoration::Binding))
+            bindings[words[i + 1]] = words[i + 3];
+        // Reading an output would make the two halves depend on each other.
+        if (opcode == spv::Op::OpImageRead || opcode == spv::Op::OpImageTexelPointer ||
+                opcode == spv::Op::OpCopyObject)
+            return std::nullopt;
+        i += count;
+    }
+    std::unordered_map<uint32_t, uint32_t> outputOfVariable;
+    for (const auto& [id, binding] : bindings)
+        if (binding >= 48U && binding < 52U)
+            outputOfVariable[id] = binding - 48U;
+    if (outputOfVariable.size() != 4) return std::nullopt;
+    std::unordered_map<uint32_t, uint32_t> outputOfLoad;
+    std::array<size_t, 4> writes{};
+    for (size_t i = 5; i < words.size();) {
+        const uint32_t count = words[i] >> 16U;
+        const auto opcode = static_cast<spv::Op>(words[i] & 0xffffU);
+        if (opcode == spv::Op::OpLoad && count >= 4) {
+            const auto found = outputOfVariable.find(words[i + 3]);
+            if (found != outputOfVariable.end())
+                outputOfLoad[words[i + 2]] = found->second;
+        } else if (opcode == spv::Op::OpImageWrite) {
+            const auto found = outputOfLoad.find(words[i + 1]);
+            if (found == outputOfLoad.end()) return std::nullopt;
+            ++writes[found->second];
+        } else {
+            // Only direct loads may reach an output, and a loaded handle may
+            // only be written or queried: copying, storing, selecting or
+            // passing either one is outside this analysis.
+            const auto reaches = [&](const size_t first) {
+                for (size_t k = first; k < count; ++k)
+                    if (outputOfVariable.contains(words[i + k]) || outputOfLoad.contains(words[i + k]))
+                        return true;
+                return false;
+            };
+            switch (opcode) {
+                case spv::Op::OpStore: case spv::Op::OpCopyMemory:
+                case spv::Op::OpAccessChain: case spv::Op::OpInBoundsAccessChain:
+                case spv::Op::OpPtrAccessChain: case spv::Op::OpFunctionCall:
+                case spv::Op::OpPhi: case spv::Op::OpSelect:
+                case spv::Op::OpCompositeConstruct:
+                    if (reaches(1)) return std::nullopt;
+                    break;
+                default:
+                    break;
+            }
+        }
+        i += count;
+    }
+    if (!std::ranges::all_of(writes, [](const size_t n) { return n > 0; }))
+        return std::nullopt;
+
+    std::array<std::vector<uint8_t>, 2> result;
+    for (uint32_t group = 0; group < 2; ++group) {
+        std::vector<uint32_t> kept(words.begin(), words.begin() + 5);
+        for (size_t i = 5; i < words.size();) {
+            const uint32_t count = words[i] >> 16U;
+            const auto opcode = static_cast<spv::Op>(words[i] & 0xffffU);
+            const bool otherWrite = opcode == spv::Op::OpImageWrite &&
+                outputOfLoad.at(words[i + 1]) / 2U != group;
+            if (!otherWrite)
+                kept.insert(kept.end(), words.begin() + static_cast<std::ptrdiff_t>(i),
+                    words.begin() + static_cast<std::ptrdiff_t>(i + count));
+            i += count;
+        }
+        spvtools::Optimizer optimizer(SPV_ENV_VULKAN_1_1);
+        optimizer.SetMessageConsumer([](auto, const char*, const spv_position_t&, const char*) {});
+        optimizer.RegisterPerformancePasses(true);
+        spvtools::OptimizerOptions options;
+        options.set_preserve_bindings(true);
+        std::vector<uint32_t> optimized;
+        if (!optimizer.Run(kept.data(), kept.size(), &optimized, options))
+            return std::nullopt;
+        // A remaining load of the other pair can only feed a size query,
+        // which accesses no image memory.
+        result[group].resize(optimized.size() * sizeof(uint32_t));
+        std::memcpy(result[group].data(), optimized.data(), result[group].size());
+    }
+    return result;
+#else
+    static_cast<void>(source);
+    return std::nullopt;
 #endif
 }
 

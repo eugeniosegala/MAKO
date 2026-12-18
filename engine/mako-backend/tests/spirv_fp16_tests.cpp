@@ -194,8 +194,49 @@ namespace {
         return archive;
     }
 
+    // Count image writes and the storage bindings each module still loads.
+    std::pair<size_t, std::set<uint32_t>> writesAndLoadedOutputs(const std::vector<uint8_t>& bytes) {
+        std::vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
+        std::memcpy(words.data(), bytes.data(), bytes.size());
+        std::unordered_map<uint32_t, uint32_t> binding;
+        size_t writes = 0;
+        std::set<uint32_t> loaded;
+        for (size_t i = 5; i < words.size(); i += words[i] >> 16U) {
+            const auto opcode = static_cast<spv::Op>(words[i] & 0xffffU);
+            if (opcode == spv::Op::OpDecorate && words[i + 2] == static_cast<uint32_t>(spv::Decoration::Binding))
+                binding[words[i + 1]] = words[i + 3];
+            if (opcode == spv::Op::OpImageWrite) ++writes;
+            if (opcode == spv::Op::OpLoad && binding.contains(words[i + 3]) && binding[words[i + 3]] >= 48)
+                loaded.insert(binding[words[i + 3]]);
+        }
+        return {writes, loaded};
+    }
+
+    void testSplitConvertedImageWrites() {
+        const detail::ShaderResourceContract four{1, 4, 1, 1};
+        const auto converted = detail::convertLsfgShaderToFp16(shader(four), four, "four outputs");
+        const auto halves = detail::splitConvertedImageWrites(converted.bytes);
+        require(halves.has_value(), "a four-output shader was not split");
+        for (size_t group = 0; group < 2; ++group) {
+            const auto& half = halves->at(group);
+            static_cast<void>(detail::validateSpirvComputeShader(half, four, "split half"));
+            std::vector<uint32_t> words(half.size() / sizeof(uint32_t));
+            std::memcpy(words.data(), half.data(), half.size());
+            spvtools::SpirvTools validator(SPV_ENV_VULKAN_1_1);
+            require(validator.Validate(words), "a split half is not valid SPIR-V");
+            const auto [writes, loaded] = writesAndLoadedOutputs(half);
+            const uint32_t first = 48U + static_cast<uint32_t>(group) * 2U;
+            require(writes == 2 && loaded == std::set<uint32_t>{first, first + 1U},
+                "a split half kept the other pair's writes or descriptor loads");
+        }
+        const detail::ShaderResourceContract three{1, 3, 1, 1};
+        require(!detail::splitConvertedImageWrites(shader(three)).has_value(),
+            "a shader without four outputs was split");
+    }
+
     void tests() {
         require(detail::lsfgFp16ConversionAvailable(), "converter absent from an FP16 conversion build");
+        testSplitConvertedImageWrites();
         const detail::ShaderResourceContract contract{2, 1, 1, 1};
         const auto original = shader(contract);
         const auto converted = detail::convertLsfgShaderToFp16(original, contract, "synthetic");
