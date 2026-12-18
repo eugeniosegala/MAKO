@@ -119,6 +119,51 @@ namespace {
         words.resize(output);
     }
 
+    /// vkd3d keeps shader registers in Private variables and copies them with
+    /// OpCopyMemory and InBounds access chains, which SPIRV-Tools' private-to-
+    /// local and SSA passes do not accept. Rewrite both into their plain
+    /// equivalents so registers become SSA values; otherwise every half
+    /// operation is wrapped in FP32 conversions and FP16 runs no faster.
+    void makeRegistersPromotable(std::vector<uint32_t>& words) {
+        std::unordered_map<uint32_t, uint32_t> pointee;
+        std::unordered_map<uint32_t, uint32_t> resultType;
+        for (size_t index = 5; index < words.size();) {
+            const auto count = words[index] >> 16;
+            const auto opcode = static_cast<spv::Op>(words[index] & 0xffffU);
+            if (opcode == spv::Op::OpTypePointer && count >= 4)
+                pointee[words[index + 1]] = words[index + 3];
+            if ((opcode == spv::Op::OpVariable || opcode == spv::Op::OpAccessChain ||
+                    opcode == spv::Op::OpInBoundsAccessChain) && count >= 3)
+                resultType[words[index + 2]] = words[index + 1];
+            index += count;
+        }
+        std::vector<uint32_t> output(words.begin(), words.begin() + 5);
+        uint32_t bound = words[3];
+        for (size_t index = 5; index < words.size();) {
+            const auto count = words[index] >> 16;
+            const auto opcode = static_cast<spv::Op>(words[index] & 0xffffU);
+            if (opcode == spv::Op::OpInBoundsAccessChain) {
+                output.push_back((count << 16U) | static_cast<uint32_t>(spv::Op::OpAccessChain));
+                output.insert(output.end(), words.begin() + index + 1, words.begin() + index + count);
+            } else if (opcode == spv::Op::OpCopyMemory && count == 3 &&
+                    resultType.contains(words[index + 2]) &&
+                    pointee.contains(resultType.at(words[index + 2]))) {
+                const auto target = words[index + 1];
+                const auto source = words[index + 2];
+                const auto value = bound++;
+                output.insert(output.end(), {
+                    (4U << 16U) | static_cast<uint32_t>(spv::Op::OpLoad),
+                    pointee.at(resultType.at(source)), value, source,
+                    (3U << 16U) | static_cast<uint32_t>(spv::Op::OpStore), target, value});
+            } else {
+                output.insert(output.end(), words.begin() + index, words.begin() + index + count);
+            }
+            index += count;
+        }
+        output[3] = bound;
+        words = std::move(output);
+    }
+
     bool hasHalfArithmetic(const std::vector<uint32_t>& words) {
         std::set<uint32_t> halfTypes;
         for (size_t index = 5; index < words.size();) {
@@ -157,10 +202,12 @@ mako::backend::detail::convertLsfgShaderToFp16(
     static_cast<void>(validateSpirvComputeShader(source, contract, sourceName));
     std::vector<uint32_t> words(source.size() / sizeof(uint32_t));
     std::memcpy(words.data(), source.data(), source.size());
+    makeRegistersPromotable(words);
     spvtools::Optimizer optimizer(SPV_ENV_VULKAN_1_1);
     // Optimizer diagnostics can contain licensed instructions. Report only
     // the stage identifier, never a module fragment or a filesystem dump.
     optimizer.SetMessageConsumer([](auto, const char*, const spv_position_t&, const char*) {});
+    optimizer.RegisterPass(spvtools::CreatePrivateToLocalPass());
     optimizer.RegisterPerformancePasses(true);
     optimizer.RegisterPass(spvtools::CreateRelaxFloatOpsPass());
     spvtools::OptimizerOptions options;
@@ -172,9 +219,8 @@ mako::backend::detail::convertLsfgShaderToFp16(
     spvtools::Optimizer converter(SPV_ENV_VULKAN_1_1);
     converter.SetMessageConsumer([](auto, const char*, const spv_position_t&, const char*) {});
     converter.RegisterPass(spvtools::CreateConvertRelaxedToHalfPass());
-    converter.RegisterPass(spvtools::CreateSimplificationPass());
-    converter.RegisterPass(spvtools::CreateRedundancyEliminationPass());
-    converter.RegisterPass(spvtools::CreateAggressiveDCEPass(true));
+    // Fold constant conversions and clean up after the half rewrite.
+    converter.RegisterPerformancePasses(true);
     std::vector<uint32_t> result;
     if (!converter.Run(relaxed.data(), relaxed.size(), &result, options))
         throw ls::error(sourceName + ": experimental FP16 conversion failed validation");
