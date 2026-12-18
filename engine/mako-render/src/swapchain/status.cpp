@@ -253,9 +253,13 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
     const auto& requested = this->runtimeStatusState.requestedProfile;
     // The saved model differs from the running one either because it could
     // not start (fallback) or because the backend changes only at restart.
+    // After a fallback the profile keeps the saved LSFG model, so another LSFG
+    // model chosen since then is pending; the one that failed is not.
     std::optional<ls::FrameGenerationModel> modelPending;
-    if (requested.frame_generation_model != this->profile.frame_generation_model &&
-            requested.frame_generation_model != this->frameGenerationModelFallbackFrom)
+    const bool savedModelFellBack = this->frameGenerationModelFallbackFrom &&
+        requested.frame_generation_model == *this->frameGenerationModelFallbackFrom &&
+        requested.lsfg_model == this->profile.lsfg_model;
+    if (!ls::sameFrameGenerationModelChoice(requested, this->profile) && !savedModelFellBack)
         modelPending = requested.frame_generation_model;
     const auto& policyPending = facts.frameGenerationPolicyPending;
     const auto generationExtent = this->frameGenerationResourceExtent();
@@ -271,6 +275,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
             (!effectiveGeneration || this->steamMenuSuspended),
         .frameGenerationUnavailable = unavailable,
         .model = this->profile.frame_generation_model,
+        .lsfgModel = this->profile.lsfg_model,
         .makoFgMode = ls::effectiveMakoFgMode(this->profile),
         .lighterModel = ls::effectivePerformanceMode(this->profile),
         .ultraPerformance = this->profile.ultra_performance,
@@ -297,6 +302,7 @@ PerformanceOverlayStatus Swapchain::performanceOverlayStatus() const {
         .gpuHeadroomLimiting = this->gpuHeadroomResult.capFps > 0,
         .modelFallbackFrom = this->frameGenerationModelFallbackFrom,
         .modelPending = modelPending,
+        .pendingLsfgModel = requested.lsfg_model,
         .restartPending = this->runtimeStatusState.processRestartPending,
         .recreationPending = this->runtimeStatusState.swapchainRecreationPending,
         .pendingMultiplier = policyPending ? std::optional{policyPending->multiplier} : std::nullopt,

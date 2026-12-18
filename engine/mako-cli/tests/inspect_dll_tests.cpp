@@ -14,6 +14,8 @@ namespace {
     bool fp32Compatible = true;
     bool fp16Compatible = true;
     std::vector<bool> checkedPrecisions;
+    std::vector<ls::LsfgModel> checkedLsfgModels;
+    bool nextCompatible = false;
     bool ls1Compatible = true;
     std::vector<mako::backend::Ls1Mode> checkedLs1Modes;
     std::vector<float> checkedSharpness;
@@ -22,11 +24,11 @@ namespace {
     bool shadersNotAtFault = false;
 
     std::string expectedJson(const bool compatible, const std::optional<bool> isTested,
-            const bool advised) {
+            const bool advised, const std::string& branch = "lsfg-vk") {
         std::string json = std::string("{\"schema_version\":1,\"compatible\":") +
             (compatible ? "true" : "false") + ",\"tested\":";
         json += isTested ? (*isTested ? "true" : "false") : "null";
-        json += std::string(",\"branch_advice\":") + (advised ? "\"lsfg-vk\"" : "null") + "}\n";
+        json += std::string(",\"branch_advice\":") + (advised ? "\"" + branch + "\"" : "null") + "}\n";
         return json;
     }
 }
@@ -34,9 +36,12 @@ namespace {
 // Exercise the actual CLI protocol and precision policy without licensed data
 // or Vulkan. Backend resource validation has its own synthetic archive tests.
 namespace mako::backend {
-    ModelCompatibility inspectLsfgRegistry(const std::filesystem::path&, bool fp16) {
+    ModelCompatibility inspectLsfgRegistry(const std::filesystem::path&, bool fp16,
+            const ls::LsfgModel model) {
         checkedPrecisions.push_back(fp16);
-        const bool compatible = fp16 ? fp16Compatible : fp32Compatible;
+        checkedLsfgModels.push_back(model);
+        const bool compatible = model == ls::LsfgModel::Next ? nextCompatible
+            : fp16 ? fp16Compatible : fp32Compatible;
         return {.compatible = compatible, .reason = {},
             .tested = compatible ? tested : std::nullopt};
     }
@@ -157,6 +162,37 @@ int main() {
     if (status != 1 || output.str() != expectedJson(false, std::nullopt, false)) {
         std::cerr << "a failure not caused by the shaders must not suggest another branch\n";
         return 1;
+    }
+
+    // LSFG Next reaches the inspector as the selected model. Only a missing
+    // LSFG Next suggests Lossless Scaling's default branch, never lsfg-vk,
+    // and not when the DLL is already on the default branch.
+    struct NextCase {
+        bool compatible;
+        std::optional<std::string> branch;
+        bool advised;
+    };
+    for (const auto& entry : std::vector<NextCase>{
+            {false, "lsfg-vk", true}, {false, std::nullopt, true}, {false, "beta", true},
+            {false, "public", false}, {true, "lsfg-vk", false}, {true, "public", false}}) {
+        for (const bool allowFp16 : {false, true}) {
+            nextCompatible = entry.compatible;
+            tested = entry.compatible ? std::optional<bool>(false) : std::nullopt;
+            steamBranch = entry.branch;
+            checkedLsfgModels.clear();
+            std::ostringstream nextOutput;
+            auto* restore = std::cout.rdbuf(nextOutput.rdbuf());
+            const int nextStatus = mako::cli::inspect_dll::run({.dll = "synthetic", .lsfg = true,
+                .allowFp16 = allowFp16, .lsfgModel = ls::LsfgModel::Next});
+            std::cout.rdbuf(restore);
+            if (nextStatus != (entry.compatible ? 0 : 1) ||
+                    nextOutput.str() != expectedJson(entry.compatible, tested,
+                        entry.advised, "public") ||
+                    checkedLsfgModels != std::vector<ls::LsfgModel>{ls::LsfgModel::Next}) {
+                std::cerr << "LSFG Next inspection or branch advice mismatch: " << nextOutput.str();
+                return 1;
+            }
+        }
     }
     return 0;
 }

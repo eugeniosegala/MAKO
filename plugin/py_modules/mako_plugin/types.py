@@ -207,6 +207,7 @@ class RuntimeProfileSnapshot(TypedDict):
     multiplier: int
     frame_generation_provisioned: bool
     frame_generation_model: NotRequired[str]
+    lsfg_model: NotRequired[str]
     frame_generation_enabled: bool
     scaling_enabled: bool
     scaling_method: str

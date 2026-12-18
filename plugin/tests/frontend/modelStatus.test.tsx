@@ -304,3 +304,73 @@ test("a disabled Renderer and disabled features never probe or retain warnings",
   expect(result.current).toEqual({ ls1: null, lsfg: null });
   expect(checkFrameGenerationModel).not.toHaveBeenCalled();
 });
+
+test("probes the selected LSFG model and names only LSFG Next", async () => {
+  const lsfg = {
+    ...config(),
+    scaling_enabled: false,
+    frame_generation_provisioned: true,
+  };
+  const { result, rerender } = renderHook(
+    (saved) => useModelStatus(saved, true),
+    { initialProps: { ...lsfg, lsfg_model: "lsfg-3.1" } },
+  );
+  await settle();
+  // LSFG 3.1 keeps the two-argument call an older backend accepts.
+  expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(config().dll, true);
+  checkFrameGenerationModel.mockResolvedValue({
+    compatible: false,
+    reason: "lsfg-next-unavailable",
+    tested: null,
+    branch_advice: "public",
+  });
+  rerender({ ...lsfg, lsfg_model: "lsfg-next" });
+  // The LSFG 3.1 result never describes LSFG Next.
+  expect(result.current.lsfg).toBeNull();
+  await settle();
+  expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(
+    config().dll,
+    true,
+    "lsfg-next",
+  );
+  expect(result.current.lsfg).toEqual({
+    compatible: false,
+    reason: "lsfg-next-unavailable",
+    tested: null,
+    branch_advice: "public",
+  });
+  rerender({ ...lsfg, lsfg_model: "lsfg-next", allow_fp16: false });
+  await settle();
+  expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(
+    config().dll,
+    false,
+    "lsfg-next",
+  );
+  // MAKO FG keeps the saved LSFG Next choice without probing it.
+  rerender({ ...lsfg, lsfg_model: "lsfg-next", frame_generation_model: "mako-fg" });
+  await settle();
+  expect(result.current.lsfg).toBeNull();
+  expect(checkFrameGenerationModel).toHaveBeenCalledTimes(3);
+});
+
+test("an older backend that rejects the LSFG model leaves LSFG Next unverified", async () => {
+  checkFrameGenerationModel.mockRejectedValue(new Error("takes 3 positional arguments"));
+  const { result } = renderHook(() =>
+    useModelStatus(
+      {
+        ...config(),
+        scaling_enabled: false,
+        frame_generation_provisioned: true,
+        lsfg_model: "lsfg-next",
+      },
+      true,
+    ),
+  );
+  await settle();
+  expect(result.current.lsfg).toEqual({
+    compatible: null,
+    reason: "inspection-unavailable",
+    tested: null,
+    branch_advice: null,
+  });
+});

@@ -185,6 +185,7 @@ export enum ConfigFieldType {
 
 // Field name constants for type-safe access
 export const FRAME_GENERATION_MODEL = "frame_generation_model" as const;
+export const LSFG_MODEL = "lsfg_model" as const;
 export const MAKO_FG_MODE = "mako_fg_mode" as const;
 export const FG_CAMERA_INPUT = "fg_camera_input" as const;
 export const FG_MOVEMENT_INPUT = "fg_movement_input" as const;
@@ -263,6 +264,12 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     fieldType: ConfigFieldType.STRING,
     default: "mako-fg",
     description: "per-game frame generation model: lossless-scaling or mako-fg; requires a game restart"
+  },
+  lsfg_model: {
+    name: "lsfg_model",
+    fieldType: ConfigFieldType.STRING,
+    default: "lsfg-3.1",
+    description: "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-next; LSFG Next runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart"
   },
   mako_fg_mode: {
     name: "mako_fg_mode",
@@ -641,6 +648,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
 // Type-safe configuration data structure
 export interface ConfigurationData {
   frame_generation_model: string;
+  lsfg_model: string;
   mako_fg_mode: string;
   fg_camera_input: string;
   fg_movement_input: string;
@@ -716,6 +724,7 @@ export function getFieldNames(): string[] {
 export function getDefaults(): ConfigurationData {
   return {
     frame_generation_model: "mako-fg",
+    lsfg_model: "lsfg-3.1",
     mako_fg_mode: "balanced",
     fg_camera_input: "off",
     fg_movement_input: "off",
@@ -784,6 +793,7 @@ export function getDefaults(): ConfigurationData {
 export function getFieldTypes(): Record<string, ConfigFieldType> {
   return {
     frame_generation_model: ConfigFieldType.STRING,
+    lsfg_model: ConfigFieldType.STRING,
     mako_fg_mode: ConfigFieldType.STRING,
     fg_camera_input: ConfigFieldType.STRING,
     fg_movement_input: ConfigFieldType.STRING,

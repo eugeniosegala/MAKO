@@ -779,14 +779,24 @@ void testLines() {
     status.modelFallbackFrom = ls::FrameGenerationModel::LosslessScaling;
     status.recreationPending = true;
     lines = overlayLines(status, metrics);
-    expect(contains(lines, "Note|LSFG unavailable > MAKO FG") &&
+    expect(contains(lines, "Note|LSFG 3.1 unavailable > MAKO FG") &&
             contains(lines, "Note|Changes wait for a resolution change"),
         "a model fallback and a pending recreation are explained");
+    status.lsfgModel = ls::LsfgModel::Next;
+    lines = overlayLines(status, metrics);
+    expect(contains(lines, "Note|LSFG Next unavailable > MAKO FG"),
+        "an LSFG Next fallback names the model that could not start");
+    status.modelPending = ls::FrameGenerationModel::LosslessScaling;
+    status.pendingLsfgModel = ls::LsfgModel::Lsfg31;
+    lines = overlayLines(status, metrics);
+    expect(contains(lines, "Note|LSFG Next unavailable > MAKO FG") &&
+            contains(lines, "Note|LSFG 3.1 starts after a game restart"),
+        "LSFG 3.1 chosen after an LSFG Next fallback waits for a restart");
     status = activeStatus();
     status.modelPending = ls::FrameGenerationModel::LosslessScaling;
     status.restartPending = true;
     lines = overlayLines(status, metrics);
-    expect(contains(lines, "Note|LSFG starts after a game restart") &&
+    expect(contains(lines, "Note|LSFG 3.1 starts after a game restart") &&
             !contains(lines, "Some changes need a game restart"),
         "a pending model change is named instead of a generic restart note");
     status.modelPending.reset();
@@ -821,8 +831,15 @@ void testLines() {
     status.lighterModel = true;
     status.frameGenerationPaused = true;
     lines = overlayLines(status, Metrics{});
-    expect(contains(lines, "Frame Gen|LSFG · Performance model · paused") && !find(lines, "Delivery"),
+    expect(contains(lines, "Frame Gen|LSFG 3.1 · Performance model · paused") && !find(lines, "Delivery"),
         "a paused Lossless Scaling model is identified without a delivery row");
+    {
+        auto next = status;
+        next.lsfgModel = ls::LsfgModel::Next;
+        next.lighterModel = false;
+        expect(contains(overlayLines(next, Metrics{}), "Frame Gen|LSFG Next · paused"),
+            "LSFG Next is named without the LSFG 3.1 Performance variant");
+    }
     expect(contains(lines, "FPS|0  real frames only") && contains(lines, "Timing|waiting for frames"),
         "an empty history waits for frames");
     expect(contains(lines, "GPU|Unavailable") && contains(lines, "Memory|Unavailable") &&

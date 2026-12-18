@@ -84,7 +84,9 @@ if(BUILD_TESTING)
     set_tests_properties(backend-output-split PROPERTIES LABELS "portable-policy")
 
     add_executable(mako-frame-color-policy-tests "tests/frame_color_policy_tests.cpp")
-    target_include_directories(mako-frame-color-policy-tests PRIVATE src include)
+    # Header-only: the backend's public headers use mako-common configuration types.
+    target_include_directories(mako-frame-color-policy-tests PRIVATE src include
+        $<TARGET_PROPERTY:mako-common,INTERFACE_INCLUDE_DIRECTORIES>)
     add_test(NAME backend-frame-color-policy COMMAND mako-frame-color-policy-tests)
     if(MAKO_EXPERIMENTAL_LSFG_FP16)
         add_executable(mako-backend-fp16-conversion-tests "tests/spirv_fp16_tests.cpp")

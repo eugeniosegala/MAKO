@@ -422,6 +422,24 @@ namespace {
             loadLsfgShaderSet({.resources = nativeResources}, "synthetic.dll", false).sourceLane ==
                 LsfgLane::SpirvFp32,
             "native shader sets misreported their source lane");
+
+        // LSFG Next is recognised in no DLL yet. Asking for it never borrows
+        // the LSFG 3.1 tables, and LSFG 3.1 keeps loading from the same DLL.
+        const DllResourceArchive complete{.resources = nativeResources};
+        for (const bool fp16 : {false, true}) {
+            bool rejected = false;
+            try {
+                static_cast<void>(loadLsfgShaderSet(complete, "synthetic.dll", fp16,
+                    std::nullopt, ls::LsfgModel::Next));
+            } catch (const ls::error& error) {
+                rejected = std::string(error.what()).find("LSFG Next") != std::string::npos;
+            }
+            require(rejected, "LSFG Next was served from another model's resources");
+            require(loadLsfgShaderSet(complete, "synthetic.dll", fp16).fp16 == fp16,
+                "a missing LSFG Next disturbed LSFG 3.1");
+        }
+        requireFailure([&] { static_cast<void>(resolveLsfgNextModelResources(complete)); },
+            "LSFG Next resolved without a known resource table");
     }
 
     void addLs1Table(Resources& resources, const int64_t offset) {

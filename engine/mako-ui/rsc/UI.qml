@@ -610,11 +610,14 @@ ApplicationWindow {
                         notice: [
                             backend.lsfg_missing ? t.losslessLsfgMissing
                                 : backend.lsfg_incompatible ? t.losslessLsfgIncompatible
+                                : backend.lsfg_next_unavailable ? t.losslessLsfgNextUnavailable
                                 : backend.lsfg_untested ? t.losslessLsfgUntested
                                 : backend.lsfg_unverified ? t.losslessInspectionWarning : "",
                             // mako-cli names a branch only for a failed or untested
-                            // model, and never when the DLL is already on it.
-                            backend.lsfg_branch_advice !== ""
+                            // model, and never when the DLL is already on it. The
+                            // default "public" branch means leaving a beta.
+                            backend.lsfg_branch_advice === "public" ? t.losslessBranchTipPublic
+                                : backend.lsfg_branch_advice !== ""
                                 ? t.losslessBranchTip.split("{branch}").join(backend.lsfg_branch_advice) : "",
                             backend.mako_fg_warning ? t.makoFgMissing : ""
                         ].filter(text => text !== "").join("\n\n")
@@ -622,28 +625,35 @@ ApplicationWindow {
 
                         ModelComboBox {
                             id: fg_model_picker
-                            // LSFG Quality and Performance share the restart-bound
+                            // LSFG 3.1 Quality and Performance share the restart-bound
                             // Lossless Scaling model and differ by the live lighter
-                            // variant, which Ultra Performance always forces.
+                            // variant, which Ultra Performance always forces. LSFG Next
+                            // is a restart-bound model of its own without that variant,
+                            // listed directly below MAKO FG.
                             readonly property var choices: backend.ultra_performance
-                                ? ["mako-fg", "lsfg-performance"]
-                                : ["mako-fg", "lsfg-quality", "lsfg-performance"]
+                                ? ["mako-fg", "lsfg-next", "lsfg-performance"]
+                                : ["mako-fg", "lsfg-next", "lsfg-quality", "lsfg-performance"]
                             readonly property var labels: ({
                                 "mako-fg": "MAKO FG",
                                 "lsfg-quality": t.fgModelLsfgQuality,
-                                "lsfg-performance": t.fgModelLsfgPerformance
+                                "lsfg-performance": t.fgModelLsfgPerformance,
+                                "lsfg-next": t.fgModelLsfgNext
                             })
                             Layout.fillWidth: true
                             model: choices.map(choice => labels[choice])
                             function savedIndex() { return choices.indexOf(backend.frame_generation_model === "mako-fg"
                                 ? "mako-fg"
+                                : backend.lsfg_model === "lsfg-next" ? "lsfg-next"
                                 : backend.performance_mode ? "lsfg-performance" : "lsfg-quality") }
                             selectionIndex: savedIndex()
                             unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf("mako-fg")] : []
                             onChoiceActivated: index => {
                                 const choice = choices[index]
                                 backend.frame_generation_model = choice === "mako-fg" ? "mako-fg" : "lossless-scaling"
-                                if (choice !== "mako-fg")
+                                if (choice === "mako-fg")
+                                    return
+                                backend.lsfg_model = choice === "lsfg-next" ? "lsfg-next" : "lsfg-3.1"
+                                if (choice !== "lsfg-next")
                                     backend.performance_mode = choice === "lsfg-performance"
                             }
                         }

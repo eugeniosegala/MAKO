@@ -754,10 +754,12 @@ ConfigurationUpdateResult Root::update(const bool forceConfigurationPoll) {
 
     auto runtimeProfile = requestedProfile;
     // A saved model that could not start stays saved, and it asks this process
-    // for nothing because only a restart can try it again.
+    // for nothing because only a restart can try it again. The backend profile
+    // keeps the saved LSFG model, so choosing another LSFG model stays pending.
     if (runtimeProfile && this->backendProfile &&
             runtimeProfile->frame_generation_model ==
-                this->frameGenerationModelFallbackFrom) {
+                this->frameGenerationModelFallbackFrom &&
+            runtimeProfile->lsfg_model == this->backendProfile->lsfg_model) {
         runtimeProfile->frame_generation_model =
             this->backendProfile->frame_generation_model;
     }
@@ -1960,12 +1962,13 @@ void Root::createSwapchainContext(const vk::Vulkan& vk,
                         dll = global.dll ? *global.dll : ls::findShaderDll().string();
                     this->backend.emplace(
                         devicePicker, dll, this->fp16AtStartup, modelPackage,
-                        identifyApplicationDriver(vk)
+                        identifyApplicationDriver(vk), profile.lsfg_model
                     );
                 },
-                [](const std::exception& error) {
+                [&profile](const std::exception& error) {
                     std::cerr << "MAKO Renderer: fg-model operation=fallback requested=lossless-scaling"
-                                 " next=mako-fg reason=backend-initialization-failed\n- "
+                                 " next=mako-fg reason=backend-initialization-failed lsfg_model="
+                              << ls::lsfgModelName(profile.lsfg_model) << "\n- "
                               << error.what() << '\n';
                 }
             );

@@ -55,6 +55,7 @@ namespace {
                 right.frame_generation_provisioned &&
             left.frame_generation_enabled == right.frame_generation_enabled &&
             left.frame_generation_model == right.frame_generation_model &&
+            left.lsfg_model == right.lsfg_model &&
             left.mako_fg_mode == right.mako_fg_mode &&
             left.scaling_enabled == right.scaling_enabled &&
             left.swapchain_image_count_compatibility ==
@@ -176,6 +177,34 @@ namespace {
             bool rejected = false;
             try { const ls::ConfigFile invalid(path); } catch (const std::exception&) { rejected = true; }
             expect(rejected, "Invalid model choices are rejected");
+        }
+        expect(profile.lsfg_model == ls::LsfgModel::Lsfg31,
+            "Profiles default to LSFG 3.1");
+        writeText(path, "version = 2\n[[profile]]\nname = 'unset'\nframe_generation_model = 'lossless-scaling'\n");
+        expect(ls::ConfigFile(path).profiles().front().lsfg_model == ls::LsfgModel::Lsfg31,
+            "Profiles saved before LSFG models existed keep LSFG 3.1");
+        {
+            auto next = profile;
+            next.power_profiles.clear();
+            next.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
+            next.lsfg_model = ls::LsfgModel::Next;
+            auto docked = next;
+            docked.lsfg_model = ls::LsfgModel::Lsfg31;
+            next.power_profiles = {next, docked};
+            config.profiles() = {next};
+            config.write(path);
+            const ls::ConfigFile reloaded(path);
+            const auto& saved = reloaded.profiles().front();
+            expect(sameGameConf(next, saved) &&
+                    saved.power_profiles[0].lsfg_model == ls::LsfgModel::Next &&
+                    saved.power_profiles[1].lsfg_model == ls::LsfgModel::Lsfg31,
+                "LSFG model survives independent profile and power-table roundtrip");
+        }
+        for (const auto value : {"'lsfg-4'", "'LSFG 3.1'", "true", "3", "''"}) {
+            writeText(path, "version = 2\n[[profile]]\nname = 'invalid'\nlsfg_model = " + std::string(value) + "\n");
+            bool rejected = false;
+            try { const ls::ConfigFile invalid(path); } catch (const std::exception&) { rejected = true; }
+            expect(rejected, "Invalid LSFG model choices are rejected");
         }
         profile.flow_scale = 0.5F;
         profile.performance_mode = true;

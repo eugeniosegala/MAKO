@@ -31,11 +31,11 @@ For [Heroic](LAUNCHERS.md#heroic) and [Lutris](LAUNCHERS.md#lutris), set the wra
 
 ## Lossless Scaling availability
 
-**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG Quality, LSFG Performance, LS1 Quality and LS1 Performance.
+**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG 3.1 Quality, LSFG 3.1 Performance, LSFG Next, LS1 Quality and LS1 Performance.
 
-Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#spatial-scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
+Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#spatial-scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If your Lossless Scaling version does not include LSFG Next, its own warning says so while MAKO FG runs instead. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**. For LSFG Next, MAKO may instead suggest opting out of a beta branch there to return to the default version.
 
-Restart the game to switch between MAKO FG and LSFG. Decky still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
+Restart the game to switch to or from MAKO FG or LSFG Next. Decky still checks the frame generation choice at `0x` when Frame Generation is enabled. Ultra Performance uses MAKO Scaler and hides the LS1 warning.
 
 ## Profiles
 
@@ -121,7 +121,9 @@ If **Live Status** reports unavailable presentation or output looks unchanged de
 
 ## Frame Generation Model
 
-Select **MAKO FG**, **LSFG Quality**, or **LSFG Performance** under **Frame Generation Model (Restart)** on the **Frame-gen** tab. MAKO FG is the default unless the profile saves an LSFG model, including selections saved by older editors. The choice is saved per game and per power mode. Switching between MAKO FG and LSFG requires a game restart; switching between LSFG Quality and LSFG Performance applies live.
+Select **MAKO FG**, **LSFG Next**, **LSFG 3.1 Quality**, or **LSFG 3.1 Performance** under **Frame Generation Model (Restart)** on the **Frame-gen** tab. MAKO FG is the default unless the profile saves an LSFG model, including selections saved by older editors. The choice is saved per game and per power mode. Switching to or from MAKO FG or LSFG Next requires a game restart; switching between LSFG 3.1 Quality and LSFG 3.1 Performance applies live.
+
+**LSFG Next** is the Lossless Scaling frame generation model after LSFG 3.1. It runs only when your Lossless Scaling version includes it; otherwise MAKO FG runs instead and a warning appears above the picker. Choosing LSFG Next keeps your LSFG 3.1 Quality or Performance choice for later. The name LSFG Next may change in a later release; your saved choice is kept.
 
 **MAKO FG Mode** applies live. Start with **Balanced**. Choose **Quality** if fast turns show artifacts, or try **Performance** or **Extra Performance** to reduce GPU work. At 4× and above, savings depend on the scene. Ultra Performance offers only Performance and Extra Performance. [Mode behaviour and limits](../../engine/docs/MAKO-FG.md#mako-fg-mode)
 
@@ -131,7 +133,7 @@ With **MAKO FG** selected, use the **Motion Boost** slider below the movement an
 
 Check the installation card for **MAKO FG shaders ready** or preparation progress. If offered, choose **Update MAKO Renderer** to install the matching version and start preparation. Otherwise, choose **Prepare MAKO FG shaders** if the cache is unprepared or preparation failed. Games compile any remaining shaders at launch. Each Flatpak app has its own cache. [Automatic preparation and cache details](../../engine/docs/MAKO-FG.md#shader-preparation)
 
-LSFG Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it and hides LSFG Quality. LSFG Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path. MAKO FG supports SDR, HDR, and Flow Scale; see [MAKO FG setup](../../engine/docs/MAKO-FG.md) for package requirements and limitations.
+LSFG 3.1 Performance lowers GPU cost but can increase ghosting. Ultra Performance forces it for LSFG 3.1 and hides LSFG 3.1 Quality. LSFG 3.1 Quality with FP16 has an extra speed optimization on AMD GPUs using Mesa's RADV driver; other GPUs and settings use the standard path. MAKO FG supports SDR, HDR, and Flow Scale; see [MAKO FG setup](../../engine/docs/MAKO-FG.md) for package requirements and limitations.
 
 ## GPU Headroom
 
@@ -196,7 +198,7 @@ The **Performance** tab lists the first six controls in this order. **Lossless.d
 
 | Control | What it does |
 | --- | --- |
-| **Ultra Performance (Restart)** | Uses 60% Flow Scale with MAKO FG and 70% with LSFG, at least the Performance MAKO FG Mode, LSFG Performance for LSFG, and MAKO Scaler when scaling is enabled. |
+| **Ultra Performance (Restart)** | Uses 60% Flow Scale with MAKO FG and 70% with LSFG, at least the Performance MAKO FG Mode, LSFG 3.1 Performance for LSFG 3.1, and MAKO Scaler when scaling is enabled. |
 | **Flow Scale** | 25–100% motion-estimation resolution; lower saves GPU work at a quality cost. Ultra Performance locks it at 60% with MAKO FG and 70% with LSFG. For inputs with more pixels than 2560×1440, MAKO FG lowers the applied value, down to a minimum of 25%. At 3840×2160, a saved 80% becomes 53%. The overlay shows both values. |
 | **Anti-Lag (Restart)** | Experimental and off by default. Reduces frame queueing in Proton games that use DXVK or VKD3D-Proton. It can reduce input lag with either Frame Generation model or with Frame Generation off. GPU-heavy games may lose FPS or show less even pacing. The setting is saved per profile and shared with [MAKO Renderer Configuration](../../engine/docs/CONFIGURATION.md). Restart the game after changing it. [Overlay status and launch-option precedence](../../engine/docs/CONFIGURATION-REFERENCE.md#anti-lag) |
 | **GPU Headroom** | Live, Frame Generation-only control that reduces real FPS to target spare GPU capacity; see [GPU Headroom](#gpu-headroom). Off by default. |
@@ -247,8 +249,8 @@ For the game's profile, open **Tweaks**, keep **Gamescope WSI** off and turn on 
 
 | Timing | Common settings |
 | --- | --- |
-| **Restart** | Enabling Frame Generation, Scaling, or Shaders; switching between MAKO FG and LSFG; Ultra Performance; FP16; DLL path; GPU; Anti-Lag; launcher compatibility controls |
-| **Live** | Most Frame Generation controls; switching between LSFG Quality and LSFG Performance; scaling method, sharpness and Anti-Alias Before Scaling; Flow Scale; shader selections and adjustments; MAKO Overlay visibility, style, position, size and opacity |
+| **Restart** | Enabling Frame Generation, Scaling, or Shaders; switching to or from MAKO FG or LSFG Next; Ultra Performance; FP16; DLL path; GPU; Anti-Lag; launcher compatibility controls |
+| **Live** | Most Frame Generation controls; switching between LSFG 3.1 Quality and LSFG 3.1 Performance; scaling method, sharpness and Anti-Alias Before Scaling; Flow Scale; shader selections and adjustments; MAKO Overlay visibility, style, position, size and opacity |
 | **May wait for resolution change or restart** | Scale Factor, Quality Supersampling, and changes needing more Frame Generation capacity |
 
 ## Panel helpers

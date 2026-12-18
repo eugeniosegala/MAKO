@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "mako-common/configuration/config.hpp"
 #include "mako-common/vulkan/shader.hpp"
 
 #include <array>
@@ -42,10 +43,12 @@ namespace mako::backend {
     /// @param vk Vulkan instance
     /// @param fp16 whether to load fp16 variants
     /// @param archive immutable model DLL archive
+    /// @param model Lossless Scaling model; only LSFG 3.1 has a registry today
     /// @return constructed shader registry
     /// @throws ls::error if shaders are missing
     /// @throws vk::vulkan_error on Vulkan errors
     ShaderRegistry buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
-        const DllResourceArchive& archive, const std::filesystem::path& dll);
+        const DllResourceArchive& archive, const std::filesystem::path& dll,
+        ls::LsfgModel model = ls::LsfgModel::Lsfg31);
 
 }

@@ -211,6 +211,13 @@ mako::backend::ModelResourceSelection mako::backend::resolveLsfgModelResources(
     });
 }
 
+mako::backend::ModelResourceSelection mako::backend::resolveLsfgNextModelResources(
+        const DllResourceArchive& archive) {
+    static_cast<void>(archive);
+    throw ls::error("LSFG Next is not in this Lossless Scaling DLL: "
+        "this MAKO build recognises no LSFG Next resource table");
+}
+
 mako::backend::ModelResourceSelection mako::backend::resolveLsfgDxbcModelResources(
         const DllResourceArchive& archive, const std::optional<bool> performance) {
     return cachedResolution(archive, {6U,

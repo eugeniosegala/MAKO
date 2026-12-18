@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { ModelStatusResult } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
+import { LSFG_MODEL_NEXT } from "../config/frameGenerationModelChoice";
 import { selectedLosslessModels } from "../config/losslessModelSelection";
 
 interface ModelStatuses {
@@ -20,6 +21,11 @@ export interface ModelFamilyWarning {
   missing: boolean;
   /** The check failed, so the Renderer runs the MAKO model instead. */
   incompatible: boolean;
+  /**
+   * LSFG Next is not in this Lossless Scaling version, so the Renderer runs
+   * MAKO FG instead. Replaces `incompatible` for LSFG Next.
+   */
+  lsfgNextUnavailable: boolean;
   /** The model runs, but MAKO was not tested with these shaders. */
   untested: boolean;
   /** The check could not finish; the saved choice is unchanged. */
@@ -36,6 +42,7 @@ export interface ModelWarnings {
 const NO_FAMILY_WARNING: ModelFamilyWarning = {
   missing: false,
   incompatible: false,
+  lsfgNextUnavailable: false,
   untested: false,
   unverified: false,
   branchAdvice: null,
@@ -50,23 +57,25 @@ function familyWarning(
   shown: boolean,
   dllMissing: boolean,
   status: ModelStatusResult | null,
+  lsfgNext = false,
 ): ModelFamilyWarning {
   if (!shown) return NO_FAMILY_WARNING;
   const missing =
     dllMissing ||
     (status?.compatible === false && status.reason === "dll-unavailable");
   if (missing) return { ...NO_FAMILY_WARNING, missing };
-  const incompatible = status?.compatible === false;
+  const failed = status?.compatible === false;
   const untested = status?.compatible === true && status.tested === false;
   // mako-cli names the branch only for a failed or untested model, and not
   // when the DLL is already on it.
   const advice =
-    (incompatible || untested) && typeof status?.branch_advice === "string"
+    (failed || untested) && typeof status?.branch_advice === "string"
       ? status.branch_advice
       : null;
   return {
     missing,
-    incompatible,
+    incompatible: failed && !lsfgNext,
+    lsfgNextUnavailable: failed && lsfgNext,
     untested,
     unverified:
       status?.compatible == null && status?.reason === "inspection-unavailable",
@@ -91,7 +100,12 @@ export function useModelWarnings({
     if (!enabled) return NO_WARNING;
     const shown = selectedLosslessModels(config);
     return {
-      frameGeneration: familyWarning(shown.frameGeneration, dllMissing, lsfg),
+      frameGeneration: familyWarning(
+        shown.frameGeneration,
+        dllMissing,
+        lsfg,
+        config.lsfg_model === LSFG_MODEL_NEXT,
+      ),
       scaling: familyWarning(shown.scaling, dllMissing, ls1),
     };
   }, [config, enabled, dllMissing, lsfg, ls1]);

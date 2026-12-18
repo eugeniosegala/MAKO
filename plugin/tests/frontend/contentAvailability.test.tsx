@@ -253,13 +253,20 @@ test("Turkish model warnings and choices preserve the backend profile values", (
     "Lossless Scaling bulunamadığı için MAKO FG kullanılıyor.",
   );
   const performance = screen.getByRole<HTMLOptionElement>("option", {
-    name: "LSFG Performans",
+    name: "LSFG 3.1 Performans",
   });
   expect(performance.value).toBe("lsfg-performance");
   fireEvent.change(performance.parentElement!, { target: { value: performance.value } });
   expect(state.saveChanges).toHaveBeenCalledWith({
     frame_generation_model: "lossless-scaling",
+    lsfg_model: "lsfg-3.1",
     performance_mode: true,
+  });
+  const next = screen.getByRole<HTMLOptionElement>("option", { name: "LSFG Next" });
+  fireEvent.change(next.parentElement!, { target: { value: next.value } });
+  expect(state.saveChanges).toHaveBeenLastCalledWith({
+    frame_generation_model: "lossless-scaling",
+    lsfg_model: "lsfg-next",
   });
 });
 
@@ -268,7 +275,7 @@ test("missing Lossless Scaling warns at the model picker and keeps LSFG selectab
   const warning = screen.getByRole("alert");
   const tabs = screen.getByRole("tablist", { name: "Image Processing" });
   const picker = screen.getByRole<HTMLOptionElement>("option", {
-    name: "LSFG Quality",
+    name: "LSFG 3.1 Quality",
   }).parentElement as HTMLSelectElement;
   expect(warning.getAttribute("data-mako-model-warning")).toBe(
     "frame-generation",
@@ -286,6 +293,7 @@ test("missing Lossless Scaling warns at the model picker and keeps LSFG selectab
   fireEvent.change(picker, { target: { value: "lsfg-performance" } });
   expect(state.saveChanges).toHaveBeenCalledWith({
     frame_generation_model: "lossless-scaling",
+    lsfg_model: "lsfg-3.1",
     performance_mode: true,
   });
   // LS1 is not selected, so the Scaling panel has nothing to explain.

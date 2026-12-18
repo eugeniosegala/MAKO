@@ -333,10 +333,14 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
                 QStringLiteral("{generated} generated"),
         "English Partitioned split does not match Decky");
     require(english.value(QStringLiteral("fgModelLsfgQuality")).toString() ==
-                QStringLiteral("LSFG Quality") &&
+                QStringLiteral("LSFG 3.1 Quality") &&
             english.value(QStringLiteral("fgModelLsfgPerformance")).toString() ==
-                QStringLiteral("LSFG Performance"),
+                QStringLiteral("LSFG 3.1 Performance") &&
+            english.value(QStringLiteral("fgModelLsfgNext")).toString() == QStringLiteral("LSFG Next"),
         "English LSFG model labels do not match Decky");
+    require(english.value(QStringLiteral("losslessBranchTipPublic")).toString().contains(QStringLiteral("opt out")) &&
+            !english.value(QStringLiteral("losslessBranchTipPublic")).toString().contains(QStringLiteral("{branch}")),
+        "The default-branch tip must explain leaving a beta without naming a branch");
     require(!english.value(QStringLiteral("maxAdaptiveMultiplierDesc")).toString()
             .contains(QStringLiteral("swaps private resources live")),
         "English Adaptive ceiling help exposes its capacity contract");

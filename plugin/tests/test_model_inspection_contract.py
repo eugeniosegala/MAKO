@@ -11,7 +11,11 @@ from pathlib import Path
 import re
 import unittest
 
-from shared_config import SCALING_METHOD_LS1, SCALING_METHOD_LS1_PERFORMANCE
+from shared_config import (
+    LSFG_MODEL_VALUES,
+    SCALING_METHOD_LS1,
+    SCALING_METHOD_LS1_PERFORMANCE,
+)
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +25,8 @@ DECKY_READER = REPOSITORY_ROOT / "plugin/py_modules/mako_plugin/dll_detection.py
 QT_READER = REPOSITORY_ROOT / "engine/mako-ui/src/model_inspection.cpp"
 LANE_GENERATOR = REPOSITORY_ROOT / "engine/scripts/generate-lossless-tested-models.py"
 LANE_NAMES = REPOSITORY_ROOT / "engine/mako-backend/src/extraction/model_fingerprint.cpp"
+RENDERER_CONFIG = REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp"
+DECKY_BRANCH_TIP = REPOSITORY_ROOT / "plugin/src/components/ModelWarning.tsx"
 
 
 def _source(path: Path) -> str:
@@ -58,10 +64,12 @@ class ModelInspectionContractTests(unittest.TestCase):
         self.assertIn("code == (compatible.toBool() ? 0 : 1)", qt)
 
     def test_recommended_branch_fits_both_readers(self):
-        branch = re.search(
-            r'recommendedBranch\s*=\s*"([^"]+)"', _source(CLI_REPORT)
-        )
-        self.assertIsNotNone(branch)
+        cli = _source(CLI_REPORT)
+        branches = dict(re.findall(
+            r'constexpr std::string_view (\w+Branch)\s*=\s*"([^"]+)"', cli
+        ))
+        self.assertIn("recommendedBranch", branches)
+        self.assertIn("defaultBranch", branches)
         decky = re.search(
             r'_BRANCH_NAME = re\.compile\(r"([^"]+)"\)', _source(DECKY_READER)
         )
@@ -70,8 +78,16 @@ class ModelInspectionContractTests(unittest.TestCase):
         )
         self.assertIsNotNone(decky)
         self.assertIsNotNone(qt)
-        self.assertIsNotNone(re.fullmatch(decky.group(1), branch.group(1)))
-        self.assertIsNotNone(re.search(qt.group(1), branch.group(1)))
+        for name, branch in branches.items():
+            with self.subTest(branch=name):
+                self.assertIsNotNone(re.fullmatch(decky.group(1), branch))
+                self.assertIsNotNone(re.search(qt.group(1), branch))
+        # MAKO Decky words the tip for Lossless Scaling's default branch
+        # without naming it.
+        self.assertIn(
+            f'const DEFAULT_BRANCH = "{branches["defaultBranch"]}";',
+            _source(DECKY_BRANCH_TIP),
+        )
 
     def test_reader_options_are_inspect_dll_options(self):
         parser = _between(
@@ -82,7 +98,8 @@ class ModelInspectionContractTests(unittest.TestCase):
             for name in re.findall(r'\{\s*"([a-z0-9-]+)",\s*\w+_argument', parser)
         }
         self.assertEqual(
-            accepted, {"--dll", "--ls1", "--sharpness", "--lsfg", "--no-fp16"}
+            accepted,
+            {"--dll", "--ls1", "--sharpness", "--lsfg", "--no-fp16", "--lsfg-model"},
         )
         decky_reader = _between(
             _source(DECKY_READER), "def check_scaling_model(", "def check_lossless_scaling_dll("
@@ -102,6 +119,13 @@ class ModelInspectionContractTests(unittest.TestCase):
         self.assertEqual(
             ls1_values, {SCALING_METHOD_LS1, SCALING_METHOD_LS1_PERFORMANCE}
         )
+        # --lsfg-model accepts the saved lsfg_model values the Renderer parses.
+        self.assertIn("ls::lsfgModelFromName(optarg)", parser)
+        lsfg_models = re.findall(
+            r'if \(name == "([a-z0-9.-]+)"\) return LsfgModel::',
+            _source(RENDERER_CONFIG),
+        )
+        self.assertEqual(tuple(lsfg_models), LSFG_MODEL_VALUES)
 
     def test_fingerprint_lanes_match_the_backend(self):
         tree = ast.parse(_source(LANE_GENERATOR))

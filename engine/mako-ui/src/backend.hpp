@@ -65,6 +65,7 @@ namespace mako::ui {
         Q_PROPERTY(bool lsfg_missing READ isLsfgMissing NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_missing READ isLs1Missing NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_incompatible READ isLsfgIncompatible NOTIFY refreshUI)
+        Q_PROPERTY(bool lsfg_next_unavailable READ isLsfgNextUnavailable NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_incompatible READ isLs1Incompatible NOTIFY refreshUI)
         Q_PROPERTY(bool lsfg_unverified READ isLsfgUnverified NOTIFY refreshUI)
         Q_PROPERTY(bool ls1_unverified READ isLs1Unverified NOTIFY refreshUI)
@@ -113,6 +114,7 @@ namespace mako::ui {
         Q_PROPERTY(size_t multiplier READ getMultiplier WRITE multiplierUpdated NOTIFY refreshUI)
         Q_PROPERTY(bool frame_generation_provisioned READ getFrameGenerationProvisioned WRITE frameGenerationProvisionedUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString frame_generation_model READ getFrameGenerationModel WRITE frameGenerationModelUpdated NOTIFY refreshUI)
+        Q_PROPERTY(QString lsfg_model READ getLsfgModel WRITE lsfgModelUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString mako_fg_mode READ getMakoFgMode WRITE makoFgModeUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString fg_camera_input READ getFgCameraInput WRITE fgCameraInputUpdated NOTIFY refreshUI)
         Q_PROPERTY(QString fg_movement_input READ getFgMovementInput WRITE fgMovementInputUpdated NOTIFY refreshUI)
@@ -222,7 +224,10 @@ namespace mako::ui {
         /// The visible selection's Lossless.dll is missing; MAKO FG or MAKO Scaler runs instead.
         [[nodiscard]] bool isLsfgMissing() const;
         [[nodiscard]] bool isLs1Missing() const;
+        /// The selected LSFG 3.1 failed its check.
         [[nodiscard]] bool isLsfgIncompatible() const;
+        /// The selected LSFG Next is not in this Lossless.dll.
+        [[nodiscard]] bool isLsfgNextUnavailable() const;
         [[nodiscard]] bool isLs1Incompatible() const;
         /// The visible selection's check could not finish; the choice is unchanged.
         [[nodiscard]] bool isLsfgUnverified() const;
@@ -614,6 +619,10 @@ namespace mako::ui {
         [[nodiscard]] QString getFrameGenerationModel() const {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::frameGenerationModelName(ls::GameConfDefaults::frameGenerationModel)))
             return QString::fromUtf8(ls::frameGenerationModelName(conf.frame_generation_model));
+        }
+        [[nodiscard]] QString getLsfgModel() const {
+            VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::lsfgModelName(ls::GameConfDefaults::lsfgModel)))
+            return QString::fromUtf8(ls::lsfgModelName(conf.lsfg_model));
         }
         [[nodiscard]] QString getMakoFgMode() const {
             VALIDATE_AND_GET_PROFILE(QString::fromUtf8(ls::makoFgModeName(ls::GameConfDefaults::makoFgMode)))
@@ -1153,6 +1162,14 @@ namespace mako::ui {
             if (conf.ultra_performance) conf.flow_scale = ls::effectiveFlowScale(conf);
             MARK_DIRTY()
         }
+        // Lossless Scaling's model generation; restart-bound like the model.
+        void lsfgModelUpdated(const QString& value) {
+            VALIDATE_AND_GET_PROFILE()
+            const auto model = ls::lsfgModelFromName(value.toStdString());
+            if (!model) return;
+            conf.lsfg_model = *model;
+            MARK_DIRTY()
+        }
         void scalingMethodUpdated(const QString& scaling_method) {
             VALIDATE_AND_GET_PROFILE()
             if (conf.scaling_enabled && conf.ultra_performance) return;
@@ -1464,19 +1481,25 @@ namespace mako::ui {
             bool untested{false};
             QString branchAdvice;
         };
+        // Each LSFG model keeps its own result, so switching between them warns at once.
         ModelInspection m_lsfg_inspection;
+        ModelInspection m_lsfg_next_inspection;
         ModelInspection m_ls1_inspection;
         QString m_model_dll_path;
         QString m_model_cli;
         QTimer m_model_inspection_timer{this};
         QProcess* m_model_inspection_process{nullptr};
         QString m_model_inspection_request_key;
-        bool m_model_inspecting_fg{false};
+        ModelInspection* m_model_inspecting{nullptr};
         void initializeModelInspection();
         void updateModelInspectionKeys();
         void inspectSelectedModels();
         [[nodiscard]] bool losslessFrameGenerationShown() const;
         [[nodiscard]] bool losslessScalingShown() const;
+        [[nodiscard]] bool lsfgNextSelected() const;
+        /// The result for the edited profile's LSFG model.
+        [[nodiscard]] const ModelInspection& lsfgInspection() const;
+        [[nodiscard]] bool inspectionShown(const ModelInspection& inspection) const;
         bool m_mako_fg_unavailable{false};
         std::optional<ls::FgInputDeviceAccess> m_fg_input_access;
         QString m_mako_fg_shader_state{QStringLiteral("not-prepared")};

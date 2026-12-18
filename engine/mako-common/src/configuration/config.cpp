@@ -191,6 +191,11 @@ namespace {
         if (!model) throw ls::error("frame_generation_model must be 'lossless-scaling' or 'mako-fg'");
         return *model;
     }
+    LsfgModel lsfgModelFromString(const std::string& value) {
+        const auto model = lsfgModelFromName(value);
+        if (!model) throw ls::error("lsfg_model must be 'lsfg-3.1' or 'lsfg-next'");
+        return *model;
+    }
     MakoFgMode makoFgModeFromString(const std::string& value) {
         const auto mode = makoFgModeFromName(value);
         if (!mode) throw ls::error("mako_fg_mode must be 'quality', 'balanced', 'performance' or 'extra-performance'");
@@ -394,6 +399,8 @@ namespace {
     GameConf parseGameConf(const toml::table& tbl) {
         if (tbl.contains("frame_generation_model") && !tbl["frame_generation_model"].is_string())
             throw ls::error("frame_generation_model must be a string");
+        if (tbl.contains("lsfg_model") && !tbl["lsfg_model"].is_string())
+            throw ls::error("lsfg_model must be a string");
         if (tbl.contains("mako_fg_mode") && !tbl["mako_fg_mode"].is_string())
             throw ls::error("mako_fg_mode must be a string");
         if (tbl.contains("overlay") && !tbl["overlay"].is_boolean())
@@ -443,6 +450,10 @@ namespace {
             .frame_generation_model = frameGenerationModelFromString(
                 tbl["frame_generation_model"].value_or<std::string>(
                     frameGenerationModelName(GameConfDefaults::frameGenerationModel))
+            ),
+            .lsfg_model = lsfgModelFromString(
+                tbl["lsfg_model"].value_or<std::string>(
+                    lsfgModelName(GameConfDefaults::lsfgModel))
             ),
             .mako_fg_mode = makoFgModeFromString(
                 tbl["mako_fg_mode"].value_or<std::string>(
@@ -605,6 +616,7 @@ namespace {
         );
         profile.insert("anti_lag", conf.anti_lag);
         profile.insert("frame_generation_model", frameGenerationModelName(conf.frame_generation_model));
+        profile.insert("lsfg_model", lsfgModelName(conf.lsfg_model));
         profile.insert("mako_fg_mode", makoFgModeName(conf.mako_fg_mode));
         profile.insert("scaling_method", scalingMethodName(conf.scaling_method));
         profile.insert("scaling_factor", conf.scaling_factor);
@@ -753,6 +765,8 @@ namespace {
         }
         if (const char* model = std::getenv("MAKO_FRAME_GENERATION_MODEL"))
             conf.frame_generation_model = frameGenerationModelFromString(model);
+        if (const char* model = std::getenv("MAKO_LSFG_MODEL"))
+            conf.lsfg_model = lsfgModelFromString(model);
         if (const char* mode = std::getenv("MAKO_FG_MODE"))
             conf.mako_fg_mode = makoFgModeFromString(mode);
         const char* scaling_method = std::getenv("MAKO_SCALING_METHOD");

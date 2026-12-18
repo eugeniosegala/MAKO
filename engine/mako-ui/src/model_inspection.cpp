@@ -33,8 +33,21 @@ QString fileIdentity(const QString& path) {
 
 }
 
+bool Backend::lsfgNextSelected() const {
+    return isValidProfileIndex() && editingProfile().lsfg_model == ls::LsfgModel::Next;
+}
+
+const Backend::ModelInspection& Backend::lsfgInspection() const {
+    return lsfgNextSelected() ? m_lsfg_next_inspection : m_lsfg_inspection;
+}
+
+bool Backend::inspectionShown(const ModelInspection& inspection) const {
+    if (&inspection == &m_ls1_inspection) return losslessScalingShown();
+    return losslessFrameGenerationShown() && &inspection == &lsfgInspection();
+}
+
 bool Backend::isLsfgUnavailable() const {
-    return m_lossless_scaling_missing || m_lsfg_inspection.state == ModelInspectionState::Unavailable;
+    return m_lossless_scaling_missing || lsfgInspection().state == ModelInspectionState::Unavailable;
 }
 
 // Warnings follow the visible selection, which neither a missing DLL nor a
@@ -50,8 +63,14 @@ bool Backend::isLs1Missing() const {
 }
 
 bool Backend::isLsfgIncompatible() const {
-    return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() && !lsfgNextSelected() &&
         m_lsfg_inspection.state == ModelInspectionState::Unavailable;
+}
+
+// LSFG Next runs only when Lossless.dll contains it; otherwise MAKO FG runs.
+bool Backend::isLsfgNextUnavailable() const {
+    return !m_lossless_scaling_missing && losslessFrameGenerationShown() && lsfgNextSelected() &&
+        m_lsfg_next_inspection.state == ModelInspectionState::Unavailable;
 }
 
 bool Backend::isLs1Incompatible() const {
@@ -61,7 +80,7 @@ bool Backend::isLs1Incompatible() const {
 
 bool Backend::isLsfgUntested() const {
     return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
-        m_lsfg_inspection.state == ModelInspectionState::Available && m_lsfg_inspection.untested;
+        lsfgInspection().state == ModelInspectionState::Available && lsfgInspection().untested;
 }
 
 bool Backend::isLs1Untested() const {
@@ -70,7 +89,8 @@ bool Backend::isLs1Untested() const {
 }
 
 QString Backend::lsfgBranchAdvice() const {
-    return isLsfgIncompatible() || isLsfgUntested() ? m_lsfg_inspection.branchAdvice : QString{};
+    return isLsfgIncompatible() || isLsfgNextUnavailable() || isLsfgUntested()
+        ? lsfgInspection().branchAdvice : QString{};
 }
 
 QString Backend::ls1BranchAdvice() const {
@@ -79,7 +99,7 @@ QString Backend::ls1BranchAdvice() const {
 
 bool Backend::isLsfgUnverified() const {
     return !m_lossless_scaling_missing && losslessFrameGenerationShown() &&
-        m_lsfg_inspection.state == ModelInspectionState::Unknown;
+        lsfgInspection().state == ModelInspectionState::Unknown;
 }
 
 bool Backend::isLs1Unverified() const {
@@ -124,6 +144,9 @@ void Backend::updateModelInspectionKeys() {
     QStringList fg{QStringLiteral("--lsfg")};
     if (!getAllowFP16()) fg.append(QStringLiteral("--no-fp16"));
     update(m_lsfg_inspection, fg);
+    // Only LSFG Next names its model, so older inspectors still check LSFG 3.1.
+    fg << QStringLiteral("--lsfg-model") << QString::fromUtf8(ls::lsfgModelName(ls::LsfgModel::Next));
+    update(m_lsfg_next_inspection, fg);
     // Retain the checked LS1 variant after the player picks another method so
     // reselecting a failed choice warns at once, until its DLL, sharpness, or
     // inspector changes.
@@ -148,40 +171,39 @@ void Backend::inspectSelectedModels() {
         return;
     }
     if (m_model_inspection_process) {
-        const auto& running = m_model_inspecting_fg ? m_lsfg_inspection : m_ls1_inspection;
-        const bool stillSelected = m_model_inspecting_fg
-            ? losslessFrameGenerationShown() : losslessScalingShown();
-        if (running.key != m_model_inspection_request_key || !stillSelected)
+        if (m_model_inspecting->key != m_model_inspection_request_key || !inspectionShown(*m_model_inspecting))
             m_model_inspection_process->kill();
         return;
     }
-    const auto needsCheck = [](const ModelInspection& inspection) {
-        return inspection.state == ModelInspectionState::Unchecked ||
-            (inspection.state == ModelInspectionState::Unknown && now() - inspection.checkedAt >= 30000);
+    const auto needsCheck = [this](const ModelInspection& inspection) {
+        return inspectionShown(inspection) && (inspection.state == ModelInspectionState::Unchecked ||
+            (inspection.state == ModelInspectionState::Unknown && now() - inspection.checkedAt >= 30000));
     };
-    const bool fg = losslessFrameGenerationShown() && needsCheck(m_lsfg_inspection);
-    if (!fg && !(losslessScalingShown() && needsCheck(m_ls1_inspection))) return;
-    auto& inspection = fg ? m_lsfg_inspection : m_ls1_inspection;
+    auto* const fg = lsfgNextSelected() ? &m_lsfg_next_inspection : &m_lsfg_inspection;
+    auto* const target = needsCheck(*fg) ? fg : needsCheck(m_ls1_inspection) ? &m_ls1_inspection : nullptr;
+    if (!target) return;
+    auto& inspection = *target;
     inspection.state = ModelInspectionState::Checking;
     const auto key = inspection.key;
     auto* process = new QProcess(this);
     m_model_inspection_process = process;
     m_model_inspection_request_key = key;
-    m_model_inspecting_fg = fg;
+    m_model_inspecting = target;
     process->setStandardErrorFile(QProcess::nullDevice());
     const auto output = std::make_shared<QByteArray>();
     const auto rejected = std::make_shared<bool>(false);
-    const auto finish = [this, process, fg, key](ModelInspectionState state, bool untested,
+    const auto finish = [this, process, target, key](ModelInspectionState state, bool untested,
             const QString& branchAdvice) {
         if (m_model_inspection_process != process) return;
         m_model_inspection_process = nullptr;
+        m_model_inspecting = nullptr;
         process->disconnect(this);
         process->deleteLater();
         updateModelInspectionKeys();
-        auto& result = fg ? m_lsfg_inspection : m_ls1_inspection;
+        auto& result = *target;
         // Bind the result to the edited profile, power mode, model and inputs.
         if (result.key == key) {
-            const bool selected = fg ? losslessFrameGenerationShown() : losslessScalingShown();
+            const bool selected = inspectionShown(result);
             result.state = selected ? state : ModelInspectionState::Unchecked;
             result.checkedAt = result.state == ModelInspectionState::Unchecked ? 0 : now();
             result.untested = selected && untested;

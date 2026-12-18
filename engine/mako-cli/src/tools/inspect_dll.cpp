@@ -17,8 +17,11 @@
 namespace {
     // The Lossless Scaling Steam branch to suggest when the selected model
     // fails its check or its shaders are untested. MAKO Decky and the Qt app
-    // show this name; neither decides it.
+    // show this name; neither decides it. LSFG 3.1 points at the branch that
+    // keeps the tested DLL; LSFG Next exists only in newer builds, so its
+    // advice is Lossless Scaling's default branch.
     constexpr std::string_view recommendedBranch = "lsfg-vk";
+    constexpr std::string_view defaultBranch = "public";
 
     void printStatus(const std::string& name,
             const mako::backend::ModelCompatibility& status) {
@@ -48,7 +51,15 @@ namespace {
     /// translation failure on the exact shaders MAKO was tested with.
     [[nodiscard]] std::optional<std::string_view> branchAdvice(
             const std::filesystem::path& dll,
-            const mako::backend::ModelCompatibility& status) {
+            const mako::backend::ModelCompatibility& status,
+            const ls::LsfgModel model) {
+        if (model == ls::LsfgModel::Next) {
+            // An untested LSFG Next is already in a newer build; only a
+            // missing one can come from leaving a beta branch.
+            if (status.compatible || ls::losslessScalingSteamBranch(dll) == defaultBranch)
+                return std::nullopt;
+            return defaultBranch;
+        }
         if (status.compatible ? status.tested.value_or(true) : status.shadersNotAtFault)
             return std::nullopt;
         if (ls::losslessScalingSteamBranch(dll) == recommendedBranch)
@@ -57,8 +68,9 @@ namespace {
     }
 
     int report(const std::filesystem::path& dll,
-            const mako::backend::ModelCompatibility& status) {
-        const auto advice = branchAdvice(dll, status);
+            const mako::backend::ModelCompatibility& status,
+            const ls::LsfgModel model = ls::LsfgModel::Lsfg31) {
+        const auto advice = branchAdvice(dll, status, model);
         // Schema 1 consumers read only schema_version and compatible; tested
         // and branch_advice are additive and null when they do not apply.
         std::cout << "{\"schema_version\":1,\"compatible\":"
@@ -77,11 +89,12 @@ namespace {
 int mako::cli::inspect_dll::run(const Options& options) {
     if (options.lsfg) {
         const auto selected = mako::backend::inspectLsfgRegistry(
-            options.dll, options.allowFp16);
+            options.dll, options.allowFp16, options.lsfgModel);
         if (!selected.compatible)
-            std::cerr << "MAKO Renderer: LSFG availability inspection failed: "
+            std::cerr << "MAKO Renderer: " << ls::lsfgModelLabel(options.lsfgModel)
+                      << " availability inspection failed: "
                       << selected.reason << '\n';
-        return report(options.dll, selected);
+        return report(options.dll, selected, options.lsfgModel);
     }
     if (options.ls1Mode) {
         // Use exactly the runtime loader and selected sharpness variant. An
@@ -110,10 +123,11 @@ int mako::cli::inspect_dll::run(const Options& options) {
                   << "  file_size: " << inspection.fileSize << '\n'
                   << "  resource_count: " << inspection.resourceCount << '\n'
                   << "  steam_branch: " << branch.value_or("unknown") << '\n';
-        printStatus("LSFG FP32 Quality", inspection.lsfgFp32Quality);
-        printStatus("LSFG FP32 Performance", inspection.lsfgFp32Performance);
-        printStatus("LSFG FP16 Quality", inspection.lsfgFp16Quality);
-        printStatus("LSFG FP16 Performance", inspection.lsfgFp16Performance);
+        printStatus("LSFG 3.1 FP32 Quality", inspection.lsfgFp32Quality);
+        printStatus("LSFG 3.1 FP32 Performance", inspection.lsfgFp32Performance);
+        printStatus("LSFG 3.1 FP16 Quality", inspection.lsfgFp16Quality);
+        printStatus("LSFG 3.1 FP16 Performance", inspection.lsfgFp16Performance);
+        printStatus("LSFG Next", inspection.lsfgNext);
         printStatus("LS1 Quality resources", inspection.ls1Quality);
         printStatus("LS1 Performance resources", inspection.ls1Performance);
         printStatus("LS1 Quality translation", qualityTranslation);

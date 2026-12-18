@@ -3,6 +3,7 @@
 #pragma once
 
 #include "mako-backend/ls1.hpp"
+#include "mako-common/configuration/config.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -45,6 +46,8 @@ namespace mako::backend {
         ModelCompatibility lsfgFp32Performance;
         ModelCompatibility lsfgFp16Quality;
         ModelCompatibility lsfgFp16Performance;
+        /// LSFG Next at FP32; absent from every DLL until MAKO recognises it.
+        ModelCompatibility lsfgNext;
         ModelCompatibility ls1Quality;
         ModelCompatibility ls1Performance;
         std::vector<ModelFingerprintStatus> fingerprints;
@@ -54,11 +57,13 @@ namespace mako::backend {
         const std::filesystem::path& dll
     );
 
-    /// Inspect the complete runtime LSFG registry at the selected precision,
-    /// including DirectX translation only for FP32, without a Vulkan device
-    /// or any LS1 model. Native SPIR-V inspection needs no translator.
+    /// Inspect the complete runtime registry of the selected Lossless Scaling
+    /// model at the selected precision, including DirectX translation only
+    /// for FP32, without a Vulkan device or any LS1 model. Native SPIR-V
+    /// inspection needs no translator.
     [[nodiscard]] ModelCompatibility inspectLsfgRegistry(
-        const std::filesystem::path& dll, bool fp16
+        const std::filesystem::path& dll, bool fp16,
+        ls::LsfgModel model = ls::LsfgModel::Lsfg31
     );
 
     /// Load the selected LS1 model exactly as the Renderer does, then report

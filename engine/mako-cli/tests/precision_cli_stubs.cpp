@@ -47,7 +47,12 @@ namespace mako::cli {
     int quality::runSpatialProfile(const SpatialProfileOptions& opts) { return reportPrecision(opts.allow_fp16); }
     int quality::runSynchronizationCanary(const SynchronizationCanaryOptions&) { return 2; }
     int inspect_dll::run(const Options& opts) {
-        return (opts.lsfg || opts.ls1Mode) ? reportPrecision(opts.allowFp16) : 2;
+        if (!opts.lsfg && !opts.ls1Mode)
+            return 2;
+        const int status = reportPrecision(opts.allowFp16);
+        if (opts.lsfgModel != ls::LsfgModel::Lsfg31)
+            std::cout << ls::lsfgModelName(opts.lsfgModel) << '\n';
+        return status;
     }
     int validate::run(const Options&, i18n::Language) { return 2; }
     int launch_profile::run(const Options&) { return 2; }

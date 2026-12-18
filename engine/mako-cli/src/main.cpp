@@ -108,6 +108,7 @@ SUBCOMMAND OPTIONS:
             --sharpness <FLOAT>        Selected LS1 sharpness from 0 to 1 (default 0.8)
             --lsfg                     Probe the selected LSFG FP16 model; emits JSON
             --no-fp16                  With --lsfg, select FP32; LS1 always uses FP32
+            --lsfg-model <MODEL>       With --lsfg, probe lsfg-3.1 (default) or lsfg-next
 
     benchmark
         -t, --duration <SECONDS>        Benchmark duration in seconds
@@ -268,12 +269,14 @@ SUBCOMMAND OPTIONS:
     [[noreturn]] void on_inspect_dll(
             int argc, char** argv, const std::string& program) {
         inspect_dll::Options opts{};
-        const std::array<option, 6> GETOPT {{
+        bool lsfgModelSelected{false};
+        const std::array<option, 7> GETOPT {{
             { "dll", required_argument, nullptr, 'd' },
             { "ls1", required_argument, nullptr, 'l' },
             { "sharpness", required_argument, nullptr, 's' },
             { "lsfg", no_argument, nullptr, 'f' },
             { "no-fp16", no_argument, nullptr, 'A' },
+            { "lsfg-model", required_argument, nullptr, 'M' },
             { nullptr, no_argument, nullptr, 0 }
         }};
         int option{0};
@@ -302,6 +305,15 @@ SUBCOMMAND OPTIONS:
                 case 'A':
                     opts.allowFp16 = false;
                     break;
+                case 'M':
+                    if (const auto model = ls::lsfgModelFromName(optarg)) {
+                        opts.lsfgModel = *model;
+                        lsfgModelSelected = true;
+                    } else {
+                        std::cerr << "error: --lsfg-model requires lsfg-3.1 or lsfg-next\n";
+                        std::exit(EXIT_FAILURE);
+                    }
+                    break;
                 case '?':
                 default:
                     usage(program);
@@ -309,6 +321,7 @@ SUBCOMMAND OPTIONS:
             }
         }
         if (optind < argc || opts.dll.empty() || (opts.lsfg && opts.ls1Mode) ||
+                (lsfgModelSelected && !opts.lsfg) ||
                 (!opts.allowFp16 && !opts.lsfg && !opts.ls1Mode) ||
                 opts.sharpness < 0.0F || opts.sharpness > 1.0F) {
             usage(program);

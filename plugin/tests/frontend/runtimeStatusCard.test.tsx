@@ -143,7 +143,7 @@ describe("authoritative live status", () => {
     expect(screen.getByText("Max factor")).toBeTruthy();
     expect(screen.getByText("3×")).toBeTruthy();
     expect(screen.getAllByText("Model")[0]).toBeTruthy();
-    expect(screen.getByText("LSFG P")).toBeTruthy();
+    expect(screen.getByText("LSFG 3.1 P")).toBeTruthy();
     expect(screen.getByText("MAKO Scaler")).toBeTruthy();
     expect(screen.getByText("Input")).toBeTruthy();
     expect(screen.getByText("960 × 540")).toBeTruthy();
@@ -433,6 +433,29 @@ describe("authoritative live status", () => {
 
     expect(screen.getByText("LS1 Perf")).toBeTruthy();
     expect(screen.queryByText("LS1 Performance")).toBeNull();
+  });
+
+  test.each([
+    ["lsfg-quality", "LSFG 3.1 Q"],
+    ["lsfg-next", "LSFG Next"],
+  ] as const)("names the applied %s model in the compact live card", (model, label) => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          phase: "active",
+          frameGenerationActive: true,
+          frameGenerationEnabled: true,
+          frameGenerationMode: "fixed",
+          frameGenerationModel: model,
+          frameGenerationMultiplier: 2,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(label)).toBeTruthy();
   });
 
   test("uses the abbreviated Native Resolution label in the compact live card", () => {

@@ -6,7 +6,10 @@ import type {
   RuntimeScalingPipeline,
   RuntimeStatusResult,
 } from "../api/makoApi";
-import type { FrameGenerationModelChoice } from "../config/frameGenerationModelChoice";
+import {
+  LSFG_MODEL_NEXT,
+  type FrameGenerationModelChoice,
+} from "../config/frameGenerationModelChoice";
 import { detectedRefreshHz, partitionedEffectiveRealFps } from "../config/frameGenerationType";
 import t from "../i18n/i18n";
 
@@ -206,9 +209,11 @@ export function runtimeScalingUiState(
     frameGenerationModel: appliedFrameProfile
       ? appliedFrameProfile.frame_generation_model === "mako-fg"
         ? "mako-fg"
-        : appliedFrameProfile.effective_performance_mode
-          ? "lsfg-performance"
-          : "lsfg-quality"
+        : appliedFrameProfile.lsfg_model === LSFG_MODEL_NEXT
+          ? "lsfg-next"
+          : appliedFrameProfile.effective_performance_mode
+            ? "lsfg-performance"
+            : "lsfg-quality"
       : null,
     frameGenerationMode,
     frameGenerationAdaptiveStyle: appliedFrameProfile?.adaptive

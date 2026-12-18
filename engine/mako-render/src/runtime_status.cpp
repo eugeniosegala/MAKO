@@ -262,6 +262,8 @@ namespace {
                << profile.frame_generation_provisioned
                << ",\"frame_generation_model\":"
                << jsonString(ls::frameGenerationModelName(profile.frame_generation_model))
+               << ",\"lsfg_model\":"
+               << jsonString(ls::lsfgModelName(profile.lsfg_model))
                << ",\"frame_generation_enabled\":"
                << profile.frame_generation_enabled
                << ",\"scaling_enabled\":" << profile.scaling_enabled

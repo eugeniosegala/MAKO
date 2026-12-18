@@ -86,8 +86,9 @@ namespace {
 }
 
 ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
-        const DllResourceArchive& archive, const std::filesystem::path& dll) {
-    const auto selection = loadLsfgShaderSet(archive, dll, fp16);
+        const DllResourceArchive& archive, const std::filesystem::path& dll,
+        const ls::LsfgModel model) {
+    const auto selection = loadLsfgShaderSet(archive, dll, fp16, std::nullopt, model);
     const bool splitOutputs = selection.fp16 && !selection.translated &&
         splitOutputPipelinesSupported(vk);
     if (selection.convertedFp16Stages)

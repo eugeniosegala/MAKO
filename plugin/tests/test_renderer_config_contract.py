@@ -34,6 +34,7 @@ from shared_config import (
     FG_CAMERA_INPUT_VALUES,
     FG_MOVEMENT_INPUT_VALUES,
     FG_MOTION_BOOST_VALUES,
+    LSFG_MODEL_VALUES,
     OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MIN,
     TARGET_FPS_MAX,
@@ -144,7 +145,14 @@ class RendererConfigContractTests(unittest.TestCase):
             if literal.startswith('"'):
                 return literal.strip('"')
             if "::" in literal:
-                # Enum names are the kebab-case of their configuration values.
+                # A name parser maps the configuration value to the enum, as
+                # for "lsfg-3.1" and LsfgModel::Lsfg31; other enum names are
+                # the kebab-case of their configuration values.
+                named = re.search(
+                    rf'if \(name == "([^"]+)"\) return {re.escape(literal)};', config
+                )
+                if named:
+                    return named[1]
                 return re.sub(r"(?<!^)(?=[A-Z])", "-", literal.split("::")[-1]).lower()
             return float(literal.rstrip("F"))
 
@@ -351,6 +359,16 @@ class RendererConfigContractTests(unittest.TestCase):
             renderer_presets,
         )
 
+    def test_lsfg_model_identifiers_match_renderer(self):
+        config = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()
+        body = re.search(r"lsfgModelFromName\([^{]+\{(.*?)return std::nullopt;", config, flags=re.DOTALL)
+        self.assertIsNotNone(body)
+        self.assertEqual(
+            tuple(re.findall(r'name == "([a-z0-9.-]+)"', body[1])), LSFG_MODEL_VALUES
+        )
+        self.assertEqual(CONFIG_SCHEMA_DEF["lsfg_model"]["default"], LSFG_MODEL_VALUES[0])
+        self.assertIn("LsfgModel lsfgModel = LsfgModel::Lsfg31;", config)
+
     def test_overlay_identifiers_match_renderer(self):
         config = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()
         for field, parser, values in (
@@ -464,6 +482,7 @@ class RendererConfigContractTests(unittest.TestCase):
             ("fg_camera_input", "QString"),
             ("fg_movement_input", "QString"),
             ("fg_motion_boost", "QString"),
+            ("lsfg_model", "QString"),
         ):
             with self.subTest(field=field):
                 self.assertIn(f"backend.{field}", ui_source)

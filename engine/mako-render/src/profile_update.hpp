@@ -164,7 +164,8 @@ namespace mako::layer {
         ProcessStaticProfileProjection projection{
             .runtimeProfile = requested,
             .gpuSelectionPending = requested.gpu != current.gpu,
-            .frameGenerationModelPending = requested.frame_generation_model != current.frame_generation_model,
+            .frameGenerationModelPending =
+                !ls::sameFrameGenerationModelChoice(requested, current),
             .frameGenerationProvisioningPending =
                 requested.frame_generation_provisioned !=
                     frameGenerationProvisionedAtStartup,
@@ -176,8 +177,10 @@ namespace mako::layer {
                 requested.mailbox_presentation_compatibility !=
                     mailboxPresentationCompatibilityConfiguredAtStartup,
         };
-        if (projection.frameGenerationModelPending)
+        if (projection.frameGenerationModelPending) {
             projection.runtimeProfile.frame_generation_model = current.frame_generation_model;
+            projection.runtimeProfile.lsfg_model = current.lsfg_model;
+        }
         if (projection.gpuSelectionPending)
             projection.runtimeProfile.gpu = current.gpu;
         if (projection.frameGenerationProvisioningPending) {
@@ -433,6 +436,7 @@ namespace mako::layer {
         auto applied = requested;
         applied.gpu = backendProfile.gpu;
         applied.frame_generation_model = backendProfile.frame_generation_model;
+        applied.lsfg_model = backendProfile.lsfg_model;
         applied.ultra_performance = backendProfile.ultra_performance;
         return applied;
     }
@@ -450,10 +454,17 @@ namespace mako::layer {
             const std::optional<ls::GameConf>& backendProfile,
             const ls::GameConf& requestedProfile,
             const std::optional<ls::FrameGenerationModel> modelFallbackFrom = std::nullopt) {
+        // After a startup fallback the backend profile keeps the saved LSFG
+        // model, so the saved choice that could not start is not pending.
+        const auto fellBackFromRequested = [&] {
+            return modelFallbackFrom &&
+                requestedProfile.frame_generation_model == *modelFallbackFrom &&
+                requestedProfile.lsfg_model == backendProfile->lsfg_model;
+        };
         return backendProfile && (
             backendProfile->gpu != requestedProfile.gpu ||
-            (backendProfile->frame_generation_model != requestedProfile.frame_generation_model &&
-                requestedProfile.frame_generation_model != modelFallbackFrom) ||
+            (!ls::sameFrameGenerationModelChoice(*backendProfile, requestedProfile) &&
+                !fellBackFromRequested()) ||
             backendProfile->ultra_performance !=
                 requestedProfile.ultra_performance
         );
@@ -1132,8 +1143,9 @@ namespace mako::layer {
         // process-wide backend or Vulkan-layer construction. A natural
         // application swapchain recreation reuses those process owners and
         // therefore cannot satisfy any of these changes.
-        if (current.frame_generation_model != next.frame_generation_model) {
+        if (!ls::sameFrameGenerationModelChoice(current, next)) {
             applied.frame_generation_model = current.frame_generation_model;
+            applied.lsfg_model = current.lsfg_model;
             processRestartDeferred = true;
         }
         if (current.gpu != next.gpu) {

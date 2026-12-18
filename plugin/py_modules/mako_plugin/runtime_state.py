@@ -118,6 +118,8 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
             f"{field}.frame_generation_provisioned",
         ),
         "frame_generation_model": _string(value.get("frame_generation_model", "lossless-scaling"), f"{field}.frame_generation_model"),
+        # Renderers before LSFG model selection omit the field: they run LSFG 3.1.
+        "lsfg_model": _string(value.get("lsfg_model", "lsfg-3.1"), f"{field}.lsfg_model"),
         "frame_generation_enabled": _boolean(
             value.get("frame_generation_enabled"),
             f"{field}.frame_generation_enabled",

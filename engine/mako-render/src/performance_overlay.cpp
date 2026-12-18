@@ -122,8 +122,10 @@ namespace {
         return "MAKO Scaler";
     }
 
-    const char* modelLabel(const ls::FrameGenerationModel model) noexcept {
-        return model == ls::FrameGenerationModel::MakoFg ? "MAKO FG" : "LSFG";
+    const char* modelLabel(const ls::FrameGenerationModel model,
+            const ls::LsfgModel lsfgModel) noexcept {
+        return model == ls::FrameGenerationModel::MakoFg
+            ? "MAKO FG" : ls::lsfgModelLabel(lsfgModel);
     }
 
     // The waiting policy in the policy row's own terms: "Fixed 5×", "Adaptive ≤5×" or "Partitioned 35 · 4×".
@@ -386,7 +388,7 @@ namespace {
                 field(Core, "FG", {{"off", Tone::Muted}});
             } else if (delivering && !status.adaptive && status.partitionedRealFps) {
                 const auto split = partitionedLabel(status);
-                field(Core, modelLabel(status.model), {{split.policy(), Tone::Value}},
+                field(Core, modelLabel(status.model, status.lsfgModel), {{split.policy(), Tone::Value}},
                     Tone::Label, "FG " + split.factor);
             } else {
                 std::string policy = status.adaptive
@@ -397,7 +399,7 @@ namespace {
                 else if (!status.frameGenerationActive)
                     policy = "starting";
                 const auto detail = status.adaptive && delivering ? "Adaptive " + policy : policy;
-                field(Core, modelLabel(status.model), {{detail, status.frameGenerationPaused ? Tone::Warning : Tone::Value}},
+                field(Core, modelLabel(status.model, status.lsfgModel), {{detail, status.frameGenerationPaused ? Tone::Warning : Tone::Value}},
                     Tone::Label, status.adaptive && delivering ? policy : "FG " + policy);
             }
             if (status.frameGenerationProvisioned && status.pendingMultiplier)
@@ -522,8 +524,8 @@ namespace {
                 model.push_back({std::string("MAKO FG · ") + makoFgModeLabel(status.makoFgMode),
                     Tone::Value});
             else
-                model.push_back({status.lighterModel ? "LSFG · Performance model" : "LSFG",
-                    Tone::Value});
+                model.push_back({std::string(ls::lsfgModelLabel(status.lsfgModel)) +
+                    (status.lighterModel ? " · Performance model" : ""), Tone::Value});
             if (status.ultraPerformance)
                 model.push_back({" · Ultra", Tone::Muted});
             if (status.frameGenerationPaused)
@@ -588,10 +590,11 @@ namespace {
             }
         }
         if (status.modelFallbackFrom)
-            note(std::string(modelLabel(*status.modelFallbackFrom)) + " unavailable > " +
-                modelLabel(status.model), Tone::Warning);
+            note(std::string(modelLabel(*status.modelFallbackFrom, status.lsfgModel)) +
+                " unavailable > " + modelLabel(status.model, status.lsfgModel), Tone::Warning);
         if (status.modelPending)
-            note(std::string(modelLabel(*status.modelPending)) + " starts after a game restart", Tone::Muted);
+            note(std::string(modelLabel(*status.modelPending, status.pendingLsfgModel)) +
+                " starts after a game restart", Tone::Muted);
         else if (status.restartPending)
             note("Some changes need a game restart", Tone::Muted);
         // A multiplier the game's swapchain has no room for starts when the game recreates it, which most games

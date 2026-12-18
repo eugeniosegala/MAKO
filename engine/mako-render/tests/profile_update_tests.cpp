@@ -318,6 +318,51 @@ int main() {
                 backendProfileChangePending(current, requested),
                 "Natural swapchain recreation preserves selected model and pending state");
         }
+        // The Lossless Scaling model is restart-bound with the backend, but
+        // only matters while the Lossless Scaling backend is selected.
+        ls::GameConf lsfg31;
+        lsfg31.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
+        auto next = lsfg31;
+        next.lsfg_model = ls::LsfgModel::Next;
+        next.base_fps_cap = 30;
+        const auto projection = projectProcessStaticProfileForLiveUpdate(
+            lsfg31, next, true, false, SwapchainImagePolicy::Automatic, false);
+        expect(projection.frameGenerationModelPending &&
+                projection.runtimeProfile.lsfg_model == ls::LsfgModel::Lsfg31 &&
+                projection.runtimeProfile.base_fps_cap == 30,
+            "An LSFG model change waits for process restart; unrelated cap edits remain live");
+        const auto plan = planProfileUpdate(lsfg31, next, 2, true, false, true);
+        expect(plan.decision.processRestartDeferred &&
+                plan.appliedProfile.lsfg_model == ls::LsfgModel::Lsfg31 &&
+                profileForExistingBackend(next, lsfg31).lsfg_model == ls::LsfgModel::Lsfg31 &&
+                backendProfileChangePending(lsfg31, next),
+            "An LSFG model change cannot switch the running Lossless Scaling model");
+        auto makoFg = lsfg31;
+        makoFg.frame_generation_model = ls::FrameGenerationModel::MakoFg;
+        auto makoFgNext = makoFg;
+        makoFgNext.lsfg_model = ls::LsfgModel::Next;
+        expect(!projectProcessStaticProfileForLiveUpdate(makoFg, makoFgNext, true, false,
+                    SwapchainImagePolicy::Automatic, false).frameGenerationModelPending &&
+                !planProfileUpdate(makoFg, makoFgNext, 2, true, false, true).decision.processRestartDeferred &&
+                !backendProfileChangePending(makoFg, makoFgNext),
+            "An unused LSFG model choice never restarts MAKO FG");
+        // LSFG Next fell back at startup: the backend profile runs MAKO FG and
+        // keeps the saved LSFG model. Asking for it again is not pending;
+        // choosing LSFG 3.1 instead waits for a restart.
+        auto fellBack = next;
+        fellBack.frame_generation_model = ls::FrameGenerationModel::MakoFg;
+        expect(!backendProfileChangePending(fellBack, next, ls::FrameGenerationModel::LosslessScaling),
+            "The LSFG Next that could not start stayed pending forever");
+        auto chooseLsfg31 = next;
+        chooseLsfg31.lsfg_model = ls::LsfgModel::Lsfg31;
+        expect(backendProfileChangePending(fellBack, chooseLsfg31, ls::FrameGenerationModel::LosslessScaling),
+            "LSFG 3.1 chosen after an LSFG Next fallback was not retained as pending");
+        expect(!ls::effectivePerformanceMode(next) && ls::effectivePerformanceMode([&] {
+                auto performance = lsfg31;
+                performance.performance_mode = true;
+                return performance;
+            }()),
+            "Only LSFG 3.1 has the lighter Performance model");
     }
 
     {

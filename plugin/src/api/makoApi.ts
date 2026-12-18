@@ -231,6 +231,8 @@ export interface RuntimeProfileSnapshot {
   multiplier: number;
   frame_generation_provisioned: boolean;
   frame_generation_model?: string;
+  /** Lossless Scaling model; absent means LSFG 3.1. */
+  lsfg_model?: string;
   frame_generation_enabled: boolean;
   scaling_enabled: boolean;
   scaling_method: string;
@@ -401,8 +403,9 @@ export const checkScalingModel = callable<
   [string, string, number, boolean],
   ModelStatusResult
 >("check_scaling_model");
+/** Omit the LSFG model for LSFG 3.1, which older backends check without it. */
 export const checkFrameGenerationModel = callable<
-  [string, boolean],
+  [dll: string, allowFp16: boolean, lsfgModel?: string],
   ModelStatusResult
 >("check_frame_generation_model");
 

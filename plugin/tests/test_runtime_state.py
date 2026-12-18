@@ -469,6 +469,26 @@ class RuntimeStateTests(unittest.TestCase):
         self.assertEqual("balanced", contexts[2]["requested"]["hdr_quality"])
         self.assertEqual("quality", contexts[2]["applied"]["hdr_quality"])
 
+    def test_lsfg_model_defaults_for_older_records_and_preserves_next(self):
+        self._write("old-lsfg.json", self._record(context=1))
+        next_model = self._record(context=2)
+        next_model["requested"]["frame_generation_model"] = "lossless-scaling"
+        next_model["requested"]["lsfg_model"] = "lsfg-next"
+        # LSFG Next is unavailable, so the Renderer runs MAKO FG.
+        next_model["applied"]["frame_generation_model"] = "mako-fg"
+        next_model["applied"]["lsfg_model"] = "lsfg-next"
+        self._write("next-lsfg.json", next_model)
+        invalid = self._record(context=3)
+        invalid["applied"]["lsfg_model"] = 31
+        self._write("invalid-lsfg.json", invalid)
+        contexts = {entry["context"]: entry for entry in self.service.get_status()["contexts"]}
+        self.assertEqual({1, 2}, contexts.keys())
+        self.assertEqual("lsfg-3.1", contexts[1]["requested"]["lsfg_model"])
+        self.assertEqual("lsfg-3.1", contexts[1]["applied"]["lsfg_model"])
+        self.assertEqual("lsfg-next", contexts[2]["requested"]["lsfg_model"])
+        self.assertEqual("mako-fg", contexts[2]["applied"]["frame_generation_model"])
+        self.assertEqual("lsfg-next", contexts[2]["applied"]["lsfg_model"])
+
     def test_stale_pid_identity_is_ignored_without_mutating_files(self):
         path = self._write(
             "stale.json",

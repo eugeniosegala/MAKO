@@ -36,13 +36,15 @@ namespace {
 }
 
 mako::backend::ModelCompatibility mako::backend::inspectLsfgRegistry(
-        const std::filesystem::path& dll, const bool fp16) {
+        const std::filesystem::path& dll, const bool fp16, const ls::LsfgModel model) {
     try {
         const auto archive = loadDllResourceArchive(dll);
-        const auto shaders = loadLsfgShaderSet(*archive, dll, fp16);
-        return {.compatible = true, .reason = {}, .tested = tested([&] {
-            return lsfgModelFingerprint(*archive, shaders.sourceLane);
-        })};
+        const auto shaders = loadLsfgShaderSet(*archive, dll, fp16, std::nullopt, model);
+        // Tested fingerprints exist only for LSFG 3.1 lanes so far.
+        return {.compatible = true, .reason = {},
+            .tested = model == ls::LsfgModel::Lsfg31 && tested([&] {
+                return lsfgModelFingerprint(*archive, shaders.sourceLane);
+            })};
     } catch (const std::exception& error) {
         return {.compatible = false, .reason = error.what()};
     }
@@ -116,6 +118,10 @@ mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
         .lsfgFp32Performance = lsfg(false, true),
         .lsfgFp16Quality = lsfg(true, false),
         .lsfgFp16Performance = lsfg(true, true),
+        .lsfgNext = inspectCapability([&archive, &dll] {
+            static_cast<void>(loadLsfgShaderSet(*archive, dll, false,
+                std::nullopt, ls::LsfgModel::Next));
+        }),
         .ls1Quality = ls1(Ls1Mode::Quality),
         .ls1Performance = ls1(Ls1Mode::Performance),
         .fingerprints = std::move(fingerprints),

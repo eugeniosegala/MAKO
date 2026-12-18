@@ -147,6 +147,7 @@ const modelWarning = (
 ): ModelFamilyWarning => ({
   missing: false,
   incompatible: false,
+  lsfgNextUnavailable: false,
   untested: false,
   unverified: false,
   branchAdvice: null,
@@ -1415,6 +1416,31 @@ test.each([
     ).not.toBeNull();
   },
 );
+
+test("unavailable LSFG Next warns at its picker with the default-branch tip", () => {
+  localStorage.setItem("mako-info-hidden", "true");
+  const { rerender } = render(
+    modelPanel(
+      "frame-generation",
+      modelWarning({ lsfgNextUnavailable: true, branchAdvice: "public" }),
+    ),
+  );
+  const warning = screen.getByRole("alert");
+  expect(isDisplayed(warning)).toBe(true);
+  expect(warning.textContent).toContain(
+    "LSFG Next isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
+  );
+  expect(warning.querySelector("[data-mako-branch-tip]")?.textContent).toBe(
+    "If Lossless Scaling is on a beta branch, switch back to the default version: in Steam, open Lossless Scaling's Properties > Betas and opt out of the beta.",
+  );
+  // Already on the default branch: the same warning without the tip.
+  rerender(
+    modelPanel("frame-generation", modelWarning({ lsfgNextUnavailable: true })),
+  );
+  expect(screen.getByRole("alert").textContent).toBe(
+    "LSFG Next isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
+  );
+});
 
 test("does not hide dialog content or handle buttons outside the panel", () => {
   const parentHandler = vi.fn();

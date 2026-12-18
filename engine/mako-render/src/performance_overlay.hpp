@@ -61,6 +61,9 @@ namespace mako::layer {
         bool frameGenerationPaused{false};
         std::optional<std::string_view> frameGenerationUnavailable;
         ls::FrameGenerationModel model{ls::FrameGenerationModel::MakoFg};
+        /// The profile's Lossless Scaling model: the running one, or after a
+        /// fallback the one that could not start.
+        ls::LsfgModel lsfgModel{ls::LsfgModel::Lsfg31};
         ls::MakoFgMode makoFgMode{ls::MakoFgMode::Balanced};
         bool lighterModel{false};
         bool ultraPerformance{false};
@@ -93,6 +96,7 @@ namespace mako::layer {
         // A saved model that could not start, or that waits for a restart.
         std::optional<ls::FrameGenerationModel> modelFallbackFrom;
         std::optional<ls::FrameGenerationModel> modelPending;
+        ls::LsfgModel pendingLsfgModel{ls::LsfgModel::Lsfg31};
         bool restartPending{false};
         bool recreationPending{false};
         // The Fixed or Partitioned multiplier, or Adaptive ceiling, that

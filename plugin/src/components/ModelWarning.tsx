@@ -17,6 +17,12 @@ function warningMessage(family: ModelFamily, warning: ModelFamilyWarning) {
           "Lossless Scaling was not found, so MAKO Scaler runs instead. Your LS1 choice stays saved for when it is installed.",
         );
   }
+  if (warning.lsfgNextUnavailable) {
+    return t(
+      "MODEL_WARNING_LSFG_NEXT_UNAVAILABLE",
+      "LSFG Next isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
+    );
+  }
   if (warning.incompatible) {
     return frameGeneration
       ? t(
@@ -48,6 +54,22 @@ function warningMessage(family: ModelFamily, warning: ModelFamilyWarning) {
   return null;
 }
 
+/** Lossless Scaling's default Steam branch, which the tip names without a branch. */
+const DEFAULT_BRANCH = "public";
+
+function branchTip(branch: string) {
+  return branch === DEFAULT_BRANCH
+    ? t(
+        "MODEL_WARNING_BRANCH_TIP_PUBLIC",
+        "If Lossless Scaling is on a beta branch, switch back to the default version: in Steam, open Lossless Scaling's Properties > Betas and opt out of the beta.",
+      )
+    : t(
+        "MODEL_WARNING_BRANCH_TIP",
+        "If Lossless Scaling isn't on its {branch} branch, switch to it: in Steam, open Lossless Scaling's Properties > Betas and select {branch}.",
+        { branch },
+      );
+}
+
 /**
  * Explain a picker's selected Lossless Scaling model beside the picker, even
  * with info hidden. The choice stays selectable and saved.
@@ -72,11 +94,7 @@ export function ModelWarning({
         <div>{message}</div>
         {warning.branchAdvice && (
           <div data-mako-branch-tip="true" style={{ marginTop: "4px" }}>
-            {t(
-              "MODEL_WARNING_BRANCH_TIP",
-              "If Lossless Scaling isn't on its {branch} branch, switch to it: in Steam, open Lossless Scaling's Properties > Betas and select {branch}.",
-              { branch: warning.branchAdvice },
-            )}
+            {branchTip(warning.branchAdvice)}
           </div>
         )}
       </MakoInlineTip>

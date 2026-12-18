@@ -93,7 +93,7 @@ namespace mako::backend {
         /// (see mako documentation)
         InstanceImpl(vk::PhysicalDeviceSelector selectPhysicalDevice,
             const std::filesystem::path& shaderDllPath,
-            bool allowLowPrecision);
+            bool allowLowPrecision, ls::LsfgModel lsfgModel);
 
         /// get the Vulkan instance
         /// @return the Vulkan instance
@@ -214,7 +214,8 @@ Instance::Instance(
         const std::filesystem::path& shaderDllPath,
         bool allowLowPrecision,
         std::optional<std::filesystem::path> modelPackage,
-        const std::optional<DriverIdentity>& gameDriver) {
+        const std::optional<DriverIdentity>& gameDriver,
+        const ls::LsfgModel lsfgModel) {
     if (modelPackage) {
 #ifdef MAKO_FG
         this->m_fg = std::make_unique<MakoFG>(devicePicker, *modelPackage, allowLowPrecision, gameDriver);
@@ -268,7 +269,7 @@ Instance::Instance(
     };
 
     this->m_impl = std::make_unique<InstanceImpl>(
-        selectFunc, shaderDllPath, allowLowPrecision
+        selectFunc, shaderDllPath, allowLowPrecision, lsfgModel
     );
 }
 
@@ -344,7 +345,7 @@ namespace {
     /// build a shader registry
     ShaderRegistry createShaderRegistry(vk::Vulkan& vk,
             const std::filesystem::path& shaderDllPath,
-            bool allowLowPrecision) {
+            bool allowLowPrecision, const ls::LsfgModel lsfgModel) {
         std::shared_ptr<const backend::DllResourceArchive> archive;
 
         try {
@@ -358,7 +359,7 @@ namespace {
                 throw ls::error("LSFG FP16 requested but shaderFloat16 is unavailable on the selected GPU; select FP32");
             const bool fp16 = allowLowPrecision;
             auto registry = backend::buildShaderRegistry(
-                vk, fp16, *archive, shaderDllPath
+                vk, fp16, *archive, shaderDllPath, lsfgModel
             );
             std::clog << "MAKO Renderer: model DLL inspected: component=lsfg"
                       << "; dll_sha256=" << archive->fileSha256
@@ -366,7 +367,8 @@ namespace {
                       << archive->resourceLayoutSha256
                       << "; resource_count=" << archive->resources.size()
                       << "; precision=" << (registry.is_fp16 ? "fp16" : "fp32")
-                      << "; compatibility=structural-and-vulkan" << '\n';
+                      << "; compatibility=structural-and-vulkan"
+                      << "; lsfg_model=" << ls::lsfgModelName(lsfgModel) << '\n';
             return registry;
         } catch (const std::exception& e) {
             throw backend::error("Unable to build shader registry", e);
@@ -396,10 +398,10 @@ namespace {
 
 InstanceImpl::InstanceImpl(vk::PhysicalDeviceSelector selectPhysicalDevice,
             const std::filesystem::path& shaderDllPath,
-            bool allowLowPrecision)
+            bool allowLowPrecision, const ls::LsfgModel lsfgModel)
         : vk(createVulkanInstance(selectPhysicalDevice)),
         shaders(createShaderRegistry(this->vk, shaderDllPath,
-            allowLowPrecision && vk.supportsFP16())) {
+            allowLowPrecision && vk.supportsFP16(), lsfgModel)) {
 #ifdef MAKO_TESTING_RENDERDOC
     this->renderdoc = loadRenderDocIntegration();
 #endif

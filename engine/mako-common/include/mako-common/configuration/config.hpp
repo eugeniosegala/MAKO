@@ -42,6 +42,29 @@ namespace ls {
         return std::nullopt;
     }
 
+    /// Lossless Scaling frame-generation model inside Lossless.dll, selected at
+    /// process startup with the `lossless-scaling` backend. Lossless Scaling
+    /// keeps earlier models beside newer ones, so each one is available only
+    /// when its own shaders are present. `Next` is the model after LSFG 3.1,
+    /// named "LSFG Next" until Lossless Scaling publishes it.
+    enum class LsfgModel : uint8_t { Lsfg31, Next };
+
+    [[nodiscard]] constexpr const char* lsfgModelName(LsfgModel model) noexcept {
+        return model == LsfgModel::Next ? "lsfg-next" : "lsfg-3.1";
+    }
+
+    /// User-facing name in logs and the overlay.
+    [[nodiscard]] constexpr const char* lsfgModelLabel(LsfgModel model) noexcept {
+        return model == LsfgModel::Next ? "LSFG Next" : "LSFG 3.1";
+    }
+
+    [[nodiscard]] constexpr std::optional<LsfgModel>
+    lsfgModelFromName(std::string_view name) noexcept {
+        if (name == "lsfg-3.1") return LsfgModel::Lsfg31;
+        if (name == "lsfg-next") return LsfgModel::Next;
+        return std::nullopt;
+    }
+
     /// How often MAKO FG solves motion. Pairs between solved ones carry the last
     /// motion forward, so higher modes trade motion accuracy for GPU time.
     enum class MakoFgMode : uint8_t { Quality, Balanced, Performance, ExtraPerformance };
@@ -382,6 +405,7 @@ namespace ls {
     /// Renderer defaults used when a game profile omits fields
     struct GameConfDefaults {
         static constexpr FrameGenerationModel frameGenerationModel = FrameGenerationModel::MakoFg;
+        static constexpr LsfgModel lsfgModel = LsfgModel::Lsfg31;
         static constexpr MakoFgMode makoFgMode = MakoFgMode::Balanced;
         static constexpr size_t multiplier = 2;
         static constexpr bool frameGenerationProvisioned = true;
@@ -484,6 +508,8 @@ namespace ls {
         /// allow frame synthesis to be toggled live without changing its mode
         bool frame_generation_enabled{GameConfDefaults::frameGenerationEnabled};
         FrameGenerationModel frame_generation_model{GameConfDefaults::frameGenerationModel};
+        /// Lossless Scaling model used by the lossless-scaling backend
+        LsfgModel lsfg_model{GameConfDefaults::lsfgModel};
         /// how often MAKO FG solves motion; Lossless Scaling ignores it
         MakoFgMode mako_fg_mode{GameConfDefaults::makoFgMode};
         /// provision the scaling engine independently from frame synthesis
@@ -677,9 +703,21 @@ namespace ls {
     /// has no lighter variant, so only LSFG uses it.
     [[nodiscard]] constexpr bool effectivePerformanceMode(
             const GameConf& profile) noexcept {
-        if (profile.frame_generation_model == FrameGenerationModel::MakoFg)
+        // The lighter model is LSFG 3.1 Performance; LSFG Next has no
+        // known variants yet.
+        if (profile.frame_generation_model == FrameGenerationModel::MakoFg ||
+                profile.lsfg_model != LsfgModel::Lsfg31)
             return false;
         return profile.ultra_performance || profile.performance_mode;
+    }
+
+    /// The restart-bound model choice. The Lossless Scaling model matters only
+    /// when the Lossless Scaling backend is selected.
+    [[nodiscard]] constexpr bool sameFrameGenerationModelChoice(
+            const GameConf& left, const GameConf& right) noexcept {
+        return left.frame_generation_model == right.frame_generation_model &&
+            (left.frame_generation_model != FrameGenerationModel::LosslessScaling ||
+                left.lsfg_model == right.lsfg_model);
     }
 
     /// Scheduler duration represented by the public fractional-seconds value.

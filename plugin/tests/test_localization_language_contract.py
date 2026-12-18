@@ -94,14 +94,15 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "CAS", "DLS", "FXAA", "SMAA", "DPX / Cineon",
             "Technicolor", "Technicolor 2", "MAKO Scaler", "MAKO Renderer",
             "MAKO + DeckyFG", "Lossless Scaling", "Gamescope VRR", "FPS", "FPS)",
+            "LSFG Next",
         }
         # These words have the same spelling in English and the target language.
         same_spelling = {
-            "pt-BR": {"Experimental", "Nostalgia", "LSFG Q"},
-            "pt-PT": {"Experimental", "Nostalgia", "LSFG Q"},
+            "pt-BR": {"Experimental", "Nostalgia", "LSFG 3.1 Q"},
+            "pt-PT": {"Experimental", "Nostalgia", "LSFG 3.1 Q"},
             "es": {"Error", "Error:", "Experimental", "Factor", "Nostalgia", "Sepia"},
-            "de": {"Details", "Installation", "Name", "Sepia", "Vignette", "Alpha", "Lossless Scaling (optional)", "LSFG Q"},
-            "tr": {"Bleach Bypass", "LSFG P", "LSFG Q", "Model", "Noir"},
+            "de": {"Details", "Installation", "Name", "Sepia", "Vignette", "Alpha", "Lossless Scaling (optional)", "LSFG 3.1 Q"},
+            "tr": {"Bleach Bypass", "LSFG 3.1 P", "LSFG 3.1 Q", "Model", "Noir"},
         }
         for component, language, catalog, english in self.localized_catalogs():
             allowed = invariant_names | same_spelling.get(language, set())
@@ -188,6 +189,21 @@ class LocalizationLanguageContractTests(unittest.TestCase):
                 with self.subTest(language=language, control=decky_key):
                     self.assertEqual(decky[decky_key], renderer[language][qt_key])
 
+    def test_frame_generation_model_picker_copy_agrees_in_every_language(self):
+        renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
+        labels = {
+            "CONFIG_FG_MODEL_DESC": "fgModelDesc",
+            "CONFIG_FG_MODEL_LSFG_QUALITY": "fgModelLsfgQuality",
+            "CONFIG_FG_MODEL_LSFG_PERFORMANCE": "fgModelLsfgPerformance",
+            "CONFIG_FG_MODEL_LSFG_NEXT": "fgModelLsfgNext",
+        }
+        for language, catalog in renderer.items():
+            source = DECKY_I18N_ROOT / ("template.json" if language == "en" else f"{language}.json")
+            decky = json.loads(source.read_text(encoding="utf-8"))
+            for decky_key, qt_key in labels.items():
+                with self.subTest(language=language, label=decky_key):
+                    self.assertEqual(decky[decky_key], catalog[qt_key])
+
     def test_lossless_scaling_notice_copy_agrees_in_every_language(self):
         renderer = json.loads(RENDERER_TRANSLATIONS.read_text(encoding="utf-8"))["catalogs"]
         messages = {
@@ -199,6 +215,8 @@ class LocalizationLanguageContractTests(unittest.TestCase):
             "MODEL_WARNING_LSFG_UNTESTED": "losslessLsfgUntested",
             "MODEL_WARNING_LS1_UNTESTED": "losslessLs1Untested",
             "MODEL_WARNING_BRANCH_TIP": "losslessBranchTip",
+            "MODEL_WARNING_LSFG_NEXT_UNAVAILABLE": "losslessLsfgNextUnavailable",
+            "MODEL_WARNING_BRANCH_TIP_PUBLIC": "losslessBranchTipPublic",
         }
         for language, catalog in renderer.items():
             source = DECKY_I18N_ROOT / ("template.json" if language == "en" else f"{language}.json")

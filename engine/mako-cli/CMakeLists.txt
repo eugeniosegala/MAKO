@@ -73,7 +73,8 @@ if(BUILD_TESTING)
         "tests/precision_cli_stubs.cpp")
     target_link_libraries(mako-cli-precision-probe PRIVATE mako-cli-support)
     target_include_directories(mako-cli-precision-probe PRIVATE
-        "../mako-backend/include")
+        "../mako-backend/include"
+        $<TARGET_PROPERTY:mako-common,INTERFACE_INCLUDE_DIRECTORIES>)
     add_test(NAME cli-launch-profile-contract
         COMMAND bash
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test-launch-profile-cli.sh"

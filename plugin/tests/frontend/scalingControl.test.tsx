@@ -237,6 +237,7 @@ describe("Scaling controls", () => {
           modelWarning={{
             missing: true,
             incompatible: false,
+            lsfgNextUnavailable: false,
             untested: false,
             unverified: false,
             branchAdvice: null,

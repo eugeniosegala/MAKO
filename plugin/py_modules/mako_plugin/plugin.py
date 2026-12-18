@@ -227,11 +227,12 @@ class Plugin:
         )
 
     async def check_frame_generation_model(
-        self, dll: str, allow_fp16: bool,
+        self, dll: str, allow_fp16: bool, lsfg_model: str = "lsfg-3.1",
     ) -> ModelStatusResponse:
-        """Read-only LSFG resource preflight outside Decky's event loop."""
+        """Read-only preflight of the selected LSFG model outside Decky's event loop."""
         return await asyncio.to_thread(
-            self.dll_detection_service.check_frame_generation_model, dll, allow_fp16,
+            self.dll_detection_service.check_frame_generation_model,
+            dll, allow_fp16, lsfg_model,
         )
 
     async def get_mako_config(self) -> ConfigurationResponse:

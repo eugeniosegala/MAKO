@@ -5,6 +5,7 @@ import {
   type ModelStatusResult,
 } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
+import { LSFG_MODEL_NEXT } from "../config/frameGenerationModelChoice";
 import { selectedLosslessModels } from "../config/losslessModelSelection";
 import { effectiveScalingMethod } from "../config/ultraPerformancePreset";
 import {
@@ -50,6 +51,9 @@ export function useModelStatus(
   const ls1 = enabled && selected.scaling;
   const lsfg = enabled && selected.frameGeneration;
   const allowFp16 = lsfg && config.allow_fp16;
+  // Probe the selected LSFG model; only LSFG Next is named, so LSFG 3.1
+  // checks keep working with an older backend.
+  const lsfgNext = lsfg && config.lsfg_model === LSFG_MODEL_NEXT;
   const key = JSON.stringify([
     editor,
     config.dll,
@@ -58,6 +62,7 @@ export function useModelStatus(
     config.scaling_sharpness,
     lsfg,
     allowFp16,
+    lsfgNext,
   ]);
   const [result, setResult] = useState<
     (ModelStatuses & { key: string }) | null
@@ -71,7 +76,11 @@ export function useModelStatus(
     const refresh = async () => {
       // One sequence prevents competing inspector requests and translation queues.
       const fgStatus = lsfg
-        ? await inspect(() => checkFrameGenerationModel(config.dll, allowFp16))
+        ? await inspect(() =>
+            lsfgNext
+              ? checkFrameGenerationModel(config.dll, allowFp16, LSFG_MODEL_NEXT)
+              : checkFrameGenerationModel(config.dll, allowFp16),
+          )
         : null;
       if (!active) return;
       const scalingStatus = ls1
@@ -94,7 +103,16 @@ export function useModelStatus(
       active = false;
       clearTimeout(timer);
     };
-  }, [ls1, lsfg, key, config.dll, method, config.scaling_sharpness, allowFp16]);
+  }, [
+    ls1,
+    lsfg,
+    key,
+    config.dll,
+    method,
+    config.scaling_sharpness,
+    allowFp16,
+    lsfgNext,
+  ]);
 
   return (ls1 || lsfg) && result?.key === key ? result : EMPTY_STATUS;
 }

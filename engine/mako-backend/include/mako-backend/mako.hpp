@@ -3,6 +3,7 @@
 #pragma once
 
 #include "mako-backend/device_identity.hpp"
+#include "mako-common/configuration/config.hpp"
 
 #include <array>
 #include <chrono>
@@ -136,7 +137,8 @@ namespace mako::backend {
             const std::filesystem::path& shaderDllPath,
             bool allowLowPrecision,
             std::optional<std::filesystem::path> modelPackage = std::nullopt,
-            const std::optional<DriverIdentity>& gameDriver = std::nullopt
+            const std::optional<DriverIdentity>& gameDriver = std::nullopt,
+            ls::LsfgModel lsfgModel = ls::LsfgModel::Lsfg31
         );
 
         ///

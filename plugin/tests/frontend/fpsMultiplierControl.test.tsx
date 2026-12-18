@@ -233,33 +233,39 @@ afterEach(() => {
 });
 
 describe("Frame Generation controls", () => {
-  test("one model picker selects MAKO FG, LSFG Quality or LSFG Performance", () => {
+  test("one model picker selects MAKO FG, LSFG 3.1 Quality, LSFG 3.1 Performance or LSFG Next", () => {
     window.SP_REACT = React;
     const onConfigUpdate = vi.fn(async () => undefined);
     const props = {config: {...getDefaults(), frame_generation_model: "lossless-scaling"}, onConfigChange: vi.fn(), onConfigUpdate};
     const {rerender} = render(<FpsMultiplierControl {...props} />);
     const picker = () => screen.getByTestId("fg-model-dropdown");
     expect(picker().getAttribute("data-options")).toBe(
-      JSON.stringify(["mako-fg", "lsfg-quality", "lsfg-performance"]),
+      JSON.stringify(["mako-fg", "lsfg-next", "lsfg-quality", "lsfg-performance"]),
     );
     expect(picker().getAttribute("data-labels")).toBe(
-      JSON.stringify(["MAKO FG", "LSFG Quality", "LSFG Performance"]),
+      JSON.stringify(["MAKO FG", "LSFG Next", "LSFG 3.1 Quality", "LSFG 3.1 Performance"]),
     );
-    expect(picker().textContent).toBe("LSFG Quality");
+    expect(picker().textContent).toBe("LSFG 3.1 Quality");
     expect(screen.queryByText("Lighter FG Model")).toBeNull();
     fireEvent.click(picker());
     expect(onConfigUpdate).toHaveBeenCalledWith({frame_generation_model: "mako-fg"});
     expect(props.onConfigChange).not.toHaveBeenCalled();
 
     rerender(<FpsMultiplierControl {...props} config={{...props.config, performance_mode: true}} />);
-    expect(picker().textContent).toBe("LSFG Performance");
+    expect(picker().textContent).toBe("LSFG 3.1 Performance");
+    rerender(<FpsMultiplierControl {...props} config={{...props.config, lsfg_model: "lsfg-next", performance_mode: true}} />);
+    expect(picker().textContent).toBe("LSFG Next");
+    // MAKO FG-only options stay hidden while LSFG Next is selected.
+    expect(screen.queryByTestId("mako-fg-mode-dropdown")).toBeNull();
     rerender(<FpsMultiplierControl {...props} config={{...props.config, frame_generation_model: "mako-fg", performance_mode: true}} />);
     expect(picker().textContent).toBe("MAKO FG");
     rerender(<FpsMultiplierControl {...props} config={{...props.config, ultra_performance: true}} />);
     expect(picker().getAttribute("data-options")).toBe(
-      JSON.stringify(["mako-fg", "lsfg-performance"]),
+      JSON.stringify(["mako-fg", "lsfg-next", "lsfg-performance"]),
     );
-    expect(picker().textContent).toBe("LSFG Performance");
+    expect(picker().textContent).toBe("LSFG 3.1 Performance");
+    rerender(<FpsMultiplierControl {...props} config={{...props.config, ultra_performance: true, lsfg_model: "lsfg-next"}} />);
+    expect(picker().textContent).toBe("LSFG Next");
   });
   test("keeps LSFG selectable and warns above the picker while MAKO FG runs instead", () => {
     window.SP_REACT = React;
@@ -275,6 +281,7 @@ describe("Frame Generation controls", () => {
         modelWarning={{
           missing: true,
           incompatible: false,
+          lsfgNextUnavailable: false,
           untested: false,
           unverified: false,
           branchAdvice: null,
@@ -297,9 +304,9 @@ describe("Frame Generation controls", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(picker.getAttribute("data-options")).toBe(
-      JSON.stringify(["mako-fg", "lsfg-quality", "lsfg-performance"]),
+      JSON.stringify(["mako-fg", "lsfg-next", "lsfg-quality", "lsfg-performance"]),
     );
-    expect(picker.textContent).toBe("LSFG Performance");
+    expect(picker.textContent).toBe("LSFG 3.1 Performance");
     expect(onConfigUpdate).not.toHaveBeenCalled();
     rerender(
       <FpsMultiplierControl

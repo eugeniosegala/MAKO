@@ -26,11 +26,15 @@ const passed = status(true, null, true);
 const untested = status(true, null, false, "lsfg-vk");
 const unverified = status(null, "inspection-unavailable");
 const dllUnavailable = status(false, "dll-unavailable", null, "lsfg-vk");
-const failed = (family: "lsfg" | "ls1", advice: string | null = "lsfg-vk") =>
+const failed = (
+  family: "lsfg" | "lsfg-next" | "ls1",
+  advice: string | null = "lsfg-vk",
+) =>
   status(false, `${family}-unavailable`, null, advice);
 const none = {
   missing: false,
   incompatible: false,
+  lsfgNextUnavailable: false,
   untested: false,
   unverified: false,
   branchAdvice: null,
@@ -169,4 +173,51 @@ test("nothing is reported while checks are disabled", () => {
     lsfg: failed("lsfg"),
   });
   expect(result.current).toEqual({ frameGeneration: none, scaling: none });
+});
+
+test("LSFG Next that this Lossless Scaling version lacks has its own warning and the default-branch tip", () => {
+  const next = config({ lsfg_model: "lsfg-next" });
+  const { result } = mount({
+    config: next,
+    lsfg: failed("lsfg-next", "public"),
+    ls1: passed,
+  });
+  expect(result.current.frameGeneration).toEqual({
+    ...none,
+    lsfgNextUnavailable: true,
+    branchAdvice: "public",
+  });
+  expect(result.current.scaling).toEqual(none);
+});
+
+test("LSFG Next shares the LSFG missing, untested and unverified notices", () => {
+  const next = config({ lsfg_model: "lsfg-next" });
+  const missing = mount({ config: next, dllMissing: true, lsfg: failed("lsfg-next") });
+  expect(missing.result.current.frameGeneration).toEqual({ ...none, missing: true });
+  const tested = mount({ config: next, lsfg: status(true, null, false, null) });
+  expect(tested.result.current.frameGeneration).toEqual({ ...none, untested: true });
+  const inconclusive = mount({ config: next, lsfg: unverified });
+  expect(inconclusive.result.current.frameGeneration).toEqual({
+    ...none,
+    unverified: true,
+  });
+  // LSFG Next saved behind MAKO FG raises nothing.
+  const hidden = mount({
+    config: config({ lsfg_model: "lsfg-next", frame_generation_model: "mako-fg" }),
+    dllMissing: true,
+    lsfg: failed("lsfg-next", "public"),
+  });
+  expect(hidden.result.current.frameGeneration).toEqual(none);
+});
+
+test("a failed LSFG 3.1 check keeps the LSFG 3.1 notice", () => {
+  const { result } = mount({
+    config: config({ lsfg_model: "lsfg-3.1" }),
+    lsfg: failed("lsfg"),
+  });
+  expect(result.current.frameGeneration).toEqual({
+    ...none,
+    incompatible: true,
+    branchAdvice: "lsfg-vk",
+  });
 });

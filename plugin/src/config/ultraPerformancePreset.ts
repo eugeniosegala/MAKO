@@ -17,7 +17,7 @@ export function effectiveScalingMethod(config: ConfigurationData): string {
     : config.scaling_method;
 }
 
-/** Ultra Performance locks each model at its own Flow Scale. */
+/** Ultra Performance locks MAKO FG and every LSFG model at its own Flow Scale. */
 export function ultraPerformanceFlowScale(
   config: Pick<ConfigurationData, "frame_generation_model">,
 ): number {

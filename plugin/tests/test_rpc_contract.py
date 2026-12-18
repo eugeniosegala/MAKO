@@ -136,6 +136,26 @@ class RpcContractTests(unittest.TestCase):
         frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text()
         self.assertIn("checkLosslessScalingDll = callable<[string?], DllDetectionResult>", frontend)
 
+    def test_frame_generation_model_check_accepts_an_optional_lsfg_model(self):
+        # The frontend omits LSFG 3.1 so an older backend can still check it.
+        from py_modules.mako_plugin.plugin import Plugin
+        import inspect
+        from shared_config import CONFIG_SCHEMA_DEF, LSFG_MODEL_VALUES
+        parameters = inspect.signature(Plugin.check_frame_generation_model).parameters
+        self.assertEqual(list(parameters)[1:], ["dll", "allow_fp16", "lsfg_model"])
+        self.assertIs(parameters["lsfg_model"].annotation, str)
+        self.assertEqual(parameters["lsfg_model"].default, CONFIG_SCHEMA_DEF["lsfg_model"]["default"])
+        self.assertEqual(LSFG_MODEL_VALUES[0], CONFIG_SCHEMA_DEF["lsfg_model"]["default"])
+        frontend = (PLUGIN_ROOT / "src/api/makoApi.ts").read_text()
+        self.assertIn(
+            "[dll: string, allowFp16: boolean, lsfgModel?: string],\n"
+            "  ModelStatusResult\n>(\"check_frame_generation_model\")",
+            frontend,
+        )
+        choices = (PLUGIN_ROOT / "src/config/frameGenerationModelChoice.ts").read_text()
+        for value, constant in zip(LSFG_MODEL_VALUES, ("LSFG_MODEL_3_1", "LSFG_MODEL_NEXT")):
+            self.assertIn(f'export const {constant} = "{value}";', choices)
+
     def test_runtime_status_accepts_an_optional_running_app(self):
         from py_modules.mako_plugin.plugin import Plugin
         import inspect
