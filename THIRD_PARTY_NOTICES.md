@@ -32,11 +32,7 @@ Copyright in the incorporated portions remains with the respective lsfg-vk copyr
 
 Cross12 + SMAA uses the reference SMAA algorithm and lookup textures from [iryoku/smaa at commit `71c806a838bdd7d517df19192a20f0c61b3ca29d`](https://github.com/iryoku/smaa/tree/71c806a838bdd7d517df19192a20f0c61b3ca29d), under the following terms:
 
-> Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
-> Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
-> Copyright (C) 2013 Belen Masia (bmasia@unizar.es)
-> Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com)
-> Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
+> Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com) Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com) Copyright (C) 2013 Belen Masia (bmasia@unizar.es) Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com) Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
 >
 > Permission is hereby granted, free of charge, to any person obtaining a copy this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >

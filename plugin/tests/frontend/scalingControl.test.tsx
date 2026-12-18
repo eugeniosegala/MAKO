@@ -225,7 +225,6 @@ describe("Scaling controls", () => {
       const onConfigChange = vi.fn(async () => undefined);
       render(
         <ScalingControl
-          losslessAvailable={false}
           config={{
             ...getDefaults(),
             scaling_enabled: true,

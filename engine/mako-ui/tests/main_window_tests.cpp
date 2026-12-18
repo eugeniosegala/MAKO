@@ -538,7 +538,7 @@ int main(int argc, char** argv) {
     QCoreApplication::processEvents();
     if (!backend.isLosslessScalingMissing() || !activate(entryPicker("fg_model"), 2) ||
             backend.getFrameGenerationModel() != QStringLiteral("lossless-scaling") || !backend.getPerformanceMode() ||
-            !activate(entryPicker("scaling_method"), 2) || backend.getScalingMethod() != QStringLiteral("ls1"))
+            !activate(entryPicker("scaling_method"), 4) || backend.getScalingMethod() != QStringLiteral("ls1"))
         problems << QStringLiteral("LSFG or LS1 could not be selected without Lossless Scaling");
     noticeShows("fg_model", makoFgNotice({strings.value(QStringLiteral("losslessLsfgMissing")).toString()}));
     noticeShows("scaling_method", strings.value(QStringLiteral("losslessLs1Missing")).toString());

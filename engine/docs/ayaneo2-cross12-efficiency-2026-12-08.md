@@ -5,7 +5,7 @@ Device: Ayaneo 2, AMD Radeon Graphics (RADV Rembrandt), Mesa 26.3.1, Bazzite, on
 `mako-cli spatial-profile -u 50 -W 3000 -n 80 -p rgba8 --source controlled-00.rgba` with the fsr4-handheld `controlled-00` frame as the source. The source is restored before every sample, outside the timed region. Each configuration ran five times, interleaved with the others; the table shows the median, minimum and maximum of the five run medians.
 
 | Configuration | Median GPU µs | Min | Max |
-|---|---:|---:|---:|
+| --- | --: | --: | --: |
 | cross12 copy fp32 | 695 | 648 | 701 |
 | cross12 copy fp16 | 642 | 517 | 647 |
 | cross12 direct fp32 | 616 | 599 | 619 |
