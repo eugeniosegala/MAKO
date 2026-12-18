@@ -72,6 +72,11 @@
 // buffers; each pass derives its sizes from the bound images.
 layout(set = 0, binding = 16) uniform sampler sharedSampler;
 layout(set = 0, binding = 32) uniform texture2D sourceTexture;
+#if defined(CROSS12_SCALE) && !defined(CROSS12_PAIR)
+layout(set = 0, binding = 0, std140) uniform Cross12PhaseTable {
+    vec4 rows[CROSS12_PHASE * CROSS12_PHASE * 4];
+} cross12PhaseTable;
+#endif
 #if defined(CROSS12_SMAA_WEIGHTS)
 layout(set = 0, binding = 33) uniform texture2D areaTexture;
 layout(set = 0, binding = 34) uniform texture2D searchTexture;
@@ -266,9 +271,24 @@ const int cross12Denominator = cross12Period - 1;
 const float cross12Step =
     float(cross12Denominator) / float(cross12Period);
 const int cross12Tile = 16;
+#if CROSS12_PHASE == 2
+const int cross12SourceTile = 12;
+#elif CROSS12_PHASE == 4
+const int cross12SourceTile = 16;
+#elif CROSS12_PHASE == 5
+const int cross12SourceTile = 16;
+#elif CROSS12_PHASE == 6
+const int cross12SourceTile = 17;
+#else
 const int cross12SourceTile = 20;
+#endif
 
-shared vec3 cross12Source[20 * 20];
+shared vec4 cross12Source[cross12SourceTile * cross12SourceTile];
+// Five vec4 rows per phase group: the unused fifth row shifts each group's
+// bank start, avoiding the 16-way conflicts of a packed 64-byte stride.
+shared vec4 cross12SharedPhaseWeights[
+    CROSS12_PHASE * CROSS12_PHASE * 5];
+shared vec4 cross12SharedCubicWeights[CROSS12_PHASE];
 
 vec4 cross12CubicWeights(float t) {
     float t2 = t * t;
@@ -280,10 +300,29 @@ vec4 cross12CubicWeights(float t) {
         -0.5 * t2 + 0.5 * t3);
 }
 
-vec3 cross12Shared(int x, int y) {
-    x = clamp(x, 0, 19);
-    y = clamp(y, 0, 19);
-    return cross12Source[y * 20 + x];
+vec4 cross12Shared(int x, int y) {
+    x = clamp(x, 0, cross12SourceTile - 1);
+    y = clamp(y, 0, cross12SourceTile - 1);
+    return cross12Source[y * cross12SourceTile + x];
+}
+
+void cross12AccumulateRow(int lx, int y, int row, vec4 wx, float wy,
+        float center, int group, inout Color3 base, inout float detail) {
+    vec4 s0 = cross12Shared(lx - 1, y);
+    vec4 s1 = cross12Shared(lx, y);
+    vec4 s2 = cross12Shared(lx + 1, y);
+    vec4 s3 = cross12Shared(lx + 2, y);
+    Color3 c0 = Color3(s0.rgb);
+    Color3 c1 = Color3(s1.rgb);
+    Color3 c2 = Color3(s2.rgb);
+    Color3 c3 = Color3(s3.rgb);
+    Color3 rowColor = c0 * Color(wx.x) + c1 * Color(wx.y) +
+        c2 * Color(wx.z) + c3 * Color(wx.w);
+    base += rowColor * Color(wy);
+
+    vec4 w = cross12SharedPhaseWeights[group * 5 + row];
+    detail += (s0.a - center) * w.x + (s1.a - center) * w.y +
+        (s2.a - center) * w.z + (s3.a - center) * w.w;
 }
 
 void cross12PhasePixel(int ox, int oy, ivec2 origin, ivec2 size) {
@@ -291,39 +330,34 @@ void cross12PhasePixel(int ox, int oy, ivec2 origin, ivec2 size) {
     float py = (float(oy) + 0.5) * cross12Step - 0.5;
     int bx = int(floor(px));
     int by = int(floor(py));
-    vec4 wx = cross12CubicWeights(px - float(bx));
-    vec4 wy = cross12CubicWeights(py - float(by));
+    int phaseX = ox % cross12Period;
+    int phaseY = oy % cross12Period;
+    vec4 wx = cross12SharedCubicWeights[phaseX];
+    vec4 wy = cross12SharedCubicWeights[phaseY];
 
     int lx = bx - origin.x;
     int ly = by - origin.y;
-    Color3 taps[4][4];
-    float lum[4][4];
-    for (int j = 0; j < 4; ++j) {
-        for (int i = 0; i < 4; ++i) {
-            Color3 c = Color3(cross12Shared(lx - 1 + i, ly - 1 + j));
-            taps[j][i] = c;
-            lum[j][i] = float(dot(c, Color3(Color(0.2126), Color(0.7152),
-                Color(0.0722))));
-        }
-    }
-
-    Color3 base = Color3(Color(0.0));
-    for (int j = 0; j < 4; ++j)
-        for (int i = 0; i < 4; ++i)
-            base += taps[j][i] * Color(wx[i] * wy[j]);
-
-    Color3 lo = min(min(taps[1][1], taps[1][2]), min(taps[2][1], taps[2][2]));
-    Color3 hi = max(max(taps[1][1], taps[1][2]), max(taps[2][1], taps[2][2]));
+    vec4 s00 = cross12Shared(lx, ly);
+    vec4 s01 = cross12Shared(lx + 1, ly);
+    vec4 s10 = cross12Shared(lx, ly + 1);
+    vec4 s11 = cross12Shared(lx + 1, ly + 1);
+    Color3 c00 = Color3(s00.rgb);
+    Color3 c01 = Color3(s01.rgb);
+    Color3 c10 = Color3(s10.rgb);
+    Color3 c11 = Color3(s11.rgb);
+    Color3 lo = min(min(c00, c01), min(c10, c11));
+    Color3 hi = max(max(c00, c01), max(c10, c11));
     Color3 margin = (hi - lo) * Color(0.125);
 
-    int group = (oy % cross12Period) * cross12Period + ox % cross12Period;
-    float center = lum[1][1];
+    int group = phaseY * cross12Period + phaseX;
+    float center = s00.a;
+    Color3 base = Color3(Color(0.0));
     float detail = 0.0;
-    for (int j = 0; j < 4; ++j) {
-        vec4 w = cross12PhaseWeights[group * 4 + j];
-        detail += (lum[j][0] - center) * w.x + (lum[j][1] - center) * w.y +
-            (lum[j][2] - center) * w.z + (lum[j][3] - center) * w.w;
-    }
+    cross12AccumulateRow(lx, ly - 1, 0, wx, wy.x, center, group, base, detail);
+    cross12AccumulateRow(lx, ly, 1, wx, wy.y, center, group, base, detail);
+    cross12AccumulateRow(lx, ly + 1, 2, wx, wy.z, center, group, base, detail);
+    cross12AccumulateRow(lx, ly + 2, 3, wx, wy.w, center, group, base, detail);
+
     Color3 rgb = clamp(base, lo - margin, hi + margin) +
         Color3(Color(clamp(detail, -0.05, 0.05)));
     imageStore(outputImage, ivec2(ox, oy), vec4(Color4(rgb, Color(1.0))));
@@ -342,7 +376,22 @@ void main() {
             i < cross12SourceTile * cross12SourceTile; i += 64) {
         int sx = i % cross12SourceTile;
         int sy = i / cross12SourceTile;
-        cross12Source[i] = vec3(cross12Fetch(origin.x + sx, origin.y + sy, last));
+        vec3 c = vec3(cross12Fetch(origin.x + sx, origin.y + sy, last));
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        cross12Source[i] = vec4(c, l);
+    }
+    for (int i = int(gl_LocalInvocationIndex);
+            i < CROSS12_PHASE * CROSS12_PHASE * 4; i += 64) {
+        int group = i / 4;
+        int row = i % 4;
+        cross12SharedPhaseWeights[group * 5 + row] =
+            cross12PhaseTable.rows[i];
+    }
+    for (int i = int(gl_LocalInvocationIndex);
+            i < CROSS12_PHASE; i += 64) {
+        float phase = (float(i) + 0.5) * cross12Step - 0.5;
+        cross12SharedCubicWeights[i] =
+            cross12CubicWeights(phase - floor(phase));
     }
     barrier();
 
