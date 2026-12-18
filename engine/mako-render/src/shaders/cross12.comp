@@ -6,14 +6,13 @@
 // fsr4-handheld commit a3955ecce04f2e3df63b24352ad832889fc564b1
 // (spatial/scale.comp, CROSS12_PAIR + CROSS12_FOLDED + PHASE_ONLY split), a
 // bounded cubic reconstruction plus a learned subpixel-phase luma residual.
-// The other exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5) use direct-fetch
-// horizontal-cell kernels: one lane reconstructs p adjacent outputs (two 2x
-// cells for 2x), reusing source rows and luminance taps without shared memory
-// or a barrier. 2x folds its outer rows like the 1.5x pair kernel; the larger
-// periods keep full four-tap outer rows. The phase tables are CGVQD-trained
-// fits in cross12_phase_tables.glsl; the 1.5x table folds its corner taps into
-// the four edge neighbours. Copyright (C) 2026 Laurens Bosscher,
-// GPL-3.0-or-later.
+// The other exact p/(p-1) ratios use direct-fetch kernels without shared
+// memory or a barrier: 2x writes a 4x2 output block per lane with compile-time
+// table literals and folded outer rows; 4:3, 5:4 and 6:5 use vertical-first
+// rolling four-column windows with full outer rows. The phase tables are
+// CGVQD-trained fits in cross12_phase_tables.glsl; the 1.5x and 2x tables fold
+// their corner taps into the four edge neighbours. Copyright (C) 2026 Laurens
+// Bosscher, GPL-3.0-or-later.
 //
 // The SMAA 1x stages are ported to compute from upstream SMAA 2.8,
 // https://github.com/iryoku/smaa/tree/71c806a838bdd7d517df19192a20f0c61b3ca29d
@@ -258,9 +257,8 @@ void main() {
 }
 
 #else
-// Exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5): direct-fetch horizontal cells.
-// The generated kernel lives in cross12_exact_kernels.glsl; 2x folds outer
-// rows and the larger periods keep full four-tap outer rows.
+// Exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5): direct-fetch kernels generated in
+// cross12_exact_kernels.glsl (2x 4x2 block; larger periods rolling columns).
 #include "cross12_exact_kernels.glsl"
 
 void main() {

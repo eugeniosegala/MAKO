@@ -931,8 +931,9 @@ namespace {
 
     /// Cross12 reconstructs exact p/(p-1) SDR RGBA8 pairs (2x, 3:2, 4:3, 5:4,
     /// 6:5). The 3:2 path keeps the measured folded 24x8 phase-paired kernel;
-    /// the other ratios use direct-fetch horizontal-cell kernels (2x processes
-    /// two cells per lane and folds outer rows). The optional SMAA variant runs
+    /// 2x uses a direct-fetch 4x2 block per lane with compile-time table
+    /// literals and folded outer rows; 4:3, 5:4 and 6:5 use vertical-first
+    /// rolling four-column cell kernels with full outer rows. The optional SMAA variant runs
     /// upstream SMAA 1x edge, weights and blend passes at the source extent
     /// before the scale. A fused blend was measured 30-50% slower on Rembrandt
     /// because every scale tap re-evaluates the neighborhood blend. FP16
@@ -1171,14 +1172,25 @@ namespace {
                 const vk::Shader& shader, const VkDescriptorSet set,
                 const VkExtent2D extent) const {
             bindPass(vk, commandBuffer, shader, set);
-            // Eight horizontal cells by eight rows per workgroup. Each lane
-            // writes three outputs for 1.5x (folded triplet), four for 2x
-            // (two cells) or p outputs for the other exact ratios.
-            const uint32_t tileWidth =
-                this->period == 2 ? 32U : 8U * this->period;
+            if (this->period == 2) {
+                // 4x2 output block per lane: 32 columns by 16 rows per WG.
+                vk.df().CmdDispatch(commandBuffer,
+                    (extent.width + 32U) / 32U,
+                    (extent.height + 16U) / 16U, 1);
+                return;
+            }
+            if (this->period == 3) {
+                // Eight triplets by eight rows per 24x8 workgroup.
+                vk.df().CmdDispatch(commandBuffer,
+                    (extent.width + 24U) / 24U,
+                    (extent.height + 7U) / 8U, 1);
+                return;
+            }
+            // Eight horizontal cells by eight rows per workgroup.
+            const uint32_t tileWidth = 8U * this->period;
             vk.df().CmdDispatch(commandBuffer,
                 (extent.width + tileWidth) / tileWidth,
-                (extent.height + 7) / 8, 1);
+                (extent.height + 7U) / 8U, 1);
         }
 
         void recordOutputBarrier(const vk::Vulkan& vk,

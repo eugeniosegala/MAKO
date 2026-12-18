@@ -1,199 +1,273 @@
 // Generated direct-fetch exact-ratio Cross12 kernels.
-// One lane reconstructs p adjacent outputs (two 2x cells for 2x),
-// reusing source rows and luminance taps without shared memory.
+// 2x: 4x2 output block per lane with compile-time table literals.
+// 4:3/5:4/6:5: vertical-first rolling four-column window.
 #if CROSS12_PHASE == 2
-vec4 cross12Weights2(int phase) {
-    if (phase == 0) return vec4(-2.343750000e-02, 2.265625000e-01, 8.671875000e-01, -7.031250000e-02);
-    return vec4(-7.031250000e-02, 8.671875000e-01, 2.265625000e-01, -2.343750000e-02);
-}
-void cross12Pair2Cell(int cell, int y, ivec2 size, ivec2 last) {
-    int cellY = y / 2;
-    int phaseY = y - cellY * 2;
-    int by = y - cellY - 1;
-    vec4 wy = cross12Weights2(phaseY);
-    const vec4 wx0 = vec4(-2.343750000e-02, 2.265625000e-01, 8.671875000e-01, -7.031250000e-02);
-    const vec4 wx1 = vec4(-7.031250000e-02, 8.671875000e-01, 2.265625000e-01, -2.343750000e-02);
+void cross12P2Block(int cell, int cellY, ivec2 size, ivec2 last) {
     int x0 = 4 * cell - 1;
     int sx0 = 2 * cell - 2;
-    int phaseBase = phaseY * 2;
-
-    { // output group 0
-        vec3 base0 = vec3(0.0);
-        float detail0 = 0.0;
-        float center0 = 0.0;
-        vec3 lo0 = vec3(0.0);
-        vec3 hi0 = vec3(0.0);
-        vec3 base1 = vec3(0.0);
-        float detail1 = 0.0;
-        float center1 = 0.0;
-        vec3 lo1 = vec3(0.0);
-        vec3 hi1 = vec3(0.0);
-        vec3 base2 = vec3(0.0);
-        float detail2 = 0.0;
-        float center2 = 0.0;
-        vec3 lo2 = vec3(0.0);
-        vec3 hi2 = vec3(0.0);
-        vec3 base3 = vec3(0.0);
-        float detail3 = 0.0;
-        float center3 = 0.0;
-        vec3 lo3 = vec3(0.0);
-        vec3 hi3 = vec3(0.0);
-        { // source row 1
-            int sy = by + (0);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            vec3 rc0 = c0 * wx1.x + c1 * wx1.y + c2 * wx1.z + c3 * wx1.w;
-            base0 += rc0 * wy.y;
-            center0 = l1;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 1) * 4 + 1]);
-            lo0 = min(c1, c2);
-            hi0 = max(c1, c2);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.y;
-            center1 = l1;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 1]);
-            lo1 = min(c1, c2);
-            hi1 = max(c1, c2);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.y;
-            center2 = l2;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 1]);
-            lo2 = min(c2, c3);
-            hi2 = max(c2, c3);
-            vec3 rc3 = c1 * wx0.x + c2 * wx0.y + c3 * wx0.z + c4 * wx0.w;
-            base3 += rc3 * wy.y;
-            center3 = l2;
-            detail3 += dot(vec4(l1, l2, l3, l4) - vec4(center3), cross12PhaseWeights[(phaseBase + 0) * 4 + 1]);
-            lo3 = min(c2, c3);
-            hi3 = max(c2, c3);
-        }
-        { // source row 2
-            int sy = by + (1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            vec3 rc0 = c0 * wx1.x + c1 * wx1.y + c2 * wx1.z + c3 * wx1.w;
-            base0 += rc0 * wy.z;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 1) * 4 + 2]);
-            lo0 = min(lo0, min(c1, c2));
-            hi0 = max(hi0, max(c1, c2));
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.z;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 2]);
-            lo1 = min(lo1, min(c1, c2));
-            hi1 = max(hi1, max(c1, c2));
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.z;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 2]);
-            lo2 = min(lo2, min(c2, c3));
-            hi2 = max(hi2, max(c2, c3));
-            vec3 rc3 = c1 * wx0.x + c2 * wx0.y + c3 * wx0.z + c4 * wx0.w;
-            base3 += rc3 * wy.z;
-            detail3 += dot(vec4(l1, l2, l3, l4) - vec4(center3), cross12PhaseWeights[(phaseBase + 0) * 4 + 2]);
-            lo3 = min(lo3, min(c2, c3));
-            hi3 = max(hi3, max(c2, c3));
-        }
-        { // source row 0
-            int sy = by + (-1);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            vec3 rc0 = c1 * (wx1.x + wx1.y) + c2 * (wx1.z + wx1.w);
-            base0 += rc0 * wy.x;
-            detail0 += dot(vec2(l1, l2) - vec2(center0), vec2(cross12PhaseWeights[(phaseBase + 1) * 4 + 0].x + cross12PhaseWeights[(phaseBase + 1) * 4 + 0].y, cross12PhaseWeights[(phaseBase + 1) * 4 + 0].z + cross12PhaseWeights[(phaseBase + 1) * 4 + 0].w));
-            vec3 rc1 = c1 * (wx0.x + wx0.y) + c2 * (wx0.z + wx0.w);
-            base1 += rc1 * wy.x;
-            detail1 += dot(vec2(l1, l2) - vec2(center1), vec2(cross12PhaseWeights[(phaseBase + 0) * 4 + 0].x + cross12PhaseWeights[(phaseBase + 0) * 4 + 0].y, cross12PhaseWeights[(phaseBase + 0) * 4 + 0].z + cross12PhaseWeights[(phaseBase + 0) * 4 + 0].w));
-            vec3 rc2 = c2 * (wx1.x + wx1.y) + c3 * (wx1.z + wx1.w);
-            base2 += rc2 * wy.x;
-            detail2 += dot(vec2(l2, l3) - vec2(center2), vec2(cross12PhaseWeights[(phaseBase + 1) * 4 + 0].x + cross12PhaseWeights[(phaseBase + 1) * 4 + 0].y, cross12PhaseWeights[(phaseBase + 1) * 4 + 0].z + cross12PhaseWeights[(phaseBase + 1) * 4 + 0].w));
-            vec3 rc3 = c2 * (wx0.x + wx0.y) + c3 * (wx0.z + wx0.w);
-            base3 += rc3 * wy.x;
-            detail3 += dot(vec2(l2, l3) - vec2(center3), vec2(cross12PhaseWeights[(phaseBase + 0) * 4 + 0].x + cross12PhaseWeights[(phaseBase + 0) * 4 + 0].y, cross12PhaseWeights[(phaseBase + 0) * 4 + 0].z + cross12PhaseWeights[(phaseBase + 0) * 4 + 0].w));
-        }
-        { // source row 3
-            int sy = by + (2);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            vec3 rc0 = c1 * (wx1.x + wx1.y) + c2 * (wx1.z + wx1.w);
-            base0 += rc0 * wy.w;
-            detail0 += dot(vec2(l1, l2) - vec2(center0), vec2(cross12PhaseWeights[(phaseBase + 1) * 4 + 3].x + cross12PhaseWeights[(phaseBase + 1) * 4 + 3].y, cross12PhaseWeights[(phaseBase + 1) * 4 + 3].z + cross12PhaseWeights[(phaseBase + 1) * 4 + 3].w));
-            vec3 rc1 = c1 * (wx0.x + wx0.y) + c2 * (wx0.z + wx0.w);
-            base1 += rc1 * wy.w;
-            detail1 += dot(vec2(l1, l2) - vec2(center1), vec2(cross12PhaseWeights[(phaseBase + 0) * 4 + 3].x + cross12PhaseWeights[(phaseBase + 0) * 4 + 3].y, cross12PhaseWeights[(phaseBase + 0) * 4 + 3].z + cross12PhaseWeights[(phaseBase + 0) * 4 + 3].w));
-            vec3 rc2 = c2 * (wx1.x + wx1.y) + c3 * (wx1.z + wx1.w);
-            base2 += rc2 * wy.w;
-            detail2 += dot(vec2(l2, l3) - vec2(center2), vec2(cross12PhaseWeights[(phaseBase + 1) * 4 + 3].x + cross12PhaseWeights[(phaseBase + 1) * 4 + 3].y, cross12PhaseWeights[(phaseBase + 1) * 4 + 3].z + cross12PhaseWeights[(phaseBase + 1) * 4 + 3].w));
-            vec3 rc3 = c2 * (wx0.x + wx0.y) + c3 * (wx0.z + wx0.w);
-            base3 += rc3 * wy.w;
-            detail3 += dot(vec2(l2, l3) - vec2(center3), vec2(cross12PhaseWeights[(phaseBase + 0) * 4 + 3].x + cross12PhaseWeights[(phaseBase + 0) * 4 + 3].y, cross12PhaseWeights[(phaseBase + 0) * 4 + 3].z + cross12PhaseWeights[(phaseBase + 0) * 4 + 3].w));
-        }
-        {
-            int x = x0 + 0;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi0 - lo0) * 0.125;
-                vec3 rgb = clamp(base0, lo0 - margin, hi0 + margin) +
-                    clamp(vec3(detail0), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+    int y0 = 2 * cellY - 1;
+    int sy0 = cellY - 2;
+    if (x0 >= size.x)
+        return;
+    vec3 base0_0 = vec3(0.0);
+    float detail0_0 = 0.0;
+    vec3 base0_1 = vec3(0.0);
+    float detail0_1 = 0.0;
+    vec3 base0_2 = vec3(0.0);
+    float detail0_2 = 0.0;
+    vec3 base0_3 = vec3(0.0);
+    float detail0_3 = 0.0;
+    vec3 base1_0 = vec3(0.0);
+    float detail1_0 = 0.0;
+    vec3 base1_1 = vec3(0.0);
+    float detail1_1 = 0.0;
+    vec3 base1_2 = vec3(0.0);
+    float detail1_2 = 0.0;
+    vec3 base1_3 = vec3(0.0);
+    float detail1_3 = 0.0;
+    vec3 lo0 = vec3(0.0);
+    vec3 hi0 = vec3(0.0);
+    float center0 = 0.0;
+    vec3 lo1 = vec3(0.0);
+    vec3 hi1 = vec3(0.0);
+    float center1 = 0.0;
+    vec3 lo2 = vec3(0.0);
+    vec3 hi2 = vec3(0.0);
+    float center2 = 0.0;
+    vec3 lo3 = vec3(0.0);
+    vec3 hi3 = vec3(0.0);
+    float center3 = 0.0;
+    { // source row 1
+        int sy = sy0 + 1;
+        vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
+        vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
+        vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
+        float l0 = cross12Luma(c0);
+        float l1 = cross12Luma(c1);
+        float l2 = cross12Luma(c2);
+        float l3 = cross12Luma(c3);
+        float l4 = cross12Luma(c4);
+        vec3 rc0 = c0 * -7.031250000e-02 + c1 * 8.671875000e-01 + c2 * 2.265625000e-01 + c3 * -2.343750000e-02;
+        center0 = l1;
+        base0_0 += rc0 * 8.671875000e-01;
+        detail0_0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), vec4(-1.124291271e-01, 0.000000000e+00, 1.414814312e-02, -1.887940615e-02));
+        base1_0 += rc0 * 2.265625000e-01;
+        detail1_0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), vec4(-1.309246290e-02, 0.000000000e+00, 2.907669172e-02, -8.169324137e-03));
+        lo0 = min(c1, c2);
+        hi0 = max(c1, c2);
+        vec3 rc1 = c0 * -2.343750000e-02 + c1 * 2.265625000e-01 + c2 * 8.671875000e-01 + c3 * -7.031250000e-02;
+        center1 = l1;
+        base0_1 += rc1 * 8.671875000e-01;
+        detail0_1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), vec4(-2.775727585e-02, 0.000000000e+00, 2.494436502e-01, -9.954220057e-02));
+        base1_1 += rc1 * 2.265625000e-01;
+        detail1_1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), vec4(-8.424780332e-03, 0.000000000e+00, 2.551680198e-03, -3.303274047e-03));
+        lo1 = min(c1, c2);
+        hi1 = max(c1, c2);
+        vec3 rc2 = c1 * -7.031250000e-02 + c2 * 8.671875000e-01 + c3 * 2.265625000e-01 + c4 * -2.343750000e-02;
+        center2 = l2;
+        base0_2 += rc2 * 8.671875000e-01;
+        detail0_2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), vec4(-1.124291271e-01, 0.000000000e+00, 1.414814312e-02, -1.887940615e-02));
+        base1_2 += rc2 * 2.265625000e-01;
+        detail1_2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), vec4(-1.309246290e-02, 0.000000000e+00, 2.907669172e-02, -8.169324137e-03));
+        lo2 = min(c2, c3);
+        hi2 = max(c2, c3);
+        vec3 rc3 = c1 * -2.343750000e-02 + c2 * 2.265625000e-01 + c3 * 8.671875000e-01 + c4 * -7.031250000e-02;
+        center3 = l2;
+        base0_3 += rc3 * 8.671875000e-01;
+        detail0_3 += dot(vec4(l1, l2, l3, l4) - vec4(center3), vec4(-2.775727585e-02, 0.000000000e+00, 2.494436502e-01, -9.954220057e-02));
+        base1_3 += rc3 * 2.265625000e-01;
+        detail1_3 += dot(vec4(l1, l2, l3, l4) - vec4(center3), vec4(-8.424780332e-03, 0.000000000e+00, 2.551680198e-03, -3.303274047e-03));
+        lo3 = min(c2, c3);
+        hi3 = max(c2, c3);
+    }
+    { // source row 2
+        int sy = sy0 + 2;
+        vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
+        vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
+        vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
+        float l0 = cross12Luma(c0);
+        float l1 = cross12Luma(c1);
+        float l2 = cross12Luma(c2);
+        float l3 = cross12Luma(c3);
+        float l4 = cross12Luma(c4);
+        vec3 rc0 = c0 * -7.031250000e-02 + c1 * 8.671875000e-01 + c2 * 2.265625000e-01 + c3 * -2.343750000e-02;
+        base0_0 += rc0 * 2.265625000e-01;
+        detail0_0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), vec4(-7.088074926e-03, 6.513602100e-03, -1.090279501e-02, -7.704041898e-03));
+        base1_0 += rc0 * 8.671875000e-01;
+        detail1_0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), vec4(-9.641685337e-02, 2.532124221e-01, -1.890481636e-02, -2.514576539e-02));
+        lo0 = min(lo0, min(c1, c2));
+        hi0 = max(hi0, max(c1, c2));
+        vec3 rc1 = c0 * -2.343750000e-02 + c1 * 2.265625000e-01 + c2 * 8.671875000e-01 + c3 * -7.031250000e-02;
+        base0_1 += rc1 * 2.265625000e-01;
+        detail0_1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), vec4(-4.943225998e-03, 2.418750525e-02, -2.135844901e-02, -8.223582059e-03));
+        base1_1 += rc1 * 8.671875000e-01;
+        detail1_1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), vec4(-2.011183277e-02, 1.676198840e-02, 2.298972756e-01, -1.113971546e-01));
+        lo1 = min(lo1, min(c1, c2));
+        hi1 = max(hi1, max(c1, c2));
+        vec3 rc2 = c1 * -7.031250000e-02 + c2 * 8.671875000e-01 + c3 * 2.265625000e-01 + c4 * -2.343750000e-02;
+        base0_2 += rc2 * 2.265625000e-01;
+        detail0_2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), vec4(-7.088074926e-03, 6.513602100e-03, -1.090279501e-02, -7.704041898e-03));
+        base1_2 += rc2 * 8.671875000e-01;
+        detail1_2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), vec4(-9.641685337e-02, 2.532124221e-01, -1.890481636e-02, -2.514576539e-02));
+        lo2 = min(lo2, min(c2, c3));
+        hi2 = max(hi2, max(c2, c3));
+        vec3 rc3 = c1 * -2.343750000e-02 + c2 * 2.265625000e-01 + c3 * 8.671875000e-01 + c4 * -7.031250000e-02;
+        base0_3 += rc3 * 2.265625000e-01;
+        detail0_3 += dot(vec4(l1, l2, l3, l4) - vec4(center3), vec4(-4.943225998e-03, 2.418750525e-02, -2.135844901e-02, -8.223582059e-03));
+        base1_3 += rc3 * 8.671875000e-01;
+        detail1_3 += dot(vec4(l1, l2, l3, l4) - vec4(center3), vec4(-2.011183277e-02, 1.676198840e-02, 2.298972756e-01, -1.113971546e-01));
+        lo3 = min(lo3, min(c2, c3));
+        hi3 = max(hi3, max(c2, c3));
+    }
+    { // source row 0
+        int sy = sy0 + 0;
+        vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
+        float l1 = cross12Luma(c1);
+        float l2 = cross12Luma(c2);
+        float l3 = cross12Luma(c3);
+        vec3 rc0 = c1 * 7.968750000e-01 + c2 * 2.031250000e-01;
+        base0_0 += rc0 * -7.031250000e-02;
+        detail0_0 += dot(vec2(l1, l2) - vec2(center0), vec2(-6.736429036e-02, -1.196212322e-02));
+        base1_0 += rc0 * -2.343750000e-02;
+        detail1_0 += dot(vec2(l1, l2) - vec2(center0), vec2(-8.638451807e-03, -8.541828021e-03));
+        vec3 rc1 = c1 * 2.031250000e-01 + c2 * 7.968750000e-01;
+        base0_1 += rc1 * -7.031250000e-02;
+        detail0_1 += dot(vec2(l1, l2) - vec2(center1), vec2(3.184099682e-03, -8.133026958e-02));
+        base1_1 += rc1 * -2.343750000e-02;
+        detail1_1 += dot(vec2(l1, l2) - vec2(center1), vec2(1.738314051e-03, -1.859466359e-02));
+        vec3 rc2 = c2 * 7.968750000e-01 + c3 * 2.031250000e-01;
+        base0_2 += rc2 * -7.031250000e-02;
+        detail0_2 += dot(vec2(l2, l3) - vec2(center2), vec2(-6.736429036e-02, -1.196212322e-02));
+        base1_2 += rc2 * -2.343750000e-02;
+        detail1_2 += dot(vec2(l2, l3) - vec2(center2), vec2(-8.638451807e-03, -8.541828021e-03));
+        vec3 rc3 = c2 * 2.031250000e-01 + c3 * 7.968750000e-01;
+        base0_3 += rc3 * -7.031250000e-02;
+        detail0_3 += dot(vec2(l2, l3) - vec2(center3), vec2(3.184099682e-03, -8.133026958e-02));
+        base1_3 += rc3 * -2.343750000e-02;
+        detail1_3 += dot(vec2(l2, l3) - vec2(center3), vec2(1.738314051e-03, -1.859466359e-02));
+    }
+    { // source row 3
+        int sy = sy0 + 3;
+        vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
+        float l1 = cross12Luma(c1);
+        float l2 = cross12Luma(c2);
+        float l3 = cross12Luma(c3);
+        vec3 rc0 = c1 * 7.968750000e-01 + c2 * 2.031250000e-01;
+        base0_0 += rc0 * -2.343750000e-02;
+        detail0_0 += dot(vec2(l1, l2) - vec2(center0), vec2(-1.808466390e-02, 3.576844931e-03));
+        base1_0 += rc0 * -7.031250000e-02;
+        detail1_0 += dot(vec2(l1, l2) - vec2(center0), vec2(-8.285842836e-02, 3.602670040e-03));
+        vec3 rc1 = c1 * 2.031250000e-01 + c2 * 7.968750000e-01;
+        base0_1 += rc1 * -2.343750000e-02;
+        detail0_1 += dot(vec2(l1, l2) - vec2(center1), vec2(-8.266348392e-03, -1.066053286e-02));
+        base1_1 += rc1 * -7.031250000e-02;
+        detail1_1 += dot(vec2(l1, l2) - vec2(center1), vec2(-1.153862476e-02, -6.851199269e-02));
+        vec3 rc2 = c2 * 7.968750000e-01 + c3 * 2.031250000e-01;
+        base0_2 += rc2 * -2.343750000e-02;
+        detail0_2 += dot(vec2(l2, l3) - vec2(center2), vec2(-1.808466390e-02, 3.576844931e-03));
+        base1_2 += rc2 * -7.031250000e-02;
+        detail1_2 += dot(vec2(l2, l3) - vec2(center2), vec2(-8.285842836e-02, 3.602670040e-03));
+        vec3 rc3 = c2 * 2.031250000e-01 + c3 * 7.968750000e-01;
+        base0_3 += rc3 * -2.343750000e-02;
+        detail0_3 += dot(vec2(l2, l3) - vec2(center3), vec2(-8.266348392e-03, -1.066053286e-02));
+        base1_3 += rc3 * -7.031250000e-02;
+        detail1_3 += dot(vec2(l2, l3) - vec2(center3), vec2(-1.153862476e-02, -6.851199269e-02));
+    }
+    {
+        int y = y0 + 0;
+        if (y >= 0 && y < size.y) {
+            {
+                int x = x0 + 0;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi0 - lo0) * 0.125;
+                    vec3 rgb = clamp(base0_0, lo0 - margin, hi0 + margin) +
+                        clamp(vec3(detail0_0), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
             }
-        }
-        {
-            int x = x0 + 1;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi1 - lo1) * 0.125;
-                vec3 rgb = clamp(base1, lo1 - margin, hi1 + margin) +
-                    clamp(vec3(detail1), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+            {
+                int x = x0 + 1;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi1 - lo1) * 0.125;
+                    vec3 rgb = clamp(base0_1, lo1 - margin, hi1 + margin) +
+                        clamp(vec3(detail0_1), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
             }
-        }
-        {
-            int x = x0 + 2;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi2 - lo2) * 0.125;
-                vec3 rgb = clamp(base2, lo2 - margin, hi2 + margin) +
-                    clamp(vec3(detail2), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+            {
+                int x = x0 + 2;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi2 - lo2) * 0.125;
+                    vec3 rgb = clamp(base0_2, lo2 - margin, hi2 + margin) +
+                        clamp(vec3(detail0_2), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
             }
-        }
-        {
-            int x = x0 + 3;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi3 - lo3) * 0.125;
-                vec3 rgb = clamp(base3, lo3 - margin, hi3 + margin) +
-                    clamp(vec3(detail3), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+            {
+                int x = x0 + 3;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi3 - lo3) * 0.125;
+                    vec3 rgb = clamp(base0_3, lo3 - margin, hi3 + margin) +
+                        clamp(vec3(detail0_3), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
             }
         }
     }
-
+    {
+        int y = y0 + 1;
+        if (y >= 0 && y < size.y) {
+            {
+                int x = x0 + 0;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi0 - lo0) * 0.125;
+                    vec3 rgb = clamp(base1_0, lo0 - margin, hi0 + margin) +
+                        clamp(vec3(detail1_0), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
+            }
+            {
+                int x = x0 + 1;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi1 - lo1) * 0.125;
+                    vec3 rgb = clamp(base1_1, lo1 - margin, hi1 + margin) +
+                        clamp(vec3(detail1_1), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
+            }
+            {
+                int x = x0 + 2;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi2 - lo2) * 0.125;
+                    vec3 rgb = clamp(base1_2, lo2 - margin, hi2 + margin) +
+                        clamp(vec3(detail1_2), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
+            }
+            {
+                int x = x0 + 3;
+                if (x >= 0 && x < size.x) {
+                    vec3 margin = (hi3 - lo3) * 0.125;
+                    vec3 rgb = clamp(base1_3, lo3 - margin, hi3 + margin) +
+                        clamp(vec3(detail1_3), vec3(-0.05), vec3(0.05));
+                    imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+                }
+            }
+        }
+    }
 }
 void cross12ExactKernel(ivec2 size, ivec2 last) {
     int cell = int(gl_WorkGroupID.x) * 8 + int(gl_LocalInvocationIndex % 8u);
-    int y = int(gl_WorkGroupID.y) * 8 + int(gl_LocalInvocationIndex / 8u);
-    if (y >= size.y) return;
-    cross12Pair2Cell(cell, y, size, last);
+    int cellY = int(gl_WorkGroupID.y) * 8 + int(gl_LocalInvocationIndex / 8u);
+    cross12P2Block(cell, cellY, size, last);
 }
 #endif
 
@@ -205,7 +279,7 @@ vec4 cross12Weights4(int phase) {
     return vec4(-4.785156250e-02, 9.638671875e-01, 9.082031250e-02, -6.835937500e-03);
 }
 void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
-    int cellY = y / 4;
+    int cellY = int(uint(y) / 4u);
     int phaseY = y - cellY * 4;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights4(phaseY);
@@ -216,194 +290,162 @@ void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
     int x0 = 4 * cell - 1;
     int sx0 = 3 * cell - 2;
     int phaseBase = phaseY * 4;
-
-    { // output group 0
-        vec3 base0 = vec3(0.0);
-        float detail0 = 0.0;
-        float center0 = 0.0;
-        vec3 lo0 = vec3(0.0);
-        vec3 hi0 = vec3(0.0);
-        vec3 base1 = vec3(0.0);
-        float detail1 = 0.0;
-        float center1 = 0.0;
-        vec3 lo1 = vec3(0.0);
-        vec3 hi1 = vec3(0.0);
-        vec3 base2 = vec3(0.0);
-        float detail2 = 0.0;
-        float center2 = 0.0;
-        vec3 lo2 = vec3(0.0);
-        vec3 hi2 = vec3(0.0);
-        vec3 base3 = vec3(0.0);
-        float detail3 = 0.0;
-        float center3 = 0.0;
-        vec3 lo3 = vec3(0.0);
-        vec3 hi3 = vec3(0.0);
-        { // source row 1
-            int sy = by + (0);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            vec3 rc0 = c0 * wx3.x + c1 * wx3.y + c2 * wx3.z + c3 * wx3.w;
-            base0 += rc0 * wy.y;
-            center0 = l1;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 3) * 4 + 1]);
-            lo0 = min(c1, c2);
-            hi0 = max(c1, c2);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.y;
-            center1 = l1;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 1]);
-            lo1 = min(c1, c2);
-            hi1 = max(c1, c2);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.y;
-            center2 = l2;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 1]);
-            lo2 = min(c2, c3);
-            hi2 = max(c2, c3);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.y;
-            center3 = l3;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 1]);
-            lo3 = min(c3, c4);
-            hi3 = max(c3, c4);
-        }
-        { // source row 2
-            int sy = by + (1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            vec3 rc0 = c0 * wx3.x + c1 * wx3.y + c2 * wx3.z + c3 * wx3.w;
-            base0 += rc0 * wy.z;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 3) * 4 + 2]);
-            lo0 = min(lo0, min(c1, c2));
-            hi0 = max(hi0, max(c1, c2));
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.z;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 2]);
-            lo1 = min(lo1, min(c1, c2));
-            hi1 = max(hi1, max(c1, c2));
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.z;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 2]);
-            lo2 = min(lo2, min(c2, c3));
-            hi2 = max(hi2, max(c2, c3));
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.z;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 2]);
-            lo3 = min(lo3, min(c3, c4));
-            hi3 = max(hi3, max(c3, c4));
-        }
-        { // source row 0
-            int sy = by + (-1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            vec3 rc0 = c0 * wx3.x + c1 * wx3.y + c2 * wx3.z + c3 * wx3.w;
-            base0 += rc0 * wy.x;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 3) * 4 + 0]);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.x;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 0]);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.x;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 0]);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.x;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 0]);
-        }
-        { // source row 3
-            int sy = by + (2);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            vec3 rc0 = c0 * wx3.x + c1 * wx3.y + c2 * wx3.z + c3 * wx3.w;
-            base0 += rc0 * wy.w;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 3) * 4 + 3]);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.w;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 3]);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.w;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 3]);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.w;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 3]);
-        }
-        {
-            int x = x0 + 0;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi0 - lo0) * 0.125;
-                vec3 rgb = clamp(base0, lo0 - margin, hi0 + margin) +
-                    clamp(vec3(detail0), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 1;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi1 - lo1) * 0.125;
-                vec3 rgb = clamp(base1, lo1 - margin, hi1 + margin) +
-                    clamp(vec3(detail1), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 2;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi2 - lo2) * 0.125;
-                vec3 rgb = clamp(base2, lo2 - margin, hi2 + margin) +
-                    clamp(vec3(detail2), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 3;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi3 - lo3) * 0.125;
-                vec3 rgb = clamp(base3, lo3 - margin, hi3 + margin) +
-                    clamp(vec3(detail3), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
+    vec3 v0 = vec3(0.0), v1 = vec3(0.0), v2 = vec3(0.0), v3 = vec3(0.0);
+    vec4 l0 = vec4(0.0), l1 = vec4(0.0), l2 = vec4(0.0), l3 = vec4(0.0);
+    vec3 mn0 = vec3(0.0), mn1 = vec3(0.0), mn2 = vec3(0.0), mn3 = vec3(0.0);
+    vec3 mx0 = vec3(0.0), mx1 = vec3(0.0), mx2 = vec3(0.0), mx3 = vec3(0.0);
+    { // column 0
+        vec3 c0 = cross12Fetch(sx0 + 0, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 0, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 0, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 0, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 1
+        vec3 c0 = cross12Fetch(sx0 + 1, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 1, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 1, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 1, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 2
+        vec3 c0 = cross12Fetch(sx0 + 2, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 2, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 2, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 3
+        vec3 c0 = cross12Fetch(sx0 + 3, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 3, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 3, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 0 phase 3
+        int x = x0 + 0;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx3.x + v1 * wx3.y + v2 * wx3.z + v3 * wx3.w;
+            float center = l1.y;
+            int wi = (phaseBase + 3) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
         }
     }
-
+    { // output 1 phase 0
+        int x = x0 + 1;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx0.x + v1 * wx0.y + v2 * wx0.z + v3 * wx0.w;
+            float center = l1.y;
+            int wi = (phaseBase + 0) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 4
+        vec3 c0 = cross12Fetch(sx0 + 4, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 4, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 4, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 4, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 2 phase 1
+        int x = x0 + 2;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx1.x + v1 * wx1.y + v2 * wx1.z + v3 * wx1.w;
+            float center = l1.y;
+            int wi = (phaseBase + 1) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 5
+        vec3 c0 = cross12Fetch(sx0 + 5, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 5, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 5, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 5, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 3 phase 2
+        int x = x0 + 3;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx2.x + v1 * wx2.y + v2 * wx2.z + v3 * wx2.w;
+            float center = l1.y;
+            int wi = (phaseBase + 2) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
 }
 void cross12ExactKernel(ivec2 size, ivec2 last) {
     int cell = int(gl_WorkGroupID.x) * 8 + int(gl_LocalInvocationIndex % 8u);
@@ -422,7 +464,7 @@ vec4 cross12Weights5(int phase) {
     return vec4(-4.050000000e-02, 9.765000000e-01, 6.850000000e-02, -4.500000000e-03);
 }
 void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
-    int cellY = y / 5;
+    int cellY = int(uint(y) / 5u);
     int phaseY = y - cellY * 5;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights5(phaseY);
@@ -434,233 +476,193 @@ void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
     int x0 = 5 * cell - 1;
     int sx0 = 4 * cell - 2;
     int phaseBase = phaseY * 5;
-
-    { // output group 0
-        vec3 base0 = vec3(0.0);
-        float detail0 = 0.0;
-        float center0 = 0.0;
-        vec3 lo0 = vec3(0.0);
-        vec3 hi0 = vec3(0.0);
-        vec3 base1 = vec3(0.0);
-        float detail1 = 0.0;
-        float center1 = 0.0;
-        vec3 lo1 = vec3(0.0);
-        vec3 hi1 = vec3(0.0);
-        vec3 base2 = vec3(0.0);
-        float detail2 = 0.0;
-        float center2 = 0.0;
-        vec3 lo2 = vec3(0.0);
-        vec3 hi2 = vec3(0.0);
-        vec3 base3 = vec3(0.0);
-        float detail3 = 0.0;
-        float center3 = 0.0;
-        vec3 lo3 = vec3(0.0);
-        vec3 hi3 = vec3(0.0);
-        vec3 base4 = vec3(0.0);
-        float detail4 = 0.0;
-        float center4 = 0.0;
-        vec3 lo4 = vec3(0.0);
-        vec3 hi4 = vec3(0.0);
-        { // source row 1
-            int sy = by + (0);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            vec3 rc0 = c0 * wx4.x + c1 * wx4.y + c2 * wx4.z + c3 * wx4.w;
-            base0 += rc0 * wy.y;
-            center0 = l1;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 4) * 4 + 1]);
-            lo0 = min(c1, c2);
-            hi0 = max(c1, c2);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.y;
-            center1 = l1;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 1]);
-            lo1 = min(c1, c2);
-            hi1 = max(c1, c2);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.y;
-            center2 = l2;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 1]);
-            lo2 = min(c2, c3);
-            hi2 = max(c2, c3);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.y;
-            center3 = l3;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 1]);
-            lo3 = min(c3, c4);
-            hi3 = max(c3, c4);
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.y;
-            center4 = l4;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 1]);
-            lo4 = min(c4, c5);
-            hi4 = max(c4, c5);
-        }
-        { // source row 2
-            int sy = by + (1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            vec3 rc0 = c0 * wx4.x + c1 * wx4.y + c2 * wx4.z + c3 * wx4.w;
-            base0 += rc0 * wy.z;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 4) * 4 + 2]);
-            lo0 = min(lo0, min(c1, c2));
-            hi0 = max(hi0, max(c1, c2));
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.z;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 2]);
-            lo1 = min(lo1, min(c1, c2));
-            hi1 = max(hi1, max(c1, c2));
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.z;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 2]);
-            lo2 = min(lo2, min(c2, c3));
-            hi2 = max(hi2, max(c2, c3));
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.z;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 2]);
-            lo3 = min(lo3, min(c3, c4));
-            hi3 = max(hi3, max(c3, c4));
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.z;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 2]);
-            lo4 = min(lo4, min(c4, c5));
-            hi4 = max(hi4, max(c4, c5));
-        }
-        { // source row 0
-            int sy = by + (-1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            vec3 rc0 = c0 * wx4.x + c1 * wx4.y + c2 * wx4.z + c3 * wx4.w;
-            base0 += rc0 * wy.x;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 4) * 4 + 0]);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.x;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 0]);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.x;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 0]);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.x;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 0]);
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.x;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 0]);
-        }
-        { // source row 3
-            int sy = by + (2);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            vec3 rc0 = c0 * wx4.x + c1 * wx4.y + c2 * wx4.z + c3 * wx4.w;
-            base0 += rc0 * wy.w;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 4) * 4 + 3]);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.w;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 3]);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.w;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 3]);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.w;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 3]);
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.w;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 3]);
-        }
-        {
-            int x = x0 + 0;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi0 - lo0) * 0.125;
-                vec3 rgb = clamp(base0, lo0 - margin, hi0 + margin) +
-                    clamp(vec3(detail0), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 1;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi1 - lo1) * 0.125;
-                vec3 rgb = clamp(base1, lo1 - margin, hi1 + margin) +
-                    clamp(vec3(detail1), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 2;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi2 - lo2) * 0.125;
-                vec3 rgb = clamp(base2, lo2 - margin, hi2 + margin) +
-                    clamp(vec3(detail2), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 3;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi3 - lo3) * 0.125;
-                vec3 rgb = clamp(base3, lo3 - margin, hi3 + margin) +
-                    clamp(vec3(detail3), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 4;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi4 - lo4) * 0.125;
-                vec3 rgb = clamp(base4, lo4 - margin, hi4 + margin) +
-                    clamp(vec3(detail4), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
+    vec3 v0 = vec3(0.0), v1 = vec3(0.0), v2 = vec3(0.0), v3 = vec3(0.0);
+    vec4 l0 = vec4(0.0), l1 = vec4(0.0), l2 = vec4(0.0), l3 = vec4(0.0);
+    vec3 mn0 = vec3(0.0), mn1 = vec3(0.0), mn2 = vec3(0.0), mn3 = vec3(0.0);
+    vec3 mx0 = vec3(0.0), mx1 = vec3(0.0), mx2 = vec3(0.0), mx3 = vec3(0.0);
+    { // column 0
+        vec3 c0 = cross12Fetch(sx0 + 0, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 0, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 0, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 0, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 1
+        vec3 c0 = cross12Fetch(sx0 + 1, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 1, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 1, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 1, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 2
+        vec3 c0 = cross12Fetch(sx0 + 2, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 2, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 2, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 3
+        vec3 c0 = cross12Fetch(sx0 + 3, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 3, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 3, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 0 phase 4
+        int x = x0 + 0;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx4.x + v1 * wx4.y + v2 * wx4.z + v3 * wx4.w;
+            float center = l1.y;
+            int wi = (phaseBase + 4) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
         }
     }
-
+    { // output 1 phase 0
+        int x = x0 + 1;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx0.x + v1 * wx0.y + v2 * wx0.z + v3 * wx0.w;
+            float center = l1.y;
+            int wi = (phaseBase + 0) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 4
+        vec3 c0 = cross12Fetch(sx0 + 4, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 4, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 4, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 4, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 2 phase 1
+        int x = x0 + 2;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx1.x + v1 * wx1.y + v2 * wx1.z + v3 * wx1.w;
+            float center = l1.y;
+            int wi = (phaseBase + 1) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 5
+        vec3 c0 = cross12Fetch(sx0 + 5, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 5, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 5, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 5, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 3 phase 2
+        int x = x0 + 3;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx2.x + v1 * wx2.y + v2 * wx2.z + v3 * wx2.w;
+            float center = l1.y;
+            int wi = (phaseBase + 2) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 6
+        vec3 c0 = cross12Fetch(sx0 + 6, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 6, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 6, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 6, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 4 phase 3
+        int x = x0 + 4;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx3.x + v1 * wx3.y + v2 * wx3.z + v3 * wx3.w;
+            float center = l1.y;
+            int wi = (phaseBase + 3) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
 }
 void cross12ExactKernel(ivec2 size, ivec2 last) {
     int cell = int(gl_WorkGroupID.x) * 8 + int(gl_LocalInvocationIndex % 8u);
@@ -680,7 +682,7 @@ vec4 cross12Weights6(int phase) {
     return vec4(-3.501157407e-02, 9.835069444e-01, 5.468750000e-02, -3.182870370e-03);
 }
 void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
-    int cellY = y / 6;
+    int cellY = int(uint(y) / 6u);
     int phaseY = y - cellY * 6;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights6(phaseY);
@@ -693,272 +695,224 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
     int x0 = 6 * cell - 1;
     int sx0 = 5 * cell - 2;
     int phaseBase = phaseY * 6;
-
-    { // output group 0
-        vec3 base0 = vec3(0.0);
-        float detail0 = 0.0;
-        float center0 = 0.0;
-        vec3 lo0 = vec3(0.0);
-        vec3 hi0 = vec3(0.0);
-        vec3 base1 = vec3(0.0);
-        float detail1 = 0.0;
-        float center1 = 0.0;
-        vec3 lo1 = vec3(0.0);
-        vec3 hi1 = vec3(0.0);
-        vec3 base2 = vec3(0.0);
-        float detail2 = 0.0;
-        float center2 = 0.0;
-        vec3 lo2 = vec3(0.0);
-        vec3 hi2 = vec3(0.0);
-        vec3 base3 = vec3(0.0);
-        float detail3 = 0.0;
-        float center3 = 0.0;
-        vec3 lo3 = vec3(0.0);
-        vec3 hi3 = vec3(0.0);
-        vec3 base4 = vec3(0.0);
-        float detail4 = 0.0;
-        float center4 = 0.0;
-        vec3 lo4 = vec3(0.0);
-        vec3 hi4 = vec3(0.0);
-        vec3 base5 = vec3(0.0);
-        float detail5 = 0.0;
-        float center5 = 0.0;
-        vec3 lo5 = vec3(0.0);
-        vec3 hi5 = vec3(0.0);
-        { // source row 1
-            int sy = by + (0);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            vec3 c7 = cross12Fetch(sx0 + 7, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            float l7 = cross12Luma(c7);
-            vec3 rc0 = c0 * wx5.x + c1 * wx5.y + c2 * wx5.z + c3 * wx5.w;
-            base0 += rc0 * wy.y;
-            center0 = l1;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 5) * 4 + 1]);
-            lo0 = min(c1, c2);
-            hi0 = max(c1, c2);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.y;
-            center1 = l1;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 1]);
-            lo1 = min(c1, c2);
-            hi1 = max(c1, c2);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.y;
-            center2 = l2;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 1]);
-            lo2 = min(c2, c3);
-            hi2 = max(c2, c3);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.y;
-            center3 = l3;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 1]);
-            lo3 = min(c3, c4);
-            hi3 = max(c3, c4);
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.y;
-            center4 = l4;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 1]);
-            lo4 = min(c4, c5);
-            hi4 = max(c4, c5);
-            vec3 rc5 = c4 * wx4.x + c5 * wx4.y + c6 * wx4.z + c7 * wx4.w;
-            base5 += rc5 * wy.y;
-            center5 = l5;
-            detail5 += dot(vec4(l4, l5, l6, l7) - vec4(center5), cross12PhaseWeights[(phaseBase + 4) * 4 + 1]);
-            lo5 = min(c5, c6);
-            hi5 = max(c5, c6);
-        }
-        { // source row 2
-            int sy = by + (1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            vec3 c7 = cross12Fetch(sx0 + 7, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            float l7 = cross12Luma(c7);
-            vec3 rc0 = c0 * wx5.x + c1 * wx5.y + c2 * wx5.z + c3 * wx5.w;
-            base0 += rc0 * wy.z;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 5) * 4 + 2]);
-            lo0 = min(lo0, min(c1, c2));
-            hi0 = max(hi0, max(c1, c2));
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.z;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 2]);
-            lo1 = min(lo1, min(c1, c2));
-            hi1 = max(hi1, max(c1, c2));
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.z;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 2]);
-            lo2 = min(lo2, min(c2, c3));
-            hi2 = max(hi2, max(c2, c3));
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.z;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 2]);
-            lo3 = min(lo3, min(c3, c4));
-            hi3 = max(hi3, max(c3, c4));
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.z;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 2]);
-            lo4 = min(lo4, min(c4, c5));
-            hi4 = max(hi4, max(c4, c5));
-            vec3 rc5 = c4 * wx4.x + c5 * wx4.y + c6 * wx4.z + c7 * wx4.w;
-            base5 += rc5 * wy.z;
-            detail5 += dot(vec4(l4, l5, l6, l7) - vec4(center5), cross12PhaseWeights[(phaseBase + 4) * 4 + 2]);
-            lo5 = min(lo5, min(c5, c6));
-            hi5 = max(hi5, max(c5, c6));
-        }
-        { // source row 0
-            int sy = by + (-1);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            vec3 c7 = cross12Fetch(sx0 + 7, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            float l7 = cross12Luma(c7);
-            vec3 rc0 = c0 * wx5.x + c1 * wx5.y + c2 * wx5.z + c3 * wx5.w;
-            base0 += rc0 * wy.x;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 5) * 4 + 0]);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.x;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 0]);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.x;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 0]);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.x;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 0]);
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.x;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 0]);
-            vec3 rc5 = c4 * wx4.x + c5 * wx4.y + c6 * wx4.z + c7 * wx4.w;
-            base5 += rc5 * wy.x;
-            detail5 += dot(vec4(l4, l5, l6, l7) - vec4(center5), cross12PhaseWeights[(phaseBase + 4) * 4 + 0]);
-        }
-        { // source row 3
-            int sy = by + (2);
-            vec3 c0 = cross12Fetch(sx0 + 0, sy, last);
-            vec3 c1 = cross12Fetch(sx0 + 1, sy, last);
-            vec3 c2 = cross12Fetch(sx0 + 2, sy, last);
-            vec3 c3 = cross12Fetch(sx0 + 3, sy, last);
-            vec3 c4 = cross12Fetch(sx0 + 4, sy, last);
-            vec3 c5 = cross12Fetch(sx0 + 5, sy, last);
-            vec3 c6 = cross12Fetch(sx0 + 6, sy, last);
-            vec3 c7 = cross12Fetch(sx0 + 7, sy, last);
-            float l0 = cross12Luma(c0);
-            float l1 = cross12Luma(c1);
-            float l2 = cross12Luma(c2);
-            float l3 = cross12Luma(c3);
-            float l4 = cross12Luma(c4);
-            float l5 = cross12Luma(c5);
-            float l6 = cross12Luma(c6);
-            float l7 = cross12Luma(c7);
-            vec3 rc0 = c0 * wx5.x + c1 * wx5.y + c2 * wx5.z + c3 * wx5.w;
-            base0 += rc0 * wy.w;
-            detail0 += dot(vec4(l0, l1, l2, l3) - vec4(center0), cross12PhaseWeights[(phaseBase + 5) * 4 + 3]);
-            vec3 rc1 = c0 * wx0.x + c1 * wx0.y + c2 * wx0.z + c3 * wx0.w;
-            base1 += rc1 * wy.w;
-            detail1 += dot(vec4(l0, l1, l2, l3) - vec4(center1), cross12PhaseWeights[(phaseBase + 0) * 4 + 3]);
-            vec3 rc2 = c1 * wx1.x + c2 * wx1.y + c3 * wx1.z + c4 * wx1.w;
-            base2 += rc2 * wy.w;
-            detail2 += dot(vec4(l1, l2, l3, l4) - vec4(center2), cross12PhaseWeights[(phaseBase + 1) * 4 + 3]);
-            vec3 rc3 = c2 * wx2.x + c3 * wx2.y + c4 * wx2.z + c5 * wx2.w;
-            base3 += rc3 * wy.w;
-            detail3 += dot(vec4(l2, l3, l4, l5) - vec4(center3), cross12PhaseWeights[(phaseBase + 2) * 4 + 3]);
-            vec3 rc4 = c3 * wx3.x + c4 * wx3.y + c5 * wx3.z + c6 * wx3.w;
-            base4 += rc4 * wy.w;
-            detail4 += dot(vec4(l3, l4, l5, l6) - vec4(center4), cross12PhaseWeights[(phaseBase + 3) * 4 + 3]);
-            vec3 rc5 = c4 * wx4.x + c5 * wx4.y + c6 * wx4.z + c7 * wx4.w;
-            base5 += rc5 * wy.w;
-            detail5 += dot(vec4(l4, l5, l6, l7) - vec4(center5), cross12PhaseWeights[(phaseBase + 4) * 4 + 3]);
-        }
-        {
-            int x = x0 + 0;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi0 - lo0) * 0.125;
-                vec3 rgb = clamp(base0, lo0 - margin, hi0 + margin) +
-                    clamp(vec3(detail0), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 1;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi1 - lo1) * 0.125;
-                vec3 rgb = clamp(base1, lo1 - margin, hi1 + margin) +
-                    clamp(vec3(detail1), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 2;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi2 - lo2) * 0.125;
-                vec3 rgb = clamp(base2, lo2 - margin, hi2 + margin) +
-                    clamp(vec3(detail2), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 3;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi3 - lo3) * 0.125;
-                vec3 rgb = clamp(base3, lo3 - margin, hi3 + margin) +
-                    clamp(vec3(detail3), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 4;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi4 - lo4) * 0.125;
-                vec3 rgb = clamp(base4, lo4 - margin, hi4 + margin) +
-                    clamp(vec3(detail4), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
-        }
-        {
-            int x = x0 + 5;
-            if (x >= 0 && x < size.x) {
-                vec3 margin = (hi5 - lo5) * 0.125;
-                vec3 rgb = clamp(base5, lo5 - margin, hi5 + margin) +
-                    clamp(vec3(detail5), vec3(-0.05), vec3(0.05));
-                imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
-            }
+    vec3 v0 = vec3(0.0), v1 = vec3(0.0), v2 = vec3(0.0), v3 = vec3(0.0);
+    vec4 l0 = vec4(0.0), l1 = vec4(0.0), l2 = vec4(0.0), l3 = vec4(0.0);
+    vec3 mn0 = vec3(0.0), mn1 = vec3(0.0), mn2 = vec3(0.0), mn3 = vec3(0.0);
+    vec3 mx0 = vec3(0.0), mx1 = vec3(0.0), mx2 = vec3(0.0), mx3 = vec3(0.0);
+    { // column 0
+        vec3 c0 = cross12Fetch(sx0 + 0, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 0, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 0, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 0, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 1
+        vec3 c0 = cross12Fetch(sx0 + 1, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 1, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 1, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 1, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 2
+        vec3 c0 = cross12Fetch(sx0 + 2, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 2, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 2, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 2, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    }
+    { // column 3
+        vec3 c0 = cross12Fetch(sx0 + 3, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 3, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 3, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 3, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 0 phase 5
+        int x = x0 + 0;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx5.x + v1 * wx5.y + v2 * wx5.z + v3 * wx5.w;
+            float center = l1.y;
+            int wi = (phaseBase + 5) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
         }
     }
-
+    { // output 1 phase 0
+        int x = x0 + 1;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx0.x + v1 * wx0.y + v2 * wx0.z + v3 * wx0.w;
+            float center = l1.y;
+            int wi = (phaseBase + 0) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 4
+        vec3 c0 = cross12Fetch(sx0 + 4, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 4, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 4, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 4, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 2 phase 1
+        int x = x0 + 2;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx1.x + v1 * wx1.y + v2 * wx1.z + v3 * wx1.w;
+            float center = l1.y;
+            int wi = (phaseBase + 1) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 5
+        vec3 c0 = cross12Fetch(sx0 + 5, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 5, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 5, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 5, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 3 phase 2
+        int x = x0 + 3;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx2.x + v1 * wx2.y + v2 * wx2.z + v3 * wx2.w;
+            float center = l1.y;
+            int wi = (phaseBase + 2) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 6
+        vec3 c0 = cross12Fetch(sx0 + 6, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 6, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 6, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 6, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 4 phase 3
+        int x = x0 + 4;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx3.x + v1 * wx3.y + v2 * wx3.z + v3 * wx3.w;
+            float center = l1.y;
+            int wi = (phaseBase + 3) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
+    { // column 7
+        vec3 c0 = cross12Fetch(sx0 + 7, by - 1, last);
+        vec3 c1 = cross12Fetch(sx0 + 7, by, last);
+        vec3 c2 = cross12Fetch(sx0 + 7, by + 1, last);
+        vec3 c3 = cross12Fetch(sx0 + 7, by + 2, last);
+        vec4 nl = vec4(cross12Luma(c0), cross12Luma(c1), cross12Luma(c2), cross12Luma(c3));
+        vec3 nv = c0 * wy.x + c1 * wy.y + c2 * wy.z + c3 * wy.w;
+        vec3 nmn = min(c1, c2);
+        vec3 nmx = max(c1, c2);
+        v0 = v1; v1 = v2; v2 = v3; v3 = nv;
+        l0 = l1; l1 = l2; l2 = l3; l3 = nl;
+        mn0 = mn1; mn1 = mn2; mn2 = mn3; mn3 = nmn;
+        mx0 = mx1; mx1 = mx2; mx2 = mx3; mx3 = nmx;
+    { // output 5 phase 4
+        int x = x0 + 5;
+        if (x >= 0 && x < size.x) {
+            vec3 base = v0 * wx4.x + v1 * wx4.y + v2 * wx4.z + v3 * wx4.w;
+            float center = l1.y;
+            int wi = (phaseBase + 4) * 4;
+            float detail = dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseWeights[wi]);
+            detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
+            detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
+            detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
+            vec3 lo = min(mn1, mn2);
+            vec3 hi = max(mx1, mx2);
+            vec3 margin = (hi - lo) * 0.125;
+            vec3 rgb = clamp(base, lo - margin, hi + margin) + clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+            imageStore(outputImage, ivec2(x, y), vec4(rgb, 1.0));
+        }
+    }
+    }
 }
 void cross12ExactKernel(ivec2 size, ivec2 last) {
     int cell = int(gl_WorkGroupID.x) * 8 + int(gl_LocalInvocationIndex % 8u);
