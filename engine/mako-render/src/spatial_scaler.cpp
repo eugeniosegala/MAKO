@@ -3,6 +3,7 @@
 #include "spatial_scaler.hpp"
 #include "mako-common/vulkan/external_image.hpp"
 #include "color_pipeline.hpp"
+#include "cross12_geometry.hpp"
 
 #include "mako-backend/dll_inspection.hpp"
 #include "mako-backend/ls1.hpp"
@@ -66,19 +67,6 @@ namespace {
         if (extent.width > UINT32_MAX / 2 || extent.height > UINT32_MAX / 2)
             throw ls::vulkan_error("LS1 feature extent overflows Vulkan limits");
         return {extent.width * 2, extent.height * 2};
-    }
-
-    /// Cross12's fixed three-phase kernel reconstructs exactly 1.5x on both
-    /// axes. Anything else keeps the generic MAKO reconstruction path.
-    [[nodiscard]] bool cross12ExactGeometry(const VkExtent2D source,
-            const VkExtent2D presentation) {
-        if (source.width == 0 || source.height == 0 ||
-                source.width % 2 != 0 || source.height % 2 != 0)
-            return false;
-        return static_cast<uint64_t>(presentation.width) * 2 ==
-                static_cast<uint64_t>(source.width) * 3 &&
-            static_cast<uint64_t>(presentation.height) * 2 ==
-                static_cast<uint64_t>(source.height) * 3;
     }
 
     VkImageMemoryBarrier imageBarrier(
@@ -417,10 +405,20 @@ namespace {
         };
     }
 
-    [[nodiscard]] std::span<const uint32_t> cross12ScaleSpirv(const bool fp16) {
-        if (fp16)
-            return mako::layer::embedded::cross12Fp16Spirv;
-        return mako::layer::embedded::cross12Spirv;
+    [[nodiscard]] std::span<const uint32_t> cross12ScaleSpirv(
+            const uint32_t period, const bool fp16) {
+        switch (period) {
+            case 2: return mako::layer::embedded::cross12Scale2Spirv;
+            case 3:
+                if (fp16)
+                    return mako::layer::embedded::cross12Fp16Spirv;
+                return mako::layer::embedded::cross12Spirv;
+            case 4: return mako::layer::embedded::cross12Scale4Spirv;
+            case 5: return mako::layer::embedded::cross12Scale5Spirv;
+            case 6: return mako::layer::embedded::cross12Scale6Spirv;
+            default:
+                throw ls::vulkan_error("unsupported Cross12 scale ratio");
+        }
     }
 
     class Pipeline {
@@ -931,8 +929,9 @@ namespace {
         PresentationTargets presentation;
     };
 
-    /// Cross12 reconstructs an exact 3:2 SDR RGBA8 pair with the measured
-    /// folded 24x8 phase-paired kernel. The optional SMAA variant runs
+    /// Cross12 reconstructs exact p/(p-1) SDR RGBA8 pairs (2x, 3:2, 4:3, 5:4,
+    /// 6:5). The 3:2 path keeps the measured folded 24x8 phase-paired kernel;
+    /// the other ratios use a 16x16 shared-source-tile phase kernel. The optional SMAA variant runs
     /// upstream SMAA 1x edge, weights and blend passes at the source extent
     /// before the scale. A fused blend was measured 30-50% slower on Rembrandt
     /// because every scale tap re-evaluates the neighborhood blend. FP16
@@ -945,15 +944,17 @@ namespace {
         Cross12Pipeline(const vk::Vulkan& vk,
                 const VkExtent2D sourceExtent,
                 const VkExtent2D presentationExtent,
-                const bool smaa, const bool fp16) :
+                const bool smaa, const bool fp16,
+                const uint32_t period) :
             sourceSize(sourceExtent),
             presentationSize(presentationExtent),
+            period(period),
             sourceImage(vk, sourceExtent, VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT),
             reconstructedImage(vk, presentationExtent,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
-            scaleShader(vk, cross12ScaleSpirv(fp16), 1, 1, 0, 1),
+            scaleShader(vk, cross12ScaleSpirv(period, fp16), 1, 1, 0, 1),
             sampler(vk, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                 VK_COMPARE_OP_NEVER, false),
             descriptorPool(vk, cross12DescriptorLimits(smaa)),
@@ -1164,14 +1165,20 @@ namespace {
                 (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
         }
 
-        static void dispatchScale(const vk::Vulkan& vk,
+        void dispatchScale(const vk::Vulkan& vk,
                 const VkCommandBuffer commandBuffer,
                 const vk::Shader& shader, const VkDescriptorSet set,
-                const VkExtent2D extent) {
+                const VkExtent2D extent) const {
             bindPass(vk, commandBuffer, shader, set);
-            // Eight triplets by eight rows per 24x8 workgroup.
-            vk.df().CmdDispatch(commandBuffer,
-                (extent.width + 24) / 24, (extent.height + 7) / 8, 1);
+            if (this->period == 3) {
+                // Eight triplets by eight rows per 24x8 workgroup.
+                vk.df().CmdDispatch(commandBuffer,
+                    (extent.width + 24) / 24, (extent.height + 7) / 8, 1);
+            } else {
+                // 16x16 output tile; 64 lanes each reconstruct a 2x2 block.
+                vk.df().CmdDispatch(commandBuffer,
+                    (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
+            }
         }
 
         void recordOutputBarrier(const vk::Vulkan& vk,
@@ -1291,6 +1298,7 @@ namespace {
 
         VkExtent2D sourceSize{};
         VkExtent2D presentationSize{};
+        uint32_t period{3};
         vk::Image sourceImage;
         vk::Image reconstructedImage;
         std::optional<vk::Image> edgeImage;
@@ -1960,30 +1968,32 @@ public:
                 this->active = ls::ScalingMethod::Mako;
             }
         }
-        // Cross12 is an SDR RGBA8, exact 3:2 method. Geometry or format
-        // outside that contract, a setup failure, or an unavailable shader
-        // keeps the generic MAKO reconstruction path and records why. FP16
-        // colour arithmetic is optional; without shaderFloat16 the method
-        // still runs at FP32 rather than failing the Cross12 contract.
+        // Cross12 is an SDR RGBA8 exact p/(p-1) method (2x, 3:2, 4:3, 5:4,
+        // 6:5). Geometry or format outside that contract, a setup failure, or
+        // an unavailable shader keeps the generic MAKO reconstruction path and
+        // records why. FP16 colour arithmetic is available on the 3:2 kernel;
+        // the other ratios run FP32 until they get an FP16 variant.
         if (requested == ls::ScalingMethod::Cross12 ||
                 requested == ls::ScalingMethod::Cross12Smaa) {
             const bool sdrRgba8 =
                 encoding == mako::backend::FrameEncoding::Sdr8 &&
                 workingFormat == VK_FORMAT_R8G8B8A8_UNORM &&
                 inputFormat == VK_FORMAT_R8G8B8A8_UNORM;
-            if (!sdrRgba8 || !cross12ExactGeometry(
-                    sourceExtent, presentationExtent)) {
+            const auto cross12Period = cross12RatioPeriod(
+                sourceExtent, presentationExtent);
+            if (!sdrRgba8 || !cross12Period) {
                 this->fallback =
-                    "Cross12 requires exact 3:2 SDR RGBA8 source and "
-                    "presentation images";
+                    "Cross12 requires SDR RGBA8 source and presentation images "
+                    "at an exact 2x, 3:2, 4:3, 5:4 or 6:5 scale";
             } else {
                 const bool cross12Fp16 =
-                    fp16Requested && vk.supportsFP16();
+                    fp16Requested && vk.supportsFP16() &&
+                    *cross12Period == 3;
                 try {
                     this->pipeline = std::make_unique<Cross12Pipeline>(
                         vk, sourceExtent, presentationExtent,
                         requested == ls::ScalingMethod::Cross12Smaa,
-                        cross12Fp16
+                        cross12Fp16, *cross12Period
                     );
                     this->fp16 = cross12Fp16;
                     return;

@@ -733,18 +733,14 @@ int quality::runSpatial(const SpatialOptions& opts) {
             throw ls::error("spatial quality extent must be non-zero");
 
         const auto kind = sceneKind(opts.scene);
+        const VkExtent2D sizedSource = opts.width
+            ? mako::layer::scaledSourceExtent(
+                VkExtent2D{*opts.width, *opts.height}, opts.scaling_factor)
+            : VkExtent2D{};
         const auto scene = opts.width
             ? mako::quality::makeSpatialQualityRegressionScene(
-                kind,
-                mako::layer::scaledSourceDimension(
-                    *opts.width, opts.scaling_factor
-                ),
-                mako::layer::scaledSourceDimension(
-                    *opts.height, opts.scaling_factor
-                ),
-                *opts.width,
-                *opts.height,
-                opts.scene_time
+                kind, sizedSource.width, sizedSource.height,
+                *opts.width, *opts.height, opts.scene_time
             )
             : mako::quality::makeSpatialQualityRegressionScene(
                 kind, opts.scaling_factor, opts.scene_time
@@ -977,14 +973,8 @@ int quality::runSpatialProfile(const SpatialProfileOptions& opts) {
             .width = opts.width,
             .height = opts.height,
         };
-        const VkExtent2D sourceExtent{
-            .width = mako::layer::scaledSourceDimension(
-                opts.width, opts.scaling_factor
-            ),
-            .height = mako::layer::scaledSourceDimension(
-                opts.height, opts.scaling_factor
-            ),
-        };
+        const VkExtent2D sourceExtent = mako::layer::scaledSourceExtent(
+            presentationExtent, opts.scaling_factor);
         const vk::Vulkan vk = makeVulkan(opts.gpu, "mako-spatial-gpu-profile");
         const std::string selectedGpu = selectedDeviceName(vk);
         const auto dll = configuredDll(
@@ -1338,18 +1328,14 @@ int quality::runCombined(const CombinedOptions& opts) {
             throw ls::error("combined quality extent must be non-zero");
 
         const auto kind = sceneKind(opts.scene);
+        const VkExtent2D sizedSource = opts.width
+            ? mako::layer::scaledSourceExtent(
+                VkExtent2D{*opts.width, *opts.height}, opts.scaling_factor)
+            : VkExtent2D{};
         const auto scene = opts.width
             ? mako::quality::makeCombinedQualityRegressionScene(
-                kind,
-                mako::layer::scaledSourceDimension(
-                    *opts.width, opts.scaling_factor
-                ),
-                mako::layer::scaledSourceDimension(
-                    *opts.height, opts.scaling_factor
-                ),
-                *opts.width,
-                *opts.height,
-                opts.interpolation
+                kind, sizedSource.width, sizedSource.height,
+                *opts.width, *opts.height, opts.interpolation
             )
             : mako::quality::makeCombinedQualityRegressionScene(
                 kind, opts.scaling_factor, opts.interpolation

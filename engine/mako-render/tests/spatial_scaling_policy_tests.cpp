@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "spatial_scaling_policy.hpp"
+#include "cross12_geometry.hpp"
 #include "shaders/spatial_scaling_spirv.hpp"
 #include <span>
 #include "swapchain/create_policy.hpp"
@@ -226,6 +227,43 @@ namespace {
     }
 }
 
+namespace {
+    void testCross12Geometry() {
+        expect(cross12RatioPeriod({510, 510}, {1020, 1020}) == 2,
+            "2x square geometry must select the period-2 kernel");
+        expect(cross12RatioPeriod({1280, 720}, {2560, 1440}) == 2,
+            "720p to 1440p must select the 2x kernel");
+        expect(cross12RatioPeriod({1280, 720}, {1920, 1080}) == 3,
+            "720p to 1080p must select the 3:2 kernel");
+        expect(cross12RatioPeriod({1920, 1080}, {2560, 1440}) == 4,
+            "1080p to 1440p must select the 4:3 kernel");
+        expect(cross12RatioPeriod({1536, 960}, {1920, 1200}) == 5,
+            "4:5 source geometry to 1200p must select the 5:4 kernel");
+        expect(cross12RatioPeriod({1600, 900}, {1920, 1080}) == 6,
+            "900p to 1080p must select the 6:5 kernel");
+        expect(!cross12RatioPeriod({1280, 720}, {1920, 1200}),
+            "mismatched source aspect must keep the fallback");
+        expect(!cross12RatioPeriod({1280, 720}, {2048, 1152}),
+            "non-exact scale must keep the fallback");
+        expect(!cross12RatioPeriod({0, 720}, {0, 1080}),
+            "zero source extent must keep the fallback");
+        expect(!cross12RatioPeriod({1920, 1080}, {3200, 1800}),
+            "non-integer ratio must keep the fallback");
+        const auto sixFifths = scaledSourceExtent({1920, 1080}, 1.2F);
+        expect(sameExtent(sixFifths, {1600, 900}),
+            "1.2x must snap 1080p to exact 1600x900 rather than float-floor 1598x898");
+        const auto fourThirds = scaledSourceExtent({2560, 1440}, 1.3333333F);
+        expect(sameExtent(fourThirds, {1920, 1080}),
+            "4:3 must snap 1440p to exact 1920x1080");
+        const auto fiveFourths = scaledSourceExtent({1920, 1200}, 1.25F);
+        expect(sameExtent(fiveFourths, {1536, 960}),
+            "1.25x must snap 1200p to exact 1536x960");
+        const auto nonRatio = scaledSourceExtent({1920, 1080}, 1.3F);
+        expect(!sameExtent(nonRatio, {1600, 900}),
+            "A non-exact factor must keep the ordinary rounded source extent");
+    }
+}
+
 int main() {
     {
         ls::GameConf profile{};
@@ -411,6 +449,7 @@ int main() {
             declaresHalf(embedded::spatialScalingRgba16fFp16Spirv),
         "both FP16 scaling storage variants must contain real half arithmetic");
 
+    testCross12Geometry();
     testVariableMemoryGraphAdmission();
     expect(spatialScalingProcessSupported(false, false, false),
         "An ordinary desktop process must permit spatial scaling");

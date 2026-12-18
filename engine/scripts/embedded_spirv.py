@@ -27,6 +27,9 @@ class EmbeddedShader:
     # How messages name the payload, for example "spatial-scaling".
     label: str
     temp_prefix: str
+    # Additional files whose contents are part of the generated shader digest.
+    extra_sources: tuple[Path, ...] = ()
+    include_dirs: tuple[Path, ...] = ()
 
 
 def format_words(data: bytes) -> str:
@@ -43,7 +46,12 @@ def format_words(data: bytes) -> str:
 
 
 def source_digest(config: EmbeddedShader) -> str:
-    return hashlib.sha256(config.shader.read_bytes()).hexdigest()
+    digest = hashlib.sha256(config.shader.read_bytes())
+    for path in config.extra_sources:
+        digest.update(path.name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
 
 
 def embedded_payload(header: str, symbol: str) -> bytes:
@@ -118,6 +126,7 @@ def generate(config: EmbeddedShader) -> None:
             subprocess.run(
                 [
                     "glslangValidator", "-V", "-Os", "--quiet", *arguments,
+                    *(f"-I{directory}" for directory in config.include_dirs),
                     "-o", str(binary), str(config.shader),
                 ],
                 check=True,

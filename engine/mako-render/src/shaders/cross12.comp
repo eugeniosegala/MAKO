@@ -2,13 +2,14 @@
 
 // MAKO's Cross12 opt-in SDR spatial methods.
 //
-// The scaler is the measured folded horizontal phase-pair kernel from
+// The 1.5x path is the measured folded horizontal phase-pair kernel from
 // fsr4-handheld commit a3955ecce04f2e3df63b24352ad832889fc564b1
 // (spatial/scale.comp, CROSS12_PAIR + CROSS12_FOLDED + PHASE_ONLY split), a
 // bounded cubic reconstruction plus a learned subpixel-phase luma residual.
-// The phase table is the 1.5x fit from results/spatial/learned-1.5.npy with
-// its corner taps folded into the four edge neighbours, exactly the table the
-// paired benchmark bound at group scale. Copyright (C) 2026 Laurens Bosscher,
+// The other exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5) use a shared-source-tile
+// kernel with a compile-time phase table. The phase tables are CGVQD-trained
+// fits in cross12_phase_tables.glsl; the 1.5x table folds its corner taps into
+// the four edge neighbours. Copyright (C) 2026 Laurens Bosscher,
 // GPL-3.0-or-later.
 //
 // The SMAA 1x stages are ported to compute from upstream SMAA 2.8,
@@ -48,6 +49,7 @@
 #version 450
 
 #extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
 
 #if defined(CROSS12_SMAA_COMPACT)
 #extension GL_KHR_shader_subgroup_basic : require
@@ -89,51 +91,14 @@ layout(set = 0, binding = 48, rgba8) uniform writeonly image2D outputImage;
 
 layout(local_size_x = 64) in;
 
-// 9 groups x 4 vec4. Index group = phaseY * 3 + phaseX; corner lanes are zero
-// because their weights were folded into the four edge neighbours.
-const vec4 cross12PhaseWeights[36] = vec4[36](
-    vec4(0.000000000e+00, -8.846804500e-03, -6.440663710e-03, 0.000000000e+00),
-    vec4(1.339523215e-02, 0.000000000e+00, -5.292330682e-02, 1.122331247e-02),
-    vec4(-2.607339807e-02, -2.930933423e-02, 5.197811127e-01, -2.461530715e-01),
-    vec4(0.000000000e+00, 9.084884077e-03, -1.793509722e-01, 0.000000000e+00),
-    vec4(0.000000000e+00, -4.000733793e-02, 3.563355282e-02, 0.000000000e+00),
-    vec4(5.881947465e-03, 0.000000000e+00, -6.402087957e-02, -1.360135712e-02),
-    vec4(-8.621450514e-02, 2.253571600e-01, 1.388300657e-01, -5.765787140e-02),
-    vec4(0.000000000e+00, -8.733147383e-02, -9.171783924e-02, 0.000000000e+00),
-    vec4(0.000000000e+00, 6.180208176e-03, -9.121147916e-03, 0.000000000e+00),
-    vec4(-2.366257459e-02, 0.000000000e+00, 3.080654517e-02, -2.353857271e-02),
-    vec4(-2.518322170e-01, 4.987553656e-01, -3.434349224e-02, -9.360016324e-03),
-    vec4(0.000000000e+00, -1.591131836e-01, 6.434846669e-03, 0.000000000e+00),
-    vec4(0.000000000e+00, 4.458753858e-03, -7.370591909e-02, 0.000000000e+00),
-    vec4(-5.802229512e-03, 0.000000000e+00, 8.857519180e-02, -1.420271397e-02),
-    vec4(-1.051824912e-02, -3.823721409e-02, 2.250051945e-01, -1.533516049e-01),
-    vec4(0.000000000e+00, 6.838395260e-03, -5.099957436e-02, 0.000000000e+00),
-    vec4(0.000000000e+00, -2.419899404e-02, -1.145108510e-02, 0.000000000e+00),
-    vec4(-2.733476087e-02, 0.000000000e+00, 8.148709685e-02, -5.476931855e-02),
-    vec4(-2.733992971e-02, 8.870887011e-02, 2.300472185e-02, -4.509458784e-03),
-    vec4(0.000000000e+00, -4.044521600e-02, -3.975670412e-02, 0.000000000e+00),
-    vec4(0.000000000e+00, -4.439677298e-02, 6.459863856e-03, 0.000000000e+00),
-    vec4(-1.184491664e-01, 0.000000000e+00, -1.176368352e-02, 3.067495767e-03),
-    vec4(-9.205235541e-02, 1.671164185e-01, -2.199155651e-02, -1.125206053e-02),
-    vec4(0.000000000e+00, -3.643663973e-02, -1.424549613e-02, 0.000000000e+00),
-    vec4(0.000000000e+00, 1.890883781e-03, -1.631911248e-01, 0.000000000e+00),
-    vec4(-8.487442508e-03, 0.000000000e+00, 4.764055908e-01, -2.312635630e-01),
-    vec4(-2.960531227e-02, 4.153639451e-02, -4.233619198e-02, 2.594176447e-03),
-    vec4(0.000000000e+00, 5.800994113e-04, -9.454550222e-03, 0.000000000e+00),
-    vec4(0.000000000e+00, -8.716584742e-02, -8.608567715e-02, 0.000000000e+00),
-    vec4(-9.534259140e-02, 0.000000000e+00, 1.466031075e-01, -5.572301149e-02),
-    vec4(-1.630121842e-02, -2.345503122e-02, 9.651483968e-03, -1.923578605e-02),
-    vec4(0.000000000e+00, 1.158162020e-03, -5.792930257e-03, 0.000000000e+00),
-    vec4(0.000000000e+00, -1.660519987e-01, 3.774683690e-03, 0.000000000e+00),
-    vec4(-2.641356289e-01, 0.000000000e+00, -5.240534991e-02, 6.249463186e-04),
-    vec4(4.100847058e-03, -3.557681665e-02, 1.673045568e-02, -2.941652387e-02),
-    vec4(0.000000000e+00, -1.363415457e-02, 1.852914132e-02, 0.000000000e+00)
-);
+#include "cross12_phase_tables.glsl"
 
 Color3 cross12Fetch(int x, int y, ivec2 last) {
     return Color3(texelFetch(sampler2D(sourceTexture, sharedSampler),
         clamp(ivec2(x, y), ivec2(0), last), 0).rgb);
 }
+
+#if defined(CROSS12_PAIR)
 
 // Exact Catmull-Rom weights for the 3:2 phase period; phase 2 and phase 0 are
 // mirror images and phase 1 is the symmetric inner kernel. Kept in FP32 so
@@ -288,6 +253,111 @@ void main() {
         return;
     cross12Triplet(k, y, size, inputSize);
 }
+
+#else
+// Exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5): one 16x16 output tile per
+// workgroup. The source window is loaded cooperatively into shared memory
+// (covering the 4x4 cubic footprint of every output in the tile), then each
+// lane reconstructs a 2x2 output block. The phase table is selected at
+// compile time via CROSS12_PHASE = p; the remaining math matches the
+// reference learned predictor (bounded Catmull-Rom + phase luma residual).
+const int cross12Period = CROSS12_PHASE;
+const int cross12Denominator = cross12Period - 1;
+const float cross12Step =
+    float(cross12Denominator) / float(cross12Period);
+const int cross12Tile = 16;
+const int cross12SourceTile = 20;
+
+shared vec3 cross12Source[20 * 20];
+
+vec4 cross12CubicWeights(float t) {
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return vec4(
+        -0.5 * t + t2 - 0.5 * t3,
+        1.0 - 2.5 * t2 + 1.5 * t3,
+        0.5 * t + 2.0 * t2 - 1.5 * t3,
+        -0.5 * t2 + 0.5 * t3);
+}
+
+vec3 cross12Shared(int x, int y) {
+    x = clamp(x, 0, 19);
+    y = clamp(y, 0, 19);
+    return cross12Source[y * 20 + x];
+}
+
+void cross12PhasePixel(int ox, int oy, ivec2 origin, ivec2 size) {
+    float px = (float(ox) + 0.5) * cross12Step - 0.5;
+    float py = (float(oy) + 0.5) * cross12Step - 0.5;
+    int bx = int(floor(px));
+    int by = int(floor(py));
+    vec4 wx = cross12CubicWeights(px - float(bx));
+    vec4 wy = cross12CubicWeights(py - float(by));
+
+    int lx = bx - origin.x;
+    int ly = by - origin.y;
+    vec3 taps[4][4];
+    float lum[4][4];
+    for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+            vec3 c = cross12Shared(lx - 1 + i, ly - 1 + j);
+            taps[j][i] = c;
+            lum[j][i] = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
+    }
+
+    vec3 base = vec3(0.0);
+    for (int j = 0; j < 4; ++j)
+        for (int i = 0; i < 4; ++i)
+            base += taps[j][i] * (wx[i] * wy[j]);
+
+    vec3 lo = min(min(taps[1][1], taps[1][2]), min(taps[2][1], taps[2][2]));
+    vec3 hi = max(max(taps[1][1], taps[1][2]), max(taps[2][1], taps[2][2]));
+    vec3 margin = (hi - lo) * 0.125;
+
+    int group = (oy % cross12Period) * cross12Period + ox % cross12Period;
+    float center = lum[1][1];
+    float detail = 0.0;
+    for (int j = 0; j < 4; ++j) {
+        vec4 w = cross12PhaseWeights[group * 4 + j];
+        detail += (lum[j][0] - center) * w.x + (lum[j][1] - center) * w.y +
+            (lum[j][2] - center) * w.z + (lum[j][3] - center) * w.w;
+    }
+    vec3 rgb = clamp(base, lo - margin, hi + margin) +
+        clamp(vec3(detail), vec3(-0.05), vec3(0.05));
+    imageStore(outputImage, ivec2(ox, oy), vec4(rgb, 1.0));
+}
+
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 inputSize = textureSize(sourceTexture, 0);
+    ivec2 last = inputSize - 1;
+    ivec2 tileOrigin = ivec2(int(gl_WorkGroupID.x) * cross12Tile,
+        int(gl_WorkGroupID.y) * cross12Tile);
+    ivec2 origin = ivec2(
+        int(floor((float(tileOrigin.x) + 0.5) * cross12Step - 0.5)) - 1,
+        int(floor((float(tileOrigin.y) + 0.5) * cross12Step - 0.5)) - 1);
+    for (int i = int(gl_LocalInvocationIndex);
+            i < cross12SourceTile * cross12SourceTile; i += 64) {
+        int sx = i % cross12SourceTile;
+        int sy = i / cross12SourceTile;
+        cross12Source[i] = vec3(cross12Fetch(origin.x + sx, origin.y + sy, last));
+    }
+    barrier();
+
+    int lane = int(gl_LocalInvocationIndex);
+    int lx = lane % 8;
+    int ly = lane / 8;
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) {
+            int ox = tileOrigin.x + 2 * lx + dx;
+            int oy = tileOrigin.y + 2 * ly + dy;
+            if (ox < size.x && oy < size.y)
+                cross12PhasePixel(ox, oy, origin, size);
+        }
+    }
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // SMAA 1x stages (edge, blending weights, neighborhood blend).

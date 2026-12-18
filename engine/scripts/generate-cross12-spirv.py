@@ -14,8 +14,14 @@ CROSS12 = EmbeddedShader(
     output=ROOT / "mako-render/src/shaders/cross12_spirv.hpp",
     manifest=ROOT / "mako-render/src/shaders/cross12_spirv.hashes",
     variants=(
-        ("cross12Spirv", ("-DCROSS12_SCALE=1",)),
-        ("cross12Fp16Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_FP16=1")),
+        ("cross12Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_PHASE=3",
+            "-DCROSS12_PAIR=1")),
+        ("cross12Fp16Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_PHASE=3",
+            "-DCROSS12_PAIR=1", "-DCROSS12_FP16=1")),
+        ("cross12Scale2Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_PHASE=2")),
+        ("cross12Scale4Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_PHASE=4")),
+        ("cross12Scale5Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_PHASE=5")),
+        ("cross12Scale6Spirv", ("-DCROSS12_SCALE=1", "-DCROSS12_PHASE=6")),
         ("cross12EdgeSpirv", ("-DCROSS12_SMAA_EDGE=1",)),
         ("cross12WeightsSpirv", ("-DCROSS12_SMAA_WEIGHTS=1",)),
         # Subgroup ballot needs SPIR-V 1.3; the universal variants stay 1.0.
@@ -29,6 +35,8 @@ CROSS12 = EmbeddedShader(
     script="generate-cross12-spirv.py",
     label="cross12",
     temp_prefix="mako-cross12-spirv-",
+    extra_sources=(ROOT / "mako-render/src/shaders/cross12_phase_tables.glsl",),
+    include_dirs=(ROOT / "mako-render/src/shaders",),
 )
 
 
