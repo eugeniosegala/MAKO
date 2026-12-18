@@ -23,7 +23,7 @@ Discovery is bounded to 4,096 resources and rejects partial or ambiguous relocat
 
 ### Lossless Scaling inspection
 
-`mako-cli inspect-dll --dll <path> --lsfg` checks the requested LSFG precision through the runtime shader loader without GPU setup or LS1 translation. Add `--no-fp16` for FP32, including the DirectX fallback. DirectX-only DLLs require an architecture-matched translator. `--lsfg-model lsfg-4` checks [LSFG 4](CONFIGURATION-REFERENCE.md#frame-generation-model) instead of the default `lsfg-3.1`; this build recognises it in no DLL yet, so the result is always incompatible, and LSFG 3.1 never depends on it. The full report lists both models, LSFG 3.1 per precision and mode.
+`mako-cli inspect-dll --dll <path> --lsfg` checks the requested LSFG precision through the runtime shader loader without GPU setup or LS1 translation. Add `--no-fp16` for FP32, including the DirectX fallback. DirectX-only DLLs require an architecture-matched translator. `--lsfg-model lsfg-4` checks [LSFG 4](CONFIGURATION-REFERENCE.md#frame-generation-model) instead of the default `lsfg-3.1`. It is compatible only when the DLL carries the 32-stage LSFG 4 DirectX table (resources 401-432 in Lossless Scaling 3.3, or one unique relocated copy), and LSFG 3.1 never depends on it. The full report lists both models, LSFG 3.1 per precision and mode.
 
 `mako-cli inspect-dll --dll <path> --ls1 ls1 --sharpness 0.8` (or `--ls1 ls1-performance`) checks the selected LS1 variant. On the established resource layout, unrelated LSFG families or other LS1 variants do not affect the result. Relocated-table discovery requires the full LS1 table described above.
 

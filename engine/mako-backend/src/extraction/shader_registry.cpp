@@ -83,17 +83,53 @@ namespace {
         );
     }
 
+
+    Lsfg31Shaders buildLsfg31Shaders(const vk::Vulkan& vk,
+        const DllResourceArchive& archive, const LsfgShaderSet& selection);
 }
 
 ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
         const DllResourceArchive& archive, const std::filesystem::path& dll,
         const ls::LsfgModel model) {
     const auto selection = loadLsfgShaderSet(archive, dll, fp16, std::nullopt, model);
-    const bool splitOutputs = selection.fp16 && !selection.translated &&
-        splitOutputPipelinesSupported(vk);
     if (selection.convertedFp16Stages)
         std::clog << "MAKO Renderer: LSFG fp16=converted; "
             << "converted_stages=" << selection.convertedFp16Stages << '\n';
+    ShaderRegistry registry{
+        .lsfg31Stages = std::nullopt,
+        .lsfg4Stages = {},
+        .hdr10_pq_to_scrgb = vk::Shader(
+            vk, embedded::hdr10PqToScRgbSpirv, 1, 1, 0, 1
+        ),
+        .scrgb_to_hdr10_pq = vk::Shader(
+            vk, embedded::scRgbToHdr10PqSpirv, 1, 1, 0, 1
+        ),
+        .scrgb_to_hdr10_pq_packed =
+            vk.supportsStorageImageExtendedFormats()
+                ? std::optional<vk::Shader>(std::in_place,
+                    vk, embedded::scRgbToHdr10PqPackedSpirv, 1, 1, 0, 1)
+                : std::nullopt,
+        .is_fp16 = selection.fp16,
+        .model = model,
+    };
+    if (model == ls::LsfgModel::Lsfg4) {
+        registry.lsfg4Stages.reserve(detail::lsfg4ShaderSpecs().size());
+        for (const auto& spec : detail::lsfg4ShaderSpecs())
+            registry.lsfg4Stages.emplace_back(vk,
+                selection.resource(archive, spec.resourceId, false),
+                spec.contract.sampledImages, spec.contract.storageImages,
+                spec.contract.uniformBuffers, spec.contract.samplers);
+    } else {
+        registry.lsfg31Stages.emplace(buildLsfg31Shaders(vk, archive, selection));
+    }
+    return registry;
+}
+
+namespace {
+Lsfg31Shaders buildLsfg31Shaders(const vk::Vulkan& vk,
+        const DllResourceArchive& archive, const LsfgShaderSet& selection) {
+    const bool splitOutputs = selection.fp16 && !selection.translated &&
+        splitOutputPipelinesSupported(vk);
     // patch the generate shader
     std::vector<uint8_t> generate_data = getShaderSource(256, false, archive, selection);
     std::vector<uint8_t> generate_data_hdr = generate_data;
@@ -119,17 +155,6 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
             shaderSpec(256, PERF).contract.uniformBuffers,
             shaderSpec(256, PERF).contract.samplers),
         .generate_pq_packed_source = std::move(generate_data_packed),
-        .hdr10_pq_to_scrgb = vk::Shader(
-            vk, embedded::hdr10PqToScRgbSpirv, 1, 1, 0, 1
-        ),
-        .scrgb_to_hdr10_pq = vk::Shader(
-            vk, embedded::scRgbToHdr10PqSpirv, 1, 1, 0, 1
-        ),
-        .scrgb_to_hdr10_pq_packed =
-            vk.supportsStorageImageExtendedFormats()
-                ? std::optional<vk::Shader>(std::in_place,
-                    vk, embedded::scRgbToHdr10PqPackedSpirv, 1, 1, 0, 1)
-                : std::nullopt,
         .quality = {
             .alpha = {
                 SHADER(267), SHADER(268), SHADER(269), SHADER(270)
@@ -169,13 +194,25 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
             }
         },
 #undef PERF
-        .is_fp16 = selection.fp16
     };
 
 #undef SHADER
 }
+}
 
-vk::Shader ShaderRegistry::packedPqShader(const vk::Vulkan& vk) const {
+const Lsfg31Shaders& ShaderRegistry::lsfg31() const {
+    if (!this->lsfg31Stages)
+        throw ls::error("LSFG 3.1 stages are not loaded for this model");
+    return *this->lsfg31Stages;
+}
+
+const vk::Shader& ShaderRegistry::lsfg4(const uint32_t resourceId) const {
+    if (resourceId < 401U || resourceId - 401U >= this->lsfg4Stages.size())
+        throw ls::error("LSFG 4 stage " + std::to_string(resourceId) + " is not loaded");
+    return this->lsfg4Stages[resourceId - 401U];
+}
+
+vk::Shader Lsfg31Shaders::packedPqShader(const vk::Vulkan& vk) const {
     const auto& contract = shaderSpec(256, false).contract;
     return vk::Shader(vk, this->generate_pq_packed_source, contract.sampledImages,
         contract.storageImages, contract.uniformBuffers, contract.samplers);

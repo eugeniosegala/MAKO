@@ -40,10 +40,11 @@ mako::backend::ModelCompatibility mako::backend::inspectLsfgRegistry(
     try {
         const auto archive = loadDllResourceArchive(dll);
         const auto shaders = loadLsfgShaderSet(*archive, dll, fp16, std::nullopt, model);
-        // Tested fingerprints exist only for LSFG 3.1 lanes so far.
         return {.compatible = true, .reason = {},
-            .tested = model == ls::LsfgModel::Lsfg31 && tested([&] {
-                return lsfgModelFingerprint(*archive, shaders.sourceLane);
+            .tested = tested([&] {
+                return model == ls::LsfgModel::Lsfg4
+                    ? lsfg4ModelFingerprint(*archive)
+                    : lsfgModelFingerprint(*archive, shaders.sourceLane);
             })};
     } catch (const std::exception& error) {
         return {.compatible = false, .reason = error.what()};
@@ -107,6 +108,7 @@ mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
     };
     for (const auto lane : {LsfgLane::SpirvFp32, LsfgLane::SpirvFp16, LsfgLane::Dxbc})
         record([&] { return lsfgModelFingerprint(*archive, lane); });
+    record([&] { return lsfg4ModelFingerprint(*archive); });
     for (const auto mode : {Ls1Mode::Quality, Ls1Mode::Performance})
         record([&] { return ls1ModelFingerprint(*archive, mode); });
     return {

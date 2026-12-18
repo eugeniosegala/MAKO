@@ -203,6 +203,43 @@ namespace {
         mako::backend::detail::LsfgShaderSpec{273, {1, 1, 0, 1}},
         mako::backend::detail::LsfgShaderSpec{274, {2, 1, 1, 2}},
     };
+
+    // Bound slots per stage: sampled, storage, uniform, samplers. 401, 402
+    // and 432 read sampler s1 only (see Lsfg4ShaderSpec).
+    constexpr std::array lsfg4Specs{
+        mako::backend::detail::Lsfg4ShaderSpec{401, {1, 8, 1, 2}, true},
+        mako::backend::detail::Lsfg4ShaderSpec{402, {1, 3, 0, 2}, true},
+        mako::backend::detail::Lsfg4ShaderSpec{403, {4, 2, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{404, {13, 1, 1, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{405, {9, 3, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{406, {3, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{407, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{408, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{409, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{410, {5, 1, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{411, {9, 4, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{412, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{413, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{414, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{415, {5, 1, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{416, {1, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{417, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{418, {4, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{419, {2, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{420, {6, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{421, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{422, {10, 2, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{423, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{424, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{425, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{426, {4, 2, 0, 2}},
+        mako::backend::detail::Lsfg4ShaderSpec{427, {4, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{428, {3, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{429, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{430, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{431, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg4ShaderSpec{432, {4, 4, 0, 2}, true},
+    };
 }
 
 void mako::backend::detail::validateDxbcComputeShader(
@@ -249,7 +286,8 @@ void mako::backend::detail::validateDxbcComputeShader(
 void mako::backend::detail::validateDxbcResourceBindings(
         const std::span<const uint8_t> data,
         const ShaderResourceContract& required,
-        const std::string& sourceName, const bool discovery) {
+        const std::string& sourceName, const bool discovery,
+        const uint32_t absentSamplerSlots) {
     validateDxbcComputeShader(data, sourceName);
     std::optional<std::span<const uint8_t>> reflection;
     const uint32_t count = readLittleEndian(data, 28U, sourceName);
@@ -288,6 +326,9 @@ void mako::backend::detail::validateDxbcResourceBindings(
     add(2U, required.sampledImages);
     add(3U, required.samplers);
     add(4U, required.storageImages);
+    for (uint32_t slot = 0; slot < 32U; ++slot)
+        if ((absentSamplerSlots >> slot) & 1U)
+            expected.erase({3U, slot});
     std::set<std::pair<uint32_t, uint32_t>> actual;
     for (size_t i = 0; i < bindingCount; ++i) {
         const size_t offset = bindingOffset + i * 32U;
@@ -459,4 +500,9 @@ mako::backend::detail::lsfgShaderSpecs(const bool performance) {
     return performance
         ? std::span<const LsfgShaderSpec>{performanceSpecs}
         : std::span<const LsfgShaderSpec>{qualitySpecs};
+}
+
+std::span<const mako::backend::detail::Lsfg4ShaderSpec>
+mako::backend::detail::lsfg4ShaderSpecs() {
+    return lsfg4Specs;
 }

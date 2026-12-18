@@ -236,6 +236,7 @@ namespace {
             const Translator& translator,
             const std::vector<uint8_t>& dxbc,
             const backend::detail::ShaderResourceContract& contract,
+            const backend::detail::ShaderResourceContract& required,
             const uint32_t storageImageFormat,
             const std::string& sourceName, const bool requireFp32) {
         mako::backend::detail::validateDxbcComputeShader(
@@ -284,7 +285,7 @@ namespace {
         );
         const auto info = mako::backend::detail::validateSpirvComputeShader(
             spirv,
-            contract, "translated " + sourceName
+            required, "translated " + sourceName
         );
         if (requireFp32 && info.declaresFloat16)
             throw ls::error("translated " + sourceName + " unexpectedly requires FP16");
@@ -309,6 +310,14 @@ std::vector<uint8_t> mako::backend::detail::DxbcShaderTranslator::translate(
         const std::vector<uint8_t>& dxbc, const ShaderResourceContract& contract,
         const uint32_t storageImageFormat, const std::string& sourceName,
         const bool requireFp32) const {
-    return ::translate(this->impl->translator, dxbc, contract,
+    return ::translate(this->impl->translator, dxbc, contract, contract,
+        storageImageFormat, sourceName, requireFp32);
+}
+
+std::vector<uint8_t> mako::backend::detail::DxbcShaderTranslator::translate(
+        const std::vector<uint8_t>& dxbc, const ShaderResourceContract& binding,
+        const ShaderResourceContract& required, const uint32_t storageImageFormat,
+        const std::string& sourceName, const bool requireFp32) const {
+    return ::translate(this->impl->translator, dxbc, binding, required,
         storageImageFormat, sourceName, requireFp32);
 }

@@ -71,6 +71,18 @@ mako::backend::ModelFingerprint mako::backend::lsfgModelFingerprint(
     return finish(lsfgLaneName(lane), manifest);
 }
 
+mako::backend::ModelFingerprint mako::backend::lsfg4ModelFingerprint(
+        const DllResourceArchive& archive) {
+    constexpr std::string_view lane = "lsfg4-dxbc";
+    const auto selection = resolveLsfg4ModelResources(archive);
+    std::string manifest(manifestPrefix);
+    manifest += lane;
+    manifest.push_back('\n');
+    for (const auto& spec : detail::lsfg4ShaderSpecs())
+        appendStage(manifest, archive, selection, spec.resourceId);
+    return finish(lane, manifest);
+}
+
 mako::backend::ModelFingerprint mako::backend::ls1ModelFingerprint(
         const DllResourceArchive& archive, const Ls1Mode mode) {
     const auto selection = resolveLs1ModelResources(archive, mode);

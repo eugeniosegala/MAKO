@@ -28,6 +28,7 @@ LANES = (
     "lsfg-spirv-fp32",
     "lsfg-spirv-fp16",
     "lsfg-dxbc",
+    "lsfg4-dxbc",
     "ls1-quality",
     "ls1-performance",
 )

@@ -31,7 +31,7 @@ Alpha0::Alpha0(const Ctx& ctx,
         this->images.emplace_back(ctx.vk, quarterExtent, ctx.imageMemoryPool);
 
     // create descriptor sets
-    const auto& shaders = ctx.perf ? ctx.shaders.get().performance : ctx.shaders.get().quality;
+    const auto& shaders = ctx.perf ? ctx.shaders.get().lsfg31().performance : ctx.shaders.get().lsfg31().quality;
     this->sets.reserve(3);
     this->sets.emplace_back(ManagedShaderBuilder()
         .sampled(sourceImage)

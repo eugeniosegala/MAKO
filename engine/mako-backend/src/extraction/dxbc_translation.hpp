@@ -31,6 +31,15 @@ namespace mako::backend::detail {
             const ShaderResourceContract& contract,
             uint32_t storageImageFormat, const std::string& sourceName,
             bool requireFp32 = false) const;
+        /// Map registers with `binding` but validate the declared interface
+        /// against `required`: a shader that uses only a later sampler slot
+        /// keeps its register numbers without declaring the earlier ones.
+        [[nodiscard]] std::vector<uint8_t> translate(
+            const std::vector<uint8_t>& dxbc,
+            const ShaderResourceContract& binding,
+            const ShaderResourceContract& required,
+            uint32_t storageImageFormat, const std::string& sourceName,
+            bool requireFp32) const;
     private:
         struct Impl;
         std::shared_ptr<const Impl> impl;

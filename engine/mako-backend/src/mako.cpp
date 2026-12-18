@@ -34,6 +34,7 @@
 #include "shaderchains/gamma0.hpp"
 #include "shaderchains/gamma1.hpp"
 #include "shaderchains/generate.hpp"
+#include "shaderchains/lsfg4.hpp"
 #include "shaderchains/mipmaps.hpp"
 
 #include <algorithm>
@@ -121,6 +122,38 @@ namespace mako::backend {
 #endif
     };
 
+    /// LSFG 3.1's shader chains, unchanged from before LSFG 4 existed.
+    struct Lsfg31Graph {
+        Lsfg31Graph(const Ctx& ctx,
+            const std::pair<vk::Image, vk::Image>& modelSourceImages,
+            const std::vector<vk::Image>& modelDestImages,
+            const vk::Image& blackImage);
+        Lsfg31Graph(const Lsfg31Graph&) = delete;
+        Lsfg31Graph& operator=(const Lsfg31Graph&) = delete;
+        Lsfg31Graph(Lsfg31Graph&&) = delete;
+        Lsfg31Graph& operator=(Lsfg31Graph&&) = delete;
+
+        void prepare(std::vector<VkImage>& images) const;
+        void recordPrepass(const vk::Vulkan& vk, const vk::CommandBuffer& cmdbuf, size_t fidx) const;
+        void recordOutput(const vk::Vulkan& vk, const vk::CommandBuffer& cmdbuf,
+            size_t i, size_t fidx) const;
+
+        Mipmaps mipmaps;
+        std::array<Alpha0, 7> alpha0;
+        std::array<Alpha1, 7> alpha1;
+        Beta0 beta0;
+        Beta1 beta1;
+        struct Pass {
+            std::vector<Gamma0> gamma0;
+            std::vector<Gamma1> gamma1;
+
+            std::vector<Delta0> delta0;
+            std::vector<Delta1> delta1;
+            ls::lazy<Generate> generate;
+        };
+        std::vector<Pass> passes;
+    };
+
     /// context class
     class LSFGContext final : public ContextImpl {
     public:
@@ -192,20 +225,9 @@ namespace mako::backend {
 
         std::optional<ColorConversion> sourceColorConversion;
         std::optional<ColorConversion> destColorConversion;
-        Mipmaps mipmaps;
-        std::array<Alpha0, 7> alpha0;
-        std::array<Alpha1, 7> alpha1;
-        Beta0 beta0;
-        Beta1 beta1;
-        struct Pass {
-            std::vector<Gamma0> gamma0;
-            std::vector<Gamma1> gamma1;
-
-            std::vector<Delta0> delta0;
-            std::vector<Delta1> delta1;
-            ls::lazy<Generate> generate;
-        };
-        std::vector<Pass> passes;
+        // Exactly one model graph exists, chosen by the shader registry.
+        std::optional<Lsfg31Graph> lsfg31;
+        std::optional<Lsfg4Graph> lsfg4;
     };
 }
 
@@ -465,7 +487,8 @@ Context& Instance::openContext(std::pair<int, int> sourceFds, const std::vector<
         << " outputs=" << destFds.size()
         << " precision="
         << (this->m_impl->getShaderRegistry().is_fp16 ? "fp16" : "fp32")
-        << " model=" << (perf ? "performance" : "quality")
+        << " model=" << (this->m_impl->getShaderRegistry().model == ls::LsfgModel::Lsfg4
+            ? "lsfg-4" : (perf ? "performance" : "quality"))
         << " context_internal_bytes=" << contextInternal.bytes
         << " context_internal_allocations=" << contextInternal.allocations
         << " context_imported_mapped_bytes=" << contextImported.bytes
@@ -656,9 +679,11 @@ namespace {
                     .width = static_cast<uint32_t>(static_cast<float>(extent.width) / flow),
                     .height = static_cast<uint32_t>(static_cast<float>(extent.height) / flow)
                 },
-                .packedPqOutputShader = usesReducedHdrGeneration(encoding, reduced) &&
+                // LSFG 4 synthesizes format-less into any output view.
+                .packedPqOutputShader = shaders.model == ls::LsfgModel::Lsfg31 &&
+                        usesReducedHdrGeneration(encoding, reduced) &&
                         usesPackedHdr10Transport(encoding)
-                    ? std::optional<vk::Shader>(shaders.packedPqShader(vk))
+                    ? std::optional<vk::Shader>(shaders.lsfg31().packedPqShader(vk))
                     : std::nullopt,
                 .highPrecision = usesHighPrecisionModel(encoding),
                 .hdr = usesHdrModel(encoding, reduced),
@@ -672,33 +697,12 @@ namespace {
     }
 }
 
-LSFGContext::LSFGContext(const InstanceImpl& instance,
-            ls::FileDescriptorScope& sourceFds, ls::FileDescriptorScope& destFds,
-            ls::FileDescriptorScope& syncFd, VkExtent2D extent, const FrameEncoding encoding, float flow, bool perf, bool reducedHdrPrecision) :
-        sourceImages(importSourceImages(instance.getVulkan(), sourceFds,
-            extent, transportFormat(encoding))),
-        destImages(importDestinationImages(instance.getVulkan(), destFds,
-            extent, transportFormat(encoding))),
-        workingSourceImages(createWorkingSourceImages(
-            instance.getVulkan(), extent, encoding, reducedHdrPrecision
-        )),
-        workingDestImages(createWorkingDestImages(
-            instance.getVulkan(), extent, encoding, destFds.size(), reducedHdrPrecision
-        )),
-        blackImage(createBlackImage(instance.getVulkan())),
-        syncSemaphore(importTimelineSemaphore(instance.getVulkan(), syncFd.take())),
-        prepassSemaphore(createPrepassSemaphore(instance.getVulkan())),
-        cmdbufs(destFds.size() + 1),
-        cmdbufFence(instance.getVulkan()),
-        ctx(createCtx(instance, extent, encoding, flow, perf, destFds.size(), reducedHdrPrecision)),
-        sourceColorConversion(createSourceColorConversion(
-            ctx, sourceImages, workingSourceImages
-        )),
-        destColorConversion(createDestColorConversion(
-            ctx, instance.getShaderRegistry(), encoding,
-            workingDestImages, destImages
-        )),
-        mipmaps(ctx, selectModelSourceImages(sourceImages, workingSourceImages)),
+
+Lsfg31Graph::Lsfg31Graph(const Ctx& ctx,
+        const std::pair<vk::Image, vk::Image>& modelSourceImages,
+        const std::vector<vk::Image>& modelDestImages,
+        const vk::Image& blackImage) :
+        mipmaps(ctx, modelSourceImages),
         alpha0{
             Alpha0(ctx, mipmaps.getImages().at(0)),
             Alpha0(ctx, mipmaps.getImages().at(1)),
@@ -719,18 +723,11 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
         },
         beta0(ctx, alpha1.at(0).getImages()),
         beta1(ctx, beta0.getImages(), alpha0.at(0).getImages()) {
-    const auto& modelSourceImages = selectModelSourceImages(
-        this->sourceImages, this->workingSourceImages
-    );
-    const auto& modelDestImages = selectModelDestImages(
-        this->destImages, this->workingDestImages
-    );
-
     // Generated outputs run sequentially on the same compute queue. Keep
     // descriptors/uniforms per output, but share the intermediate images.
     // Compute dependencies order the previous readers and writers.
     // build main passes
-    for (size_t i = 0; i < destImages.size(); ++i) {
+    for (size_t i = 0; i < modelDestImages.size(); ++i) {
         auto& pass = this->passes.emplace_back();
 
         pass.gamma0.reserve(7);
@@ -741,13 +738,13 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
             if (j == 0) { // first pass has no prior data
                 pass.gamma0.emplace_back(ctx, i,
                     this->alpha1.at(6 - j).getImages(),
-                    this->blackImage,
+                    blackImage,
                     i == 0 ? nullptr : &this->passes.front().gamma0.at(j)
                 );
                 pass.gamma1.emplace_back(ctx, i,
                     pass.gamma0.at(j).getImages(),
                     this->alpha0.at(6 - j).getImages(),
-                    this->blackImage,
+                    blackImage,
                     this->beta1.getImages().at(5),
                     i == 0 ? nullptr : &this->passes.front().gamma1.at(j)
                 );
@@ -771,16 +768,16 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
                     this->alpha1.at(6 - j).getImages(),
                     pass.gamma0.at(j).getImages(),
                     pass.gamma1.at(j).getTempImages0(),
-                    this->blackImage,
+                    blackImage,
                     pass.gamma1.at(j - 1).getImage()
                 );
                 pass.delta1.emplace_back(ctx, i,
                     pass.gamma0.at(j).getImages(),
                     pass.gamma1.at(j).getTempImages0(),
                     pass.gamma1.at(j).getTempImages1(),
-                    this->blackImage,
+                    blackImage,
                     this->beta1.getImages().at(6 - j),
-                    this->blackImage,
+                    blackImage,
                     i == 0 ? nullptr : &this->passes.front().delta1.at(j - 4),
                     this->alpha0.at(7 - j).getTemporaryImages0(),
                     this->alpha0.at(7 - j).getTemporaryImages1()
@@ -815,6 +812,104 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
             modelDestImages.at(i)
         );
     }
+}
+
+void Lsfg31Graph::prepare(std::vector<VkImage>& images) const {
+    this->mipmaps.prepare(images);
+    for (size_t i = 0; i < 7; ++i) {
+        this->alpha0.at(i).prepare(images);
+        this->alpha1.at(i).prepare(images);
+    }
+    this->beta0.prepare(images);
+    this->beta1.prepare(images);
+    // Every output references the same scratch images: initialize once.
+    if (!this->passes.empty()) {
+        const auto& pass = this->passes.front();
+        for (size_t i = 0; i < 7; ++i) {
+            pass.gamma0.at(i).prepare(images);
+            pass.gamma1.at(i).prepare(images);
+
+            if (i < 4) continue;
+            pass.delta1.at(i - 4).prepare(images);
+        }
+    }
+}
+
+void Lsfg31Graph::recordPrepass(const vk::Vulkan& vk, const vk::CommandBuffer& cmdbuf,
+        const size_t fidx) const {
+    this->mipmaps.render(vk, cmdbuf, fidx);
+    // Pyramid levels share no writable images. Record one dependency per
+    // stage, allowing the seven levels to fill the GPU together.
+    std::vector<ManagedDispatch> batch;
+    batch.reserve(this->alpha0.size());
+    for (size_t stage = 0; stage < 3; ++stage) {
+        batch.clear();
+        for (size_t i = 0; i < 7; ++i)
+            batch.push_back(this->alpha0.at(6 - i).getDispatch(stage));
+        ManagedShader::dispatchIndependent(vk, cmdbuf, batch);
+    }
+    batch.clear();
+    for (size_t i = 0; i < 7; ++i)
+        batch.push_back(this->alpha1.at(6 - i).getDispatch(fidx));
+    ManagedShader::dispatchIndependent(vk, cmdbuf, batch);
+    this->beta0.render(vk, cmdbuf, fidx);
+    this->beta1.render(vk, cmdbuf);
+}
+
+void Lsfg31Graph::recordOutput(const vk::Vulkan& vk, const vk::CommandBuffer& cmdbuf,
+        const size_t i, const size_t fidx) const {
+    const auto& pass = this->passes.at(i);
+    for (size_t j = 0; j < 7; j++) {
+        pass.gamma0.at(j).render(vk, cmdbuf, fidx);
+        pass.gamma1.at(j).render(vk, cmdbuf);
+
+        if (j < 4) continue;
+        pass.delta0.at(j - 4).render(vk, cmdbuf, fidx);
+        pass.delta1.at(j - 4).render(vk, cmdbuf);
+    }
+    pass.generate->render(vk, cmdbuf, fidx);
+}
+
+LSFGContext::LSFGContext(const InstanceImpl& instance,
+            ls::FileDescriptorScope& sourceFds, ls::FileDescriptorScope& destFds,
+            ls::FileDescriptorScope& syncFd, VkExtent2D extent, const FrameEncoding encoding, float flow, bool perf, bool reducedHdrPrecision) :
+        sourceImages(importSourceImages(instance.getVulkan(), sourceFds,
+            extent, transportFormat(encoding))),
+        destImages(importDestinationImages(instance.getVulkan(), destFds,
+            extent, transportFormat(encoding))),
+        workingSourceImages(createWorkingSourceImages(
+            instance.getVulkan(), extent, encoding, reducedHdrPrecision
+        )),
+        workingDestImages(createWorkingDestImages(
+            instance.getVulkan(), extent, encoding, destFds.size(), reducedHdrPrecision
+        )),
+        blackImage(createBlackImage(instance.getVulkan())),
+        syncSemaphore(importTimelineSemaphore(instance.getVulkan(), syncFd.take())),
+        prepassSemaphore(createPrepassSemaphore(instance.getVulkan())),
+        cmdbufs(destFds.size() + 1),
+        cmdbufFence(instance.getVulkan()),
+        ctx(createCtx(instance, extent, encoding, flow, perf, destFds.size(), reducedHdrPrecision)),
+        sourceColorConversion(createSourceColorConversion(
+            ctx, sourceImages, workingSourceImages
+        )),
+        destColorConversion(createDestColorConversion(
+            ctx, instance.getShaderRegistry(), encoding,
+            workingDestImages, destImages
+        )) {
+    const auto& modelSourceImages = selectModelSourceImages(
+        this->sourceImages, this->workingSourceImages
+    );
+    const auto& modelDestImages = selectModelDestImages(
+        this->destImages, this->workingDestImages
+    );
+    if (instance.getShaderRegistry().model == ls::LsfgModel::Lsfg4) {
+        // Frame copies keep the model source format: RGBA8 for SDR, else RGBA16F.
+        this->lsfg4.emplace(this->ctx, modelSourceImages, modelDestImages,
+            this->workingSourceImages ? VK_FORMAT_R16G16B16A16_SFLOAT : transportFormat(encoding),
+            this->workingDestImages ? VK_FORMAT_R16G16B16A16_SFLOAT : transportFormat(encoding));
+    } else {
+        this->lsfg31.emplace(this->ctx, modelSourceImages, modelDestImages, this->blackImage);
+    }
 
     // initialize all images
     std::vector<VkImage> images{};
@@ -830,25 +925,8 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
         for (const auto& image : *this->workingDestImages)
             images.push_back(image.handle());
     }
-    mipmaps.prepare(images);
-    for (size_t i = 0; i < 7; ++i) {
-        alpha0.at(i).prepare(images);
-        alpha1.at(i).prepare(images);
-    }
-    beta0.prepare(images);
-    beta1.prepare(images);
-    // Every output references the same scratch images: initialize once.
-    if (!this->passes.empty()) {
-        const auto& pass = this->passes.front();
-        for (size_t i = 0; i < 7; ++i) {
-            pass.gamma0.at(i).prepare(images);
-            pass.gamma1.at(i).prepare(images);
-
-            if (i < 4) continue;
-            pass.delta1.at(i - 4).prepare(images);
-        }
-    }
-
+    if (this->lsfg31)
+        this->lsfg31->prepare(images);
     std::vector<vk::Barrier> barriers{};
     barriers.reserve(images.size());
 
@@ -872,6 +950,8 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
     cmdbuf.begin(ctx.vk);
     cmdbuf.insertBarriers(ctx.vk, barriers);
     backend::initializeBlackImage(ctx.vk.get().df(), cmdbuf.handle(), this->blackImage.handle());
+    if (this->lsfg4)
+        this->lsfg4->initialize(ctx.vk, cmdbuf);
     // The exporter may overwrite either source before the first scheduled
     // frame. Leave both aliases in the documented external GENERAL state.
     for (const auto image : {this->sourceImages.first.handle(), this->sourceImages.second.handle()})
@@ -1060,23 +1140,10 @@ const vk::CommandBuffer& LSFGContext::recordPrepass() {
             this->sourceColorConversion->render(ctx.vk, cmdbuf, this->fidx);
         if (this->profiling)
             this->profiling->queries.write(cmdbuf.handle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 1);
-        this->mipmaps.render(ctx.vk, cmdbuf, this->fidx);
-        // Pyramid levels share no writable images. Record one dependency per
-        // stage, allowing the seven levels to fill the GPU together.
-        std::vector<ManagedDispatch> batch;
-        batch.reserve(this->alpha0.size());
-        for (size_t stage = 0; stage < 3; ++stage) {
-            batch.clear();
-            for (size_t i = 0; i < 7; ++i)
-                batch.push_back(this->alpha0.at(6 - i).getDispatch(stage));
-            ManagedShader::dispatchIndependent(ctx.vk, cmdbuf, batch);
-        }
-        batch.clear();
-        for (size_t i = 0; i < 7; ++i)
-            batch.push_back(this->alpha1.at(6 - i).getDispatch(this->fidx));
-        ManagedShader::dispatchIndependent(ctx.vk, cmdbuf, batch);
-        this->beta0.render(ctx.vk, cmdbuf, this->fidx);
-        this->beta1.render(ctx.vk, cmdbuf);
+        if (this->lsfg4)
+            this->lsfg4->recordPrepass(ctx.vk, cmdbuf, this->fidx);
+        else
+            this->lsfg31->recordPrepass(ctx.vk, cmdbuf, this->fidx);
 
         if (this->profiling)
             this->profiling->queries.write(cmdbuf.handle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 2);
@@ -1167,6 +1234,10 @@ void LSFGContext::scheduleFrames(std::span<const float> timestamps) {
             backend::uploadChangedTimestamp(
                 this->constantBufferTimestamps, i, timestamps[i],
                 [this, i](const float timestamp) {
+                    if (this->lsfg4) {
+                        this->lsfg4->setTimestamp(this->ctx.vk, i, timestamp);
+                        return;
+                    }
                     auto constants = backend::getDefaultConstantBuffer(
                         0, 1, this->ctx.hdr, this->ctx.flow
                     );
@@ -1207,16 +1278,10 @@ void LSFGContext::scheduleFrames(std::span<const float> timestamps) {
                 VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 0, 0, nullptr, 0, nullptr, 1, &discard);
 
-            const auto& pass = this->passes.at(i);
-            for (size_t j = 0; j < 7; j++) {
-                pass.gamma0.at(j).render(ctx.vk, cmdbuf, this->fidx);
-                pass.gamma1.at(j).render(ctx.vk, cmdbuf);
-
-                if (j < 4) continue;
-                pass.delta0.at(j - 4).render(ctx.vk, cmdbuf, this->fidx);
-                pass.delta1.at(j - 4).render(ctx.vk, cmdbuf);
-            }
-            pass.generate->render(ctx.vk, cmdbuf, this->fidx);
+            if (this->lsfg4)
+                this->lsfg4->recordOutput(ctx.vk, cmdbuf, i, this->fidx);
+            else
+                this->lsfg31->recordOutput(ctx.vk, cmdbuf, i, this->fidx);
             if (this->profiling)
                 this->profiling->queries.write(cmdbuf.handle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, static_cast<uint32_t>(5 + i * 3));
             if (this->destColorConversion)

@@ -28,7 +28,7 @@ Alpha1::Alpha1(const Ctx& ctx, size_t temporal,
     }
 
     // create descriptor sets
-    const auto& shaders = ctx.perf ? ctx.shaders.get().performance : ctx.shaders.get().quality;
+    const auto& shaders = ctx.perf ? ctx.shaders.get().lsfg31().performance : ctx.shaders.get().lsfg31().quality;
     this->sets.reserve(temporal);
     for (size_t i = 0; i < temporal; i++)
         this->sets.emplace_back(ManagedShaderBuilder()

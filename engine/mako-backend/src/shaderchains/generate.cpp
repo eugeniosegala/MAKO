@@ -24,7 +24,7 @@ Generate::Generate(const Ctx& ctx, size_t idx,
     // create descriptor sets
     const auto& shader = ctx.packedPqOutputShader
         ? *ctx.packedPqOutputShader
-        : (ctx.highPrecision ? ctx.shaders.get().generate_hdr : ctx.shaders.get().generate);
+        : (ctx.highPrecision ? ctx.shaders.get().lsfg31().generate_hdr : ctx.shaders.get().lsfg31().generate);
     this->sets.reserve(2);
     this->sets.emplace_back(ManagedShaderBuilder()
         .sampled(sourceImages.second)

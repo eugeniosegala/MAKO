@@ -32,13 +32,13 @@ Mipmaps::Mipmaps(const Ctx& ctx,
         .storages(this->images)
         .sampler(ctx.bnbSampler)
         .buffer(ctx.constantBuffer)
-        .build(ctx.vk, ctx.pool, ctx.shaders.get().mipmaps));
+        .build(ctx.vk, ctx.pool, ctx.shaders.get().lsfg31().mipmaps));
     this->sets.emplace_back(ManagedShaderBuilder()
         .sampled(sourceImages.second)
         .storages(this->images)
         .sampler(ctx.bnbSampler)
         .buffer(ctx.constantBuffer)
-        .build(ctx.vk, ctx.pool, ctx.shaders.get().mipmaps));
+        .build(ctx.vk, ctx.pool, ctx.shaders.get().lsfg31().mipmaps));
 
     // store dispatch extent
     this->dispatchExtent = backend::add_shift_extent(ctx.flowExtent, 63, 6);

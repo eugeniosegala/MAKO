@@ -27,6 +27,23 @@ namespace mako::backend::detail {
         ShaderResourceContract contract;
     };
 
+    /// One LSFG 4 stage at its canonical resource ID. Three stages read only
+    /// their second sampler and leave register s0 undeclared: they still bind
+    /// both samplers, but their declared interface omits the first.
+    struct Lsfg4ShaderSpec {
+        uint32_t resourceId{0};
+        ShaderResourceContract contract;
+        bool firstSamplerUnused{false};
+
+        /// The interface the shader itself declares.
+        [[nodiscard]] ShaderResourceContract declared() const {
+            auto result = this->contract;
+            if (this->firstSamplerUnused)
+                result.samplers = 0;
+            return result;
+        }
+    };
+
     struct Ls1ShaderSpec {
         uint32_t resourceId;
         ShaderResourceContract contract;
@@ -59,7 +76,8 @@ namespace mako::backend::detail {
     void validateDxbcResourceBindings(
         std::span<const uint8_t> data,
         const ShaderResourceContract& required,
-        const std::string& sourceName, bool discovery = true
+        const std::string& sourceName, bool discovery = true,
+        uint32_t absentSamplerSlots = 0
     );
 
     /// Validate SPIR-V structure, a compute `main`, and the descriptor bindings
@@ -81,5 +99,8 @@ namespace mako::backend::detail {
     [[nodiscard]] std::span<const LsfgShaderSpec> lsfgShaderSpecs(
         bool performance
     );
+
+    /// The 32 LSFG 4 stages, resource IDs 401-432, in table order.
+    [[nodiscard]] std::span<const Lsfg4ShaderSpec> lsfg4ShaderSpecs();
 
 }

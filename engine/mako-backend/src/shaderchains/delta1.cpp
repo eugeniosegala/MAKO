@@ -66,7 +66,7 @@ Delta1::Delta1(const Ctx& ctx, size_t idx,
 
     // create descriptor sets
     const auto& shaders = (ctx.perf ?
-        ctx.shaders.get().performance : ctx.shaders.get().quality).delta;
+        ctx.shaders.get().lsfg31().performance : ctx.shaders.get().lsfg31().quality).delta;
     this->sets.reserve(4 + 4);
 
     this->sets.emplace_back(ManagedShaderBuilder()

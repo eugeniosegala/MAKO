@@ -23,27 +23,39 @@ namespace mako::backend {
         std::array<vk::Shader, 10> delta;
     };
 
-    /// shader registry struct
-    struct ShaderRegistry {
+    /// LSFG 3.1's stages for both of its modes.
+    struct Lsfg31Shaders {
         vk::Shader mipmaps;
         vk::Shader generate, generate_hdr;
         std::vector<uint8_t> generate_pq_packed_source;
-        vk::Shader hdr10_pq_to_scrgb;
-        vk::Shader scrgb_to_hdr10_pq;
-        std::optional<vk::Shader> scrgb_to_hdr10_pq_packed;
         Shaders quality;
         Shaders performance;
 
         [[nodiscard]] vk::Shader packedPqShader(const vk::Vulkan& vk) const;
+    };
+
+    /// shader registry struct: the selected model's stages and MAKO's own
+    /// colour conversions. Only the selected model is translated.
+    struct ShaderRegistry {
+        std::optional<Lsfg31Shaders> lsfg31Stages;
+        std::vector<vk::Shader> lsfg4Stages; //!< resources 401-432, in order
+        vk::Shader hdr10_pq_to_scrgb;
+        vk::Shader scrgb_to_hdr10_pq;
+        std::optional<vk::Shader> scrgb_to_hdr10_pq_packed;
 
         bool is_fp16; //!< whether the fp16 shader variants were loaded
+        ls::LsfgModel model{ls::LsfgModel::Lsfg31};
+
+        [[nodiscard]] const Lsfg31Shaders& lsfg31() const;
+        /// The LSFG 4 stage with this resource ID (401-432).
+        [[nodiscard]] const vk::Shader& lsfg4(uint32_t resourceId) const;
     };
 
     /// build a shader registry from resources
     /// @param vk Vulkan instance
     /// @param fp16 whether to load fp16 variants
     /// @param archive immutable model DLL archive
-    /// @param model Lossless Scaling model; only LSFG 3.1 has a registry today
+    /// @param model Lossless Scaling model whose stages are loaded
     /// @return constructed shader registry
     /// @throws ls::error if shaders are missing
     /// @throws vk::vulkan_error on Vulkan errors

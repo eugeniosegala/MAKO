@@ -51,6 +51,13 @@ using namespace mako::cli;
 using namespace mako::cli::quality;
 
 namespace {
+    /// The LSFG graph a quality run used: LSFG 4 has no Performance pair.
+    const char* lsfgModelLabel(const bool performance) {
+        if (ls::lsfgModelFromEnvironment() == ls::LsfgModel::Lsfg4)
+            return "lsfg-4";
+        return performance ? "performance" : "quality";
+    }
+
     using mako::cli::images::imageBarrier;
     using mako::cli::images::uploadImage;
     using vk::deviceFunction;
@@ -684,7 +691,7 @@ int quality::run(const Options& opts) {
                 << "MAKO Renderer: image-pair result=OBSERVED width=" << scene.width
                 << " height=" << scene.height << " interpolation=" << opts.interpolation
                 << " flow=" << opts.flow_scale << " model="
-                << (opts.performance_mode ? "performance" : "quality")
+                << lsfgModelLabel(opts.performance_mode)
                 << " precision_requested=" << (opts.allow_fp16 ? "fp16" : "fp32")
                 << " mae=" << metrics.meanAbsoluteError << '\n';
             backend.closeContext(context);
@@ -700,7 +707,7 @@ int quality::run(const Options& opts) {
             << " kind=frame-generation scene=" << opts.scene << '\n'
             << "  interpolation: " << opts.interpolation << '\n'
             << "  Flow Scale: " << opts.flow_scale << '\n'
-            << "  model: " << (opts.performance_mode ? "performance" : "quality") << '\n'
+            << "  model: " << lsfgModelLabel(opts.performance_mode) << '\n'
             << "  precision: " << (opts.allow_fp16 ? "FP16 allowed" : "FP32") << '\n'
             << "  GPU: " << selectedGpu << '\n'
             << "  robustImageAccess2: "
@@ -1449,7 +1456,7 @@ int quality::runCombined(const CombinedOptions& opts) {
             << "  anti-aliasing: " << (scaler.antiAliasingActive() ? "smaa" : "off") << '\n'
             << "  interpolation: " << opts.interpolation << '\n'
             << "  Flow Scale: " << opts.flow_scale << '\n'
-            << "  model: " << (opts.performance_mode ? "performance" : "quality") << '\n'
+            << "  model: " << lsfgModelLabel(opts.performance_mode) << '\n'
             << "  precision: " << (opts.allow_fp16 ? "FP16 allowed" : "FP32") << '\n'
             << "  extent: " << sourceExtent.width << 'x' << sourceExtent.height
             << " -> " << presentationExtent.width << 'x'

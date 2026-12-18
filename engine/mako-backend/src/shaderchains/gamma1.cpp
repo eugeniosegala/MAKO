@@ -48,7 +48,7 @@ Gamma1::Gamma1(const Ctx& ctx, size_t idx,
 
     // create descriptor sets
     const auto& shaders = (ctx.perf ?
-        ctx.shaders.get().performance : ctx.shaders.get().quality).gamma;
+        ctx.shaders.get().lsfg31().performance : ctx.shaders.get().lsfg31().quality).gamma;
     this->sets.reserve(4);
     this->sets.emplace_back(ManagedShaderBuilder()
         .sampleds(sourceImages)
