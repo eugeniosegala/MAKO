@@ -138,7 +138,7 @@ class ModelInspectionContractTests(unittest.TestCase):
                 for target in node.targets
             )
         )
-        backend = set(re.findall(r'"((?:lsfg|ls1)-[a-z0-9-]+)"', _source(LANE_NAMES)))
+        backend = set(re.findall(r'"((?:lsfg4?|ls1)-[a-z0-9-]+)"', _source(LANE_NAMES)))
         self.assertEqual(len(lanes), len(set(lanes)))
         self.assertEqual(set(lanes), backend)
 
