@@ -296,24 +296,25 @@ void cross12PhasePixel(int ox, int oy, ivec2 origin, ivec2 size) {
 
     int lx = bx - origin.x;
     int ly = by - origin.y;
-    vec3 taps[4][4];
+    Color3 taps[4][4];
     float lum[4][4];
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
-            vec3 c = cross12Shared(lx - 1 + i, ly - 1 + j);
+            Color3 c = Color3(cross12Shared(lx - 1 + i, ly - 1 + j));
             taps[j][i] = c;
-            lum[j][i] = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            lum[j][i] = float(dot(c, Color3(Color(0.2126), Color(0.7152),
+                Color(0.0722))));
         }
     }
 
-    vec3 base = vec3(0.0);
+    Color3 base = Color3(Color(0.0));
     for (int j = 0; j < 4; ++j)
         for (int i = 0; i < 4; ++i)
-            base += taps[j][i] * (wx[i] * wy[j]);
+            base += taps[j][i] * Color(wx[i] * wy[j]);
 
-    vec3 lo = min(min(taps[1][1], taps[1][2]), min(taps[2][1], taps[2][2]));
-    vec3 hi = max(max(taps[1][1], taps[1][2]), max(taps[2][1], taps[2][2]));
-    vec3 margin = (hi - lo) * 0.125;
+    Color3 lo = min(min(taps[1][1], taps[1][2]), min(taps[2][1], taps[2][2]));
+    Color3 hi = max(max(taps[1][1], taps[1][2]), max(taps[2][1], taps[2][2]));
+    Color3 margin = (hi - lo) * Color(0.125);
 
     int group = (oy % cross12Period) * cross12Period + ox % cross12Period;
     float center = lum[1][1];
@@ -323,9 +324,9 @@ void cross12PhasePixel(int ox, int oy, ivec2 origin, ivec2 size) {
         detail += (lum[j][0] - center) * w.x + (lum[j][1] - center) * w.y +
             (lum[j][2] - center) * w.z + (lum[j][3] - center) * w.w;
     }
-    vec3 rgb = clamp(base, lo - margin, hi + margin) +
-        clamp(vec3(detail), vec3(-0.05), vec3(0.05));
-    imageStore(outputImage, ivec2(ox, oy), vec4(rgb, 1.0));
+    Color3 rgb = clamp(base, lo - margin, hi + margin) +
+        Color3(Color(clamp(detail, -0.05, 0.05)));
+    imageStore(outputImage, ivec2(ox, oy), vec4(Color4(rgb, Color(1.0))));
 }
 
 void main() {

@@ -408,14 +408,26 @@ namespace {
     [[nodiscard]] std::span<const uint32_t> cross12ScaleSpirv(
             const uint32_t period, const bool fp16) {
         switch (period) {
-            case 2: return mako::layer::embedded::cross12Scale2Spirv;
+            case 2:
+                if (fp16)
+                    return mako::layer::embedded::cross12Scale2Fp16Spirv;
+                return mako::layer::embedded::cross12Scale2Spirv;
             case 3:
                 if (fp16)
                     return mako::layer::embedded::cross12Fp16Spirv;
                 return mako::layer::embedded::cross12Spirv;
-            case 4: return mako::layer::embedded::cross12Scale4Spirv;
-            case 5: return mako::layer::embedded::cross12Scale5Spirv;
-            case 6: return mako::layer::embedded::cross12Scale6Spirv;
+            case 4:
+                if (fp16)
+                    return mako::layer::embedded::cross12Scale4Fp16Spirv;
+                return mako::layer::embedded::cross12Scale4Spirv;
+            case 5:
+                if (fp16)
+                    return mako::layer::embedded::cross12Scale5Fp16Spirv;
+                return mako::layer::embedded::cross12Scale5Spirv;
+            case 6:
+                if (fp16)
+                    return mako::layer::embedded::cross12Scale6Fp16Spirv;
+                return mako::layer::embedded::cross12Scale6Spirv;
             default:
                 throw ls::vulkan_error("unsupported Cross12 scale ratio");
         }
@@ -1971,8 +1983,8 @@ public:
         // Cross12 is an SDR RGBA8 exact p/(p-1) method (2x, 3:2, 4:3, 5:4,
         // 6:5). Geometry or format outside that contract, a setup failure, or
         // an unavailable shader keeps the generic MAKO reconstruction path and
-        // records why. FP16 colour arithmetic is available on the 3:2 kernel;
-        // the other ratios run FP32 until they get an FP16 variant.
+        // records why. Every exact ratio has FP16 colour arithmetic when the
+        // application device enables shaderFloat16.
         if (requested == ls::ScalingMethod::Cross12 ||
                 requested == ls::ScalingMethod::Cross12Smaa) {
             const bool sdrRgba8 =
@@ -1987,8 +1999,7 @@ public:
                     "at an exact 2x, 3:2, 4:3, 5:4 or 6:5 scale";
             } else {
                 const bool cross12Fp16 =
-                    fp16Requested && vk.supportsFP16() &&
-                    *cross12Period == 3;
+                    fp16Requested && vk.supportsFP16();
                 try {
                     this->pipeline = std::make_unique<Cross12Pipeline>(
                         vk, sourceExtent, presentationExtent,
