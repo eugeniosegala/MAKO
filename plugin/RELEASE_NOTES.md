@@ -17,14 +17,16 @@
 
 ---
 
-You can now choose LSFG 4 from Lossless Scaling 3.3 for each game and power mode.
+**LSFG 4 is here.** Choose the new frame generation model from Lossless Scaling 3.3 per game, with separate settings for battery and plugged-in play.
 
-- **LSFG 4:** Select **LSFG 4** under **Frame Generation Model** on the **Frame-gen** tab, then restart the game. If LSFG 4 is unavailable, MAKO FG takes over. Decky remembers your LSFG 3.1 Quality or Performance setting.
+- **Enable LSFG 4:** On the **Frame-gen** tab, select **LSFG 4** under **Frame Generation Model (Restart)** and restart the game.
+- **Switching back:** Decky remembers your LSFG 3.1 Quality or Performance choice. Restart the game when leaving LSFG 4. You can still switch between the two LSFG 3.1 modes while playing.
+- **Compatibility:** Use the public Lossless Scaling 3.3 release. If your version doesn’t include LSFG 4 (for example, the `lsfg-vk` branch), Decky shows a warning above the picker and MAKO FG runs instead.
 - **SteamOS and Decky Loader 4.0:** More reliable refresh rate and frame limit detection.
 - **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
 - **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
 - **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.
 - **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
 - **Controls:** Clearer camera and movement setup tips.
-- **Game Swapchain Images:** Try [Extra Swapchain Image](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#compatibility-and-external-tools) if unscaled Fixed 2× or capped Fixed 2×–5× skips frames.
-- **MAKO FG V1.34 (SDR):** Fewer bright patches during turns. 2×–3× Extra Performance reduces wobble after stops. 2× Quality can save GPU time on steady turns with a mapped stick.
+- **Game Swapchain Images:** If unscaled Fixed 2× or capped Fixed 2×–5× skips frames, try [Extra Swapchain Image](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#compatibility-and-external-tools) with Mailbox Presentation off. Restart the game to apply the change.
+- **MAKO FG V1.34 (SDR):** Fewer bright patches around moving characters at low frame rates. At 2× and 3×, Extra Performance reduces wobble after sudden camera stops. At 2×, Quality can save GPU time during steady turns with a mapped camera stick.

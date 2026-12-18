@@ -17,13 +17,15 @@
 
 ---
 
-MAKO Renderer now runs both LSFG 4 and LSFG 3.1 from Lossless Scaling 3.3.
+**LSFG 4 is here.** MAKO Renderer now runs the new frame generation model from Lossless Scaling 3.3 alongside LSFG 3.1 Quality and Performance.
 
-- **LSFG 4:** Choose LSFG 4 in Qt or set `lsfg_model = "lsfg-4"` in your Lossless Scaling profile. Restart the game to switch models. If the DLL or GPU lacks support, MAKO FG takes over at startup.
+- **Enable LSFG 4:** Select **LSFG 4** under **Frame Generation Model** in Qt or set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4"` in TOML. Restart the game when switching to or from LSFG 4.
+- **LSFG performance:** Native and Flatpak builds now support FP16 for both models from Lossless Scaling 3.3. On AMD GPUs using RADV, LSFG 4 and LSFG 3.1 Quality can now use less GPU time in both FP16 and FP32.
+- **Compatibility:** Use the public Lossless Scaling 3.3 release for LSFG 4. If your DLL or GPU doesn’t support LSFG 4, MAKO FG takes over at startup.
 - **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
 - **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
 - **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.
 - **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
 - **Controls:** Clearer camera and movement setup tips in Qt.
-- **Extra Swapchain Image:** Can reduce frame skips in unscaled Fixed 2× and capped Fixed 2×–5×. Use Off or Native Resolution for Scaling and disable Mailbox Presentation.
-- **MAKO FG V1.34 (SDR):** Fewer bright patches during turns. 2×–3× Extra Performance reduces wobble after stops. 2× Quality can save GPU time on steady turns with a mapped stick.
+- **Extra Swapchain Image:** If Fixed mode skips frames, turn off Mailbox Presentation and try one extra image. Use 2× with Scaling off. With a Real FPS Limit, you can use 2×–5× with Scaling off or set to Native Resolution. Restart the game to apply the change.
+- **MAKO FG V1.34 (SDR):** Fewer bright patches around moving characters at low frame rates. At 2× and 3×, Extra Performance reduces wobble after sudden camera stops. At 2×, Quality can save GPU time during steady turns with a mapped camera stick.
