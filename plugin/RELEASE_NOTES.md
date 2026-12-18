@@ -19,7 +19,11 @@
 
 Includes [everything in 5.8](https://github.com/eugeniosegala/MAKO/releases/tag/plugin-v5.8.0).
 
-- **SteamOS and Decky Loader 4.0:** More reliable refresh rate and Steam frame limit detection.
-- **Frame pacing:** Anti-Lag works more reliably with Partitioned and capped Fixed. Adaptive can resume fractional splits after slowdowns with Smooth Cadence on.
+- **SteamOS and Decky Loader 4.0:** More reliable refresh rate and frame limit detection.
+- **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
+- **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
+- **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.
+- **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
+- **Controls:** Clearer camera and movement setup tips.
 - **Game Swapchain Images:** Try [Extra Swapchain Image](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#compatibility-and-external-tools) if unscaled Fixed 2× or capped Fixed 2×–5× skips frames.
-- **MAKO FG V1.34 (SDR):** Better protection against bright patches during turns. 2× Quality can save GPU time on steady turns with a mapped stick. 2×–3× Extra Performance helps reduce wobble after sudden stops.
+- **MAKO FG V1.34 (SDR):** Fewer bright patches during turns. 2×–3× Extra Performance reduces wobble after stops. 2× Quality can save GPU time on steady turns with a mapped stick.

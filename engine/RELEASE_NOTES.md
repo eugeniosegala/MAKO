@@ -19,7 +19,10 @@
 
 Includes [everything in 5.8](https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.8.0).
 
-- **Anti-Lag:** Partitioned and capped Fixed now maintain fractional splits more reliably.
-- **Adaptive:** Smooth Cadence can resume fractional splits as real FPS recovers.
-- **Extra Swapchain Image:** Can reduce skipped frames in unscaled Fixed 2× and capped Fixed 2×–5× with Scaling off or set to Native Resolution. Keep Mailbox Presentation off.
-- **MAKO FG V1.34 (SDR):** Better protection against bright patches during turns. 2× Quality can save GPU time on steady turns with a mapped stick. 2×–3× Extra Performance helps reduce wobble after sudden stops.
+- **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
+- **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
+- **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.
+- **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
+- **Controls:** Clearer camera and movement setup tips in Qt.
+- **Extra Swapchain Image:** Can reduce frame skips in unscaled Fixed 2× and capped Fixed 2×–5×. Use Off or Native Resolution for Scaling and disable Mailbox Presentation.
+- **MAKO FG V1.34 (SDR):** Fewer bright patches during turns. 2×–3× Extra Performance reduces wobble after stops. 2× Quality can save GPU time on steady turns with a mapped stick.
