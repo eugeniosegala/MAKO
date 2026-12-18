@@ -6,8 +6,11 @@
 // fsr4-handheld commit a3955ecce04f2e3df63b24352ad832889fc564b1
 // (spatial/scale.comp, CROSS12_PAIR + CROSS12_FOLDED + PHASE_ONLY split), a
 // bounded cubic reconstruction plus a learned subpixel-phase luma residual.
-// The other exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5) use a shared-source-tile
-// kernel with a compile-time phase table. The phase tables are CGVQD-trained
+// The other exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5) use direct-fetch
+// horizontal-cell kernels: one lane reconstructs p adjacent outputs (two 2x
+// cells for 2x), reusing source rows and luminance taps without shared memory
+// or a barrier. 2x folds its outer rows like the 1.5x pair kernel; the larger
+// periods keep full four-tap outer rows. The phase tables are CGVQD-trained
 // fits in cross12_phase_tables.glsl; the 1.5x table folds its corner taps into
 // the four edge neighbours. Copyright (C) 2026 Laurens Bosscher,
 // GPL-3.0-or-later.
@@ -72,11 +75,6 @@
 // buffers; each pass derives its sizes from the bound images.
 layout(set = 0, binding = 16) uniform sampler sharedSampler;
 layout(set = 0, binding = 32) uniform texture2D sourceTexture;
-#if defined(CROSS12_SCALE) && !defined(CROSS12_PAIR)
-layout(set = 0, binding = 0, std140) uniform Cross12PhaseTable {
-    vec4 rows[CROSS12_PHASE * CROSS12_PHASE * 4];
-} cross12PhaseTable;
-#endif
 #if defined(CROSS12_SMAA_WEIGHTS)
 layout(set = 0, binding = 33) uniform texture2D areaTexture;
 layout(set = 0, binding = 34) uniform texture2D searchTexture;
@@ -103,6 +101,10 @@ Color3 cross12Fetch(int x, int y, ivec2 last) {
         clamp(ivec2(x, y), ivec2(0), last), 0).rgb);
 }
 
+Color cross12Luma(Color3 rgb) {
+    return dot(rgb, Color3(Color(0.2126), Color(0.7152), Color(0.0722)));
+}
+
 #if defined(CROSS12_PAIR)
 
 // Exact Catmull-Rom weights for the 3:2 phase period; phase 2 and phase 0 are
@@ -112,10 +114,6 @@ vec4 cross12RowWeights(int phase) {
     const vec4 outer = vec4(-25.0, 405.0, 57.0, -5.0) / 432.0;
     const vec4 inner = vec4(-1.0, 9.0, 9.0, -1.0) / 16.0;
     return phase == 1 ? inner : phase == 0 ? outer.wzyx : outer;
-}
-
-Color cross12Luma(Color3 rgb) {
-    return dot(rgb, Color3(Color(0.2126), Color(0.7152), Color(0.0722)));
 }
 
 // Folded outer rows keep only the two real taps and already carry the corner
@@ -260,152 +258,15 @@ void main() {
 }
 
 #else
-// Exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5): one 16x16 output tile per
-// workgroup. The source window is loaded cooperatively into shared memory
-// (covering the 4x4 cubic footprint of every output in the tile), then each
-// lane reconstructs a 2x2 output block. The phase table is selected at
-// compile time via CROSS12_PHASE = p; the remaining math matches the
-// reference learned predictor (bounded Catmull-Rom + phase luma residual).
-const int cross12Period = CROSS12_PHASE;
-const int cross12Denominator = cross12Period - 1;
-const float cross12Step =
-    float(cross12Denominator) / float(cross12Period);
-const int cross12Tile = 16;
-#if CROSS12_PHASE == 2
-const int cross12SourceTile = 12;
-#elif CROSS12_PHASE == 4
-const int cross12SourceTile = 16;
-#elif CROSS12_PHASE == 5
-const int cross12SourceTile = 16;
-#elif CROSS12_PHASE == 6
-const int cross12SourceTile = 17;
-#else
-const int cross12SourceTile = 20;
-#endif
-
-shared vec4 cross12Source[cross12SourceTile * cross12SourceTile];
-// Five vec4 rows per phase group: the unused fifth row shifts each group's
-// bank start, avoiding the 16-way conflicts of a packed 64-byte stride.
-shared vec4 cross12SharedPhaseWeights[
-    CROSS12_PHASE * CROSS12_PHASE * 5];
-shared vec4 cross12SharedCubicWeights[CROSS12_PHASE];
-
-vec4 cross12CubicWeights(float t) {
-    float t2 = t * t;
-    float t3 = t2 * t;
-    return vec4(
-        -0.5 * t + t2 - 0.5 * t3,
-        1.0 - 2.5 * t2 + 1.5 * t3,
-        0.5 * t + 2.0 * t2 - 1.5 * t3,
-        -0.5 * t2 + 0.5 * t3);
-}
-
-vec4 cross12Shared(int x, int y) {
-    x = clamp(x, 0, cross12SourceTile - 1);
-    y = clamp(y, 0, cross12SourceTile - 1);
-    return cross12Source[y * cross12SourceTile + x];
-}
-
-void cross12AccumulateRow(int lx, int y, int row, vec4 wx, float wy,
-        float center, int group, inout Color3 base, inout float detail) {
-    vec4 s0 = cross12Shared(lx - 1, y);
-    vec4 s1 = cross12Shared(lx, y);
-    vec4 s2 = cross12Shared(lx + 1, y);
-    vec4 s3 = cross12Shared(lx + 2, y);
-    Color3 c0 = Color3(s0.rgb);
-    Color3 c1 = Color3(s1.rgb);
-    Color3 c2 = Color3(s2.rgb);
-    Color3 c3 = Color3(s3.rgb);
-    Color3 rowColor = c0 * Color(wx.x) + c1 * Color(wx.y) +
-        c2 * Color(wx.z) + c3 * Color(wx.w);
-    base += rowColor * Color(wy);
-
-    vec4 w = cross12SharedPhaseWeights[group * 5 + row];
-    detail += (s0.a - center) * w.x + (s1.a - center) * w.y +
-        (s2.a - center) * w.z + (s3.a - center) * w.w;
-}
-
-void cross12PhasePixel(int ox, int oy, ivec2 origin, ivec2 size) {
-    float px = (float(ox) + 0.5) * cross12Step - 0.5;
-    float py = (float(oy) + 0.5) * cross12Step - 0.5;
-    int bx = int(floor(px));
-    int by = int(floor(py));
-    int phaseX = ox % cross12Period;
-    int phaseY = oy % cross12Period;
-    vec4 wx = cross12SharedCubicWeights[phaseX];
-    vec4 wy = cross12SharedCubicWeights[phaseY];
-
-    int lx = bx - origin.x;
-    int ly = by - origin.y;
-    vec4 s00 = cross12Shared(lx, ly);
-    vec4 s01 = cross12Shared(lx + 1, ly);
-    vec4 s10 = cross12Shared(lx, ly + 1);
-    vec4 s11 = cross12Shared(lx + 1, ly + 1);
-    Color3 c00 = Color3(s00.rgb);
-    Color3 c01 = Color3(s01.rgb);
-    Color3 c10 = Color3(s10.rgb);
-    Color3 c11 = Color3(s11.rgb);
-    Color3 lo = min(min(c00, c01), min(c10, c11));
-    Color3 hi = max(max(c00, c01), max(c10, c11));
-    Color3 margin = (hi - lo) * Color(0.125);
-
-    int group = phaseY * cross12Period + phaseX;
-    float center = s00.a;
-    Color3 base = Color3(Color(0.0));
-    float detail = 0.0;
-    cross12AccumulateRow(lx, ly - 1, 0, wx, wy.x, center, group, base, detail);
-    cross12AccumulateRow(lx, ly, 1, wx, wy.y, center, group, base, detail);
-    cross12AccumulateRow(lx, ly + 1, 2, wx, wy.z, center, group, base, detail);
-    cross12AccumulateRow(lx, ly + 2, 3, wx, wy.w, center, group, base, detail);
-
-    Color3 rgb = clamp(base, lo - margin, hi + margin) +
-        Color3(Color(clamp(detail, -0.05, 0.05)));
-    imageStore(outputImage, ivec2(ox, oy), vec4(Color4(rgb, Color(1.0))));
-}
+// Exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5): direct-fetch horizontal cells.
+// The generated kernel lives in cross12_exact_kernels.glsl; 2x folds outer
+// rows and the larger periods keep full four-tap outer rows.
+#include "cross12_exact_kernels.glsl"
 
 void main() {
     ivec2 size = imageSize(outputImage);
     ivec2 inputSize = textureSize(sourceTexture, 0);
-    ivec2 last = inputSize - 1;
-    ivec2 tileOrigin = ivec2(int(gl_WorkGroupID.x) * cross12Tile,
-        int(gl_WorkGroupID.y) * cross12Tile);
-    ivec2 origin = ivec2(
-        int(floor((float(tileOrigin.x) + 0.5) * cross12Step - 0.5)) - 1,
-        int(floor((float(tileOrigin.y) + 0.5) * cross12Step - 0.5)) - 1);
-    for (int i = int(gl_LocalInvocationIndex);
-            i < cross12SourceTile * cross12SourceTile; i += 64) {
-        int sx = i % cross12SourceTile;
-        int sy = i / cross12SourceTile;
-        vec3 c = vec3(cross12Fetch(origin.x + sx, origin.y + sy, last));
-        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        cross12Source[i] = vec4(c, l);
-    }
-    for (int i = int(gl_LocalInvocationIndex);
-            i < CROSS12_PHASE * CROSS12_PHASE * 4; i += 64) {
-        int group = i / 4;
-        int row = i % 4;
-        cross12SharedPhaseWeights[group * 5 + row] =
-            cross12PhaseTable.rows[i];
-    }
-    for (int i = int(gl_LocalInvocationIndex);
-            i < CROSS12_PHASE; i += 64) {
-        float phase = (float(i) + 0.5) * cross12Step - 0.5;
-        cross12SharedCubicWeights[i] =
-            cross12CubicWeights(phase - floor(phase));
-    }
-    barrier();
-
-    int lane = int(gl_LocalInvocationIndex);
-    int lx = lane % 8;
-    int ly = lane / 8;
-    for (int dy = 0; dy < 2; ++dy) {
-        for (int dx = 0; dx < 2; ++dx) {
-            int ox = tileOrigin.x + 2 * lx + dx;
-            int oy = tileOrigin.y + 2 * ly + dy;
-            if (ox < size.x && oy < size.y)
-                cross12PhasePixel(ox, oy, origin, size);
-        }
-    }
+    cross12ExactKernel(size, inputSize - 1);
 }
 #endif
 

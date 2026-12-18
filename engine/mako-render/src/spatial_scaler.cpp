@@ -15,7 +15,6 @@
 #include "mako-common/vulkan/image.hpp"
 #include "mako-common/vulkan/sampler.hpp"
 #include "mako-common/vulkan/shader.hpp"
-#include "shaders/cross12_phase_table_data.hpp"
 #include "shaders/cross12_smaa_luts.hpp"
 #include "shaders/cross12_spirv.hpp"
 #include "shaders/spatial_scaling_spirv.hpp"
@@ -333,18 +332,6 @@ namespace {
         };
     }
 
-    [[nodiscard]] std::span<const float> cross12PhaseTableData(
-            const uint32_t period) {
-        switch (period) {
-            case 2: return mako::layer::embedded::cross12Scale2PhaseTable;
-            case 4: return mako::layer::embedded::cross12Scale4PhaseTable;
-            case 5: return mako::layer::embedded::cross12Scale5PhaseTable;
-            case 6: return mako::layer::embedded::cross12Scale6PhaseTable;
-            default:
-                throw ls::vulkan_error("unsupported Cross12 phase table ratio");
-        }
-    }
-
     /// Submit on the presentation queue from the first frame, when the
     /// application already externally synchronizes that queue. Swapchain
     /// construction does not own the queue and cannot submit this upload.
@@ -397,12 +384,11 @@ namespace {
         command.submit(vk);
     }
 
-    [[nodiscard]] vk::Limits cross12DescriptorLimits(
-            const bool smaa, const bool phaseTable) {
+    [[nodiscard]] vk::Limits cross12DescriptorLimits(const bool smaa) {
         if (!smaa) {
             return {
                 .sets = 1,
-                .uniform_buffers = phaseTable ? 1U : 0U,
+                .uniform_buffers = 0U,
                 .samplers = 1,
                 .sampled_images = 1,
                 .storage_images = 1,
@@ -412,7 +398,7 @@ namespace {
         // descriptor pool.
         return {
             .sets = 4,
-            .uniform_buffers = phaseTable ? 1U : 0U,
+            .uniform_buffers = 0U,
             .samplers = 4,
             .sampled_images = 7,
             .storage_images = 4,
@@ -945,7 +931,8 @@ namespace {
 
     /// Cross12 reconstructs exact p/(p-1) SDR RGBA8 pairs (2x, 3:2, 4:3, 5:4,
     /// 6:5). The 3:2 path keeps the measured folded 24x8 phase-paired kernel;
-    /// the other ratios use a 16x16 shared-source-tile phase kernel. The optional SMAA variant runs
+    /// the other ratios use direct-fetch horizontal-cell kernels (2x processes
+    /// two cells per lane and folds outer rows). The optional SMAA variant runs
     /// upstream SMAA 1x edge, weights and blend passes at the source extent
     /// before the scale. A fused blend was measured 30-50% slower on Rembrandt
     /// because every scale tap re-evaluates the neighborhood blend. FP16
@@ -968,23 +955,13 @@ namespace {
             reconstructedImage(vk, presentationExtent,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
-            scaleShader(vk, cross12ScaleSpirv(period, fp16), 1, 1,
-                period == 3 ? 0U : 1U, 1),
+            scaleShader(vk, cross12ScaleSpirv(period, fp16), 1, 1, 0, 1),
             sampler(vk, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                 VK_COMPARE_OP_NEVER, false),
-            descriptorPool(vk, cross12DescriptorLimits(smaa, period != 3)),
+            descriptorPool(vk, cross12DescriptorLimits(smaa)),
             smaa(smaa),
             fp16(fp16) {
-            if (period != 3) {
-                const auto data = cross12PhaseTableData(period);
-                this->phaseTableBuffer.emplace(vk, data.data(),
-                    data.size() * sizeof(float),
-                    VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-            }
             if (!this->smaa) {
-                std::vector<ls::R<const vk::Buffer>> buffers;
-                if (this->phaseTableBuffer)
-                    buffers.emplace_back(std::cref(*this->phaseTableBuffer));
                 this->scaleSet.emplace(vk, this->descriptorPool,
                     this->scaleShader,
                     std::vector<ls::R<const vk::Image>>{
@@ -996,7 +973,7 @@ namespace {
                     std::vector<ls::R<const vk::Sampler>>{
                         std::cref(this->sampler)
                     },
-                    std::move(buffers));
+                    std::vector<ls::R<const vk::Buffer>>{});
                 return;
             }
             this->edgeImage.emplace(vk, sourceExtent,
@@ -1070,9 +1047,6 @@ namespace {
                     std::cref(this->sampler)
                 },
                 std::vector<ls::R<const vk::Buffer>>{});
-            std::vector<ls::R<const vk::Buffer>> buffers;
-            if (this->phaseTableBuffer)
-                buffers.emplace_back(std::cref(*this->phaseTableBuffer));
             this->scaleSet.emplace(vk, this->descriptorPool,
                 this->scaleShader,
                 std::vector<ls::R<const vk::Image>>{
@@ -1084,7 +1058,7 @@ namespace {
                 std::vector<ls::R<const vk::Sampler>>{
                     std::cref(this->sampler)
                 },
-                std::move(buffers));
+                std::vector<ls::R<const vk::Buffer>>{});
         }
 
         [[nodiscard]] const vk::Image& input() const override {
@@ -1129,10 +1103,8 @@ namespace {
                 this->smaa ? this->blendedImage->imageview()
                            : this->sourceImage.imageview()
             };
-            const vk::Buffer* parameters =
-                this->phaseTableBuffer ? &*this->phaseTableBuffer : nullptr;
             this->presentation.configure(vk, images, format, this->scaleShader,
-                parameters, this->sampler, sampled);
+                nullptr, this->sampler, sampled);
             return true;
         }
         void clearDirectPresentationOutputs() override {
@@ -1199,15 +1171,14 @@ namespace {
                 const vk::Shader& shader, const VkDescriptorSet set,
                 const VkExtent2D extent) const {
             bindPass(vk, commandBuffer, shader, set);
-            if (this->period == 3) {
-                // Eight triplets by eight rows per 24x8 workgroup.
-                vk.df().CmdDispatch(commandBuffer,
-                    (extent.width + 24) / 24, (extent.height + 7) / 8, 1);
-            } else {
-                // 16x16 output tile; 64 lanes each reconstruct a 2x2 block.
-                vk.df().CmdDispatch(commandBuffer,
-                    (extent.width + 15) / 16, (extent.height + 15) / 16, 1);
-            }
+            // Eight horizontal cells by eight rows per workgroup. Each lane
+            // writes three outputs for 1.5x (folded triplet), four for 2x
+            // (two cells) or p outputs for the other exact ratios.
+            const uint32_t tileWidth =
+                this->period == 2 ? 32U : 8U * this->period;
+            vk.df().CmdDispatch(commandBuffer,
+                (extent.width + tileWidth) / tileWidth,
+                (extent.height + 7) / 8, 1);
         }
 
         void recordOutputBarrier(const vk::Vulkan& vk,
@@ -1335,7 +1306,6 @@ namespace {
         std::optional<vk::Image> blendedImage;
         std::optional<vk::Image> areaLut;
         std::optional<vk::Image> searchLut;
-        std::optional<vk::Buffer> phaseTableBuffer;
         vk::Shader scaleShader;
         std::optional<vk::Shader> edgeShader;
         std::optional<vk::Shader> weightsShader;
@@ -2002,8 +1972,8 @@ public:
         // 6:5). Geometry or format outside that contract, a setup failure, or
         // an unavailable shader keeps the generic MAKO reconstruction path and
         // records why. The 3:2 pair kernel has an FP16 colour variant; the
-        // shared-tile ratios stay FP32 because FP16 measured slightly slower
-        // on the Radeon 680M.
+        // other exact ratios stay FP32 because their FP16 variants measured
+        // slightly slower on the Radeon 680M.
         if (requested == ls::ScalingMethod::Cross12 ||
                 requested == ls::ScalingMethod::Cross12Smaa) {
             const bool sdrRgba8 =

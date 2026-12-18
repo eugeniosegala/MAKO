@@ -35,7 +35,10 @@ CROSS12 = EmbeddedShader(
     script="generate-cross12-spirv.py",
     label="cross12",
     temp_prefix="mako-cross12-spirv-",
-    extra_sources=(ROOT / "mako-render/src/shaders/cross12_phase_tables.glsl",),
+    extra_sources=(
+        ROOT / "mako-render/src/shaders/cross12_phase_tables.glsl",
+        ROOT / "mako-render/src/shaders/cross12_exact_kernels.glsl",
+    ),
     include_dirs=(ROOT / "mako-render/src/shaders",),
 )
 
