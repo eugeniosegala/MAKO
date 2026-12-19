@@ -17,7 +17,7 @@
 
 ---
 
-**MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling, and MAKO Renderer now runs it alongside LSFG 3.1 Quality and Performance. MAKO already runs it with optimizations, and some extra performance can still be gained. Early tests indicate that MAKO FG remains the best fit for handheld devices, where performance is more constrained. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
+**MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling, and MAKO Renderer now runs it alongside LSFG 3.1 Quality and Performance. Its image quality is excellent and matches Lossless Scaling’s own output. MAKO already runs it with optimizations, and some extra performance can still be gained. Early tests indicate that MAKO FG remains the best fit for handheld devices, where performance is more constrained. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
 
 - **Enable LSFG 4.0:** In Qt, open the **Frame Generation Model** list in the **Frame Generation** group and select **LSFG 4.0**, directly below MAKO FG. In a TOML profile, set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4.0"`. MAKO loads LSFG 4.0 from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game when switching to or from LSFG 4.0.
 
