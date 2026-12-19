@@ -102,14 +102,16 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
         prepassConstants(ctx.vk, defaults),
         tail0(internalImage(ctx, scaledExtent(ctx.flowExtent, 0.25F), VK_FORMAT_R16_SFLOAT)),
         tail1(internalImage(ctx, scaledExtent(ctx.flowExtent, 0.25F), VK_FORMAT_R16_SFLOAT)),
-        uiMask(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R8_UNORM)),
-        uiHistory(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R16_SFLOAT)),
+        // UI detection works at half the flow size: 431 writes both images
+        // with a half-size dispatch and 404 samples the mask by coordinate.
+        uiMask(internalImage(ctx, scaledExtent(ctx.flowExtent, 0.5F), VK_FORMAT_R8_UNORM)),
+        uiHistory(internalImage(ctx, scaledExtent(ctx.flowExtent, 0.5F), VK_FORMAT_R16_SFLOAT)),
         // Unbound inputs and outputs never exceed a quarter of the flow size:
         // the missing pyramid levels (L or deeper), coarser motion and
         // refinement, and the scratch levels below level 1. Only the UI mask,
-        // read at flow size, needs more when UI detection is off.
+        // read at half the flow size, needs more when UI detection is off.
         zero(internalImage(ctx, uiDetection ? helperExtent(ctx.flowExtent, levelCount)
-            : ctx.flowExtent, VK_FORMAT_R8G8B8A8_UNORM)),
+            : scaledExtent(ctx.flowExtent, 0.5F), VK_FORMAT_R8G8B8A8_UNORM)),
         sink(internalImage(ctx, helperExtent(ctx.flowExtent, levelCount), VK_FORMAT_R8G8B8A8_UNORM)),
         sinkB(internalImage(ctx, helperExtent(ctx.flowExtent, levelCount), VK_FORMAT_R8G8B8A8_UNORM)) {
     // Every LSFG 4 stage writes without a declared storage format.
