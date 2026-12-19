@@ -30,11 +30,11 @@ namespace mako::backend {
     [[nodiscard]] ModelFingerprint lsfgModelFingerprint(
         const DllResourceArchive& archive, LsfgLane lane);
 
-    /// Hash all five sharpness variants of one LS1 mode, so the result does
-    /// not depend on the selected sharpness.
     /// Hash the 32 LSFG 4.0 DirectX stages (lane "lsfg-4.0-dxbc").
     [[nodiscard]] ModelFingerprint lsfg40ModelFingerprint(const DllResourceArchive& archive);
 
+    /// Hash all five sharpness variants of one LS1 mode, so the result does
+    /// not depend on the selected sharpness.
     [[nodiscard]] ModelFingerprint ls1ModelFingerprint(
         const DllResourceArchive& archive, Ls1Mode mode);
 

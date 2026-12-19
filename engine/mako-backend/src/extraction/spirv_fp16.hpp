@@ -20,9 +20,6 @@ namespace mako::backend::detail {
         bool hasHalfArithmetic{false};
     };
 
-    /// Setup-only conversion. Descriptor interfaces and image
-    /// formats stay intact; float operations eligible for relaxation become
-    /// explicit half arithmetic. Neither inputs nor outputs leave memory.
     /// Split a converted four-output shader into two modules, each writing
     /// one output pair (storage bindings 48-49, then 50-51). Each copy is the
     /// shader minus the other pair's writes; dead-code elimination then drops
@@ -35,6 +32,9 @@ namespace mako::backend::detail {
     [[nodiscard]] std::optional<std::vector<std::vector<uint8_t>>>
         splitConvertedImageWritesPerOutput(std::span<const uint8_t> source);
 
+    /// Setup-only conversion. Descriptor interfaces and image
+    /// formats stay intact; float operations eligible for relaxation become
+    /// explicit half arithmetic. Neither inputs nor outputs leave memory.
     [[nodiscard]] ConvertedFp16Shader convertLsfgShaderToFp16(
         std::span<const uint8_t> source, const ShaderResourceContract& contract,
         const std::string& sourceName);

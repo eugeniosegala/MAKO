@@ -34,7 +34,6 @@ Options:
   --build-dir PATH       64-bit persistent CMake build directory.
   --build-32-dir PATH    32-bit persistent CMake build directory.
   --jobs COUNT           Parallel compile jobs.
-                            Uses the existing FP16 setting; adds no user toggle.
 Environment:
   MAKO_OPENGL_INCLUDE_DIR  Optional cached OpenGL headers for Qt
   MAKO_BUILD_DIR     Persistent CMake build directory (default: build/steamos-dev)
