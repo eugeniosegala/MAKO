@@ -46,6 +46,7 @@ from shared_config import (
 from py_modules.mako_plugin.config_schema import CONFIG_FORMAT_VERSION
 from py_modules.mako_plugin.launcher_exclusions_generated import EXCLUDED_WINDOWS_LAUNCHERS
 from py_modules.mako_plugin.constants import (
+    TRANSLATOR_RUNTIME_DIRECTORIES,
     CONFIG_DIR,
     CONFIG_FILENAME,
     COMPETING_LSFG_DISABLE_ENVS,
@@ -371,6 +372,17 @@ class RendererConfigContractTests(unittest.TestCase):
             self.assertEqual(models[legacy], models[current])
         self.assertEqual(CONFIG_SCHEMA_DEF["lsfg_model"]["default"], LSFG_MODEL_VALUES[0])
         self.assertIn("LsfgModel lsfgModel = LsfgModel::Lsfg31;", config)
+
+    def test_translator_runtime_directories_match_renderer(self):
+        # Flatpak setups grant the folders where the Renderer looks for libvkd3d-shader.
+        translation = (
+            REPOSITORY_ROOT / "engine/mako-backend/src/extraction/dxbc_translation.cpp"
+        ).read_text()
+        names = re.search(r"constexpr std::array runtimeNames\{(.*?)\};", translation, re.DOTALL)
+        self.assertIsNotNone(names)
+        self.assertEqual(
+            tuple(re.findall(r'"([A-Za-z0-9_]+)"', names[1])), TRANSLATOR_RUNTIME_DIRECTORIES
+        )
 
     def test_overlay_identifiers_match_renderer(self):
         config = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()

@@ -65,6 +65,16 @@ mako_dll_directory="/absolute/path/to/steamapps/common/Lossless Scaling"
 flatpak override --user --filesystem="$mako_dll_directory:ro" "$appid"
 ```
 
+Lossless Scaling 3.3 ships its models as DirectX shaders, which MAKO translates with the shader translator from the Steam Linux Runtime folders beside that folder. Without them, LSFG falls back to MAKO FG. Grant each one that exists:
+
+```bash
+for runtime in SteamLinuxRuntime_4 SteamLinuxRuntime_sniper SteamLinuxRuntime_soldier SteamLinuxRuntime; do
+    if [ -d "$mako_dll_directory/../$runtime" ]; then
+        flatpak override --user --filesystem="$(realpath "$mako_dll_directory/../$runtime"):ro" "$appid"
+    fi
+done
+```
+
 Apply the activation settings:
 
 ```bash

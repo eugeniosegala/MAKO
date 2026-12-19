@@ -60,6 +60,15 @@ USER_VULKAN_LAYER_DIR = ".local/share/vulkan/implicit_layer.d"
 CONFIG_DIR = ".config/mako-render"
 RUNTIME_STATE_DIRNAME = "runtime-state"
 STEAM_FRAME_LIMIT_FILENAME = "steam-frame-limit"
+# Steam Linux Runtime folders in a Steam library's steamapps/common. The
+# Renderer loads libvkd3d-shader from them to translate Lossless Scaling 3.3's
+# DirectX models (engine/mako-backend/src/extraction/dxbc_translation.cpp).
+TRANSLATOR_RUNTIME_DIRECTORIES = (
+    "SteamLinuxRuntime_4",
+    "SteamLinuxRuntime_sniper",
+    "SteamLinuxRuntime_soldier",
+    "SteamLinuxRuntime",
+)
 
 SCRIPT_NAME = MAKO_WRAPPER_RELATIVE_PATH
 DIAGNOSTICS_SCRIPT_NAME = ".local/bin/mako-diagnostics"

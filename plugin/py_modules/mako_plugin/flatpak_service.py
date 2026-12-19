@@ -32,6 +32,7 @@ from .constants import (
     MAKO_ROOT,
     PER_GAME_WRAPPER_FLATPAK_APPS,
     PLUGIN_ROOT,
+    TRANSLATOR_RUNTIME_DIRECTORIES,
     VK_ADD_IMPLICIT_LAYER_PATH_ENV,
     VK_IMPLICIT_LAYER_PATH_ENV,
     VKBASALT_CONFIG_FILE_ENV,
@@ -240,6 +241,21 @@ class FlatpakService(BaseService):
             self.log.debug("Could not read configured DLL path for Flatpak override: %s", error)
 
         return config_path, dll_directory
+
+    def _translator_runtime_directories(self, dll_directory: str) -> list[str]:
+        """Return the Steam Linux Runtime folders beside the DLL's own folder.
+
+        Lossless Scaling 3.3 ships its frame generation models as DirectX
+        shaders, which the Renderer translates with libvkd3d-shader from these
+        folders. A configured DLL path grants only the DLL's folder, so grant
+        them as well. The default steamapps/common grant already includes them.
+        """
+        common = Path(dll_directory).parent
+        return [
+            str(common / name)
+            for name in TRANSLATOR_RUNTIME_DIRECTORIES
+            if (common / name).is_dir()
+        ]
 
     def _get_clean_env(self):
         """Get a clean environment without PyInstaller's bundled libraries"""
@@ -807,9 +823,17 @@ class FlatpakService(BaseService):
                 vkbasalt_config_directory,
             )
 
+            # Setups from before 5.9.0 lack the translator runtime folders and
+            # show as incomplete, so preparing them again adds the access.
+            has_translator_fs = all(
+                self._filesystem_override_present(filesystem_section, directory)
+                for directory in self._translator_runtime_directories(dll_directory)
+            )
+
             filesystem_override = (
                 has_config_fs
                 and has_dll_fs
+                and has_translator_fs
                 and has_gamescope_wsi_fs
                 and has_vkbasalt_config_fs
             )
@@ -1064,6 +1088,10 @@ class FlatpakService(BaseService):
             filesystem_overrides = [
                 f"--filesystem={config_path}:rw",
                 f"--filesystem={dll_directory}:ro",
+                *(
+                    f"--filesystem={directory}:ro"
+                    for directory in self._translator_runtime_directories(dll_directory)
+                ),
                 f"--filesystem={wrapper_path}:ro",
                 f"--filesystem={self.gamescope_wsi_compatibility_dir}:ro",
                 f"--filesystem={vkbasalt_config_directory}:rw",
@@ -1155,6 +1183,10 @@ class FlatpakService(BaseService):
 
             filesystem_overrides = [
                 f"--nofilesystem={dll_directory}",
+                *(
+                    f"--nofilesystem={directory}"
+                    for directory in self._translator_runtime_directories(dll_directory)
+                ),
                 f"--nofilesystem={config_path}",
                 f"--nofilesystem={wrapper_path}",
                 f"--nofilesystem={self.gamescope_wsi_compatibility_dir}",

@@ -105,6 +105,74 @@ class FlatpakOverrideIntegrationTests(unittest.TestCase):
                 self.assertIn("MANGOHUD=1", override)
                 self.assertIn(f"{root}/unrelated:ro;", override)
 
+    def test_configured_dll_also_grants_translator_runtimes(self):
+        app_id = "org.example.NarrowLauncher"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            common = root / "Steam" / "steamapps" / "common"
+            dll_directory = common / "Lossless Scaling"
+            dll_directory.mkdir(parents=True)
+            (dll_directory / "Lossless.dll").touch()
+            runtime = common / "SteamLinuxRuntime_sniper"
+            runtime.mkdir()
+            service = FlatpakService(logger=logging.getLogger(__name__))
+            service.user_home = root
+            service.config_dir = root / "config"
+            service.config_dir.mkdir()
+            service.config_file_path = service.config_dir / "conf.toml"
+            service.config_file_path.write_text(
+                f'version = 2\n\n[global]\ndll = "{dll_directory / "Lossless.dll"}"\n\n'
+                '[[profile]]\nname = "Default"\n'
+            )
+            service.mako_script_path = root / "mako-run"
+            service.mako_script_path.touch()
+            service.gamescope_wsi_compatibility_dir = root / "wsi"
+            self.assertEqual(
+                service._translator_runtime_directories(str(dll_directory)), [str(runtime)]
+            )
+            # The default steamapps/common grant already covers the runtimes.
+            self.assertEqual(service._translator_runtime_directories(str(common)), [])
+
+            environment = service._get_clean_env()
+            flatpak_directory = root / "flatpak"
+            environment["FLATPAK_USER_DIR"] = str(flatpak_directory)
+            service._get_clean_env = lambda: environment.copy()
+            service._host_architecture_supported = lambda: True
+            service._get_app_runtime_version = lambda _app: "25.08"
+            service._is_extension_installed = lambda _version: True
+            run_flatpak = service._run_flatpak_command
+
+            def run(args, **kwargs):
+                if args == ["list", "--app"]:
+                    return SimpleNamespace(stdout=f"Narrow\t{app_id}\n", returncode=0)
+                kwargs.setdefault("timeout", 10)
+                return run_flatpak(args, **kwargs)
+
+            service._run_flatpak_command = run
+
+            def filesystem_prepared():
+                response = service.get_flatpak_apps()
+                self.assertTrue(response["success"], response)
+                return response["apps"][0]["has_filesystem_override"]
+
+            override_path = flatpak_directory / "overrides" / app_id
+            self.assertTrue(service.set_app_override(app_id)["success"])
+            self.assertIn(f"{runtime}:ro", override_path.read_text())
+            self.assertTrue(filesystem_prepared())
+
+            # A setup prepared before 5.9.0 lacks the runtime and is incomplete.
+            run(
+                ["override", "--user", f"--nofilesystem={runtime}", app_id],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertFalse(filesystem_prepared())
+            self.assertTrue(service.set_app_override(app_id)["success"])
+            self.assertTrue(filesystem_prepared())
+
+            self.assertTrue(service.remove_app_override(app_id)["success"])
+            self.assertNotIn(f"{runtime}:ro", override_path.read_text())
+            self.assertFalse(filesystem_prepared())
+
 
 if __name__ == "__main__":
     unittest.main()
