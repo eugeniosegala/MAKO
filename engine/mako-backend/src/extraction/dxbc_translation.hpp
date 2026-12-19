@@ -20,9 +20,10 @@ namespace mako::backend::detail {
         using ls::error::error;
     };
 
-    /// The Steam Linux Runtime copies of libvkd3d-shader to try, in order: those
-    /// in the DLL's own Steam library first, then those in each Steam
-    /// installation and the libraries it lists. Never throws.
+    /// Every Steam Linux Runtime copy of libvkd3d-shader, in the order the
+    /// translator tries them: the DLL's own Steam library, each Steam
+    /// installation, then the libraries their libraryfolders.vdf lists. The
+    /// translator stops at the first that loads. Never throws.
     [[nodiscard]] std::vector<std::filesystem::path> steamRuntimeTranslatorCandidates(
         const std::filesystem::path& shaderDllPath);
 

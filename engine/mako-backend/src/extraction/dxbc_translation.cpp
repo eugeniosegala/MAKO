@@ -88,35 +88,40 @@ namespace {
         return selected;
     }
 
-    /// steamapps/common folders that may hold Steam Linux Runtime, nearest
-    /// first: the DLL's own library, then each Steam installation and the
-    /// libraries it lists. Steam keeps its runtimes in one library, so a DLL
-    /// on an SD card or another drive still finds them.
-    std::vector<std::filesystem::path> runtimeSearchFolders(
-            const std::filesystem::path& shaderDllPath) {
-        std::vector<std::filesystem::path> folders{
-            shaderDllPath.parent_path().parent_path()};
-        for (const auto& root : ls::steamRootDirectories()) {
-            folders.push_back(root / "steamapps/common");
-            for (const auto& library : ls::steamLibraryFolders(root))
-                folders.push_back(library / "steamapps/common");
-        }
-        // Keep each existing folder once, however a link reaches it.
-        std::vector<std::filesystem::path> unique;
+    /// Offer each steamapps/common folder that may hold Steam Linux Runtime to
+    /// `visit`, nearest first, until it returns true: the DLL's own library,
+    /// then each Steam installation, then the libraries their
+    /// libraryfolders.vdf lists. Steam keeps its runtimes in one library, so a
+    /// DLL on an SD card or another drive still finds them. The library lists
+    /// are read only when the nearer folders fail, so the usual case touches
+    /// no other drive. Each folder is offered once, however a link reaches it.
+    template<typename Visit>
+    bool visitRuntimeSearchFolders(const std::filesystem::path& shaderDllPath,
+            Visit&& visit) {
         std::vector<std::filesystem::path> seen;
-        for (const auto& folder : folders) {
+        const auto offer = [&](const std::filesystem::path& folder) {
             std::error_code error;
             if (!std::filesystem::is_directory(folder, error))
-                continue;
+                return false;
             auto identity = std::filesystem::canonical(folder, error);
             if (error)
                 identity = folder.lexically_normal();
             if (std::ranges::find(seen, identity) != seen.end())
-                continue;
+                return false;
             seen.push_back(std::move(identity));
-            unique.push_back(folder);
-        }
-        return unique;
+            return visit(folder);
+        };
+        if (offer(shaderDllPath.parent_path().parent_path()))
+            return true;
+        const auto roots = ls::steamRootDirectories();
+        for (const auto& root : roots)
+            if (offer(root / "steamapps/common"))
+                return true;
+        for (const auto& root : roots)
+            for (const auto& library : ls::steamLibraryFolders(root))
+                if (offer(library / "steamapps/common"))
+                    return true;
+        return false;
     }
 
     void appendSteamRuntimeCandidates(
@@ -183,27 +188,13 @@ namespace {
     }
 
     Translator loadTranslator(const std::filesystem::path& shaderDllPath) {
-        std::vector<std::filesystem::path> candidates;
-        if (const char* configured = std::getenv("MAKO_VKD3D_SHADER_PATH");
-                configured && *configured != '\0') {
-            candidates.emplace_back(configured);
-        }
-        const auto runtimes = mako::backend::detail::steamRuntimeTranslatorCandidates(shaderDllPath);
-        candidates.insert(candidates.end(), runtimes.begin(), runtimes.end());
-
-        std::vector<std::string> attempts;
-        attempts.reserve(candidates.size() + 1);
-        for (const auto& candidate : candidates)
-            attempts.push_back(candidate.string());
-        attempts.emplace_back("libvkd3d-shader.so.1");
-
         std::string lastError;
-        for (const auto& attempt : attempts) {
+        const auto tryLoad = [&](const std::string& attempt) -> std::optional<Translator> {
             void* handle = dlopen(attempt.c_str(), RTLD_NOW | RTLD_LOCAL);
             if (!handle) {
                 if (const char* error = dlerror())
                     lastError = error;
-                continue;
+                return std::nullopt;
             }
             Library library(handle);
             try {
@@ -216,7 +207,7 @@ namespace {
                 const auto freeMessages = loadSymbol<FreeMessagesFunction>(
                     handle, "vkd3d_shader_free_messages"
                 );
-                return {
+                return Translator{
                     .library = std::move(library),
                     .compile = compile,
                     .freeCode = freeCode,
@@ -225,8 +216,34 @@ namespace {
                 };
             } catch (const std::exception& error) {
                 lastError = error.what();
+                return std::nullopt;
             }
+        };
+
+        // An explicit path, then Steam Linux Runtime folder by folder, then
+        // the system library. Stop at the first copy that loads.
+        if (const char* configured = std::getenv("MAKO_VKD3D_SHADER_PATH");
+                configured && *configured != '\0')
+            if (auto translator = tryLoad(configured))
+                return std::move(*translator);
+        std::optional<Translator> found;
+        try {
+            visitRuntimeSearchFolders(shaderDllPath, [&](const std::filesystem::path& common) {
+                std::vector<std::filesystem::path> candidates;
+                appendSteamRuntimeCandidates(candidates, common);
+                for (const auto& candidate : candidates)
+                    if ((found = tryLoad(candidate.string())))
+                        return true;
+                return false;
+            });
+        } catch (const std::exception& error) {
+            // Discovery is best effort; the system library is still tried.
+            lastError = error.what();
         }
+        if (found)
+            return std::move(*found);
+        if (auto translator = tryLoad("libvkd3d-shader.so.1"))
+            return std::move(*translator);
 
         throw mako::backend::detail::TranslatorUnavailable(
             "unable to load libvkd3d-shader.so.1 for model translation" +
@@ -358,8 +375,10 @@ std::vector<std::filesystem::path> mako::backend::detail::steamRuntimeTranslator
         const std::filesystem::path& shaderDllPath) {
     std::vector<std::filesystem::path> candidates;
     try {
-        for (const auto& common : runtimeSearchFolders(shaderDllPath))
+        visitRuntimeSearchFolders(shaderDllPath, [&](const std::filesystem::path& common) {
             appendSteamRuntimeCandidates(candidates, common);
+            return false;
+        });
     } catch (const std::exception&) {
         // Discovery is best effort; the caller still tries the system library.
     }
