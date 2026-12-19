@@ -89,26 +89,26 @@
   "remote_binary_bundling": true,
   "remote_binary": [
     {
-      "name": "MAKO-Renderer-v5.8.0-linux.tar.xz",
-      "version": "5.8.0",
-      "lineage_version": "5.8.0",
+      "name": "MAKO-Renderer-v5.9.0-linux.tar.xz",
+      "version": "5.9.0",
+      "lineage_version": "5.9.0",
       "source_repository": "https://github.com/eugeniosegala/MAKO",
-      "release_tag": "render-v5.8.0",
-      "source_commit": "4925c9a90a3c6b623249dccf4b620ad3bc743264",
-      "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.8.0/MAKO-Renderer-v5.8.0-linux.tar.xz",
-      "sha256hash": "707459407811da50830a39b91afaaac9eda1bb3a36d5bfa4d1c82a94602dbfc0",
+      "release_tag": "render-v5.9.0",
+      "source_commit": "45ce953900bf34aab588b996b9c43ec20eeb3799",
+      "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.9.0/MAKO-Renderer-v5.9.0-linux.tar.xz",
+      "sha256hash": "35ed0762b3381ec438ef5e6e1366f27e6706028eb7c50e30e6537c177a470dc3",
       "host_architectures": [
         "x86_64"
       ],
       "flatpak_bundle": {
-        "name": "MAKO-Renderer-v5.8.0-flatpaks.tar.xz",
-        "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.8.0/MAKO-Renderer-v5.8.0-flatpaks.tar.xz",
-        "sha256hash": "1c9cf14b4302f597c2727e6954eab852900d4e7f29764e137475b297c8d27ffe"
+        "name": "MAKO-Renderer-v5.9.0-flatpaks.tar.xz",
+        "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.9.0/MAKO-Renderer-v5.9.0-flatpaks.tar.xz",
+        "sha256hash": "185ec4dc33c927faef44aca89e0f05d74d2301ec3709546cca1f893daa1d7758"
       },
       "arch_package": {
-        "name": "mako-renderer-bin-5.8.0-1-x86_64.pkg.tar.zst",
-        "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.8.0/mako-renderer-bin-5.8.0-1-x86_64.pkg.tar.zst",
-        "sha256hash": "d14364c110ab0a922bfe77fb97d3ebfed539be65df27421ae66ebccdb019086e"
+        "name": "mako-renderer-bin-5.9.0-1-x86_64.pkg.tar.zst",
+        "url": "https://github.com/eugeniosegala/MAKO/releases/download/render-v5.9.0/mako-renderer-bin-5.9.0-1-x86_64.pkg.tar.zst",
+        "sha256hash": "69ca7532cfc08ffe181a0310ae324d7cbf292c92529749cc525f8284aa7f3d59"
       }
     }
   ]
