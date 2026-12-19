@@ -597,11 +597,18 @@ vec4 cross12Weights4(int phase) {
     if (phase == 2) return vec4(-7.324218750e-02, 7.275390625e-01, 3.896484375e-01, -4.394531250e-02);
     return vec4(-4.785156250e-02, 9.638671875e-01, 9.082031250e-02, -6.835937500e-03);
 }
+float cross12PhaseFrac4(int phase) {
+    if (phase == 0) return 8.750000000e-01;
+    if (phase == 1) return 6.250000000e-01;
+    if (phase == 2) return 3.750000000e-01;
+    return 1.250000000e-01;
+}
 void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
     int cellY = int(uint(y) / 4u);
     int phaseY = y - cellY * 4;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights4(phaseY);
+    float ly = cross12PhaseFrac4(phaseY);
     const vec4 wx0 = vec4(-6.835937500e-03, 9.082031250e-02, 9.638671875e-01, -4.785156250e-02);
     const vec4 wx1 = vec4(-4.394531250e-02, 3.896484375e-01, 7.275390625e-01, -7.324218750e-02);
     const vec4 wx2 = vec4(-7.324218750e-02, 7.275390625e-01, 3.896484375e-01, -4.394531250e-02);
@@ -679,10 +686,11 @@ void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 1.250000000e-01), mix(d21, d22, 1.250000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -704,10 +712,11 @@ void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 8.750000000e-01), mix(d21, d22, 8.750000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -743,10 +752,11 @@ void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 6.250000000e-01), mix(d21, d22, 6.250000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -782,10 +792,11 @@ void cross12Cell4(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 3.750000000e-01), mix(d21, d22, 3.750000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -803,6 +814,7 @@ void cross12Cell4Plain(int cell, int y, ivec2 size, ivec2 last) {
     int phaseY = y - cellY * 4;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights4(phaseY);
+    float ly = cross12PhaseFrac4(phaseY);
     const vec4 wx0 = vec4(-6.835937500e-03, 9.082031250e-02, 9.638671875e-01, -4.785156250e-02);
     const vec4 wx1 = vec4(-4.394531250e-02, 3.896484375e-01, 7.275390625e-01, -7.324218750e-02);
     const vec4 wx2 = vec4(-7.324218750e-02, 7.275390625e-01, 3.896484375e-01, -4.394531250e-02);
@@ -988,11 +1000,19 @@ vec4 cross12Weights5(int phase) {
     if (phase == 3) return vec4(-7.350000000e-02, 8.155000000e-01, 2.895000000e-01, -3.150000000e-02);
     return vec4(-4.050000000e-02, 9.765000000e-01, 6.850000000e-02, -4.500000000e-03);
 }
+float cross12PhaseFrac5(int phase) {
+    if (phase == 0) return 9.000000000e-01;
+    if (phase == 1) return 7.000000000e-01;
+    if (phase == 2) return 5.000000000e-01;
+    if (phase == 3) return 3.000000000e-01;
+    return 1.000000000e-01;
+}
 void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
     int cellY = int(uint(y) / 5u);
     int phaseY = y - cellY * 5;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights5(phaseY);
+    float ly = cross12PhaseFrac5(phaseY);
     const vec4 wx0 = vec4(-4.500000000e-03, 6.850000000e-02, 9.765000000e-01, -4.050000000e-02);
     const vec4 wx1 = vec4(-3.150000000e-02, 2.895000000e-01, 8.155000000e-01, -7.350000000e-02);
     const vec4 wx2 = vec4(-6.250000000e-02, 5.625000000e-01, 5.625000000e-01, -6.250000000e-02);
@@ -1071,10 +1091,11 @@ void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 1.000000000e-01), mix(d21, d22, 1.000000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1096,10 +1117,11 @@ void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 9.000000000e-01), mix(d21, d22, 9.000000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1135,10 +1157,11 @@ void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 7.000000000e-01), mix(d21, d22, 7.000000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1174,10 +1197,11 @@ void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 5.000000000e-01), mix(d21, d22, 5.000000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1213,10 +1237,11 @@ void cross12Cell5(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 3.000000000e-01), mix(d21, d22, 3.000000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1234,6 +1259,7 @@ void cross12Cell5Plain(int cell, int y, ivec2 size, ivec2 last) {
     int phaseY = y - cellY * 5;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights5(phaseY);
+    float ly = cross12PhaseFrac5(phaseY);
     const vec4 wx0 = vec4(-4.500000000e-03, 6.850000000e-02, 9.765000000e-01, -4.050000000e-02);
     const vec4 wx1 = vec4(-3.150000000e-02, 2.895000000e-01, 8.155000000e-01, -7.350000000e-02);
     const vec4 wx2 = vec4(-6.250000000e-02, 5.625000000e-01, 5.625000000e-01, -6.250000000e-02);
@@ -1453,11 +1479,20 @@ vec4 cross12Weights6(int phase) {
     if (phase == 4) return vec4(-7.031250000e-02, 8.671875000e-01, 2.265625000e-01, -2.343750000e-02);
     return vec4(-3.501157407e-02, 9.835069444e-01, 5.468750000e-02, -3.182870370e-03);
 }
+float cross12PhaseFrac6(int phase) {
+    if (phase == 0) return 9.166666667e-01;
+    if (phase == 1) return 7.500000000e-01;
+    if (phase == 2) return 5.833333333e-01;
+    if (phase == 3) return 4.166666667e-01;
+    if (phase == 4) return 2.500000000e-01;
+    return 8.333333333e-02;
+}
 void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
     int cellY = int(uint(y) / 6u);
     int phaseY = y - cellY * 6;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights6(phaseY);
+    float ly = cross12PhaseFrac6(phaseY);
     const vec4 wx0 = vec4(-3.182870370e-03, 5.468750000e-02, 9.835069444e-01, -3.501157407e-02);
     const vec4 wx1 = vec4(-2.343750000e-02, 2.265625000e-01, 8.671875000e-01, -7.031250000e-02);
     const vec4 wx2 = vec4(-5.063657407e-02, 4.470486111e-01, 6.744791667e-01, -7.089120370e-02);
@@ -1537,10 +1572,11 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 8.333333333e-02), mix(d21, d22, 8.333333333e-02), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1562,10 +1598,11 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 9.166666667e-01), mix(d21, d22, 9.166666667e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1601,10 +1638,11 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 7.500000000e-01), mix(d21, d22, 7.500000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1640,10 +1678,11 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 5.833333333e-01), mix(d21, d22, 5.833333333e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1679,10 +1718,11 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 4.166666667e-01), mix(d21, d22, 4.166666667e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1718,10 +1758,11 @@ void cross12Cell6(int cell, int y, ivec2 size, ivec2 last) {
             detail += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseWeights[wi + 1]);
             detail += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseWeights[wi + 2]);
             detail += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseWeights[wi + 3]);
-            lap += dot(vec4(l0.x, l1.x, l2.x, l3.x) - vec4(center), cross12PhaseLaplacian[wi]);
-            lap += dot(vec4(l0.y, l1.y, l2.y, l3.y) - vec4(center), cross12PhaseLaplacian[wi + 1]);
-            lap += dot(vec4(l0.z, l1.z, l2.z, l3.z) - vec4(center), cross12PhaseLaplacian[wi + 2]);
-            lap += dot(vec4(l0.w, l1.w, l2.w, l3.w) - vec4(center), cross12PhaseLaplacian[wi + 3]);
+            float d11 = l1.y - 0.25 * (l1.x + l1.z + l0.y + l2.y);
+            float d12 = l2.y - 0.25 * (l2.x + l2.z + l1.y + l3.y);
+            float d21 = l1.z - 0.25 * (l1.y + l1.w + l0.z + l2.z);
+            float d22 = l2.z - 0.25 * (l2.y + l2.w + l1.z + l3.z);
+            lap = mix(mix(d11, d12, 2.500000000e-01), mix(d21, d22, 2.500000000e-01), ly);
             vec3 lo = min(mn1, mn2);
             vec3 hi = max(mx1, mx2);
             vec3 margin = (hi - lo) * 0.125;
@@ -1739,6 +1780,7 @@ void cross12Cell6Plain(int cell, int y, ivec2 size, ivec2 last) {
     int phaseY = y - cellY * 6;
     int by = y - cellY - 1;
     vec4 wy = cross12Weights6(phaseY);
+    float ly = cross12PhaseFrac6(phaseY);
     const vec4 wx0 = vec4(-3.182870370e-03, 5.468750000e-02, 9.835069444e-01, -3.501157407e-02);
     const vec4 wx1 = vec4(-2.343750000e-02, 2.265625000e-01, 8.671875000e-01, -7.031250000e-02);
     const vec4 wx2 = vec4(-5.063657407e-02, 4.470486111e-01, 6.744791667e-01, -7.089120370e-02);

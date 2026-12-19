@@ -194,16 +194,23 @@ Color cross12Detail(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int phaseY,
     return cross12Residual(y0, y1, y2, y3, phaseY * 3 + phaseX);
 }
 
-Color cross12Laplacian(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int group) {
-    int k = 4 * group;
-    vec2 outer = vec2(y0.y, y0.z) - vec2(y1.y);
-    outer *= vec2(cross12PhaseLaplacian[k].y, cross12PhaseLaplacian[k].z);
-    outer = fma(vec2(y3.y, y3.z) - vec2(y1.y),
-        vec2(cross12PhaseLaplacian[k + 3].y, cross12PhaseLaplacian[k + 3].z),
-        outer);
-    vec4 inner = (y1 - vec4(y1.y)) * cross12PhaseLaplacian[k + 1];
-    inner = fma(y2 - vec4(y1.y), cross12PhaseLaplacian[k + 2], inner);
-    return Color(dot(outer, vec2(1.0)) + dot(inner, vec4(1.0)));
+float cross12PhaseFrac3(int phase) {
+    return phase == 0 ? 5.0 / 6.0 : phase == 1 ? 0.5 : 1.0 / 6.0;
+}
+
+// The Laplacian table is the bilinear interpolation of the 5-tap source
+// Laplacian at the four nearest source pixels. y0..y3 are the four luma rows
+// already needed by the reconstruction; this removes four dynamic table
+// lookups per output while preserving the same operator.
+Color cross12Laplacian(vec4 y0, vec4 y1, vec4 y2, vec4 y3,
+        int phaseY, int phaseX) {
+    float d11 = y1.y - 0.25 * (y0.y + y2.y + y1.x + y1.z);
+    float d12 = y1.z - 0.25 * (y0.z + y2.z + y1.y + y1.w);
+    float d21 = y2.y - 0.25 * (y1.y + y3.y + y2.x + y2.z);
+    float d22 = y2.z - 0.25 * (y1.z + y3.z + y2.y + y2.w);
+    float tx = cross12PhaseFrac3(phaseX);
+    float ty = cross12PhaseFrac3(phaseY);
+    return Color(mix(mix(d11, d12, tx), mix(d21, d22, tx), ty));
 }
 
 void cross12Store(int x, int y, ivec2 size, Color3 rgb, Color3 lo, Color3 hi,
@@ -218,7 +225,7 @@ void cross12Store(int x, int y, ivec2 size, Color3 rgb, Color3 lo, Color3 hi,
     if (cross12Sharpness <= 0.0) {
         stored = base + clamp(detail, Color(-0.05), Color(0.05));
     } else {
-        Color lap = cross12Laplacian(y0, y1, y2, y3, group);
+        Color lap = cross12Laplacian(y0, y1, y2, y3, phaseY, phaseX);
         stored = base + clamp(detail + Color(cross12Sharpness) * lap,
             Color(-0.10), Color(0.10));
         Color3 halo = margin + Color3(Color(0.02));
