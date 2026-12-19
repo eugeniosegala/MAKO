@@ -223,11 +223,14 @@ namespace mako::layer {
         }
         /// A direct queue fallback skips the source copy. Rebuild history
         /// before interpolating again, even after a single skipped source.
-        void observeNativeQueueFallback() {
-            if (!this->frameState.backendSourceCadence)
-                return;
-            this->frameState.backendSourceCadence.reset();
-            this->ensureHistoryWarmup(true);
+        /// Returns true only for this swapchain's first fallback.
+        [[nodiscard]] bool observeNativeQueueFallback() {
+            const bool first = !std::exchange(this->nativeQueueFallbackSeen, true);
+            if (this->frameState.backendSourceCadence) {
+                this->frameState.backendSourceCadence.reset();
+                this->ensureHistoryWarmup(true);
+            }
+            return first;
         }
         /// Time the last present held the application for self-paced
         /// source-interval spacing, which its layer share leaves out.
@@ -330,6 +333,7 @@ namespace mako::layer {
         /// Stop generation in place when the active profile disappears.
         void disableFrameGeneration(uint64_t runtimeStateRevision);
     private:
+        bool nativeQueueFallbackSeen{false};
         /// present one real frame after any test-recording copy
         VkResult presentFrame(const vk::Vulkan& vk,
             VkQueue queue, VkSwapchainKHR swapchain,

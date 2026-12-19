@@ -3443,8 +3443,19 @@ namespace {
                     *info, 0, VK_ERROR_INITIALIZATION_FAILED);
                 return VK_ERROR_INITIALIZATION_FAILED;
             }
-            if (nativeQueueFallback)
-                layer_info->root.observeNativeQueueFallback(swapchain);
+            if (nativeQueueFallback) {
+                // Frame generation is off for presents on this queue. Say so
+                // once per swapchain instead of leaving it silent.
+                if (const auto context = layer_info->root.observeNativeQueueFallback(swapchain)) {
+                    const auto identity = instance_info->queueIdentities.find(queue);
+                    std::cerr << "MAKO Renderer: present-queue operation=native-fallback context="
+                        << *context << " present_queue_family="
+                        << (identity != instance_info->queueIdentities.end()
+                            ? std::to_string(identity->second.familyIndex) : std::string("unknown"))
+                        << " mako_queue_family=" << mapping->second.get().queueFamilyIndex()
+                        << " frame_generation=off\n";
+                }
+            }
             const VkResult nativeResult =
                 mapping->second.get().df().QueuePresentKHR(queue, info);
             for (uint32_t j = 0; j < info->swapchainCount; ++j) {

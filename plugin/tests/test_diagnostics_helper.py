@@ -107,6 +107,7 @@ MAKO Renderer: fg-model operation=fallback requested=lossless-scaling next=mako-
 - test DLL unavailable
 MAKO Renderer: temporarily bypassing frame generation after backend scheduling failure; native presentation retained: Unable to schedule frames
 - MAKO FG host stopped responding
+MAKO Renderer: present-queue operation=native-fallback context=7 present_queue_family=1 mako_queue_family=0 frame_generation=off
 MAKO Renderer: frame-generation context initialization failed; native presentation retained:
 - MAKO FG is not installed: mako-fg-host is missing
 MAKO Renderer: spatial scaling variable-surface feedback guard: surface=5678; previous_source=500x500; previous_presentation=750x750; requested=750x750; action=native-feedback-guard
@@ -649,6 +650,7 @@ class DiagnosticsHelperTests(unittest.TestCase):
         self.assertIn("fg-model operation=fallback requested=lossless-scaling next=mako-fg", result.stdout)
         self.assertIn("test DLL unavailable", result.stdout)
         self.assertIn("MAKO FG host stopped responding", result.stdout)
+        self.assertIn("present-queue operation=native-fallback context=7", result.stdout)
         self.assertIn("mako-fg-host is missing", result.stdout)
         self.assertIn("action=native-feedback-guard", result.stdout)
         self.assertIn("standalone spatial scaling", result.stdout)

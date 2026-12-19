@@ -229,7 +229,7 @@ add_pattern "$renderer_prefix [^:]*failed:"
 # Optional model fallback explains the applied model in every focused preset.
 add_pattern "$renderer_prefix fg-model operation=fallback"
 # A lost or missing frame generation program explains why generation stopped.
-add_pattern "$renderer_prefix (temporarily bypassing frame generation|frame-generation (context |backend )?initialization failed|frame generation restart|mako-fg operation=host-)"
+add_pattern "$renderer_prefix (temporarily bypassing frame generation|frame-generation (context |backend )?initialization failed|frame generation restart|mako-fg operation=host-|present-queue operation=native-fallback)"
 # libwayland reports compositor protocol errors without a Renderer prefix.
 # Keep its exact error shape, including older @ object IDs and destroyed
 # proxies: an EPIPE bridge failure can otherwise hide the server's cause.

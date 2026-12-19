@@ -191,10 +191,12 @@ namespace mako::layer {
         [[nodiscard]] std::unique_ptr<RuntimeStatusPublisher> publishNativeSwapchainFailure(
             const SwapchainInfo& info, const char* error) const noexcept;
         /// Native-only swapchains have no generation context to invalidate.
-        void observeNativeQueueFallback(VkSwapchainKHR swapchain) {
+        /// Returns the context's diagnostics id on its first fallback only.
+        std::optional<uint64_t> observeNativeQueueFallback(VkSwapchainKHR swapchain) {
             const auto it = this->swapchains.find(swapchain);
-            if (it != this->swapchains.end())
-                it->second.observeNativeQueueFallback();
+            if (it != this->swapchains.end() && it->second.observeNativeQueueFallback())
+                return it->second.diagnosticsId();
+            return std::nullopt;
         }
         /// get swapchain context
         /// @param swapchain swapchain handle
