@@ -69,6 +69,7 @@ if [[ "$containerized_build" != "1" && "$needs_container" == true ]]; then
         -e MAKO_DISABLE_BWRAP_SECCOMP=1 \
         -e MAKO_FLATPAK_CONTAINERIZED=1 \
         -e MAKO_FLATPAK_CACHE_ROOT=/cache \
+        -e MAKO_FLATPAK_CCACHE="${MAKO_FLATPAK_CCACHE:-1}" \
         -e MAKO_FLATPAK_WORK_ROOT=/cache \
         -e MAKO_VKBASALT_LOCAL_ARCHIVE="$local_vkbasalt_archive" \
         -v "$monorepo_root:/workspace" \
@@ -183,6 +184,80 @@ export XDG_DATA_HOME="$cache_root/data"
 mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$(dirname "$output_path")"
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
+# Compiler cache: repeated packages reuse compiled objects through ccache,
+# which compiles again whenever a source, header, flag or compiler differs.
+# Only compilation is cached; every module is still configured, linked,
+# installed, stripped, bundled and verified from scratch. Each runtime has its
+# own cache, keyed on the commits of the SDK and the SDK extensions it builds
+# with, so an SDK update starts an empty cache instead of trusting objects from
+# another toolchain. MAKO_FLATPAK_CCACHE=0 builds without it.
+flatpak_ccache="${MAKO_FLATPAK_CCACHE:-1}"
+if [[ "$flatpak_ccache" != "0" && "$flatpak_ccache" != "1" ]]; then
+    echo "MAKO_FLATPAK_CCACHE must be 0 or 1." >&2
+    exit 1
+fi
+ccache_root="$cache_root/ccache"
+
+# Set flatpak_ccache_dir to one runtime's cache and link it into the
+# builder's state directory, or fail if any toolchain commit is unknown.
+prepare_flatpak_ccache() {
+    local manifest="$1"
+    local runtime_version="$2"
+    local state_dir="$3"
+    local refs=(org.freedesktop.Sdk org.freedesktop.Platform)
+    local extensions=()
+    local ref commit key_input key stale
+    mapfile -t extensions < <(
+        awk '/^sdk-extensions:/ { listed = 1; next }
+            listed && /^  - / { print $2; next }
+            listed { exit }' "$manifest"
+    )
+    if ((${#extensions[@]} == 0)); then
+        echo "Flatpak packaging failed: no SDK extensions found in $manifest" >&2
+        return 1
+    fi
+    refs+=("${extensions[@]}")
+    key_input="mako-flatpak-ccache-v1 $runtime_version"
+    for ref in "${refs[@]}"; do
+        if ! commit="$(flatpak info --user --show-commit "$ref//$runtime_version")" ||
+                [[ ! "$commit" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Flatpak packaging failed: cannot identify $ref//$runtime_version for the compiler cache" >&2
+            return 1
+        fi
+        key_input+=$'\n'"$ref $commit"
+    done
+    key="$(printf '%s\n' "$key_input" | sha256sum | cut -c1-16)"
+    flatpak_ccache_dir="$ccache_root/$runtime_version-$key"
+    mkdir -p "$ccache_root"
+    # Caches from this runtime's earlier toolchains can never be hit again.
+    for stale in "$ccache_root/$runtime_version"-*; do
+        if [[ -d "$stale" && "$stale" != "$flatpak_ccache_dir" ]]; then
+            rm -rf -- "$stale"
+        fi
+    done
+    mkdir -p "$flatpak_ccache_dir/bin" "$state_dir"
+    printf '%s\n' "$key_input" >"$flatpak_ccache_dir/toolchain.txt"
+    # Record the resolved toolchain in the build log.
+    printf 'Flatpak toolchain: %s\n' "${key_input//$'\n'/; }"
+    # Hash each compiler's bytes rather than trusting its timestamp, which
+    # OSTree sets to the epoch for every SDK file.
+    printf '%s\n' "max_size = 2G" "compiler_check = content" >"$flatpak_ccache_dir/ccache.conf"
+    # flatpak-builder puts /run/ccache/bin first in PATH and wraps cc, c++,
+    # gcc and g++ there. Wrap the compilers the manifests name as well;
+    # ccache then runs the next compiler of that name in PATH, the same one
+    # CMake finds without the cache.
+    local compiler
+    for compiler in cc c++ gcc g++ clang++ \
+            i686-unknown-linux-gnu-gcc i686-unknown-linux-gnu-g++; do
+        ln -sfn /usr/bin/ccache "$flatpak_ccache_dir/bin/$compiler"
+    done
+    # The dependency step already created the builder's own empty ccache
+    # directory; replace it, or the link would land inside it.
+    rm -rf -- "$state_dir/ccache"
+    ln -s "$flatpak_ccache_dir" "$state_dir/ccache"
+    echo "Compiler cache: $flatpak_ccache_dir"
+}
+
 bundle_dir="$build_root/bundles"
 repo_dir="$build_root/repo"
 mkdir -p "$bundle_dir" "$repo_dir"
@@ -213,9 +288,19 @@ while IFS= read -r runtime_version || [[ -n "$runtime_version" ]]; do
     fi
 
     echo "Building MAKO Renderer Flatpak runtime extension $runtime_version..."
-    flatpak-builder --force-clean --user --install-deps-from=flathub \
-        --state-dir="$build_root/state-$runtime_version" \
-        --repo="$repo_dir" "$build_dir" "$manifest"
+    state_dir="$build_root/state-$runtime_version"
+    builder_args=(--force-clean --user --state-dir="$state_dir" --repo="$repo_dir")
+    if [[ "$flatpak_ccache" == "1" ]]; then
+        # Install or update the SDKs first so the key names the exact
+        # toolchain; the build itself then installs nothing.
+        flatpak-builder --user --install-deps-from=flathub --install-deps-only \
+            --state-dir="$state_dir" "$build_dir" "$manifest"
+        prepare_flatpak_ccache "$manifest" "$runtime_version" "$state_dir"
+        builder_args+=(--ccache)
+    else
+        builder_args+=(--install-deps-from=flathub)
+    fi
+    flatpak-builder "${builder_args[@]}" "$build_dir" "$manifest"
 
     # Verify both layer architectures before bundling. Flatpak applications may
     # launch either a 64-bit or genuine 32-bit Vulkan process, and each process

@@ -172,7 +172,20 @@ class PathAndPackageContractTests(unittest.TestCase):
         self.assertIn('FLATPAK_USER_DIR="$build_root/verification" flatpak "$@"', script)
         self.assertIn("verification_flatpak install --user", script)
         self.assertIn("verification_flatpak info --user --show-location", script)
-        self.assertIn("flatpak-builder --force-clean --user", script)
+        self.assertIn("builder_args=(--force-clean --user", script)
+
+    def test_package_compiler_caches_are_keyed_to_their_toolchain(self):
+        flatpak_package = _read(ENGINE_FLATPAK_PACKAGE_SCRIPT)
+        self.assertIn('-e MAKO_FLATPAK_CCACHE="${MAKO_FLATPAK_CCACHE:-1}"', flatpak_package)
+        self.assertIn("--install-deps-only", flatpak_package)
+        self.assertIn(
+            'flatpak info --user --show-commit "$ref//$runtime_version"', flatpak_package
+        )
+        self.assertIn('"compiler_check = content"', flatpak_package)
+        engine_package = _read(ENGINE_PACKAGE_SCRIPT)
+        self.assertIn('-e MAKO_NATIVE_CCACHE="${MAKO_NATIVE_CCACHE:-1}"', engine_package)
+        self.assertIn("dpkg-query -W", engine_package)
+        self.assertIn('"compiler_check = content"', engine_package)
 
     def test_portable_engine_packager_installs_test_runtime_dependencies(self):
         engine_package = _read(ENGINE_PACKAGE_SCRIPT)
@@ -180,6 +193,7 @@ class PathAndPackageContractTests(unittest.TestCase):
             "apt-get install -y -qq", 1
         )[1].split("git clone", 1)[0]
         self.assertRegex(portable_dependencies, r"\bnodejs\b")
+        self.assertRegex(portable_dependencies, r"\bccache\b")
         for module in (
             "qml6-module-qtqml", "qml6-module-qtqml-models", "qml6-module-qtqml-workerscript",
             "qml6-module-qtquick", "qml6-module-qtquick-controls", "qml6-module-qtquick-layouts",

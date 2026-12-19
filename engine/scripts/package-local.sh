@@ -120,6 +120,7 @@ if [[ "$containerized_build" != "1" && ( "$(uname -s)" != "Linux" || "$portable_
         -e MAKO_RELEASE_SKIP_TESTS="${MAKO_RELEASE_SKIP_TESTS:-0}" \
         -e MAKO_LOCAL_RELEASE_BUILD="${MAKO_LOCAL_RELEASE_BUILD:-0}" \
         -e MAKO_VKBASALT_LOCAL_ARCHIVE="$local_vkbasalt_archive" \
+        -e MAKO_NATIVE_CCACHE="${MAKO_NATIVE_CCACHE:-1}" \
         -v "$monorepo_root:/workspace" \
         -w /workspace/engine \
         ubuntu:22.04 \
@@ -136,7 +137,7 @@ if [[ "$containerized_build" != "1" && ( "$(uname -s)" != "Linux" || "$portable_
             fi
             apt-get update -qq
             apt-get install -y -qq \
-                git curl nodejs python3 llvm clang cmake ninja-build pkg-config g++-multilib \
+                git curl nodejs python3 llvm clang cmake ninja-build pkg-config g++-multilib ccache \
                 libvulkan-dev mesa-common-dev glslang-tools \
                 qt6-base-dev qt6-base-dev-tools \
                 qt6-tools-dev qt6-tools-dev-tools \
@@ -272,8 +273,59 @@ bootstrap_native_qt_sdk() {
 
 bootstrap_native_qt_sdk
 
-mkdir -p "$build_work_root"
-build_root="$(mktemp -d "$build_work_root/mako-package.XXXXXX")"
+# Compiler cache for the portable container build, which the release and
+# tester packages use. ccache compiles again whenever a source, header, flag or
+# compiler differs; configuring, linking, tests and verification always run.
+# The cache is keyed on the exact version of every installed package, so any
+# toolchain or header update starts an empty cache. MAKO_NATIVE_CCACHE=0
+# builds without it; host builds never use it.
+native_ccache="${MAKO_NATIVE_CCACHE:-1}"
+if [[ "$native_ccache" != "0" && "$native_ccache" != "1" ]]; then
+    echo "MAKO_NATIVE_CCACHE must be 0 or 1." >&2
+    exit 1
+fi
+ccache_args=()
+if [[ "$containerized_build" == "1" && "$native_ccache" == "1" ]]; then
+    for command in ccache dpkg-query; do
+        if ! command -v "$command" >/dev/null 2>&1; then
+            echo "Required command not found: $command" >&2
+            exit 1
+        fi
+    done
+    ccache_key_input="mako-native-ccache-v1
+$(< /etc/os-release)
+vulkan-headers ${MAKO_VULKAN_HEADERS_REVISION:-}
+$(dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' | LC_ALL=C sort)"
+    ccache_key="$(printf '%s\n' "$ccache_key_input" | sha256sum | cut -c1-16)"
+    ccache_root="$build_cache_root/ccache"
+    export CCACHE_DIR="$ccache_root/native-$ccache_key"
+    mkdir -p "$CCACHE_DIR"
+    # Caches from earlier package sets can never be hit again.
+    for stale in "$ccache_root"/native-*; do
+        if [[ -d "$stale" && "$stale" != "$CCACHE_DIR" ]]; then
+            rm -rf -- "$stale"
+        fi
+    done
+    printf '%s\n' "$ccache_key_input" >"$CCACHE_DIR/toolchain.txt"
+    # Hash each compiler's bytes rather than trusting its timestamp.
+    printf '%s\n' "max_size = 2G" "compiler_check = content" >"$CCACHE_DIR/ccache.conf"
+    ccache_args=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+    echo "Compiler cache: $CCACHE_DIR"
+    clang++ --version | sed -n 1p
+    g++ --version | sed -n 1p
+fi
+
+if ((${#ccache_args[@]} > 0)); then
+    # ccache hashes the build directory into some compiler commands, so a
+    # random one would never hit. The container's own /tmp is private to
+    # this build and disappears with the container.
+    build_root=/tmp/mako-package
+    rm -rf -- "$build_root"
+    mkdir -p "$build_root"
+else
+    mkdir -p "$build_work_root"
+    build_root="$(mktemp -d "$build_work_root/mako-package.XXXXXX")"
+fi
 cleanup() {
     rm -rf "$build_root"
 }
@@ -299,6 +351,7 @@ cmake -S "$repo_root" -B "$build64_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$install_dir" \
     -DCMAKE_CXX_COMPILER=clang++ \
+    "${ccache_args[@]}" \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_TESTING="$build_testing" \
     -DMAKO_REQUIRE_NATIVE_PACKAGE_HEADERS=ON \
@@ -331,6 +384,7 @@ if [[ "$build_32_bit" == true ]]; then
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="$install_dir" \
         -DCMAKE_CXX_COMPILER=clang++ \
+        "${ccache_args[@]}" \
         -DCMAKE_CXX_FLAGS=-m32 \
         -DCMAKE_SHARED_LINKER_FLAGS=-m32 \
         -DCMAKE_INSTALL_LIBDIR=lib32 \

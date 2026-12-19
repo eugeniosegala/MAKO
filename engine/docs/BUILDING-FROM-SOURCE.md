@@ -170,6 +170,16 @@ Generation updates Renderer manifests and the shell matrix, removes retired gene
 
 The same catalogue drives bundles, ZIP validation, extension refresh, RPC status, and Flatpak Setup rows. When it changes, build a complete current-source Flatpak archive and Decky ZIP; older archives may lack new branches. Installed components share no source-checkout dependency. Builds use the shared [Vulkan-Headers pin](#vulkan-headers) with each runtime SDK's compiler and libraries.
 
+## Package compiler caches
+
+Flatpak builds and portable native packages (`MAKO_PORTABLE_PACKAGE=1`, which tester ZIPs and publication use) reuse compiled objects through ccache. ccache compiles again whenever a source file, header, flag or compiler differs. Only compilation is cached: configuring, linking, stripping, tests, bundling and verification run on every build.
+
+Each cache belongs to one exact toolchain. The native key covers the version of every package installed in the portable container; each Flatpak runtime's key covers the commits of its SDK, Platform and SDK extensions, which the build log records. A toolchain update therefore starts an empty cache and removes the old one, and compilers are identified by their contents rather than their timestamps. Native objects live in `build/cache/ccache/`. Flatpak objects live in the `ccache/` directory of the Flatpak cache: the `mako-flatpak-cache` container volume for portable builds, otherwise `build/cache/flatpak/`. Each cache is capped at 2 GB.
+
+On a 12-thread x86-64 host, warm caches cut the four Flatpak runtimes from 22 minutes to under 6 and the portable native package from about 10 minutes to about 4. Cached, uncached and cache-off builds produced byte-identical files.
+
+Set `MAKO_NATIVE_CCACHE=0` or `MAKO_FLATPAK_CCACHE=0` to build without them. Host builds outside the portable container never use the native cache.
+
 ## SteamOS Flatpak development cache
 
 Reusable package data lives under `build/cache`; disposable staging lives under `build/work`. Inspect both without deleting anything:
