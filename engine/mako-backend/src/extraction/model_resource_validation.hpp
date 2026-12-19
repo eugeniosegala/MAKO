@@ -27,10 +27,10 @@ namespace mako::backend::detail {
         ShaderResourceContract contract;
     };
 
-    /// One LSFG 4 stage at its canonical resource ID. Three stages read only
+    /// One LSFG 4.0 stage at its canonical resource ID. Three stages read only
     /// their second sampler and leave register s0 undeclared: they still bind
     /// both samplers, but their declared interface omits the first.
-    struct Lsfg4ShaderSpec {
+    struct Lsfg40ShaderSpec {
         uint32_t resourceId{0};
         ShaderResourceContract contract;
         bool firstSamplerUnused{false};
@@ -100,7 +100,7 @@ namespace mako::backend::detail {
         bool performance
     );
 
-    /// The 32 LSFG 4 stages, resource IDs 401-432, in table order.
-    [[nodiscard]] std::span<const Lsfg4ShaderSpec> lsfg4ShaderSpecs();
+    /// The 32 LSFG 4.0 stages, resource IDs 401-432, in table order.
+    [[nodiscard]] std::span<const Lsfg40ShaderSpec> lsfg40ShaderSpecs();
 
 }

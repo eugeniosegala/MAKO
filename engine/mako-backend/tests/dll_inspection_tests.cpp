@@ -266,7 +266,7 @@ namespace {
 
     // A metadata-only SM5.0 fixture, with no proprietary shader instructions.
     // With `firstSamplerUnused`, sampler s0 is left undeclared as in the
-    // LSFG 4 stages that read only s1.
+    // LSFG 4.0 stages that read only s1.
     [[nodiscard]] std::vector<uint8_t> reflectedDxbc(
             const mako::backend::detail::ShaderResourceContract contract,
             const bool firstSamplerUnused = false) {
@@ -304,9 +304,9 @@ namespace {
         return data;
     }
 
-    void addLsfg4Table(std::unordered_map<uint32_t, std::vector<uint8_t>>& resources,
+    void addLsfg40Table(std::unordered_map<uint32_t, std::vector<uint8_t>>& resources,
             const int64_t offset) {
-        for (const auto& spec : mako::backend::detail::lsfg4ShaderSpecs())
+        for (const auto& spec : mako::backend::detail::lsfg40ShaderSpecs())
             resources.emplace(mako::backend::ModelResourceSelection{offset}.resourceId(spec.resourceId),
                 reflectedDxbc(spec.contract, spec.firstSamplerUnused));
     }
@@ -439,7 +439,7 @@ namespace {
         // ships no SPIR-V, so this is the only LSFG 3.1 route there).
         require(detail::lsfgStorageImageFormat(256U) == 0U,
             "translated LSFG generation fixed a storage format");
-        // A DLL without LSFG 4 (3.2.2 and its lsfg-vk branch) rejects it.
+        // A DLL without LSFG 4.0 (3.2.2 and its lsfg-vk branch) rejects it.
         // Asking for it never borrows the LSFG 3.1 tables, and LSFG 3.1 keeps
         // loading from the same DLL.
         const DllResourceArchive complete{.resources = nativeResources};
@@ -447,24 +447,24 @@ namespace {
             bool rejected = false;
             try {
                 static_cast<void>(loadLsfgShaderSet(complete, "synthetic.dll", fp16,
-                    std::nullopt, ls::LsfgModel::Lsfg4));
+                    std::nullopt, ls::LsfgModel::Lsfg40));
             } catch (const ls::error& error) {
-                rejected = std::string(error.what()).find("LSFG 4") != std::string::npos;
+                rejected = std::string(error.what()).find("LSFG 4.0") != std::string::npos;
             }
-            require(rejected, "LSFG 4 was served from another model's resources");
+            require(rejected, "LSFG 4.0 was served from another model's resources");
             require(loadLsfgShaderSet(complete, "synthetic.dll", fp16).fp16 == fp16,
-                "a missing LSFG 4 disturbed LSFG 3.1");
+                "a missing LSFG 4.0 disturbed LSFG 3.1");
         }
-        requireFailure([&] { static_cast<void>(resolveLsfg4ModelResources(complete)); },
-            "LSFG 4 resolved without a known resource table");
+        requireFailure([&] { static_cast<void>(resolveLsfg40ModelResources(complete)); },
+            "LSFG 4.0 resolved without a known resource table");
     }
 
-    void testLsfg4Resolution() {
+    void testLsfg40Resolution() {
         using namespace mako::backend;
-        const auto specs = detail::lsfg4ShaderSpecs();
-        require(specs.size() == 32, "LSFG 4 must have 32 stages");
+        const auto specs = detail::lsfg40ShaderSpecs();
+        require(specs.size() == 32, "LSFG 4.0 must have 32 stages");
         for (size_t i = 0; i < specs.size(); ++i)
-            require(specs[i].resourceId == 401U + i, "LSFG 4 stages must be in table order");
+            require(specs[i].resourceId == 401U + i, "LSFG 4.0 stages must be in table order");
         for (const auto& spec : specs) {
             const bool unused = spec.resourceId == 401U || spec.resourceId == 402U ||
                 spec.resourceId == 432U;
@@ -474,42 +474,42 @@ namespace {
                 "the declared interface must omit an unused s0");
         }
 
-        // Lossless Scaling 3.3 layout: LSFG 3.1 DirectX beside LSFG 4.
+        // Lossless Scaling 3.3 layout: LSFG 3.1 DirectX beside LSFG 4.0.
         Resources resources;
         addLsfgDxbcTable(resources, 0);
-        addLsfg4Table(resources, 0);
+        addLsfg40Table(resources, 0);
         const DllResourceArchive current{.resources = resources};
-        require(resolveLsfg4ModelResources(current).idOffset == 0,
-            "canonical LSFG 4 table did not resolve");
+        require(resolveLsfg40ModelResources(current).idOffset == 0,
+            "canonical LSFG 4.0 table did not resolve");
         require(resolveLsfgDxbcModelResources(current).idOffset == 0,
-            "LSFG 4 disturbed the LSFG 3.1 DirectX table");
-        const auto canonical = lsfg4ModelFingerprint(current);
-        require(canonical.lane == "lsfg4-dxbc", "LSFG 4 has its own fingerprint lane");
+            "LSFG 4.0 disturbed the LSFG 3.1 DirectX table");
+        const auto canonical = lsfg40ModelFingerprint(current);
+        require(canonical.lane == "lsfg-4.0-dxbc", "LSFG 4.0 has its own fingerprint lane");
 
         // A relocated table keeps its identity; a stray copy is ambiguous.
         Resources moved;
-        addLsfg4Table(moved, 600);
+        addLsfg40Table(moved, 600);
         const DllResourceArchive relocated{.resources = moved};
-        require(resolveLsfg4ModelResources(relocated).idOffset == 600,
-            "relocated LSFG 4 table did not resolve");
-        require(lsfg4ModelFingerprint(relocated).sha256 == canonical.sha256,
-            "relocation changed the LSFG 4 fingerprint");
+        require(resolveLsfg40ModelResources(relocated).idOffset == 600,
+            "relocated LSFG 4.0 table did not resolve");
+        require(lsfg40ModelFingerprint(relocated).sha256 == canonical.sha256,
+            "relocation changed the LSFG 4.0 fingerprint");
         Resources twice = moved;
-        addLsfg4Table(twice, 900);
-        requireFailure([&] { static_cast<void>(resolveLsfg4ModelResources(
-            DllResourceArchive{.resources = twice})); }, "two LSFG 4 tables were accepted");
+        addLsfg40Table(twice, 900);
+        requireFailure([&] { static_cast<void>(resolveLsfg40ModelResources(
+            DllResourceArchive{.resources = twice})); }, "two LSFG 4.0 tables were accepted");
 
         // Every stage must match exactly: a missing stage or a declared s0
         // on a stage that reads s1 alone rejects the table.
         Resources missing = resources;
         missing.erase(417U);
-        requireFailure([&] { static_cast<void>(resolveLsfg4ModelResources(
-            DllResourceArchive{.resources = missing})); }, "LSFG 4 resolved without stage 417");
+        requireFailure([&] { static_cast<void>(resolveLsfg40ModelResources(
+            DllResourceArchive{.resources = missing})); }, "LSFG 4.0 resolved without stage 417");
         Resources extraSampler = resources;
         extraSampler.at(432U) = reflectedDxbc(specs.back().contract, false);
-        requireFailure([&] { static_cast<void>(resolveLsfg4ModelResources(
+        requireFailure([&] { static_cast<void>(resolveLsfg40ModelResources(
             DllResourceArchive{.resources = extraSampler})); },
-            "LSFG 4 accepted a stage with an unexpected sampler");
+            "LSFG 4.0 accepted a stage with an unexpected sampler");
     }
 
     void addLs1Table(Resources& resources, const int64_t offset) {
@@ -1041,7 +1041,7 @@ int main() {
         const TemporaryDirectory temporary;
         testSha256();
         testModelFingerprints();
-        testLsfg4Resolution();
+        testLsfg40Resolution();
         testLsfgDxbcResolutionAndTranslation();
         testPeExtractionAndIdentity(temporary);
         testShaderContainersAndRequiredBindings();

@@ -147,7 +147,7 @@ const modelWarning = (
 ): ModelFamilyWarning => ({
   missing: false,
   incompatible: false,
-  lsfg4Unavailable: false,
+  lsfg40Unavailable: false,
   untested: false,
   unverified: false,
   branchAdvice: null,
@@ -1417,28 +1417,28 @@ test.each([
   },
 );
 
-test("unavailable LSFG 4 warns at its picker with the default-branch tip", () => {
+test("unavailable LSFG 4.0 warns at its picker with the default-branch tip", () => {
   localStorage.setItem("mako-info-hidden", "true");
   const { rerender } = render(
     modelPanel(
       "frame-generation",
-      modelWarning({ lsfg4Unavailable: true, branchAdvice: "public" }),
+      modelWarning({ lsfg40Unavailable: true, branchAdvice: "public" }),
     ),
   );
   const warning = screen.getByRole("alert");
   expect(isDisplayed(warning)).toBe(true);
   expect(warning.textContent).toContain(
-    "LSFG 4 isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
+    "LSFG 4.0 isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
   );
   expect(warning.querySelector("[data-mako-branch-tip]")?.textContent).toBe(
     "If Lossless Scaling is on a beta branch, switch back to the default version: in Steam, open Lossless Scaling's Properties > Betas and opt out of the beta.",
   );
   // Already on the default branch: the same warning without the tip.
   rerender(
-    modelPanel("frame-generation", modelWarning({ lsfg4Unavailable: true })),
+    modelPanel("frame-generation", modelWarning({ lsfg40Unavailable: true })),
   );
   expect(screen.getByRole("alert").textContent).toBe(
-    "LSFG 4 isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
+    "LSFG 4.0 isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
   );
 });
 

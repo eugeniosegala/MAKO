@@ -458,9 +458,9 @@ describe("runtime scaling availability", () => {
     [{ frame_generation_model: "lossless-scaling", effective_performance_mode: false }, "lsfg-quality"],
     [{ frame_generation_model: "lossless-scaling", effective_performance_mode: true }, "lsfg-performance"],
     [{ frame_generation_model: "lossless-scaling", lsfg_model: "lsfg-3.1", effective_performance_mode: true }, "lsfg-performance"],
-    [{ frame_generation_model: "lossless-scaling", lsfg_model: "lsfg-4", effective_performance_mode: true }, "lsfg-4"],
-    // Unavailable LSFG 4 runs MAKO FG instead.
-    [{ frame_generation_model: "mako-fg", lsfg_model: "lsfg-4", effective_performance_mode: false }, "mako-fg"],
+    [{ frame_generation_model: "lossless-scaling", lsfg_model: "lsfg-4.0", effective_performance_mode: true }, "lsfg-4.0"],
+    // Unavailable LSFG 4.0 runs MAKO FG instead.
+    [{ frame_generation_model: "mako-fg", lsfg_model: "lsfg-4.0", effective_performance_mode: false }, "mako-fg"],
   ])("names the applied model like the picker: %o", (applied, model) => {
     expect(
       runtimeScalingUiState(

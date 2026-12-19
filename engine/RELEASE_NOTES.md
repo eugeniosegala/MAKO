@@ -17,11 +17,11 @@
 
 ---
 
-**LSFG 4 is here.** MAKO Renderer now runs the new frame generation model from Lossless Scaling 3.3 alongside LSFG 3.1 Quality and Performance.
+**LSFG 4.0 is here.** MAKO Renderer now runs the new frame generation model from Lossless Scaling 3.3 alongside LSFG 3.1 Quality and Performance.
 
-- **Enable LSFG 4:** Select **LSFG 4** under **Frame Generation Model** in Qt or set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4"` in TOML. Restart the game when switching to or from LSFG 4.
-- **LSFG performance:** Native and Flatpak builds now support FP16 for both models from Lossless Scaling 3.3. On AMD GPUs using RADV, LSFG 4 and LSFG 3.1 Quality can now use less GPU time in both FP16 and FP32.
-- **Compatibility:** Use the public Lossless Scaling 3.3 release for LSFG 4. If your DLL or GPU doesn’t support LSFG 4, MAKO FG takes over at startup.
+- **Enable LSFG 4.0:** Select **LSFG 4.0** under **Frame Generation Model** in Qt or set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4.0"` in TOML. Restart the game when switching to or from LSFG 4.0.
+- **LSFG performance:** Native and Flatpak builds now support FP16 for both models from Lossless Scaling 3.3. On AMD GPUs using RADV, LSFG 4.0 and LSFG 3.1 Quality can now use less GPU time in both FP16 and FP32.
+- **Compatibility:** Use the public Lossless Scaling 3.3 release for LSFG 4.0. If your DLL or GPU doesn’t support LSFG 4.0, MAKO FG takes over at startup.
 - **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
 - **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
 - **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.

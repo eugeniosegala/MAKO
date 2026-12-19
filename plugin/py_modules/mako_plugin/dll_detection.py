@@ -81,21 +81,21 @@ class DllDetectionService(BaseService):
     ) -> ModelStatusResponse:
         """Inspect the selected LSFG model at the selected arithmetic precision.
 
-        Only LSFG 4 names its model, so LSFG 3.1 checks keep working with
+        Only LSFG 4.0 names its model, so LSFG 3.1 checks keep working with
         inspectors that predate --lsfg-model.
         """
         if type(allow_fp16) is not bool or lsfg_model not in LSFG_MODEL_VALUES:
             return _model_status(None, "invalid-selection")
         arguments = ("--lsfg",) if allow_fp16 else ("--lsfg", "--no-fp16")
-        if lsfg_model == "lsfg-4":
+        if lsfg_model == "lsfg-4.0":
             return self._check_model(
-                dll, (*arguments, "--lsfg-model", lsfg_model), "lsfg-4",
+                dll, (*arguments, "--lsfg-model", lsfg_model), "lsfg-4.0",
             )
         return self._check_model(dll, arguments, "lsfg")
 
     def _check_model(
         self, dll: str, arguments: tuple[str, ...],
-        family: Literal["ls1", "lsfg", "lsfg-4"],
+        family: Literal["ls1", "lsfg", "lsfg-4.0"],
     ) -> ModelStatusResponse:
         """One bounded cache slot per model; share discovery and protocol checks.
 

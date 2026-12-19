@@ -10,7 +10,7 @@ import {
 } from "../../src/config/frameGenerationModelChoice";
 
 const lsfg = { ...getDefaults(), frame_generation_model: "lossless-scaling" };
-const lsfg4 = { ...lsfg, lsfg_model: "lsfg-4" };
+const lsfg40 = { ...lsfg, lsfg_model: "lsfg-4.0" };
 
 describe("Frame Generation model picker", () => {
   test("derives one choice from the model and the effective lighter LSFG variant", () => {
@@ -28,52 +28,52 @@ describe("Frame Generation model picker", () => {
     );
   });
 
-  test("derives LSFG 4 from the saved LSFG model, whatever the LSFG 3.1 variant", () => {
-    expect(frameGenerationModelChoice(lsfg4)).toBe("lsfg-4");
+  test("derives LSFG 4.0 from the saved LSFG model, whatever the LSFG 3.1 variant", () => {
+    expect(frameGenerationModelChoice(lsfg40)).toBe("lsfg-4.0");
     expect(
-      frameGenerationModelChoice({ ...lsfg4, performance_mode: true }),
-    ).toBe("lsfg-4");
+      frameGenerationModelChoice({ ...lsfg40, performance_mode: true }),
+    ).toBe("lsfg-4.0");
     expect(
-      frameGenerationModelChoice({ ...lsfg4, ultra_performance: true }),
-    ).toBe("lsfg-4");
-    // MAKO FG keeps a saved LSFG 4 choice behind it.
+      frameGenerationModelChoice({ ...lsfg40, ultra_performance: true }),
+    ).toBe("lsfg-4.0");
+    // MAKO FG keeps a saved LSFG 4.0 choice behind it.
     expect(
-      frameGenerationModelChoice({ ...lsfg4, frame_generation_model: "mako-fg" }),
+      frameGenerationModelChoice({ ...lsfg40, frame_generation_model: "mako-fg" }),
     ).toBe("mako-fg");
   });
 
   test("hides LSFG 3.1 Quality while Ultra Performance forces the lighter model", () => {
-    // LSFG 4 sits directly below MAKO FG.
+    // LSFG 4.0 sits directly below MAKO FG.
     expect(frameGenerationModelChoices(lsfg)).toEqual([
       "mako-fg",
-      "lsfg-4",
+      "lsfg-4.0",
       "lsfg-quality",
       "lsfg-performance",
     ]);
     expect(frameGenerationModelChoices({ ...lsfg, ultra_performance: true })).toEqual([
       "mako-fg",
-      "lsfg-4",
+      "lsfg-4.0",
       "lsfg-performance",
     ]);
     expect(
-      frameGenerationModelChoices({ ...lsfg4, ultra_performance: true }),
-    ).toContain(frameGenerationModelChoice({ ...lsfg4, ultra_performance: true }));
+      frameGenerationModelChoices({ ...lsfg40, ultra_performance: true }),
+    ).toContain(frameGenerationModelChoice({ ...lsfg40, ultra_performance: true }));
   });
 
-  test("names LSFG 3.1 and LSFG 4 in the picker", () => {
+  test("names LSFG 3.1 and LSFG 4.0 in the picker", () => {
     expect(frameGenerationModelLabel("mako-fg")).toBe("MAKO FG");
     expect(frameGenerationModelLabel("lsfg-quality")).toBe("LSFG 3.1 Quality");
     expect(frameGenerationModelLabel("lsfg-performance")).toBe(
       "LSFG 3.1 Performance",
     );
-    expect(frameGenerationModelLabel("lsfg-4")).toBe("LSFG 4");
+    expect(frameGenerationModelLabel("lsfg-4.0")).toBe("LSFG 4.0");
   });
 
   test("shortens LSFG names for the live status", () => {
     expect(frameGenerationModelShortLabel("mako-fg")).toBe("MAKO FG");
     expect(frameGenerationModelShortLabel("lsfg-quality")).toBe("LSFG 3.1 Q");
     expect(frameGenerationModelShortLabel("lsfg-performance")).toBe("LSFG 3.1 P");
-    expect(frameGenerationModelShortLabel("lsfg-4")).toBe("LSFG 4");
+    expect(frameGenerationModelShortLabel("lsfg-4.0")).toBe("LSFG 4.0");
   });
 
   test("writes LSFG variants atomically and keeps them saved behind MAKO FG", () => {
@@ -92,15 +92,15 @@ describe("Frame Generation model picker", () => {
     });
   });
 
-  test("selects LSFG 4 without changing the saved LSFG 3.1 variant", () => {
-    expect(frameGenerationModelChoiceChanges("lsfg-4")).toEqual({
+  test("selects LSFG 4.0 without changing the saved LSFG 3.1 variant", () => {
+    expect(frameGenerationModelChoiceChanges("lsfg-4.0")).toEqual({
       frame_generation_model: "lossless-scaling",
-      lsfg_model: "lsfg-4",
+      lsfg_model: "lsfg-4.0",
     });
     const performance = {
       ...lsfg,
       performance_mode: true,
-      ...frameGenerationModelChoiceChanges("lsfg-4"),
+      ...frameGenerationModelChoiceChanges("lsfg-4.0"),
     };
     expect(performance.performance_mode).toBe(true);
     expect(

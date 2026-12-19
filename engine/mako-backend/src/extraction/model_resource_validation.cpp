@@ -205,40 +205,40 @@ namespace {
     };
 
     // Bound slots per stage: sampled, storage, uniform, samplers. 401, 402
-    // and 432 read sampler s1 only (see Lsfg4ShaderSpec).
-    constexpr std::array lsfg4Specs{
-        mako::backend::detail::Lsfg4ShaderSpec{401, {1, 8, 1, 2}, true},
-        mako::backend::detail::Lsfg4ShaderSpec{402, {1, 3, 0, 2}, true},
-        mako::backend::detail::Lsfg4ShaderSpec{403, {4, 2, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{404, {13, 1, 1, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{405, {9, 3, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{406, {3, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{407, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{408, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{409, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{410, {5, 1, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{411, {9, 4, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{412, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{413, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{414, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{415, {5, 1, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{416, {1, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{417, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{418, {4, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{419, {2, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{420, {6, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{421, {4, 4, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{422, {10, 2, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{423, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{424, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{425, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{426, {4, 2, 0, 2}},
-        mako::backend::detail::Lsfg4ShaderSpec{427, {4, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{428, {3, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{429, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{430, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{431, {2, 2, 0, 1}},
-        mako::backend::detail::Lsfg4ShaderSpec{432, {4, 4, 0, 2}, true},
+    // and 432 read sampler s1 only (see Lsfg40ShaderSpec).
+    constexpr std::array lsfg40Specs{
+        mako::backend::detail::Lsfg40ShaderSpec{401, {1, 8, 1, 2}, true},
+        mako::backend::detail::Lsfg40ShaderSpec{402, {1, 3, 0, 2}, true},
+        mako::backend::detail::Lsfg40ShaderSpec{403, {4, 2, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{404, {13, 1, 1, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{405, {9, 3, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{406, {3, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{407, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{408, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{409, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{410, {5, 1, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{411, {9, 4, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{412, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{413, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{414, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{415, {5, 1, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{416, {1, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{417, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{418, {4, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{419, {2, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{420, {6, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{421, {4, 4, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{422, {10, 2, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{423, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{424, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{425, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{426, {4, 2, 0, 2}},
+        mako::backend::detail::Lsfg40ShaderSpec{427, {4, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{428, {3, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{429, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{430, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{431, {2, 2, 0, 1}},
+        mako::backend::detail::Lsfg40ShaderSpec{432, {4, 4, 0, 2}, true},
     };
 }
 
@@ -502,7 +502,7 @@ mako::backend::detail::lsfgShaderSpecs(const bool performance) {
         : std::span<const LsfgShaderSpec>{qualitySpecs};
 }
 
-std::span<const mako::backend::detail::Lsfg4ShaderSpec>
-mako::backend::detail::lsfg4ShaderSpecs() {
-    return lsfg4Specs;
+std::span<const mako::backend::detail::Lsfg40ShaderSpec>
+mako::backend::detail::lsfg40ShaderSpecs() {
+    return lsfg40Specs;
 }

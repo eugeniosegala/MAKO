@@ -54,16 +54,16 @@ expect_precision fp16-allowed inspect-dll --dll "synthetic input" --lsfg
 expect_precision fp32 inspect-dll --dll "synthetic input" --lsfg --no-fp16
 expect_precision fp16-allowed inspect-dll --dll "synthetic input" --ls1 ls1
 expect_precision fp32 inspect-dll --dll "synthetic input" --ls1 ls1 --no-fp16
-expect_precision $'fp16-allowed\nlsfg-4' inspect-dll --dll "synthetic input" --lsfg --lsfg-model lsfg-4
-expect_precision $'fp32\nlsfg-4' inspect-dll --dll "synthetic input" --lsfg --no-fp16 --lsfg-model lsfg-4
+expect_precision $'fp16-allowed\nlsfg-4.0' inspect-dll --dll "synthetic input" --lsfg --lsfg-model lsfg-4.0
+expect_precision $'fp32\nlsfg-4.0' inspect-dll --dll "synthetic input" --lsfg --no-fp16 --lsfg-model lsfg-4.0
 expect_precision fp32 inspect-dll --dll "synthetic input" --lsfg --no-fp16 --lsfg-model lsfg-3.1
 for invalid in ls1 no-fp16 model-without-lsfg model-with-ls1 unknown-model; do
     args=(--dll "synthetic input")
     case "$invalid" in
         ls1) args+=(--lsfg --ls1 ls1) ;;
         no-fp16) args+=(--no-fp16) ;;
-        model-without-lsfg) args+=(--lsfg-model lsfg-4) ;;
-        model-with-ls1) args+=(--ls1 ls1 --lsfg-model lsfg-4) ;;
+        model-without-lsfg) args+=(--lsfg-model lsfg-4.0) ;;
+        model-with-ls1) args+=(--ls1 ls1 --lsfg-model lsfg-4.0) ;;
         unknown-model) args+=(--lsfg --lsfg-model lsfg-5) ;;
     esac
     if "$cli" inspect-dll "${args[@]}" >/dev/null 2>&1; then

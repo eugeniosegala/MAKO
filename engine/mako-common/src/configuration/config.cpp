@@ -193,7 +193,7 @@ namespace {
     }
     LsfgModel lsfgModelFromString(const std::string& value) {
         const auto model = lsfgModelFromName(value);
-        if (!model) throw ls::error("lsfg_model must be 'lsfg-3.1' or 'lsfg-4'");
+        if (!model) throw ls::error("lsfg_model must be 'lsfg-3.1' or 'lsfg-4.0'");
         return *model;
     }
     MakoFgMode makoFgModeFromString(const std::string& value) {

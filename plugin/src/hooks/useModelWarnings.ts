@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { ModelStatusResult } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
-import { LSFG_MODEL_4 } from "../config/frameGenerationModelChoice";
+import { LSFG_MODEL_4_0 } from "../config/frameGenerationModelChoice";
 import { selectedLosslessModels } from "../config/losslessModelSelection";
 
 interface ModelStatuses {
@@ -22,10 +22,10 @@ export interface ModelFamilyWarning {
   /** The check failed, so the Renderer runs the MAKO model instead. */
   incompatible: boolean;
   /**
-   * LSFG 4 is not in this Lossless Scaling version, so the Renderer runs
-   * MAKO FG instead. Replaces `incompatible` for LSFG 4.
+   * LSFG 4.0 is not in this Lossless Scaling version, so the Renderer runs
+   * MAKO FG instead. Replaces `incompatible` for LSFG 4.0.
    */
-  lsfg4Unavailable: boolean;
+  lsfg40Unavailable: boolean;
   /** The model runs, but MAKO was not tested with these shaders. */
   untested: boolean;
   /** The check could not finish; the saved choice is unchanged. */
@@ -42,7 +42,7 @@ export interface ModelWarnings {
 const NO_FAMILY_WARNING: ModelFamilyWarning = {
   missing: false,
   incompatible: false,
-  lsfg4Unavailable: false,
+  lsfg40Unavailable: false,
   untested: false,
   unverified: false,
   branchAdvice: null,
@@ -57,7 +57,7 @@ function familyWarning(
   shown: boolean,
   dllMissing: boolean,
   status: ModelStatusResult | null,
-  lsfg4 = false,
+  lsfg40 = false,
 ): ModelFamilyWarning {
   if (!shown) return NO_FAMILY_WARNING;
   const missing =
@@ -74,8 +74,8 @@ function familyWarning(
       : null;
   return {
     missing,
-    incompatible: failed && !lsfg4,
-    lsfg4Unavailable: failed && lsfg4,
+    incompatible: failed && !lsfg40,
+    lsfg40Unavailable: failed && lsfg40,
     untested,
     unverified:
       status?.compatible == null && status?.reason === "inspection-unavailable",
@@ -104,7 +104,7 @@ export function useModelWarnings({
         shown.frameGeneration,
         dllMissing,
         lsfg,
-        config.lsfg_model === LSFG_MODEL_4,
+        config.lsfg_model === LSFG_MODEL_4_0,
       ),
       scaling: familyWarning(shown.scaling, dllMissing, ls1),
     };

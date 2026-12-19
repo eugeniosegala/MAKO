@@ -34,7 +34,7 @@
 #include "shaderchains/gamma0.hpp"
 #include "shaderchains/gamma1.hpp"
 #include "shaderchains/generate.hpp"
-#include "shaderchains/lsfg4.hpp"
+#include "shaderchains/lsfg40.hpp"
 #include "shaderchains/mipmaps.hpp"
 
 #include <algorithm>
@@ -122,7 +122,7 @@ namespace mako::backend {
 #endif
     };
 
-    /// LSFG 3.1's shader chains, unchanged from before LSFG 4 existed.
+    /// LSFG 3.1's shader chains, unchanged from before LSFG 4.0 existed.
     struct Lsfg31Graph {
         Lsfg31Graph(const Ctx& ctx,
             const std::pair<vk::Image, vk::Image>& modelSourceImages,
@@ -227,7 +227,7 @@ namespace mako::backend {
         std::optional<ColorConversion> destColorConversion;
         // Exactly one model graph exists, chosen by the shader registry.
         std::optional<Lsfg31Graph> lsfg31;
-        std::optional<Lsfg4Graph> lsfg4;
+        std::optional<Lsfg40Graph> lsfg40;
     };
 }
 
@@ -487,8 +487,8 @@ Context& Instance::openContext(std::pair<int, int> sourceFds, const std::vector<
         << " outputs=" << destFds.size()
         << " precision="
         << (this->m_impl->getShaderRegistry().is_fp16 ? "fp16" : "fp32")
-        << " model=" << (this->m_impl->getShaderRegistry().model == ls::LsfgModel::Lsfg4
-            ? "lsfg-4" : (perf ? "performance" : "quality"))
+        << " model=" << (this->m_impl->getShaderRegistry().model == ls::LsfgModel::Lsfg40
+            ? "lsfg-4.0" : (perf ? "performance" : "quality"))
         << " context_internal_bytes=" << contextInternal.bytes
         << " context_internal_allocations=" << contextInternal.allocations
         << " context_imported_mapped_bytes=" << contextImported.bytes
@@ -679,7 +679,7 @@ namespace {
                     .width = static_cast<uint32_t>(static_cast<float>(extent.width) / flow),
                     .height = static_cast<uint32_t>(static_cast<float>(extent.height) / flow)
                 },
-                // LSFG 4 synthesizes format-less into any output view.
+                // LSFG 4.0 synthesizes format-less into any output view.
                 .packedPqOutputShader = shaders.model == ls::LsfgModel::Lsfg31 &&
                         usesReducedHdrGeneration(encoding, reduced) &&
                         usesPackedHdr10Transport(encoding)
@@ -902,9 +902,9 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
     const auto& modelDestImages = selectModelDestImages(
         this->destImages, this->workingDestImages
     );
-    if (instance.getShaderRegistry().model == ls::LsfgModel::Lsfg4) {
+    if (instance.getShaderRegistry().model == ls::LsfgModel::Lsfg40) {
         // Frame copies keep the model source format: RGBA8 for SDR, else RGBA16F.
-        this->lsfg4.emplace(this->ctx, modelSourceImages, modelDestImages,
+        this->lsfg40.emplace(this->ctx, modelSourceImages, modelDestImages,
             this->workingSourceImages ? VK_FORMAT_R16G16B16A16_SFLOAT : transportFormat(encoding),
             this->workingDestImages ? VK_FORMAT_R16G16B16A16_SFLOAT : transportFormat(encoding));
     } else {
@@ -950,8 +950,8 @@ LSFGContext::LSFGContext(const InstanceImpl& instance,
     cmdbuf.begin(ctx.vk);
     cmdbuf.insertBarriers(ctx.vk, barriers);
     backend::initializeBlackImage(ctx.vk.get().df(), cmdbuf.handle(), this->blackImage.handle());
-    if (this->lsfg4)
-        this->lsfg4->initialize(ctx.vk, cmdbuf);
+    if (this->lsfg40)
+        this->lsfg40->initialize(ctx.vk, cmdbuf);
     // The exporter may overwrite either source before the first scheduled
     // frame. Leave both aliases in the documented external GENERAL state.
     for (const auto image : {this->sourceImages.first.handle(), this->sourceImages.second.handle()})
@@ -1140,8 +1140,8 @@ const vk::CommandBuffer& LSFGContext::recordPrepass() {
             this->sourceColorConversion->render(ctx.vk, cmdbuf, this->fidx);
         if (this->profiling)
             this->profiling->queries.write(cmdbuf.handle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 1);
-        if (this->lsfg4)
-            this->lsfg4->recordPrepass(ctx.vk, cmdbuf, this->fidx);
+        if (this->lsfg40)
+            this->lsfg40->recordPrepass(ctx.vk, cmdbuf, this->fidx);
         else
             this->lsfg31->recordPrepass(ctx.vk, cmdbuf, this->fidx);
 
@@ -1234,8 +1234,8 @@ void LSFGContext::scheduleFrames(std::span<const float> timestamps) {
             backend::uploadChangedTimestamp(
                 this->constantBufferTimestamps, i, timestamps[i],
                 [this, i](const float timestamp) {
-                    if (this->lsfg4) {
-                        this->lsfg4->setTimestamp(this->ctx.vk, i, timestamp);
+                    if (this->lsfg40) {
+                        this->lsfg40->setTimestamp(this->ctx.vk, i, timestamp);
                         return;
                     }
                     auto constants = backend::getDefaultConstantBuffer(
@@ -1278,8 +1278,8 @@ void LSFGContext::scheduleFrames(std::span<const float> timestamps) {
                 VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 0, 0, nullptr, 0, nullptr, 1, &discard);
 
-            if (this->lsfg4)
-                this->lsfg4->recordOutput(ctx.vk, cmdbuf, i, this->fidx);
+            if (this->lsfg40)
+                this->lsfg40->recordOutput(ctx.vk, cmdbuf, i, this->fidx);
             else
                 this->lsfg31->recordOutput(ctx.vk, cmdbuf, i, this->fidx);
             if (this->profiling)

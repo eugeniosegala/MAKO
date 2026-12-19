@@ -38,7 +38,7 @@ namespace mako::backend {
     /// colour conversions. Only the selected model is translated.
     struct ShaderRegistry {
         std::optional<Lsfg31Shaders> lsfg31Stages;
-        std::vector<vk::Shader> lsfg4Stages; //!< resources 401-432, in order
+        std::vector<vk::Shader> lsfg40Stages; //!< resources 401-432, in order
         vk::Shader hdr10_pq_to_scrgb;
         vk::Shader scrgb_to_hdr10_pq;
         std::optional<vk::Shader> scrgb_to_hdr10_pq_packed;
@@ -47,8 +47,8 @@ namespace mako::backend {
         ls::LsfgModel model{ls::LsfgModel::Lsfg31};
 
         [[nodiscard]] const Lsfg31Shaders& lsfg31() const;
-        /// The LSFG 4 stage with this resource ID (401-432).
-        [[nodiscard]] const vk::Shader& lsfg4(uint32_t resourceId) const;
+        /// The LSFG 4.0 stage with this resource ID (401-432).
+        [[nodiscard]] const vk::Shader& lsfg40(uint32_t resourceId) const;
     };
 
     /// build a shader registry from resources

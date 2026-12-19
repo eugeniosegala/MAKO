@@ -262,11 +262,11 @@ test("Turkish model warnings and choices preserve the backend profile values", (
     lsfg_model: "lsfg-3.1",
     performance_mode: true,
   });
-  const next = screen.getByRole<HTMLOptionElement>("option", { name: "LSFG 4" });
+  const next = screen.getByRole<HTMLOptionElement>("option", { name: "LSFG 4.0" });
   fireEvent.change(next.parentElement!, { target: { value: next.value } });
   expect(state.saveChanges).toHaveBeenLastCalledWith({
     frame_generation_model: "lossless-scaling",
-    lsfg_model: "lsfg-4",
+    lsfg_model: "lsfg-4.0",
   });
 });
 

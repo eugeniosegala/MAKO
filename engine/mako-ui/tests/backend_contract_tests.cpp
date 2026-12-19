@@ -400,7 +400,7 @@ void test_lossless_model_inspection() {
     require_property("lsfg_missing", "bool", false, false);
     require_property("ls1_missing", "bool", false, false);
     require_property("lsfg_incompatible", "bool", false, false);
-    require_property("lsfg_4_unavailable", "bool", false, false);
+    require_property("lsfg_4_0_unavailable", "bool", false, false);
     require_property("ls1_incompatible", "bool", false, false);
     require_property("lsfg_unverified", "bool", false, false);
     require_property("ls1_unverified", "bool", false, false);
@@ -666,12 +666,12 @@ void test_lossless_model_inspection() {
             "an LSFG picker hidden by provisioning or LS1 overridden by Ultra Performance started inspection");
     }
 
-    // LSFG 4 has its own check and cached result. Only its check names the
+    // LSFG 4.0 has its own check and cached result. Only its check names the
     // model, so LSFG 3.1 checks keep working with older inspectors.
     fixture();
     const auto probes = directory.filePath("probes");
     QFile::remove(probes);
-    writeCommand("echo \"$*\" >> '" + probes.toUtf8() + "'\ncase \"$*\" in *\"--lsfg-model lsfg-4\"*) " + reply(
+    writeCommand("echo \"$*\" >> '" + probes.toUtf8() + "'\ncase \"$*\" in *\"--lsfg-model lsfg-4.0\"*) " + reply(
             "{\"schema_version\":1,\"compatible\":false,\"tested\":null,\"branch_advice\":\"public\"}", false) +
         "; esac\n" + reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) +
         "\n");
@@ -691,54 +691,54 @@ void test_lossless_model_inspection() {
         // LS1 is checked after LSFG 3.1, so both results are in once it has run.
         wait([&] { return probeLines().filter(QStringLiteral("--ls1")).size() == 1; });
         settle();
-        require(!backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() && !backend.isLsfg4Unavailable() &&
+        require(!backend.isLsfgUnavailable() && !backend.isLsfgIncompatible() && !backend.isLsfg40Unavailable() &&
                 !backend.isLsfgUnverified() && probeLines().filter(QStringLiteral("--lsfg-model")).isEmpty(),
             "an LSFG 3.1 check named its model or failed");
-        backend.lsfgModelUpdated(QStringLiteral("lsfg-4"));
-        require(!backend.isLsfg4Unavailable() && !backend.isLsfgUnavailable() && !backend.isLsfgIncompatible(),
-            "LSFG 4 reused the LSFG 3.1 result or showed a pending check as a failure");
-        wait([&] { return backend.isLsfg4Unavailable(); });
+        backend.lsfgModelUpdated(QStringLiteral("lsfg-4.0"));
+        require(!backend.isLsfg40Unavailable() && !backend.isLsfgUnavailable() && !backend.isLsfgIncompatible(),
+            "LSFG 4.0 reused the LSFG 3.1 result or showed a pending check as a failure");
+        wait([&] { return backend.isLsfg40Unavailable(); });
         require(!backend.isLsfgIncompatible() && !backend.isLsfgUntested() && !backend.isLsfgUnverified() &&
                 !backend.isLsfgMissing() && backend.isLsfgUnavailable() &&
                 backend.lsfgBranchAdvice() == QStringLiteral("public") &&
-                backend.getLsfgModel() == QStringLiteral("lsfg-4") &&
+                backend.getLsfgModel() == QStringLiteral("lsfg-4.0") &&
                 backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"),
-            "an unavailable LSFG 4 must keep the saved choice, warn instead of the LSFG 3.1 failure and suggest the default branch");
-        const auto next = probeLines().filter(QStringLiteral("lsfg-4"));
-        require(next.size() == 1 && next.front().endsWith(QStringLiteral(" --lsfg --lsfg-model lsfg-4")),
-            "the LSFG 4 check did not pass its model to the inspector");
+            "an unavailable LSFG 4.0 must keep the saved choice, warn instead of the LSFG 3.1 failure and suggest the default branch");
+        const auto next = probeLines().filter(QStringLiteral("lsfg-4.0"));
+        require(next.size() == 1 && next.front().endsWith(QStringLiteral(" --lsfg --lsfg-model lsfg-4.0")),
+            "the LSFG 4.0 check did not pass its model to the inspector");
         backend.lsfgModelUpdated(QStringLiteral("lsfg-3.1"));
-        require(!backend.isLsfg4Unavailable() && !backend.isLsfgIncompatible() && !backend.isLsfgUnavailable() &&
+        require(!backend.isLsfg40Unavailable() && !backend.isLsfgIncompatible() && !backend.isLsfgUnavailable() &&
                 backend.lsfgBranchAdvice().isEmpty(),
-            "LSFG 3.1 inherited the LSFG 4 warning");
-        backend.lsfgModelUpdated(QStringLiteral("lsfg-4"));
-        require(backend.isLsfg4Unavailable(), "reselecting LSFG 4 lost its cached result");
+            "LSFG 3.1 inherited the LSFG 4.0 warning");
+        backend.lsfgModelUpdated(QStringLiteral("lsfg-4.0"));
+        require(backend.isLsfg40Unavailable(), "reselecting LSFG 4.0 lost its cached result");
         backend.frameGenerationModelUpdated(QStringLiteral("mako-fg"));
-        require(!backend.isLsfg4Unavailable() && backend.lsfgBranchAdvice().isEmpty() &&
-                backend.getLsfgModel() == QStringLiteral("lsfg-4"),
-            "MAKO FG kept the LSFG 4 warning or dropped the saved LSFG model");
+        require(!backend.isLsfg40Unavailable() && backend.lsfgBranchAdvice().isEmpty() &&
+                backend.getLsfgModel() == QStringLiteral("lsfg-4.0"),
+            "MAKO FG kept the LSFG 4.0 warning or dropped the saved LSFG model");
         backend.frameGenerationModelUpdated(QStringLiteral("lossless-scaling"));
-        require(backend.isLsfg4Unavailable(), "returning to LSFG 4 lost its cached result");
+        require(backend.isLsfg40Unavailable(), "returning to LSFG 4.0 lost its cached result");
         settle();
-        require(probeLines().filter(QStringLiteral("lsfg-4")).size() == 1 &&
+        require(probeLines().filter(QStringLiteral("lsfg-4.0")).size() == 1 &&
                 probeLines().filter(QStringLiteral("--lsfg")).size() == 2,
             "switching between LSFG models checked a cached result again");
     }
     require(ls::ConfigFile(directory.filePath("conf.toml").toStdString()).profiles().front().lsfg_model ==
-            ls::LsfgModel::Lsfg4,
+            ls::LsfgModel::Lsfg40,
         "the selected LSFG model was not saved");
 
-    // An inspector without --lsfg-model leaves LSFG 4 unverified, not unavailable.
+    // An inspector without --lsfg-model leaves LSFG 4.0 unverified, not unavailable.
     fixture();
     writeCommand("case \"$*\" in *--lsfg-model*) exit 2;; esac\n" +
         reply("{\"schema_version\":1,\"compatible\":true,\"tested\":true,\"branch_advice\":null}", true) + "\n");
     {
         mako::ui::Backend backend;
-        backend.lsfgModelUpdated(QStringLiteral("lsfg-4"));
+        backend.lsfgModelUpdated(QStringLiteral("lsfg-4.0"));
         wait([&] { return backend.isLsfgUnverified(); });
-        require(!backend.isLsfg4Unavailable() && !backend.isLsfgUnavailable() && !backend.isLsfgMissing() &&
-                backend.getLsfgModel() == QStringLiteral("lsfg-4"),
-            "an older inspector disabled or rewrote LSFG 4");
+        require(!backend.isLsfg40Unavailable() && !backend.isLsfgUnavailable() && !backend.isLsfgMissing() &&
+                backend.getLsfgModel() == QStringLiteral("lsfg-4.0"),
+            "an older inspector disabled or rewrote LSFG 4.0");
     }
     for (const auto& entry : {std::pair{"MAKO_CONFIG", previousConfig}, std::pair{"MAKO_LAUNCH_CONFIG", previousLaunch},
             std::pair{"XDG_CONFIG_HOME", previousConfigHome}, std::pair{"PATH", previousPath}}) {
@@ -904,9 +904,9 @@ void test_power_profile_editor() {
         backend.frameGenerationModelUpdated(QStringLiteral("unknown"));
         require(backend.getFrameGenerationModel() == QStringLiteral("lossless-scaling"), "Qt accepts only supported model choices");
         require(backend.getLsfgModel() == QStringLiteral("lsfg-3.1"), "Qt profiles default to LSFG 3.1");
-        backend.lsfgModelUpdated(QStringLiteral("lsfg-4"));
+        backend.lsfgModelUpdated(QStringLiteral("lsfg-4.0"));
         backend.lsfgModelUpdated(QStringLiteral("unknown"));
-        require(backend.getLsfgModel() == QStringLiteral("lsfg-4"), "Qt accepts only supported LSFG models");
+        require(backend.getLsfgModel() == QStringLiteral("lsfg-4.0"), "Qt accepts only supported LSFG models");
         backend.targetFPSUpdated(60);
         backend.baseFPSCapUpdated(30);
         backend.gpuHeadroomPercentUpdated(15);
@@ -946,7 +946,7 @@ void test_power_profile_editor() {
     require(base.power_profiles[0].frame_generation_model == ls::FrameGenerationModel::LosslessScaling &&
             base.power_profiles[1].frame_generation_model == ls::FrameGenerationModel::MakoFg &&
             base.frame_generation_model == ls::FrameGenerationModel::MakoFg &&
-            base.power_profiles[0].lsfg_model == ls::LsfgModel::Lsfg4 &&
+            base.power_profiles[0].lsfg_model == ls::LsfgModel::Lsfg40 &&
             base.power_profiles[1].lsfg_model == ls::LsfgModel::Lsfg31 &&
             base.lsfg_model == ls::LsfgModel::Lsfg31,
         "Qt did not persist independent model choices");
@@ -1405,25 +1405,25 @@ void test_feature_group_order_and_ownership() {
     );
     require(model_picker_entry >= 0 && adaptive_entry > model_picker_entry &&
             model_picker.contains(QStringLiteral(
-                "[\"mako-fg\", \"lsfg-4\", \"lsfg-quality\", \"lsfg-performance\"]")) &&
+                "[\"mako-fg\", \"lsfg-4.0\", \"lsfg-quality\", \"lsfg-performance\"]")) &&
             model_picker.contains(QStringLiteral(
-                "backend.ultra_performance\n                                ? [\"mako-fg\", \"lsfg-4\", \"lsfg-performance\"]")) &&
+                "backend.ultra_performance\n                                ? [\"mako-fg\", \"lsfg-4.0\", \"lsfg-performance\"]")) &&
             model_picker.contains(QStringLiteral("t.fgModelLsfgQuality")) &&
             model_picker.contains(QStringLiteral("t.fgModelLsfgPerformance")) &&
-            model_picker.contains(QStringLiteral("\"lsfg-4\": t.fgModelLsfg4")) &&
+            model_picker.contains(QStringLiteral("\"lsfg-4.0\": t.fgModelLsfg40")) &&
             model_picker.contains(QStringLiteral(
-                ": backend.lsfg_model === \"lsfg-4\" ? \"lsfg-4\"")) &&
+                ": backend.lsfg_model === \"lsfg-4.0\" ? \"lsfg-4.0\"")) &&
             model_picker.contains(QStringLiteral(
-                "backend.lsfg_model = choice === \"lsfg-4\" ? \"lsfg-4\" : \"lsfg-3.1\"")) &&
+                "backend.lsfg_model = choice === \"lsfg-4.0\" ? \"lsfg-4.0\" : \"lsfg-3.1\"")) &&
             model_picker.contains(QStringLiteral(
-                "if (choice !== \"lsfg-4\")\n                                    backend.performance_mode = choice === \"lsfg-performance\"")) &&
+                "if (choice !== \"lsfg-4.0\")\n                                    backend.performance_mode = choice === \"lsfg-performance\"")) &&
             model_picker.contains(QStringLiteral(
                 "unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf(\"mako-fg\")] : []")),
-        "The model picker must offer MAKO FG, LSFG 3.1 Quality, LSFG 3.1 Performance and LSFG 4, hiding Quality under Ultra Performance, leaving the lighter variant to LSFG 3.1 and graying out a missing MAKO FG");
+        "The model picker must offer MAKO FG, LSFG 3.1 Quality, LSFG 3.1 Performance and LSFG 4.0, hiding Quality under Ultra Performance, leaving the lighter variant to LSFG 3.1 and graying out a missing MAKO FG");
     const QString model_notice = model_picker.left(model_picker.indexOf(QStringLiteral("ModelComboBox {")));
     require(model_notice.contains(QStringLiteral("backend.lsfg_missing ? t.losslessLsfgMissing")) &&
             model_notice.contains(QStringLiteral("backend.lsfg_incompatible ? t.losslessLsfgIncompatible")) &&
-            model_notice.contains(QStringLiteral("backend.lsfg_4_unavailable ? t.losslessLsfg4Unavailable")) &&
+            model_notice.contains(QStringLiteral("backend.lsfg_4_0_unavailable ? t.losslessLsfg40Unavailable")) &&
             model_notice.contains(QStringLiteral("backend.lsfg_untested ? t.losslessLsfgUntested")) &&
             model_notice.contains(QStringLiteral("backend.lsfg_unverified ? t.losslessInspectionWarning")) &&
             model_notice.contains(QStringLiteral(

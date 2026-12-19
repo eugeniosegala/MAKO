@@ -816,7 +816,7 @@ class GameProfileTests(unittest.TestCase):
         self.assertEqual(saved["target_fps"], 120)
         self.assertTrue(saved["performance_mode"])
 
-    def test_lsfg_4_choice_keeps_the_saved_lsfg_3_1_variant(self):
+    def test_lsfg_4_0_choice_keeps_the_saved_lsfg_3_1_variant(self):
         existing = dict(ConfigurationManager.get_defaults())
         existing["performance_mode"] = True
         self.assertTrue(
@@ -825,13 +825,13 @@ class GameProfileTests(unittest.TestCase):
 
         self.assertTrue(self.service.update_profile_config_fields(
             "mako",
-            {"frame_generation_model": "lossless-scaling", "lsfg_model": "lsfg-4"},
+            {"frame_generation_model": "lossless-scaling", "lsfg_model": "lsfg-4.0"},
         )["success"])
         saved = self.service.get_profile_config("mako")["config"]
-        self.assertEqual(saved["lsfg_model"], "lsfg-4")
+        self.assertEqual(saved["lsfg_model"], "lsfg-4.0")
         self.assertTrue(saved["performance_mode"])
         self.assertIn(
-            'lsfg_model = "lsfg-4"',
+            'lsfg_model = "lsfg-4.0"',
             self.service.config_file_path.read_text(encoding="utf-8"),
         )
 
@@ -841,7 +841,7 @@ class GameProfileTests(unittest.TestCase):
         )["success"])
         saved = self.service.get_profile_config("mako")["config"]
         self.assertEqual(saved["frame_generation_model"], "mako-fg")
-        self.assertEqual(saved["lsfg_model"], "lsfg-4")
+        self.assertEqual(saved["lsfg_model"], "lsfg-4.0")
         self.assertFalse(self.service.update_profile_config_fields(
             "mako", {"lsfg_model": "lsfg-5"},
         )["success"])

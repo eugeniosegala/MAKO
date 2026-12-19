@@ -305,7 +305,7 @@ test("a disabled Renderer and disabled features never probe or retain warnings",
   expect(checkFrameGenerationModel).not.toHaveBeenCalled();
 });
 
-test("probes the selected LSFG model and names only LSFG 4", async () => {
+test("probes the selected LSFG model and names only LSFG 4.0", async () => {
   const lsfg = {
     ...config(),
     scaling_enabled: false,
@@ -320,40 +320,40 @@ test("probes the selected LSFG model and names only LSFG 4", async () => {
   expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(config().dll, true);
   checkFrameGenerationModel.mockResolvedValue({
     compatible: false,
-    reason: "lsfg-4-unavailable",
+    reason: "lsfg-4.0-unavailable",
     tested: null,
     branch_advice: "public",
   });
-  rerender({ ...lsfg, lsfg_model: "lsfg-4" });
-  // The LSFG 3.1 result never describes LSFG 4.
+  rerender({ ...lsfg, lsfg_model: "lsfg-4.0" });
+  // The LSFG 3.1 result never describes LSFG 4.0.
   expect(result.current.lsfg).toBeNull();
   await settle();
   expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(
     config().dll,
     true,
-    "lsfg-4",
+    "lsfg-4.0",
   );
   expect(result.current.lsfg).toEqual({
     compatible: false,
-    reason: "lsfg-4-unavailable",
+    reason: "lsfg-4.0-unavailable",
     tested: null,
     branch_advice: "public",
   });
-  rerender({ ...lsfg, lsfg_model: "lsfg-4", allow_fp16: false });
+  rerender({ ...lsfg, lsfg_model: "lsfg-4.0", allow_fp16: false });
   await settle();
   expect(checkFrameGenerationModel).toHaveBeenLastCalledWith(
     config().dll,
     false,
-    "lsfg-4",
+    "lsfg-4.0",
   );
-  // MAKO FG keeps the saved LSFG 4 choice without probing it.
-  rerender({ ...lsfg, lsfg_model: "lsfg-4", frame_generation_model: "mako-fg" });
+  // MAKO FG keeps the saved LSFG 4.0 choice without probing it.
+  rerender({ ...lsfg, lsfg_model: "lsfg-4.0", frame_generation_model: "mako-fg" });
   await settle();
   expect(result.current.lsfg).toBeNull();
   expect(checkFrameGenerationModel).toHaveBeenCalledTimes(3);
 });
 
-test("an older backend that rejects the LSFG model leaves LSFG 4 unverified", async () => {
+test("an older backend that rejects the LSFG model leaves LSFG 4.0 unverified", async () => {
   checkFrameGenerationModel.mockRejectedValue(new Error("takes 3 positional arguments"));
   const { result } = renderHook(() =>
     useModelStatus(
@@ -361,7 +361,7 @@ test("an older backend that rejects the LSFG model leaves LSFG 4 unverified", as
         ...config(),
         scaling_enabled: false,
         frame_generation_provisioned: true,
-        lsfg_model: "lsfg-4",
+        lsfg_model: "lsfg-4.0",
       },
       true,
     ),

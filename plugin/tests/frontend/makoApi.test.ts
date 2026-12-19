@@ -79,7 +79,7 @@ describe("Decky RPC contract", () => {
   test("forwards the LSFG model only when the caller names it", async () => {
     const api = await import("../../src/api/makoApi");
     await api.checkFrameGenerationModel("/library/owned.dll", true);
-    await api.checkFrameGenerationModel("/library/owned.dll", false, "lsfg-4");
+    await api.checkFrameGenerationModel("/library/owned.dll", false, "lsfg-4.0");
     const index = callableMock.mock.calls.findIndex(
       ([method]) => method === "check_frame_generation_model",
     );
@@ -88,7 +88,7 @@ describe("Decky RPC contract", () => {
     >;
     expect(binding.mock.calls).toEqual([
       ["/library/owned.dll", true],
-      ["/library/owned.dll", false, "lsfg-4"],
+      ["/library/owned.dll", false, "lsfg-4.0"],
     ]);
   });
 

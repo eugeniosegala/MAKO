@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
-#include "lsfg4.hpp"
+#include "lsfg40.hpp"
 #include "../extraction/model_resource_validation.hpp"
 #include "../extraction/shader_registry.hpp"
 #include "../helpers/managed_shader.hpp"
@@ -83,7 +83,7 @@ namespace {
     }
 }
 
-Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
+Lsfg40Graph::Lsfg40Graph(const Ctx& ctx,
         const std::pair<vk::Image, vk::Image>& sourceImages,
         const std::vector<vk::Image>& destImages,
         const VkFormat sourceFormat, const VkFormat destFormat) :
@@ -114,11 +114,11 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
             : scaledExtent(ctx.flowExtent, 0.5F), VK_FORMAT_R8G8B8A8_UNORM)),
         sink(internalImage(ctx, helperExtent(ctx.flowExtent, levelCount), VK_FORMAT_R8G8B8A8_UNORM)),
         sinkB(internalImage(ctx, helperExtent(ctx.flowExtent, levelCount), VK_FORMAT_R8G8B8A8_UNORM)) {
-    // Every LSFG 4 stage writes without a declared storage format.
+    // Every LSFG 4.0 stage writes without a declared storage format.
     for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_SFLOAT,
             VK_FORMAT_R16_SFLOAT, VK_FORMAT_R8_UNORM, sourceFormat, destFormat})
         if (!ctx.vk.get().supportsStorageImageWriteWithoutFormat(format))
-            throw ls::error("LSFG 4 needs format-less storage writes for format " +
+            throw ls::error("LSFG 4.0 needs format-less storage writes for format " +
                 std::to_string(static_cast<int>(format)));
     const VkExtent2D flow = ctx.flowExtent;
     const uint32_t L = this->levelCount;
@@ -354,7 +354,7 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
             const auto forward = direction(true);
             const auto backward = direction(false);
             if (forward.size() != backward.size())
-                throw ls::error("LSFG 4 motion directions differ in length");
+                throw ls::error("LSFG 4.0 motion directions differ in length");
             const bool overlapUi = i == 0 && L >= 2;
             for (size_t k = 0; k < forward.size(); ++k) {
                 const bool withUi = overlapUi && k < uiPasses.size();
@@ -385,10 +385,10 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
 
     const auto& registry = ctx.shaders.get();
     const auto samplersOf = [](const uint32_t stage) {
-        const auto specs = detail::lsfg4ShaderSpecs();
-        const auto found = std::ranges::find(specs, stage, &detail::Lsfg4ShaderSpec::resourceId);
+        const auto specs = detail::lsfg40ShaderSpecs();
+        const auto found = std::ranges::find(specs, stage, &detail::Lsfg40ShaderSpec::resourceId);
         if (found == specs.end())
-            throw ls::error("unknown LSFG 4 stage " + std::to_string(stage));
+            throw ls::error("unknown LSFG 4.0 stage " + std::to_string(stage));
         return found->contract.samplers;
     };
     vk::Limits limits{};
@@ -415,7 +415,7 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
             static_cast<void>(builder.sampler(ctx.eabSampler));
         if (spec.constants)
             static_cast<void>(builder.buffer(*spec.constants));
-        return Dispatch{builder.build(ctx.vk, *this->pool, registry.lsfg4(spec.stage)),
+        return Dispatch{builder.build(ctx.vk, *this->pool, registry.lsfg40(spec.stage)),
             spec.groups, spec.batch};
     };
     for (size_t p = 0; p < 2; ++p) {
@@ -428,7 +428,7 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
     }
 }
 
-void Lsfg4Graph::initialize(const vk::Vulkan& vk, const vk::CommandBuffer& cmd) const {
+void Lsfg40Graph::initialize(const vk::Vulkan& vk, const vk::CommandBuffer& cmd) const {
     std::vector<VkImage> images;
     const auto add = [&images](const std::vector<vk::Image>& set) {
         for (const auto& image : set)
@@ -482,7 +482,7 @@ void Lsfg4Graph::initialize(const vk::Vulkan& vk, const vk::CommandBuffer& cmd) 
         0, 0, nullptr, 0, nullptr, static_cast<uint32_t>(barriers.size()), barriers.data());
 }
 
-void Lsfg4Graph::recordPrepass(const vk::Vulkan& vk, const vk::CommandBuffer& cmd,
+void Lsfg40Graph::recordPrepass(const vk::Vulkan& vk, const vk::CommandBuffer& cmd,
         const size_t fidx) const {
     const auto& passes = this->prepass.at(fidx % 2);
     std::vector<ManagedDispatch> batch;
@@ -501,13 +501,13 @@ void Lsfg4Graph::recordPrepass(const vk::Vulkan& vk, const vk::CommandBuffer& cm
     }
 }
 
-void Lsfg4Graph::recordOutput(const vk::Vulkan& vk, const vk::CommandBuffer& cmd,
+void Lsfg40Graph::recordOutput(const vk::Vulkan& vk, const vk::CommandBuffer& cmd,
         const size_t index, const size_t fidx) const {
     const auto& pass = this->outputs.at(fidx % 2).at(index);
     pass.shader.dispatch(vk, cmd, pass.groups);
 }
 
-void Lsfg4Graph::setTimestamp(const vk::Vulkan& vk, const size_t index, const float timestamp) {
+void Lsfg40Graph::setTimestamp(const vk::Vulkan& vk, const size_t index, const float timestamp) {
     auto constants = this->defaults;
     constants.timestamp = timestamp;
     this->outputConstants.at(index).write(vk, constants);

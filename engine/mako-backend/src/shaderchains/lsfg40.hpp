@@ -20,8 +20,8 @@
 
 namespace mako::backend {
 
-    /// LSFG 4's 32-byte constant buffer.
-    struct Lsfg4Constants {
+    /// LSFG 4.0's 32-byte constant buffer.
+    struct Lsfg40Constants {
         std::array<int32_t, 2> inputOffset{};
         uint32_t advancedColorKind{};
         uint32_t hdrSupport{};
@@ -29,24 +29,24 @@ namespace mako::backend {
         float timestamp{};
         std::array<uint32_t, 2> pad{};
     };
-    static_assert(sizeof(Lsfg4Constants) == 32);
+    static_assert(sizeof(Lsfg40Constants) == 32);
 
-    /// LSFG 4's compute graph: per real frame, image preparation (401/402)
+    /// LSFG 4.0's compute graph: per real frame, image preparation (401/402)
     /// and bidirectional coarse-to-fine motion with refinement (403, 405-432);
     /// per generated frame, one synthesis stage (404). Every stage reads only
     /// this graph's images or the model source, so the context keeps its
     /// prepass/output split, submission order and synchronization.
-    class Lsfg4Graph {
+    class Lsfg40Graph {
     public:
-        Lsfg4Graph(const Ctx& ctx,
+        Lsfg40Graph(const Ctx& ctx,
             const std::pair<vk::Image, vk::Image>& sourceImages,
             const std::vector<vk::Image>& destImages,
             VkFormat sourceFormat, VkFormat destFormat);
 
-        Lsfg4Graph(const Lsfg4Graph&) = delete;
-        Lsfg4Graph& operator=(const Lsfg4Graph&) = delete;
-        Lsfg4Graph(Lsfg4Graph&&) = delete;
-        Lsfg4Graph& operator=(Lsfg4Graph&&) = delete;
+        Lsfg40Graph(const Lsfg40Graph&) = delete;
+        Lsfg40Graph& operator=(const Lsfg40Graph&) = delete;
+        Lsfg40Graph(Lsfg40Graph&&) = delete;
+        Lsfg40Graph& operator=(Lsfg40Graph&&) = delete;
 
         /// Zero every internal image and leave it in GENERAL. Temporal inputs
         /// read on the first frame must not be uninitialized memory.
@@ -71,7 +71,7 @@ namespace mako::backend {
         uint32_t refinedLevels;
         uint32_t synthesisLevels;
         bool uiDetection;
-        Lsfg4Constants defaults;
+        Lsfg40Constants defaults;
 
         // Declared before every descriptor that refers to them.
         std::optional<vk::DescriptorPool> pool;

@@ -269,7 +269,7 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
     name: "lsfg_model",
     fieldType: ConfigFieldType.STRING,
     default: "lsfg-3.1",
-    description: "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-4; LSFG 4 runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart"
+    description: "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-4.0; LSFG 4.0 runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart"
   },
   mako_fg_mode: {
     name: "mako_fg_mode",

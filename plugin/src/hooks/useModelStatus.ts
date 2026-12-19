@@ -5,7 +5,7 @@ import {
   type ModelStatusResult,
 } from "../api/makoApi";
 import type { ConfigurationData } from "../config/configSchema";
-import { LSFG_MODEL_4 } from "../config/frameGenerationModelChoice";
+import { LSFG_MODEL_4_0 } from "../config/frameGenerationModelChoice";
 import { selectedLosslessModels } from "../config/losslessModelSelection";
 import { effectiveScalingMethod } from "../config/ultraPerformancePreset";
 import {
@@ -51,9 +51,9 @@ export function useModelStatus(
   const ls1 = enabled && selected.scaling;
   const lsfg = enabled && selected.frameGeneration;
   const allowFp16 = lsfg && config.allow_fp16;
-  // Probe the selected LSFG model; only LSFG 4 is named, so LSFG 3.1
+  // Probe the selected LSFG model; only LSFG 4.0 is named, so LSFG 3.1
   // checks keep working with an older backend.
-  const lsfg4 = lsfg && config.lsfg_model === LSFG_MODEL_4;
+  const lsfg40 = lsfg && config.lsfg_model === LSFG_MODEL_4_0;
   const key = JSON.stringify([
     editor,
     config.dll,
@@ -62,7 +62,7 @@ export function useModelStatus(
     config.scaling_sharpness,
     lsfg,
     allowFp16,
-    lsfg4,
+    lsfg40,
   ]);
   const [result, setResult] = useState<
     (ModelStatuses & { key: string }) | null
@@ -77,8 +77,8 @@ export function useModelStatus(
       // One sequence prevents competing inspector requests and translation queues.
       const fgStatus = lsfg
         ? await inspect(() =>
-            lsfg4
-              ? checkFrameGenerationModel(config.dll, allowFp16, LSFG_MODEL_4)
+            lsfg40
+              ? checkFrameGenerationModel(config.dll, allowFp16, LSFG_MODEL_4_0)
               : checkFrameGenerationModel(config.dll, allowFp16),
           )
         : null;
@@ -111,7 +111,7 @@ export function useModelStatus(
     method,
     config.scaling_sharpness,
     allowFp16,
-    lsfg4,
+    lsfg40,
   ]);
 
   return (ls1 || lsfg) && result?.key === key ? result : EMPTY_STATUS;

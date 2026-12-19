@@ -29,11 +29,11 @@ namespace mako::backend {
         const DllResourceArchive& archive, bool fp16,
         std::optional<bool> performance = std::nullopt);
 
-    /// LSFG 4, the Lossless Scaling model after LSFG 3.1: 32 DirectX stages
+    /// LSFG 4.0, the Lossless Scaling model after LSFG 3.1: 32 DirectX stages
     /// whose exact SM5.0 reflection proves the table, at canonical IDs 401-432
     /// or one unique relocated offset. A DLL without it throws, and the
     /// Renderer then runs MAKO FG. LSFG 3.1 never depends on this table.
-    [[nodiscard]] ModelResourceSelection resolveLsfg4ModelResources(
+    [[nodiscard]] ModelResourceSelection resolveLsfg40ModelResources(
         const DllResourceArchive& archive);
 
     /// DirectX fallback requires exact SM5.0 reflection even at canonical IDs.

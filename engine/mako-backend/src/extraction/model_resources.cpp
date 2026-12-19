@@ -28,7 +28,7 @@ struct mako::backend::ModelResolutionCache {
     std::map<std::pair<uint32_t, uint32_t>, ResolutionOutcome> selections;
     std::optional<ResolutionOutcome> relocatedLsfg;
     std::optional<ResolutionOutcome> relocatedLsfgDxbc;
-    std::optional<ResolutionOutcome> relocatedLsfg4;
+    std::optional<ResolutionOutcome> relocatedLsfg40;
     std::optional<ResolutionOutcome> relocatedLs1;
 };
 
@@ -100,14 +100,14 @@ namespace {
         }
     }
 
-    void validateLsfg4(const DllResourceArchive& archive,
+    void validateLsfg40(const DllResourceArchive& archive,
             const ModelResourceSelection selection) {
         // Every stage needs exact SM5.0 reflection: discovery and the canonical
         // table use the same proof, since no native SPIR-V lane exists.
-        for (const auto& spec : detail::lsfg4ShaderSpecs())
+        for (const auto& spec : detail::lsfg40ShaderSpecs())
             detail::validateDxbcResourceBindings(
                 selection.resource(archive, spec.resourceId), spec.contract,
-                "LSFG 4 resource " + std::to_string(selection.resourceId(spec.resourceId)),
+                "LSFG 4.0 resource " + std::to_string(selection.resourceId(spec.resourceId)),
                 true, spec.firstSamplerUnused ? 1U : 0U);
     }
 
@@ -223,21 +223,21 @@ mako::backend::ModelResourceSelection mako::backend::resolveLsfgModelResources(
     });
 }
 
-mako::backend::ModelResourceSelection mako::backend::resolveLsfg4ModelResources(
+mako::backend::ModelResourceSelection mako::backend::resolveLsfg40ModelResources(
         const DllResourceArchive& archive) {
     return cachedResolution(archive, {7U, 0U}, [&](ModelResolutionCache& cache) {
         try {
-            validateLsfg4(archive, {});
+            validateLsfg40(archive, {});
             return int64_t{0};
         } catch (const ls::error& error) {
             try {
-                return relocatedAfterFailure(error, cache.relocatedLsfg4, [&] {
-                    return discoverTable(archive, 401U, "LSFG 4", [&](const auto selection) {
-                        validateLsfg4(archive, selection);
+                return relocatedAfterFailure(error, cache.relocatedLsfg40, [&] {
+                    return discoverTable(archive, 401U, "LSFG 4.0", [&](const auto selection) {
+                        validateLsfg40(archive, selection);
                     });
                 });
             } catch (const ls::error& missing) {
-                throw ls::error(std::string("LSFG 4 is not in this Lossless Scaling DLL: ") +
+                throw ls::error(std::string("LSFG 4.0 is not in this Lossless Scaling DLL: ") +
                     missing.what());
             }
         }

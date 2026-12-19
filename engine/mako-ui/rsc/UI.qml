@@ -610,7 +610,7 @@ ApplicationWindow {
                         notice: [
                             backend.lsfg_missing ? t.losslessLsfgMissing
                                 : backend.lsfg_incompatible ? t.losslessLsfgIncompatible
-                                : backend.lsfg_4_unavailable ? t.losslessLsfg4Unavailable
+                                : backend.lsfg_4_0_unavailable ? t.losslessLsfg40Unavailable
                                 : backend.lsfg_untested ? t.losslessLsfgUntested
                                 : backend.lsfg_unverified ? t.losslessInspectionWarning : "",
                             // mako-cli names a branch only for a failed or untested
@@ -627,23 +627,23 @@ ApplicationWindow {
                             id: fg_model_picker
                             // LSFG 3.1 Quality and Performance share the restart-bound
                             // Lossless Scaling model and differ by the live lighter
-                            // variant, which Ultra Performance always forces. LSFG 4
+                            // variant, which Ultra Performance always forces. LSFG 4.0
                             // is a restart-bound model of its own without that variant,
                             // listed directly below MAKO FG.
                             readonly property var choices: backend.ultra_performance
-                                ? ["mako-fg", "lsfg-4", "lsfg-performance"]
-                                : ["mako-fg", "lsfg-4", "lsfg-quality", "lsfg-performance"]
+                                ? ["mako-fg", "lsfg-4.0", "lsfg-performance"]
+                                : ["mako-fg", "lsfg-4.0", "lsfg-quality", "lsfg-performance"]
                             readonly property var labels: ({
                                 "mako-fg": "MAKO FG",
                                 "lsfg-quality": t.fgModelLsfgQuality,
                                 "lsfg-performance": t.fgModelLsfgPerformance,
-                                "lsfg-4": t.fgModelLsfg4
+                                "lsfg-4.0": t.fgModelLsfg40
                             })
                             Layout.fillWidth: true
                             model: choices.map(choice => labels[choice])
                             function savedIndex() { return choices.indexOf(backend.frame_generation_model === "mako-fg"
                                 ? "mako-fg"
-                                : backend.lsfg_model === "lsfg-4" ? "lsfg-4"
+                                : backend.lsfg_model === "lsfg-4.0" ? "lsfg-4.0"
                                 : backend.performance_mode ? "lsfg-performance" : "lsfg-quality") }
                             selectionIndex: savedIndex()
                             unavailableIndexes: backend.mako_fg_unavailable ? [choices.indexOf("mako-fg")] : []
@@ -652,8 +652,8 @@ ApplicationWindow {
                                 backend.frame_generation_model = choice === "mako-fg" ? "mako-fg" : "lossless-scaling"
                                 if (choice === "mako-fg")
                                     return
-                                backend.lsfg_model = choice === "lsfg-4" ? "lsfg-4" : "lsfg-3.1"
-                                if (choice !== "lsfg-4")
+                                backend.lsfg_model = choice === "lsfg-4.0" ? "lsfg-4.0" : "lsfg-3.1"
+                                if (choice !== "lsfg-4.0")
                                     backend.performance_mode = choice === "lsfg-performance"
                             }
                         }

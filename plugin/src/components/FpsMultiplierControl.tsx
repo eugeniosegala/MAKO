@@ -354,7 +354,7 @@ export function FpsMultiplierControl({
                   <MakoInfo>
                     {t(
                       "CONFIG_FG_MODEL_DESC",
-                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG 3.1 Quality and LSFG 3.1 Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. LSFG 4 needs a Lossless Scaling version that includes it. Changing to or from MAKO FG or LSFG 4 needs a restart.",
+                      "MAKO FG installs alongside MAKO Renderer and needs no Lossless Scaling. LSFG 3.1 Quality and LSFG 3.1 Performance need Lossless Scaling and switch live; Performance is lighter but ghosts more. LSFG 4.0 needs a Lossless Scaling version that includes it. Changing to or from MAKO FG or LSFG 4.0 needs a restart.",
                     )}
                   </MakoInfo>
                   <ModelWarning

@@ -17,11 +17,11 @@
 
 ---
 
-**LSFG 4 is here.** Choose the new frame generation model from Lossless Scaling 3.3 per game, with separate settings for battery and plugged-in play.
+**LSFG 4.0 is here.** Choose the new frame generation model from Lossless Scaling 3.3 per game, with separate settings for battery and plugged-in play.
 
-- **Enable LSFG 4:** On the **Frame-gen** tab, select **LSFG 4** under **Frame Generation Model (Restart)** and restart the game.
-- **Switching back:** Decky remembers your LSFG 3.1 Quality or Performance choice. Restart the game when leaving LSFG 4. You can still switch between the two LSFG 3.1 modes while playing.
-- **Compatibility:** Use the public Lossless Scaling 3.3 release. If your version doesn’t include LSFG 4 (for example, the `lsfg-vk` branch), Decky shows a warning above the picker and MAKO FG runs instead.
+- **Enable LSFG 4.0:** On the **Frame-gen** tab, select **LSFG 4.0** under **Frame Generation Model (Restart)** and restart the game.
+- **Switching back:** Decky remembers your LSFG 3.1 Quality or Performance choice. Restart the game when leaving LSFG 4.0. You can still switch between the two LSFG 3.1 modes while playing.
+- **Compatibility:** Use the public Lossless Scaling 3.3 release. If your version doesn’t include LSFG 4.0 (for example, the `lsfg-vk` branch), Decky shows a warning above the picker and MAKO FG runs instead.
 - **SteamOS and Decky Loader 4.0:** More reliable refresh rate and frame limit detection.
 - **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
 - **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.

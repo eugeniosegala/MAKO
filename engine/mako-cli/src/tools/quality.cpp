@@ -51,10 +51,10 @@ using namespace mako::cli;
 using namespace mako::cli::quality;
 
 namespace {
-    /// The LSFG graph a quality run used: LSFG 4 has no Performance pair.
+    /// The LSFG graph a quality run used: LSFG 4.0 has no Performance pair.
     const char* lsfgModelLabel(const bool performance) {
-        if (ls::lsfgModelFromEnvironment() == ls::LsfgModel::Lsfg4)
-            return "lsfg-4";
+        if (ls::lsfgModelFromEnvironment() == ls::LsfgModel::Lsfg40)
+            return "lsfg-4.0";
         return performance ? "performance" : "quality";
     }
 

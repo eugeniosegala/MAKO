@@ -40,7 +40,7 @@ namespace mako::backend {
             const ls::LsfgModel model) {
         checkedPrecisions.push_back(fp16);
         checkedLsfgModels.push_back(model);
-        const bool compatible = model == ls::LsfgModel::Lsfg4 ? nextCompatible
+        const bool compatible = model == ls::LsfgModel::Lsfg40 ? nextCompatible
             : fp16 ? fp16Compatible : fp32Compatible;
         return {.compatible = compatible, .reason = {},
             .tested = compatible ? tested : std::nullopt};
@@ -164,8 +164,8 @@ int main() {
         return 1;
     }
 
-    // LSFG 4 reaches the inspector as the selected model. Only a missing
-    // LSFG 4 suggests Lossless Scaling's default branch, never lsfg-vk,
+    // LSFG 4.0 reaches the inspector as the selected model. Only a missing
+    // LSFG 4.0 suggests Lossless Scaling's default branch, never lsfg-vk,
     // and not when the DLL is already on the default branch.
     struct NextCase {
         bool compatible;
@@ -183,13 +183,13 @@ int main() {
             std::ostringstream nextOutput;
             auto* restore = std::cout.rdbuf(nextOutput.rdbuf());
             const int nextStatus = mako::cli::inspect_dll::run({.dll = "synthetic", .lsfg = true,
-                .allowFp16 = allowFp16, .lsfgModel = ls::LsfgModel::Lsfg4});
+                .allowFp16 = allowFp16, .lsfgModel = ls::LsfgModel::Lsfg40});
             std::cout.rdbuf(restore);
             if (nextStatus != (entry.compatible ? 0 : 1) ||
                     nextOutput.str() != expectedJson(entry.compatible, tested,
                         entry.advised, "public") ||
-                    checkedLsfgModels != std::vector<ls::LsfgModel>{ls::LsfgModel::Lsfg4}) {
-                std::cerr << "LSFG 4 inspection or branch advice mismatch: " << nextOutput.str();
+                    checkedLsfgModels != std::vector<ls::LsfgModel>{ls::LsfgModel::Lsfg40}) {
+                std::cerr << "LSFG 4.0 inspection or branch advice mismatch: " << nextOutput.str();
                 return 1;
             }
         }

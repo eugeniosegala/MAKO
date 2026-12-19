@@ -248,7 +248,7 @@ class ConfigFieldDefinition(TypedDict):
 
 
 FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
-LSFG_MODEL_VALUES = ("lsfg-3.1", "lsfg-4")
+LSFG_MODEL_VALUES = ("lsfg-3.1", "lsfg-4.0")
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
 FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
 FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")
@@ -264,7 +264,7 @@ CONFIG_SCHEMA_DEF: Dict[str, ConfigFieldDefinition] = {
     "lsfg_model": {
         "fieldType": ConfigFieldType.STRING,
         "default": "lsfg-3.1",
-        "description": "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-4; LSFG 4 runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart",
+        "description": "Lossless Scaling frame generation model used by lossless-scaling: lsfg-3.1 or lsfg-4.0; LSFG 4.0 runs only when Lossless.dll contains it, otherwise MAKO FG runs; requires a game restart",
         "location": "toml"
     },
     "mako_fg_mode": {

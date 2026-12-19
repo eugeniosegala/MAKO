@@ -112,7 +112,7 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
             << "converted_stages=" << selection.convertedFp16Stages << '\n';
     ShaderRegistry registry{
         .lsfg31Stages = std::nullopt,
-        .lsfg4Stages = {},
+        .lsfg40Stages = {},
         .hdr10_pq_to_scrgb = vk::Shader(
             vk, embedded::hdr10PqToScRgbSpirv, 1, 1, 0, 1
         ),
@@ -127,16 +127,16 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
         .is_fp16 = selection.fp16,
         .model = model,
     };
-    if (model == ls::LsfgModel::Lsfg4) {
-        // Every LSFG 4 stage writes format-less. Check the graph's own formats
+    if (model == ls::LsfgModel::Lsfg40) {
+        // Every LSFG 4.0 stage writes format-less. Check the graph's own formats
         // at startup so an unsuitable GPU takes the MAKO FG fallback; a
         // context still checks its exchange formats when it opens.
         for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_SFLOAT,
                 VK_FORMAT_R16_SFLOAT, VK_FORMAT_R8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT})
             if (!vk.supportsStorageImageWriteWithoutFormat(format))
-                throw ls::error("LSFG 4 needs format-less storage writes, which this GPU "
+                throw ls::error("LSFG 4.0 needs format-less storage writes, which this GPU "
                     "lacks for format " + std::to_string(static_cast<int>(format)));
-        registry.lsfg4Stages.reserve(detail::lsfg4ShaderSpecs().size());
+        registry.lsfg40Stages.reserve(detail::lsfg40ShaderSpecs().size());
         // As for LSFG 3.1 Quality on RADV, these four-output stages run as two
         // pipelines that each write one pair, lowering register pressure:
         // about 7% at FP16 and 37% at FP32 on Navi 33. At FP32 the heavy
@@ -151,13 +151,13 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
             return !fp16 && id != 406U;
         };
         size_t splitStages = 0;
-        for (const auto& spec : detail::lsfg4ShaderSpecs()) {
+        for (const auto& spec : detail::lsfg40ShaderSpecs()) {
             const auto& source = selection.resource(archive, spec.resourceId, false);
             std::optional<std::array<std::vector<uint8_t>, 2>> halves;
             if (split && splitsWell(spec.resourceId) && perOutput(spec.resourceId))
                 if (auto parts = detail::splitConvertedImageWritesPerOutput(source)) {
                     ++splitStages;
-                    registry.lsfg4Stages.emplace_back(vk, parts->at(0),
+                    registry.lsfg40Stages.emplace_back(vk, parts->at(0),
                         spec.contract.sampledImages, spec.contract.storageImages,
                         spec.contract.uniformBuffers, spec.contract.samplers,
                         std::span<const std::vector<uint8_t>>(*parts).subspan(1));
@@ -167,11 +167,11 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
                 halves = detail::splitConvertedImageWrites(source);
             splitStages += halves ? 1U : 0U;
             if (halves)
-                registry.lsfg4Stages.emplace_back(vk, halves->at(0),
+                registry.lsfg40Stages.emplace_back(vk, halves->at(0),
                     spec.contract.sampledImages, spec.contract.storageImages,
                     spec.contract.uniformBuffers, spec.contract.samplers, halves->at(1));
             else
-                registry.lsfg4Stages.emplace_back(vk, source,
+                registry.lsfg40Stages.emplace_back(vk, source,
                     spec.contract.sampledImages, spec.contract.storageImages,
                     spec.contract.uniformBuffers, spec.contract.samplers);
         }
@@ -263,10 +263,10 @@ const Lsfg31Shaders& ShaderRegistry::lsfg31() const {
     return *this->lsfg31Stages;
 }
 
-const vk::Shader& ShaderRegistry::lsfg4(const uint32_t resourceId) const {
-    if (resourceId < 401U || resourceId - 401U >= this->lsfg4Stages.size())
-        throw ls::error("LSFG 4 stage " + std::to_string(resourceId) + " is not loaded");
-    return this->lsfg4Stages[resourceId - 401U];
+const vk::Shader& ShaderRegistry::lsfg40(const uint32_t resourceId) const {
+    if (resourceId < 401U || resourceId - 401U >= this->lsfg40Stages.size())
+        throw ls::error("LSFG 4.0 stage " + std::to_string(resourceId) + " is not loaded");
+    return this->lsfg40Stages[resourceId - 401U];
 }
 
 vk::Shader Lsfg31Shaders::packedPqShader(const vk::Vulkan& vk) const {

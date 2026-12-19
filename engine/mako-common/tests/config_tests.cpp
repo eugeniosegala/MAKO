@@ -187,7 +187,7 @@ namespace {
             auto next = profile;
             next.power_profiles.clear();
             next.frame_generation_model = ls::FrameGenerationModel::LosslessScaling;
-            next.lsfg_model = ls::LsfgModel::Lsfg4;
+            next.lsfg_model = ls::LsfgModel::Lsfg40;
             auto docked = next;
             docked.lsfg_model = ls::LsfgModel::Lsfg31;
             next.power_profiles = {next, docked};
@@ -196,7 +196,7 @@ namespace {
             const ls::ConfigFile reloaded(path);
             const auto& saved = reloaded.profiles().front();
             expect(sameGameConf(next, saved) &&
-                    saved.power_profiles[0].lsfg_model == ls::LsfgModel::Lsfg4 &&
+                    saved.power_profiles[0].lsfg_model == ls::LsfgModel::Lsfg40 &&
                     saved.power_profiles[1].lsfg_model == ls::LsfgModel::Lsfg31,
                 "LSFG model survives independent profile and power-table roundtrip");
         }
@@ -204,15 +204,15 @@ namespace {
             // Test tools select the measured model from the environment.
             ::unsetenv("MAKO_LSFG_MODEL");
             const bool unsetIsLsfg31 = ls::lsfgModelFromEnvironment() == ls::LsfgModel::Lsfg31;
-            ::setenv("MAKO_LSFG_MODEL", "lsfg-4", 1);
-            const bool lsfg4Selected = ls::lsfgModelFromEnvironment() == ls::LsfgModel::Lsfg4;
+            ::setenv("MAKO_LSFG_MODEL", "lsfg-4.0", 1);
+            const bool lsfg40Selected = ls::lsfgModelFromEnvironment() == ls::LsfgModel::Lsfg40;
             ::setenv("MAKO_LSFG_MODEL", "lsfg-5", 1);
             bool unknownRejected = false;
             try { static_cast<void>(ls::lsfgModelFromEnvironment()); } catch (const std::exception&) {
                 unknownRejected = true;
             }
             ::unsetenv("MAKO_LSFG_MODEL");
-            expect(unsetIsLsfg31 && lsfg4Selected && unknownRejected,
+            expect(unsetIsLsfg31 && lsfg40Selected && unknownRejected,
                 "MAKO_LSFG_MODEL selects the measured LSFG model and rejects unknown ones");
         }
         for (const auto value : {"'lsfg-5'", "'LSFG 3.1'", "true", "3", "''"}) {

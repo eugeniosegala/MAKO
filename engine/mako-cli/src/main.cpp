@@ -108,7 +108,7 @@ SUBCOMMAND OPTIONS:
             --sharpness <FLOAT>        Selected LS1 sharpness from 0 to 1 (default 0.8)
             --lsfg                     Probe the selected LSFG FP16 model; emits JSON
             --no-fp16                  With --lsfg, select FP32; LS1 always uses FP32
-            --lsfg-model <MODEL>       With --lsfg, probe lsfg-3.1 (default) or lsfg-4
+            --lsfg-model <MODEL>       With --lsfg, probe lsfg-3.1 (default) or lsfg-4.0
 
     benchmark
         -t, --duration <SECONDS>        Benchmark duration in seconds
@@ -310,7 +310,7 @@ SUBCOMMAND OPTIONS:
                         opts.lsfgModel = *model;
                         lsfgModelSelected = true;
                     } else {
-                        std::cerr << "error: --lsfg-model requires lsfg-3.1 or lsfg-4\n";
+                        std::cerr << "error: --lsfg-model requires lsfg-3.1 or lsfg-4.0\n";
                         std::exit(EXIT_FAILURE);
                     }
                     break;

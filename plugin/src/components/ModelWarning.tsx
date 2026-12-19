@@ -17,10 +17,10 @@ function warningMessage(family: ModelFamily, warning: ModelFamilyWarning) {
           "Lossless Scaling was not found, so MAKO Scaler runs instead. Your LS1 choice stays saved for when it is installed.",
         );
   }
-  if (warning.lsfg4Unavailable) {
+  if (warning.lsfg40Unavailable) {
     return t(
-      "MODEL_WARNING_LSFG_4_UNAVAILABLE",
-      "LSFG 4 isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
+      "MODEL_WARNING_LSFG_4_0_UNAVAILABLE",
+      "LSFG 4.0 isn't available in this Lossless Scaling version, so MAKO FG runs instead. Update Lossless Scaling, try another Steam branch, or choose LSFG 3.1.",
     );
   }
   if (warning.incompatible) {

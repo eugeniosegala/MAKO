@@ -45,23 +45,23 @@ namespace ls {
     /// Lossless Scaling frame-generation model inside Lossless.dll, selected at
     /// process startup with the `lossless-scaling` backend. Lossless Scaling
     /// keeps earlier models beside newer ones, so each one is available only
-    /// when its own shaders are present. LSFG 4 arrived in Lossless Scaling 3.3
+    /// when its own shaders are present. LSFG 4.0 arrived in Lossless Scaling 3.3
     /// beside LSFG 3.1.
-    enum class LsfgModel : uint8_t { Lsfg31, Lsfg4 };
+    enum class LsfgModel : uint8_t { Lsfg31, Lsfg40 };
 
     [[nodiscard]] constexpr const char* lsfgModelName(LsfgModel model) noexcept {
-        return model == LsfgModel::Lsfg4 ? "lsfg-4" : "lsfg-3.1";
+        return model == LsfgModel::Lsfg40 ? "lsfg-4.0" : "lsfg-3.1";
     }
 
     /// User-facing name in logs and the overlay.
     [[nodiscard]] constexpr const char* lsfgModelLabel(LsfgModel model) noexcept {
-        return model == LsfgModel::Lsfg4 ? "LSFG 4" : "LSFG 3.1";
+        return model == LsfgModel::Lsfg40 ? "LSFG 4.0" : "LSFG 3.1";
     }
 
     [[nodiscard]] constexpr std::optional<LsfgModel>
     lsfgModelFromName(std::string_view name) noexcept {
         if (name == "lsfg-3.1") return LsfgModel::Lsfg31;
-        if (name == "lsfg-4") return LsfgModel::Lsfg4;
+        if (name == "lsfg-4.0") return LsfgModel::Lsfg40;
         return std::nullopt;
     }
 
@@ -708,7 +708,7 @@ namespace ls {
     /// has no lighter variant, so only LSFG uses it.
     [[nodiscard]] constexpr bool effectivePerformanceMode(
             const GameConf& profile) noexcept {
-        // The lighter model is LSFG 3.1 Performance; LSFG 4 has no
+        // The lighter model is LSFG 3.1 Performance; LSFG 4.0 has no
         // known variants yet.
         if (profile.frame_generation_model == FrameGenerationModel::MakoFg ||
                 profile.lsfg_model != LsfgModel::Lsfg31)

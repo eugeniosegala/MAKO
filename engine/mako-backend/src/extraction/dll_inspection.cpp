@@ -42,8 +42,8 @@ mako::backend::ModelCompatibility mako::backend::inspectLsfgRegistry(
         const auto shaders = loadLsfgShaderSet(*archive, dll, fp16, std::nullopt, model);
         return {.compatible = true, .reason = {},
             .tested = tested([&] {
-                return model == ls::LsfgModel::Lsfg4
-                    ? lsfg4ModelFingerprint(*archive)
+                return model == ls::LsfgModel::Lsfg40
+                    ? lsfg40ModelFingerprint(*archive)
                     : lsfgModelFingerprint(*archive, shaders.sourceLane);
             })};
     } catch (const std::exception& error) {
@@ -119,7 +119,7 @@ mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
     };
     for (const auto lane : {LsfgLane::SpirvFp32, LsfgLane::SpirvFp16, LsfgLane::Dxbc})
         record([&] { return lsfgModelFingerprint(*archive, lane); });
-    record([&] { return lsfg4ModelFingerprint(*archive); });
+    record([&] { return lsfg40ModelFingerprint(*archive); });
     for (const auto mode : {Ls1Mode::Quality, Ls1Mode::Performance})
         record([&] { return ls1ModelFingerprint(*archive, mode); });
     return {
@@ -131,9 +131,9 @@ mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
         .lsfgFp32Performance = lsfg(false, true),
         .lsfgFp16Quality = lsfg(true, false),
         .lsfgFp16Performance = lsfg(true, true),
-        .lsfg4 = inspectCapability([&archive, &dll] {
+        .lsfg40 = inspectCapability([&archive, &dll] {
             static_cast<void>(loadLsfgShaderSet(*archive, dll, false,
-                std::nullopt, ls::LsfgModel::Lsfg4));
+                std::nullopt, ls::LsfgModel::Lsfg40));
         }),
         .ls1Quality = ls1(Ls1Mode::Quality),
         .ls1Performance = ls1(Ls1Mode::Performance),

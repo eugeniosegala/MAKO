@@ -25,7 +25,7 @@ set(BACKEND_SOURCES
     "src/shaderchains/gamma0.cpp"
     "src/shaderchains/gamma1.cpp"
     "src/shaderchains/generate.cpp"
-    "src/shaderchains/lsfg4.cpp"
+    "src/shaderchains/lsfg40.cpp"
     "src/shaderchains/mipmaps.cpp"
     "src/mako.cpp"
     "src/mako_fg.cpp")

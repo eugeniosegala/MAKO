@@ -46,8 +46,8 @@ namespace mako::backend {
         ModelCompatibility lsfgFp32Performance;
         ModelCompatibility lsfgFp16Quality;
         ModelCompatibility lsfgFp16Performance;
-        /// LSFG 4 at FP32; present from Lossless Scaling 3.3.
-        ModelCompatibility lsfg4;
+        /// LSFG 4.0 at FP32; present from Lossless Scaling 3.3.
+        ModelCompatibility lsfg40;
         ModelCompatibility ls1Quality;
         ModelCompatibility ls1Performance;
         std::vector<ModelFingerprintStatus> fingerprints;
