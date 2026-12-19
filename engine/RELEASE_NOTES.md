@@ -19,14 +19,13 @@
 
 **MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling, and MAKO Renderer now runs it alongside LSFG 3.1 Quality and Performance. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
 
-- **Enable LSFG 4.0:** In Qt, open the **Frame Generation Model** list in the **Frame Generation** group and select **LSFG 4.0**, directly below MAKO FG. In a TOML profile, set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4.0"`. MAKO loads LSFG 4.0 from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game when switching to or from LSFG 4.0.
+- **Enable LSFG 4.0:** In Qt, open the **Frame Generation Model** list in the **Frame Generation** group and select **LSFG 4.0**, directly below MAKO FG. In a TOML profile, set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4.0"`. MAKO loads LSFG 4.0 from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game when switching to or from LSFG 4.0. MAKO is still optimizing LSFG 4.0, so it hasn’t reached its full potential on AMD GPUs and Linux yet.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/winter-lsfg-4-0.png" alt="The Frame Generation Model list is open. LSFG 4.0 is highlighted directly below MAKO FG, above LSFG 3.1 Quality and LSFG 3.1 Performance." width="70%"><br>
   <em>Illustration of Qt’s Frame Generation Model list. LSFG 4.0 appears when Lossless Scaling includes it.</em>
 </p>
 
-- **Still being optimized:** LSFG 4.0 hasn’t reached its full potential on AMD GPUs and Linux yet.
 - **LSFG performance:** With the latest Lossless Scaling, LSFG 4.0 and both LSFG 3.1 modes can run in FP16 in native and Flatpak builds. **Allow FP16 for All Profiles** is on by default, and FP16 used less GPU time than FP32 in our AMD tests. On AMD GPUs using RADV, MAKO also splits the heaviest LSFG 4.0 and LSFG 3.1 Quality stages into smaller GPU jobs, so they can use less GPU time in both FP16 and FP32.
 - **Compatibility:** LSFG 4.0 needs the latest version of Lossless Scaling from Steam’s default branch. Older versions and the `lsfg-vk` branch only include LSFG 3.1, which keeps working as before. If your Lossless Scaling version or GPU doesn’t support LSFG 4.0, MAKO FG takes over when the game starts, Qt shows a warning and, if enabled, the MAKO Overlay notes the switch.
 - **MAKO FG V1.34 (SDR):** At low frame rates, MAKO FG now leaves fewer bright patches around moving characters. At 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans, which reduces background wobble even without mapped controls. At 2×, **Quality** can save GPU time during steady turns with a mapped camera stick, including when going from 30 to 60 FPS. When you release the stick or reverse direction, MAKO FG estimates motion from scratch.
