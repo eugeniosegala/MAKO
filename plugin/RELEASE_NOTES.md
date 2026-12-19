@@ -26,7 +26,6 @@
   <em>Illustration of the Frame Generation Model list on MAKO Decky’s Frame-gen tab.</em>
 </p>
 
-- **Switching back:** When you leave LSFG 4.0, MAKO Decky restores your previous LSFG 3.1 Quality or Performance choice. Restart the game when switching to or from LSFG 4.0. You can still switch between the two LSFG 3.1 modes while playing, without a restart.
 - **Older LSFG models:** LSFG 3.1 Quality and Performance are still supported.
 - **Compatibility:** LSFG 4.0 needs the latest version of Lossless Scaling from Steam’s default branch. Older versions and the `lsfg-vk` branch only include LSFG 3.1, which keeps working as before. If your version doesn’t include LSFG 4.0, Decky shows a warning above the picker and MAKO FG runs instead.
 - **MAKO FG V1.34:** Fast camera turns leave fewer dark streaks along the sides of the screen, most noticeably in dark scenes. In SDR games at low frame rates, MAKO FG now leaves fewer bright patches around moving characters. In SDR games at 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans, which reduces background wobble even without mapped controls. In SDR games running at about 20 to 38 FPS, such as 30 to 60 FPS, 2× **Quality** can save GPU time during steady turns when **Camera Control** is mapped to your camera stick. When you release the stick or reverse direction, MAKO FG estimates motion from scratch.
