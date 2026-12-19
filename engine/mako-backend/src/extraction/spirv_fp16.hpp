@@ -31,6 +31,9 @@ namespace mako::backend::detail {
     /// and always nothing without the FP16 conversion.
     [[nodiscard]] std::optional<std::array<std::vector<uint8_t>, 2>>
         splitConvertedImageWrites(std::span<const uint8_t> source);
+    /// The same split into four modules, one per output (bindings 48-51).
+    [[nodiscard]] std::optional<std::vector<std::vector<uint8_t>>>
+        splitConvertedImageWritesPerOutput(std::span<const uint8_t> source);
 
     [[nodiscard]] ConvertedFp16Shader convertLsfgShaderToFp16(
         std::span<const uint8_t> source, const ShaderResourceContract& contract,

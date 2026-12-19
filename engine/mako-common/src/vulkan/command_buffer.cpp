@@ -117,8 +117,8 @@ void CommandBuffer::dispatchAfterBarrier(const vk::Vulkan& vk,
     // The optional module writes a disjoint subset of the stage's images.
     // Its layout is identical, so descriptor bindings and outer barriers cover
     // both dispatches without an extra image dependency or queue submission.
-    if (const auto pipeline = shader.independentPipeline(); pipeline != VK_NULL_HANDLE) {
-        vk.df().CmdBindPipeline(*this->commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    for (const auto& pipeline : shader.independentPipelines()) {
+        vk.df().CmdBindPipeline(*this->commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
         vk.df().CmdDispatch(*this->commandBuffer, x, y, z);
     }
 }

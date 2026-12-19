@@ -67,13 +67,20 @@ namespace {
         const auto& contract = shaderSpec(id, perf).contract;
         // These Quality convolutions have four independent outputs. Their
         // chain owners bind disjoint RGBA scratch banks, retaining the original
-        // dependency before and after the pair of dispatches. FP32 also gains
-        // from splitting three lighter stages; at FP16 they measured no gain.
+        // dependency before and after the dispatches. FP32 also gains from
+        // splitting three lighter stages; at FP16 they measured no gain.
+        const bool heavy = id == 270 || id == 260 || id == 261 || id == 264 || id == 265;
         const bool fp32Only = id == 259 || id == 263 || id == 269;
-        if (splitOutputs && !perf &&
-                (id == 270 || id == 260 || id == 261 || id == 264 || id == 265 ||
-                    (fp32Only && !selection.fp16))) {
+        if (splitOutputs && !perf && (heavy || (fp32Only && !selection.fp16))) {
             const auto& source = getShaderSource(id, perf, archive, selection);
+            // At FP32 one pipeline per output still lowers register pressure
+            // enough to win (about 10% per 2x batch on Navi 33); at FP16 the
+            // repeated input reads cost more than the occupancy gains.
+            if (heavy && !selection.fp16)
+                if (auto parts = detail::splitConvertedImageWritesPerOutput(source))
+                    return vk::Shader(vk, parts->at(0), contract.sampledImages,
+                        contract.storageImages, contract.uniformBuffers, contract.samplers,
+                        std::span<const std::vector<uint8_t>>(*parts).subspan(1));
             // Native shaders use the strict straight-line splitter; converted
             // ones need dead-code elimination to drop the other pair's work.
             if (auto split = selection.translated
@@ -132,17 +139,30 @@ ShaderRegistry backend::buildShaderRegistry(const vk::Vulkan& vk, bool fp16,
         registry.lsfg4Stages.reserve(detail::lsfg4ShaderSpecs().size());
         // As for LSFG 3.1 Quality on RADV, these four-output stages run as two
         // pipelines that each write one pair, lowering register pressure:
-        // about 7% at FP16 and 37% at FP32 on Navi 33. Splitting 411, 419 or
-        // 432 measured slower.
+        // about 7% at FP16 and 37% at FP32 on Navi 33. At FP32 the heavy
+        // convolutions gain another 8% with one pipeline per output; at FP16
+        // that costs 5-7%. Splitting 411, 419 or 432 measured slower.
         const bool split = splitOutputPipelinesSupported(vk);
         const auto splitsWell = [](const uint32_t id) {
             return (id >= 406U && id <= 409U) || (id >= 412U && id <= 414U) ||
                 id == 420U || id == 421U;
         };
+        const auto perOutput = [fp16 = selection.fp16](const uint32_t id) {
+            return !fp16 && id != 406U;
+        };
         size_t splitStages = 0;
         for (const auto& spec : detail::lsfg4ShaderSpecs()) {
             const auto& source = selection.resource(archive, spec.resourceId, false);
             std::optional<std::array<std::vector<uint8_t>, 2>> halves;
+            if (split && splitsWell(spec.resourceId) && perOutput(spec.resourceId))
+                if (auto parts = detail::splitConvertedImageWritesPerOutput(source)) {
+                    ++splitStages;
+                    registry.lsfg4Stages.emplace_back(vk, parts->at(0),
+                        spec.contract.sampledImages, spec.contract.storageImages,
+                        spec.contract.uniformBuffers, spec.contract.samplers,
+                        std::span<const std::vector<uint8_t>>(*parts).subspan(1));
+                    continue;
+                }
             if (split && splitsWell(spec.resourceId))
                 halves = detail::splitConvertedImageWrites(source);
             splitStages += halves ? 1U : 0U;

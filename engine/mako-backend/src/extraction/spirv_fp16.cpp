@@ -196,9 +196,11 @@ bool mako::backend::detail::lsfgFp16ConversionAvailable() {
 #endif
 }
 
-std::optional<std::array<std::vector<uint8_t>, 2>>
-mako::backend::detail::splitConvertedImageWrites(const std::span<const uint8_t> source) {
+namespace {
+std::optional<std::vector<std::vector<uint8_t>>> splitImageWrites(
+        const std::span<const uint8_t> source, const uint32_t groups) {
 #ifdef MAKO_LSFG_FP16_CONVERSION
+    const uint32_t perGroup = 4U / groups;
     if (source.size() < 5 * sizeof(uint32_t) || source.size() % sizeof(uint32_t) != 0)
         return std::nullopt;
     std::vector<uint32_t> words(source.size() / sizeof(uint32_t));
@@ -263,14 +265,14 @@ mako::backend::detail::splitConvertedImageWrites(const std::span<const uint8_t> 
     if (!std::ranges::all_of(writes, [](const size_t n) { return n > 0; }))
         return std::nullopt;
 
-    std::array<std::vector<uint8_t>, 2> result;
-    for (uint32_t group = 0; group < 2; ++group) {
+    std::vector<std::vector<uint8_t>> result(groups);
+    for (uint32_t group = 0; group < groups; ++group) {
         std::vector<uint32_t> kept(words.begin(), words.begin() + 5);
         for (size_t i = 5; i < words.size();) {
             const uint32_t count = words[i] >> 16U;
             const auto opcode = static_cast<spv::Op>(words[i] & 0xffffU);
             const bool otherWrite = opcode == spv::Op::OpImageWrite &&
-                outputOfLoad.at(words[i + 1]) / 2U != group;
+                outputOfLoad.at(words[i + 1]) / perGroup != group;
             if (!otherWrite)
                 kept.insert(kept.end(), words.begin() + static_cast<std::ptrdiff_t>(i),
                     words.begin() + static_cast<std::ptrdiff_t>(i + count));
@@ -292,8 +294,22 @@ mako::backend::detail::splitConvertedImageWrites(const std::span<const uint8_t> 
     return result;
 #else
     static_cast<void>(source);
+    static_cast<void>(groups);
     return std::nullopt;
 #endif
+}
+}
+
+std::optional<std::array<std::vector<uint8_t>, 2>>
+mako::backend::detail::splitConvertedImageWrites(const std::span<const uint8_t> source) {
+    auto halves = splitImageWrites(source, 2);
+    if (!halves) return std::nullopt;
+    return std::array<std::vector<uint8_t>, 2>{std::move(halves->at(0)), std::move(halves->at(1))};
+}
+
+std::optional<std::vector<std::vector<uint8_t>>>
+mako::backend::detail::splitConvertedImageWritesPerOutput(const std::span<const uint8_t> source) {
+    return splitImageWrites(source, 4);
 }
 
 mako::backend::detail::ConvertedFp16Shader

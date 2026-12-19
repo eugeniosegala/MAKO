@@ -201,7 +201,19 @@ Shader::Shader(const vk::Vulkan& vk, const std::vector<uint8_t>& code,
     this->shaderModule = {};
     if (!independentCode.empty()) {
         auto module = createShaderModule(vk, independentCode.data(), independentCode.size());
-        this->independentPipeline_.emplace(createComputePipeline(vk, *module, *this->pipelineLayout));
+        this->independentPipelines_.push_back(createComputePipeline(vk, *module, *this->pipelineLayout));
+    }
+}
+
+Shader::Shader(const vk::Vulkan& vk, const std::vector<uint8_t>& code,
+        size_t sampledImages, size_t storageImages, size_t buffers, size_t samplers,
+        const std::span<const std::vector<uint8_t>> independentCode) :
+        Shader(vk, code, sampledImages, storageImages, buffers, samplers,
+            std::span<const uint8_t>{}) {
+    this->independentPipelines_.reserve(independentCode.size());
+    for (const auto& extra : independentCode) {
+        auto module = createShaderModule(vk, extra.data(), extra.size());
+        this->independentPipelines_.push_back(createComputePipeline(vk, *module, *this->pipelineLayout));
     }
 }
 

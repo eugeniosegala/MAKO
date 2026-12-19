@@ -229,9 +229,24 @@ namespace {
             require(writes == 2 && loaded == std::set<uint32_t>{first, first + 1U},
                 "a split half kept the other pair's writes or descriptor loads");
         }
+        const auto quarters = detail::splitConvertedImageWritesPerOutput(converted.bytes);
+        require(quarters.has_value() && quarters->size() == 4, "a four-output shader was not split per output");
+        for (uint32_t output = 0; output < 4; ++output) {
+            const auto& part = quarters->at(output);
+            static_cast<void>(detail::validateSpirvComputeShader(part, four, "per-output part"));
+            std::vector<uint32_t> words(part.size() / sizeof(uint32_t));
+            std::memcpy(words.data(), part.data(), part.size());
+            spvtools::SpirvTools validator(SPV_ENV_VULKAN_1_1);
+            require(validator.Validate(words), "a per-output part is not valid SPIR-V");
+            const auto [writes, loaded] = writesAndLoadedOutputs(part);
+            require(writes == 1 && loaded == std::set<uint32_t>{48U + output},
+                "a per-output part kept another output's writes or descriptor loads");
+        }
         const detail::ShaderResourceContract three{1, 3, 1, 1};
         require(!detail::splitConvertedImageWrites(shader(three)).has_value(),
             "a shader without four outputs was split");
+        require(!detail::splitConvertedImageWritesPerOutput(shader(three)).has_value(),
+            "a shader without four outputs was split per output");
     }
 
     void tests() {
