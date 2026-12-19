@@ -1196,13 +1196,16 @@ ApplicationWindow {
 
                         ModelComboBox {
                             Layout.fillWidth: true
-                            model: [t.scalingMethodNative, t.scalingMethodMako, t.scalingMethodLs1, t.scalingMethodLs1Performance]
+                            readonly property var methods: ["native", "mako", "cross12", "cross12-smaa", "ls1", "ls1-performance"]
+                            model: [t.scalingMethodNative, t.scalingMethodMako, "Cross12", "Cross12 + SMAA", t.scalingMethodLs1, t.scalingMethodLs1Performance]
                             id: scaling_model_picker
-                            function savedIndex() { return backend.ultra_performance ? 1 : backend.scaling_method === "native" ? 0 : backend.scaling_method === "ls1" ? 2 : backend.scaling_method === "ls1-performance" ? 3 : 1 }
-                            selectionIndex: savedIndex()
-                            onChoiceActivated: index => {
-                                backend.scaling_method = index === 0 ? "native" : index === 2 ? "ls1" : index === 3 ? "ls1-performance" : "mako"
+                            objectName: "scalingMethod"
+                            function savedIndex() {
+                                const saved = methods.indexOf(backend.scaling_method)
+                                return backend.ultra_performance || saved < 0 ? 1 : saved
                             }
+                            selectionIndex: savedIndex()
+                            onChoiceActivated: index => { backend.scaling_method = methods[index] }
                         }
                     }
 
@@ -1241,8 +1244,12 @@ ApplicationWindow {
                         title: t.scalingSharpness
                         description: t.scalingSharpnessDesc
                         revealDepth: 1
-                        visible: backend.scaling_enabled && backend.scaling_method !== "native"
-                        enabled: backend.scaling_enabled && backend.scaling_method !== "native"
+                        visible: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === "mako" ||
+                            backend.scaling_method === "cross12" || backend.scaling_method === "cross12-smaa" ||
+                            backend.scaling_method === "ls1" || backend.scaling_method === "ls1-performance")
+                        enabled: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === "mako" ||
+                            backend.scaling_method === "cross12" || backend.scaling_method === "cross12-smaa" ||
+                            backend.scaling_method === "ls1" || backend.scaling_method === "ls1-performance")
 
                         FlowSlider {
                             Layout.fillWidth: true

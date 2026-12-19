@@ -214,7 +214,9 @@ describe("authoritative live status", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByText("A saved change is still applying or needs a restart."),
+      screen.queryByText(
+        "A saved change is still applying or needs a restart.",
+      ),
     ).toBeNull();
     view.rerender(
       <RuntimeStatusCard
@@ -277,7 +279,9 @@ describe("authoritative live status", () => {
     expect(screen.queryByText("3×")).toBeNull();
 
     view.rerender(
-      <RuntimeStatusCard runtimeState={{ ...state, partitionedOutputLimitFps: 90 }} />,
+      <RuntimeStatusCard
+        runtimeState={{ ...state, partitionedOutputLimitFps: 90 }}
+      />,
     );
     expect(screen.getByText("1.8×")).toBeTruthy();
     view.rerender(
@@ -415,6 +419,26 @@ describe("authoritative live status", () => {
       />,
     );
     expect(screen.queryByText(/Anti-aliasing/)).toBeNull();
+  });
+
+  test.each([
+    ["cross12", "Cross12"],
+    ["cross12-smaa", "Cross12 + SMAA"],
+  ] as const)("labels the %s live scaling method", (activeMethod, label) => {
+    window.SP_REACT = React;
+    render(
+      <RuntimeStatusCard
+        runtimeState={{
+          ...EMPTY_RUNTIME_SCALING_UI_STATE,
+          hasContext: true,
+          scalingActive: true,
+          scalingEnabled: true,
+          activeMethod,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(label)).toBeTruthy();
   });
 
   test("uses the abbreviated LS1 Performance label in the compact live card", () => {

@@ -16,6 +16,8 @@ import {
   SCALING_FACTOR_MAX,
   SCALING_FACTOR_MIN,
   SCALING_METHOD,
+  SCALING_METHOD_CROSS12,
+  SCALING_METHOD_CROSS12_SMAA,
   SCALING_METHOD_LS1,
   SCALING_METHOD_LS1_PERFORMANCE,
   SCALING_METHOD_MAKO,
@@ -27,7 +29,11 @@ import {
 } from "../config/configSchema";
 import t from "../i18n/i18n";
 import { effectiveScalingMethod as resolveScalingMethod } from "../config/ultraPerformancePreset";
-import { MakoExperimentalSettingLabel, MakoInlineTip, MakoRevealed } from "./MakoUi";
+import {
+  MakoExperimentalSettingLabel,
+  MakoInlineTip,
+  MakoRevealed,
+} from "./MakoUi";
 
 interface ScalingControlProps extends ConfigurationControlProps {
   modelWarning?: ModelFamilyWarning | null;
@@ -48,6 +54,9 @@ export function ScalingControl({
 }: ScalingControlProps) {
   const effectiveScalingMethod = resolveScalingMethod(config);
   const scalerActive = effectiveScalingMethod !== SCALING_METHOD_NATIVE;
+  const cross12Active =
+    effectiveScalingMethod === SCALING_METHOD_CROSS12 ||
+    effectiveScalingMethod === SCALING_METHOD_CROSS12_SMAA;
   const runningSurfaceUnsupported =
     runtimeActivationSupported === false ||
     runtimeInactiveReason === "gamescope-wsi-surface-unproven";
@@ -82,6 +91,14 @@ export function ScalingControl({
     {
       data: SCALING_METHOD_MAKO,
       label: t("SCALING_METHOD_MAKO", "MAKO Scaler"),
+    },
+    {
+      data: SCALING_METHOD_CROSS12,
+      label: t("SCALING_METHOD_CROSS12", "Cross12"),
+    },
+    {
+      data: SCALING_METHOD_CROSS12_SMAA,
+      label: t("SCALING_METHOD_CROSS12_SMAA", "Cross12 + SMAA"),
     },
     {
       data: SCALING_METHOD_LS1,
@@ -132,6 +149,19 @@ export function ScalingControl({
                       "Choose the scaling model. You can change it while the game is running.",
                     )}
                   </MakoInfo>
+                  {cross12Active && (
+                    <MakoInlineTip tone="info">
+                      {effectiveScalingMethod === SCALING_METHOD_CROSS12_SMAA
+                          ? t(
+                            "SCALING_METHOD_CROSS12_SMAA_TIP",
+                            "Cross12 + SMAA smooths edges before scaling. It reconstructs SDR 8-bit images at exact ratios — 2x, 1.5x, 4:3, 1.25x and 1.2x — with optional fused sharpening, for example 720p → 1080p, 800p → 1200p or 1080p → 1440p. Other scale ratios, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
+                          )
+                        : t(
+                            "SCALING_METHOD_CROSS12_TIP",
+                            "Cross12 reconstructs SDR 8-bit images at exact ratios — 2x, 1.5x, 4:3, 1.25x and 1.2x — with optional fused sharpening, for example 720p → 1080p, 800p → 1200p or 1080p → 1440p. Other scale ratios, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
+                          )}
+                    </MakoInlineTip>
+                  )}
                   {runningSurfaceUnsupported ? (
                     <MakoInlineTip tone="warning">
                       {runtimeInactiveReason === "offscreen-x11-window"
@@ -265,7 +295,7 @@ export function ScalingControl({
                   label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}
                   description={t(
                     "SCALING_SHARPNESS_DESC",
-                    "MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants.",
+                    "MAKO: 0–100% of its 3x sharpening baseline. Cross12: 0–100% of its fused sharpening strength. LS1: one of five learned sharpness variants.",
                   )}
                   value={config.scaling_sharpness}
                   min={SCALING_SHARPNESS_MIN}
@@ -290,7 +320,10 @@ export function ScalingControl({
                   style={{ width: "100%" }}
                 >
                   <ToggleField
-                    label={t("SCALING_ANTI_ALIASING", "Anti-Alias Before Scaling")}
+                    label={t(
+                      "SCALING_ANTI_ALIASING",
+                      "Anti-Alias Before Scaling",
+                    )}
                     description={t(
                       "SCALING_ANTI_ALIASING_DESC",
                       "Smooths jagged edges with SMAA at the game's resolution, then MAKO Scaler upscales the result. This costs less than Shaders anti-aliasing, which works on the upscaled output; use one or the other. HDR output scales without it.",

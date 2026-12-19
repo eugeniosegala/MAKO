@@ -1,0 +1,809 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+// MAKO's Cross12 opt-in SDR spatial methods.
+//
+// The 1.5x path is the measured folded horizontal phase-pair kernel from
+// fsr4-handheld commit a3955ecce04f2e3df63b24352ad832889fc564b1
+// (spatial/scale.comp, CROSS12_PAIR + CROSS12_FOLDED + PHASE_ONLY split), a
+// bounded cubic reconstruction plus a learned subpixel-phase luma residual.
+// The other exact p/(p-1) ratios use direct-fetch kernels without shared
+// memory or a barrier: 2x writes a 4x2 output block per lane with compile-time
+// table literals and folded outer rows; 4:3, 5:4 and 6:5 use vertical-first
+// rolling four-column windows with full outer rows. The phase tables are
+// CGVQD-trained fits in cross12_phase_tables.glsl; the 1.5x and 2x tables fold
+// their corner taps into the four edge neighbours. Optional sharpening fuses a
+// bounded source-space Laplacian detail term into the reconstruction store;
+// sharpness zero keeps the exact unsharpened path. Copyright (C) 2026 Laurens
+// Bosscher, GPL-3.0-or-later.
+//
+// The SMAA 1x stages are ported to compute from upstream SMAA 2.8,
+// https://github.com/iryoku/smaa/tree/71c806a838bdd7d517df19192a20f0c61b3ca29d
+// (SMAA.hlsl, Textures/AreaTex.h, Textures/SearchTex.h), preset HIGH, luma
+// edge detection, no predication and no temporal reprojection. The port keeps
+// the algorithm and its literals, replaces pixel-shader entry points with
+// bound-guarded 16x16 compute tiles, and turns the three `discard` statements
+// into an early zero return (the edge pass overwrites its whole target).
+//
+// Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
+// Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
+// Copyright (C) 2013 Belen Masia (bmasia@unizar.es)
+// Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com)
+// Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software. As clarification, there
+// is no requirement that the copyright notice and permission be included in
+// binary distributions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+#version 450
+
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_GOOGLE_include_directive : require
+
+#if defined(CROSS12_SMAA_COMPACT)
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#endif
+
+#if defined(CROSS12_FP16)
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#define Color float16_t
+#define Color3 f16vec3
+#define Color4 f16vec4
+#else
+#define Color float
+#define Color3 vec3
+#define Color4 vec4
+#endif
+
+// Renderer ABI shared by every pass: sampler 16, sampled images from 32,
+// storage image 48. The scale pass also uses a small push-constant block for
+// Cross12 sharpness; the SMAA passes use no buffers or push constants and
+// derive their sizes from the bound images.
+layout(set = 0, binding = 16) uniform sampler sharedSampler;
+layout(set = 0, binding = 32) uniform texture2D sourceTexture;
+#if defined(CROSS12_SMAA_WEIGHTS)
+layout(set = 0, binding = 33) uniform texture2D areaTexture;
+layout(set = 0, binding = 34) uniform texture2D searchTexture;
+#elif defined(CROSS12_SMAA_BLEND)
+layout(set = 0, binding = 33) uniform texture2D blendTexture;
+#endif
+layout(set = 0, binding = 48, rgba8) uniform writeonly image2D outputImage;
+
+// ---------------------------------------------------------------------------
+// Cross12 scaler: exact 1.5x folded phase-pair reconstruction.
+// CROSS12_FP16 keeps phase coordinates and Catmull-Rom weights in FP32; colour
+// arithmetic and the learned residual use half precision; storage remains
+// RGBA8. SMAA input arrives through the standalone blend pass: folding the
+// neighborhood blend into each scale tap measured 30-50% slower on RDNA2.
+// ---------------------------------------------------------------------------
+#if defined(CROSS12_SCALE)
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Cross12PushConstants {
+    float sharpness;
+} cross12Params;
+
+#include "cross12_phase_tables.glsl"
+
+// Cross12 sharpening is fused into the reconstruction store. The profile
+// sharpness control is 0..1; this scale keeps the default 0.8 in the
+// light-to-moderate range while still allowing a useful soft-source boost.
+float cross12Sharpness;
+
+Color3 cross12Fetch(int x, int y, ivec2 last) {
+    return Color3(texelFetch(sampler2D(sourceTexture, sharedSampler),
+        clamp(ivec2(x, y), ivec2(0), last), 0).rgb);
+}
+
+Color cross12Luma(Color3 rgb) {
+    return dot(rgb, Color3(Color(0.2126), Color(0.7152), Color(0.0722)));
+}
+
+#if defined(CROSS12_PAIR)
+
+// Exact Catmull-Rom weights for the 3:2 phase period; phase 2 and phase 0 are
+// mirror images and phase 1 is the symmetric inner kernel. Kept in FP32 so
+// subpixel phase coordinates stay exact under CROSS12_FP16.
+vec4 cross12RowWeights(int phase) {
+    const vec4 outer = vec4(-25.0, 405.0, 57.0, -5.0) / 432.0;
+    const vec4 inner = vec4(-1.0, 9.0, 9.0, -1.0) / 16.0;
+    return phase == 1 ? inner : phase == 0 ? outer.wzyx : outer;
+}
+
+// Folded outer rows keep only the two real taps and already carry the corner
+// weights in the middle lanes of the table.
+void cross12OuterRow(int bx, int sy, ivec2 last, vec4 wxA, vec4 wxB, vec4 wxC,
+        out Color3 rA, out Color3 rB, out Color3 rC,
+        out vec4 yA, out vec4 yB, out vec4 yC) {
+    Color3 c1 = cross12Fetch(bx, sy, last);
+    Color3 c2 = cross12Fetch(bx + 1, sy, last);
+    Color3 c3 = cross12Fetch(bx + 2, sy, last);
+    float l1 = float(cross12Luma(c1));
+    float l2 = float(cross12Luma(c2));
+    float l3 = float(cross12Luma(c3));
+    rA = c1 * Color(wxA.x + wxA.y) + c2 * Color(wxA.z + wxA.w);
+    rB = c1 * Color(wxB.x + wxB.y) + c2 * Color(wxB.z + wxB.w);
+    rC = c2 * Color(wxC.x + wxC.y) + c3 * Color(wxC.z + wxC.w);
+    yA = vec4(0.0, l1, l2, 0.0);
+    yB = yA;
+    yC = vec4(0.0, l2, l3, 0.0);
+}
+
+void cross12InnerRow(int bx, int sy, ivec2 last, vec4 wxA, vec4 wxB, vec4 wxC,
+        out Color3 rA, out Color3 rB, out Color3 rC,
+        out vec4 yA, out vec4 yB, out vec4 yC,
+        out Color3 m1, out Color3 m2, out Color3 m3) {
+    Color3 c0 = cross12Fetch(bx - 1, sy, last);
+    Color3 c1 = cross12Fetch(bx, sy, last);
+    Color3 c2 = cross12Fetch(bx + 1, sy, last);
+    Color3 c3 = cross12Fetch(bx + 2, sy, last);
+    Color3 c4 = cross12Fetch(bx + 3, sy, last);
+    float l0 = float(cross12Luma(c0));
+    float l1 = float(cross12Luma(c1));
+    float l2 = float(cross12Luma(c2));
+    float l3 = float(cross12Luma(c3));
+    float l4 = float(cross12Luma(c4));
+    rA = c0 * Color(wxA.x) + c1 * Color(wxA.y) + c2 * Color(wxA.z) +
+        c3 * Color(wxA.w);
+    rB = c0 * Color(wxB.x) + c1 * Color(wxB.y) + c2 * Color(wxB.z) +
+        c3 * Color(wxB.w);
+    rC = c1 * Color(wxC.x) + c2 * Color(wxC.y) + c3 * Color(wxC.z) +
+        c4 * Color(wxC.w);
+    yA = vec4(l0, l1, l2, l3);
+    yB = yA;
+    yC = vec4(l1, l2, l3, l4);
+    m1 = c1;
+    m2 = c2;
+    m3 = c3;
+}
+
+// Phase-only learned residual with the folded outer rows: one sum and one fma
+// per tap, no duplicated-tap multiplies. Phase table stays FP32; the residual
+// itself follows the selected colour precision.
+Color cross12Residual(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int group) {
+    int k = 4 * group;
+    vec2 outer = vec2(y0.y, y0.z) - vec2(y1.y);
+    outer *= vec2(cross12PhaseWeights[k].y, cross12PhaseWeights[k].z);
+    outer = fma(vec2(y3.y, y3.z) - vec2(y1.y),
+        vec2(cross12PhaseWeights[k + 3].y, cross12PhaseWeights[k + 3].z),
+        outer);
+    vec4 inner = (y1 - vec4(y1.y)) * cross12PhaseWeights[k + 1];
+    inner = fma(y2 - vec4(y1.y), cross12PhaseWeights[k + 2], inner);
+    return Color(dot(outer, vec2(1.0)) + dot(inner, vec4(1.0)));
+}
+
+Color cross12Detail(vec4 y0, vec4 y1, vec4 y2, vec4 y3, int phaseY,
+        int phaseX) {
+    return cross12Residual(y0, y1, y2, y3, phaseY * 3 + phaseX);
+}
+
+float cross12PhaseFrac3(int phase) {
+    return phase == 0 ? 5.0 / 6.0 : phase == 1 ? 0.5 : 1.0 / 6.0;
+}
+
+// The Laplacian table is the bilinear interpolation of the 5-tap source
+// Laplacian at the four nearest source pixels. y0..y3 are the four luma rows
+// already needed by the reconstruction; this removes four dynamic table
+// lookups per output while preserving the same operator.
+Color cross12Laplacian(vec4 y0, vec4 y1, vec4 y2, vec4 y3,
+        int phaseY, int phaseX) {
+    float d11 = y1.y - 0.25 * (y0.y + y2.y + y1.x + y1.z);
+    float d12 = y1.z - 0.25 * (y0.z + y2.z + y1.y + y1.w);
+    float d21 = y2.y - 0.25 * (y1.y + y3.y + y2.x + y2.z);
+    float d22 = y2.z - 0.25 * (y1.z + y3.z + y2.y + y2.w);
+    float tx = cross12PhaseFrac3(phaseX);
+    float ty = cross12PhaseFrac3(phaseY);
+    return Color(mix(mix(d11, d12, tx), mix(d21, d22, tx), ty));
+}
+
+void cross12Store(int x, int y, ivec2 size, Color3 rgb, Color3 lo, Color3 hi,
+        vec4 y0, vec4 y1, vec4 y2, vec4 y3, int phaseY, int phaseX) {
+    if (x < 0 || x >= size.x || y >= size.y)
+        return;
+    Color3 margin = (hi - lo) * Color(0.125);
+    Color3 base = clamp(rgb, lo - margin, hi + margin);
+    int group = phaseY * 3 + phaseX;
+    Color detail = cross12Detail(y0, y1, y2, y3, phaseY, phaseX);
+    Color3 stored;
+    if (cross12Sharpness <= 0.0) {
+        stored = base + clamp(detail, Color(-0.05), Color(0.05));
+    } else {
+        Color lap = cross12Laplacian(y0, y1, y2, y3, phaseY, phaseX);
+        stored = base + clamp(detail + Color(cross12Sharpness) * lap,
+            Color(-0.10), Color(0.10));
+        Color3 halo = margin + Color3(Color(0.02));
+        stored = clamp(stored, lo - halo, hi + halo);
+    }
+    imageStore(outputImage, ivec2(x, y), vec4(Color4(stored, Color(1.0))));
+}
+
+void cross12Triplet(int k, int y, ivec2 size, ivec2 inputSize) {
+    ivec2 last = inputSize - 1;
+    int bx = 2 * k - 1;
+    int cellY = y / 3;
+    int phaseY = y - cellY * 3;
+    int by = y - cellY - 1;
+    vec4 wy = cross12RowWeights(phaseY);
+    vec4 wxA = cross12RowWeights(2);
+    vec4 wxB = cross12RowWeights(0);
+    vec4 wxC = cross12RowWeights(1);
+
+    Color3 rA, rB, rC;
+    vec4 yA, yB, yC;
+    vec4 Y0A, Y0B, Y0C, Y1A, Y1B, Y1C, Y2A, Y2B, Y2C, Y3A, Y3B, Y3C;
+    Color3 rgbA = Color3(Color(0.0));
+    Color3 rgbB = Color3(Color(0.0));
+    Color3 rgbC = Color3(Color(0.0));
+    Color3 m1, m2, m3, n1, n2, n3;
+
+    cross12OuterRow(bx, by - 1, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC);
+    Y0A = yA; Y0B = yB; Y0C = yC;
+    rgbA = rA * Color(wy.x); rgbB = rB * Color(wy.x); rgbC = rC * Color(wy.x);
+    cross12InnerRow(bx, by, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC,
+        m1, m2, m3);
+    Y1A = yA; Y1B = yB; Y1C = yC;
+    rgbA += rA * Color(wy.y); rgbB += rB * Color(wy.y); rgbC += rC * Color(wy.y);
+    cross12InnerRow(bx, by + 1, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC,
+        n1, n2, n3);
+    Y2A = yA; Y2B = yB; Y2C = yC;
+    rgbA += rA * Color(wy.z); rgbB += rB * Color(wy.z); rgbC += rC * Color(wy.z);
+    cross12OuterRow(bx, by + 2, last, wxA, wxB, wxC, rA, rB, rC, yA, yB, yC);
+    Y3A = yA; Y3B = yB; Y3C = yC;
+    rgbA += rA * Color(wy.w); rgbB += rB * Color(wy.w); rgbC += rC * Color(wy.w);
+
+    // Bounded cubic clamps against the 2x2 middle box of the two inner rows.
+    Color3 loAB = min(min(m1, m2), min(n1, n2));
+    Color3 hiAB = max(max(m1, m2), max(n1, n2));
+    Color3 loC = min(min(m2, m3), min(n2, n3));
+    Color3 hiC = max(max(m2, m3), max(n2, n3));
+
+    int x0 = 3 * k - 1;
+    cross12Store(x0, y, size, rgbA, loAB, hiAB, Y0A, Y1A, Y2A, Y3A, phaseY, 2);
+    cross12Store(x0 + 1, y, size, rgbB, loAB, hiAB, Y0B, Y1B, Y2B, Y3B, phaseY, 0);
+    cross12Store(x0 + 2, y, size, rgbC, loC, hiC, Y0C, Y1C, Y2C, Y3C, phaseY, 1);
+}
+
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 inputSize = textureSize(sourceTexture, 0);
+    cross12Sharpness = cross12Params.sharpness * 0.625;
+    uint lane = gl_LocalInvocationIndex;
+    // One 24x8 output tile of 64 lanes: eight triplets by eight rows. The
+    // host dispatches ceil((width + 1) / 24) by ceil(height / 8); the first
+    // triplet starts one column left of the tile so its three pixels cover the
+    // shared phase-pair footprint, and cross12Store clips that overhang.
+    int k = int(gl_WorkGroupID.x) * 8 + int(lane % 8u);
+    int y = int(gl_WorkGroupID.y) * 8 + int(lane / 8u);
+    if (y >= size.y)
+        return;
+    cross12Triplet(k, y, size, inputSize);
+}
+
+#else
+// Exact p/(p-1) ratios (2x, 4/3, 5/4, 6/5): direct-fetch kernels generated in
+// cross12_exact_kernels.glsl (2x 4x2 block; larger periods rolling columns).
+#include "cross12_exact_kernels.glsl"
+
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 inputSize = textureSize(sourceTexture, 0);
+    cross12Sharpness = cross12Params.sharpness * 0.625;
+    cross12ExactKernel(size, inputSize - 1);
+}
+#endif
+
+// ---------------------------------------------------------------------------
+// SMAA 1x stages (edge, blending weights, neighborhood blend).
+// ---------------------------------------------------------------------------
+#elif defined(CROSS12_SMAA_EDGE) || defined(CROSS12_SMAA_WEIGHTS) || \
+    defined(CROSS12_SMAA_BLEND)
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+#define SMAA_THRESHOLD 0.1
+#define SMAA_MAX_SEARCH_STEPS 16
+#define SMAA_MAX_SEARCH_STEPS_DIAG 8
+#define SMAA_CORNER_ROUNDING 25
+#define SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR 2.0
+
+#define SMAA_AREATEX_MAX_DISTANCE 16.0
+#define SMAA_AREATEX_MAX_DISTANCE_DIAG 20.0
+#define SMAA_AREATEX_PIXEL_SIZE (1.0 / vec2(160.0, 560.0))
+#define SMAA_AREATEX_SUBTEX_SIZE (1.0 / 7.0)
+#define SMAA_SEARCHTEX_SIZE vec2(66.0, 33.0)
+#define SMAA_SEARCHTEX_PACKED_SIZE vec2(64.0, 16.0)
+#define SMAA_CORNER_ROUNDING_NORM (float(SMAA_CORNER_ROUNDING) / 100.0)
+
+// (1/w, 1/h, w, h) of the resolution this pass writes. A plain global keeps
+// the upstream helpers unchanged; it is initialized before any helper call.
+vec4 smaaMetrics;
+
+// A combined sampler may only be constructed at the texture call itself, so
+// each pass aliases its bound texture2D objects to the names the ported
+// helpers use.
+#if defined(CROSS12_SMAA_EDGE)
+#define colorTex sampler2D(sourceTexture, sharedSampler)
+#elif defined(CROSS12_SMAA_WEIGHTS)
+#define edgesTex sampler2D(sourceTexture, sharedSampler)
+#define areaTex sampler2D(areaTexture, sharedSampler)
+#define searchTex sampler2D(searchTexture, sharedSampler)
+#elif defined(CROSS12_SMAA_BLEND)
+#define colorTex sampler2D(sourceTexture, sharedSampler)
+#define blendTex sampler2D(blendTexture, sharedSampler)
+#endif
+
+void smaaEdgeDetectionVS(vec2 texcoord, out vec4 offset[3]) {
+    offset[0] = smaaMetrics.xyxy * vec4(-1.0, 0.0, 0.0, -1.0) + texcoord.xyxy;
+    offset[1] = smaaMetrics.xyxy * vec4(1.0, 0.0, 0.0, 1.0) + texcoord.xyxy;
+    offset[2] = smaaMetrics.xyxy * vec4(-2.0, 0.0, 0.0, -2.0) + texcoord.xyxy;
+}
+
+void smaaBlendingWeightCalculationVS(vec2 texcoord, out vec2 pixcoord,
+        out vec4 offset[3]) {
+    pixcoord = texcoord * smaaMetrics.zw;
+    offset[0] = smaaMetrics.xyxy * vec4(-0.25, -0.125, 1.25, -0.125) +
+        texcoord.xyxy;
+    offset[1] = smaaMetrics.xyxy * vec4(-0.125, -0.25, -0.125, 1.25) +
+        texcoord.xyxy;
+    offset[2] = smaaMetrics.xxyy *
+        (vec4(-2.0, 2.0, -2.0, 2.0) * float(SMAA_MAX_SEARCH_STEPS)) +
+        vec4(offset[0].xz, offset[1].yw);
+}
+
+void smaaNeighborhoodBlendingVS(vec2 texcoord, out vec4 offset) {
+    offset = smaaMetrics.xyxy * vec4(1.0, 0.0, 0.0, 1.0) + texcoord.xyxy;
+}
+
+void smaaMovc(bvec2 cond, inout vec2 variable, vec2 value) {
+    if (cond.x) variable.x = value.x;
+    if (cond.y) variable.y = value.y;
+}
+
+void smaaMovc(bvec4 cond, inout vec4 variable, vec4 value) {
+    smaaMovc(cond.xy, variable.xy, value.xy);
+    smaaMovc(cond.zw, variable.zw, value.zw);
+}
+
+vec2 smaaDecodeDiagBilinearAccess(vec2 e) {
+    e.r = e.r * abs(5.0 * e.r - 5.0 * 0.75);
+    return round(e);
+}
+
+vec4 smaaDecodeDiagBilinearAccess(vec4 e) {
+    e.rb = e.rb * abs(5.0 * e.rb - 5.0 * 0.75);
+    return round(e);
+}
+
+#if defined(CROSS12_SMAA_WEIGHTS)
+vec2 smaaSearchDiag1(vec2 texcoord, vec2 dir, out vec2 e) {
+    vec4 coord = vec4(texcoord, -1.0, 1.0);
+    vec3 t = vec3(smaaMetrics.xy, 1.0);
+    while (coord.z < float(SMAA_MAX_SEARCH_STEPS_DIAG - 1) && coord.w > 0.9) {
+        coord.xyz = t * vec3(dir, 1.0) + coord.xyz;
+        e = textureLod(edgesTex, coord.xy, 0.0).rg;
+        coord.w = dot(e, vec2(0.5, 0.5));
+    }
+    return coord.zw;
+}
+
+vec2 smaaSearchDiag2(vec2 texcoord, vec2 dir, out vec2 e) {
+    vec4 coord = vec4(texcoord, -1.0, 1.0);
+    coord.x += 0.25 * smaaMetrics.x;
+    vec3 t = vec3(smaaMetrics.xy, 1.0);
+    while (coord.z < float(SMAA_MAX_SEARCH_STEPS_DIAG - 1) && coord.w > 0.9) {
+        coord.xyz = t * vec3(dir, 1.0) + coord.xyz;
+        e = smaaDecodeDiagBilinearAccess(
+            textureLod(edgesTex, coord.xy, 0.0).rg);
+        coord.w = dot(e, vec2(0.5, 0.5));
+    }
+    return coord.zw;
+}
+
+vec2 smaaAreaDiag(vec2 dist, vec2 e, float offset) {
+    vec2 texcoord = vec2(SMAA_AREATEX_MAX_DISTANCE_DIAG,
+        SMAA_AREATEX_MAX_DISTANCE_DIAG) * e + dist;
+    texcoord = SMAA_AREATEX_PIXEL_SIZE * texcoord +
+        0.5 * SMAA_AREATEX_PIXEL_SIZE;
+    texcoord.x += 0.5;
+    texcoord.y += SMAA_AREATEX_SUBTEX_SIZE * offset;
+    return textureLod(areaTex, texcoord, 0.0).rg;
+}
+
+vec2 smaaCalculateDiagWeights(vec2 texcoord, vec2 e, vec4 subsampleIndices) {
+    vec2 weights = vec2(0.0, 0.0);
+
+    vec4 d;
+    vec2 end;
+    if (e.r > 0.0) {
+        d.xz = smaaSearchDiag1(texcoord, vec2(-1.0, 1.0), end);
+        d.x += float(end.y > 0.9);
+    } else {
+        d.xz = vec2(0.0, 0.0);
+    }
+    d.yw = smaaSearchDiag1(texcoord, vec2(1.0, -1.0), end);
+
+    if (d.x + d.y > 2.0) {
+        vec4 coords = vec4(-d.x + 0.25, d.x, d.y, -d.y - 0.25) *
+            smaaMetrics.xyxy + texcoord.xyxy;
+        vec4 c;
+        c.xy = textureLodOffset(edgesTex, coords.xy, 0.0, ivec2(-1, 0)).rg;
+        c.zw = textureLodOffset(edgesTex, coords.zw, 0.0, ivec2(1, 0)).rg;
+        c.yxwz = smaaDecodeDiagBilinearAccess(c.xyzw);
+        vec2 cc = vec2(2.0, 2.0) * c.xz + c.yw;
+        smaaMovc(bvec2(step(0.9, d.zw)), cc, vec2(0.0, 0.0));
+        weights += smaaAreaDiag(d.xy, cc, subsampleIndices.z);
+    }
+
+    d.xz = smaaSearchDiag2(texcoord, vec2(-1.0, -1.0), end);
+    if (textureLodOffset(edgesTex, texcoord, 0.0, ivec2(1, 0)).r > 0.0) {
+        d.yw = smaaSearchDiag2(texcoord, vec2(1.0, 1.0), end);
+        d.y += float(end.y > 0.9);
+    } else {
+        d.yw = vec2(0.0, 0.0);
+    }
+
+    if (d.x + d.y > 2.0) {
+        vec4 coords = vec4(-d.x, -d.x, d.y, d.y) * smaaMetrics.xyxy +
+            texcoord.xyxy;
+        vec4 c;
+        c.x = textureLodOffset(edgesTex, coords.xy, 0.0, ivec2(-1, 0)).g;
+        c.y = textureLodOffset(edgesTex, coords.xy, 0.0, ivec2(0, -1)).r;
+        c.zw = textureLodOffset(edgesTex, coords.zw, 0.0, ivec2(1, 0)).gr;
+        vec2 cc = vec2(2.0, 2.0) * c.xz + c.yw;
+        smaaMovc(bvec2(step(0.9, d.zw)), cc, vec2(0.0, 0.0));
+        weights += smaaAreaDiag(d.xy, cc, subsampleIndices.w).gr;
+    }
+
+    return weights;
+}
+
+float smaaSearchLength(vec2 e, float offset) {
+    vec2 scale = SMAA_SEARCHTEX_SIZE * vec2(0.5, -1.0);
+    vec2 bias = SMAA_SEARCHTEX_SIZE * vec2(offset, 1.0);
+    scale += vec2(-1.0, 1.0);
+    bias += vec2(0.5, -0.5);
+    scale *= 1.0 / SMAA_SEARCHTEX_PACKED_SIZE;
+    bias *= 1.0 / SMAA_SEARCHTEX_PACKED_SIZE;
+    return textureLod(searchTex, scale * e + bias, 0.0).r;
+}
+
+float smaaSearchXLeft(vec2 texcoord, float end) {
+    vec2 e = vec2(0.0, 1.0);
+    while (texcoord.x > end && e.g > 0.8281 && e.r == 0.0) {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = -vec2(2.0, 0.0) * smaaMetrics.xy + texcoord;
+    }
+    float offset = -(255.0 / 127.0) * smaaSearchLength(e, 0.0) +
+        3.25;
+    return smaaMetrics.x * offset + texcoord.x;
+}
+
+float smaaSearchXRight(vec2 texcoord, float end) {
+    vec2 e = vec2(0.0, 1.0);
+    while (texcoord.x < end && e.g > 0.8281 && e.r == 0.0) {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = vec2(2.0, 0.0) * smaaMetrics.xy + texcoord;
+    }
+    float offset = -(255.0 / 127.0) * smaaSearchLength(e, 0.5) +
+        3.25;
+    return -smaaMetrics.x * offset + texcoord.x;
+}
+
+float smaaSearchYUp(vec2 texcoord, float end) {
+    vec2 e = vec2(1.0, 0.0);
+    while (texcoord.y > end && e.r > 0.8281 && e.g == 0.0) {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = -vec2(0.0, 2.0) * smaaMetrics.xy + texcoord;
+    }
+    float offset = -(255.0 / 127.0) * smaaSearchLength(e.gr, 0.0) +
+        3.25;
+    return smaaMetrics.y * offset + texcoord.y;
+}
+
+float smaaSearchYDown(vec2 texcoord, float end) {
+    vec2 e = vec2(1.0, 0.0);
+    while (texcoord.y < end && e.r > 0.8281 && e.g == 0.0) {
+        e = textureLod(edgesTex, texcoord, 0.0).rg;
+        texcoord = vec2(0.0, 2.0) * smaaMetrics.xy + texcoord;
+    }
+    float offset = -(255.0 / 127.0) * smaaSearchLength(e.gr, 0.5) +
+        3.25;
+    return -smaaMetrics.y * offset + texcoord.y;
+}
+
+vec2 smaaArea(vec2 dist, float e1, float e2,
+        float offset) {
+    vec2 texcoord = vec2(SMAA_AREATEX_MAX_DISTANCE, SMAA_AREATEX_MAX_DISTANCE) *
+        round(4.0 * vec2(e1, e2)) + dist;
+    texcoord = SMAA_AREATEX_PIXEL_SIZE * texcoord +
+        0.5 * SMAA_AREATEX_PIXEL_SIZE;
+    texcoord.y = SMAA_AREATEX_SUBTEX_SIZE * offset + texcoord.y;
+    return textureLod(areaTex, texcoord, 0.0).rg;
+}
+
+void smaaDetectHorizontalCornerPattern(inout vec2 weights,
+        vec4 texcoord, vec2 d) {
+    vec2 leftRight = step(d.xy, d.yx);
+    vec2 rounding = (1.0 - SMAA_CORNER_ROUNDING_NORM) * leftRight;
+    rounding /= leftRight.x + leftRight.y;
+
+    vec2 factor = vec2(1.0, 1.0);
+    factor.x -= rounding.x *
+        textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(0, 1)).r;
+    factor.x -= rounding.y *
+        textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(1, 1)).r;
+    factor.y -= rounding.x *
+        textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(0, -2)).r;
+    factor.y -= rounding.y *
+        textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(1, -2)).r;
+
+    weights *= clamp(factor, 0.0, 1.0);
+}
+
+void smaaDetectVerticalCornerPattern(inout vec2 weights,
+        vec4 texcoord, vec2 d) {
+    vec2 leftRight = step(d.xy, d.yx);
+    vec2 rounding = (1.0 - SMAA_CORNER_ROUNDING_NORM) * leftRight;
+    rounding /= leftRight.x + leftRight.y;
+
+    vec2 factor = vec2(1.0, 1.0);
+    factor.x -= rounding.x *
+        textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(1, 0)).g;
+    factor.x -= rounding.y *
+        textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(1, 1)).g;
+    factor.y -= rounding.x *
+        textureLodOffset(edgesTex, texcoord.xy, 0.0, ivec2(-2, 0)).g;
+    factor.y -= rounding.y *
+        textureLodOffset(edgesTex, texcoord.zw, 0.0, ivec2(-2, 1)).g;
+
+    weights *= clamp(factor, 0.0, 1.0);
+}
+
+#endif
+
+#if defined(CROSS12_SMAA_EDGE)
+vec2 smaaLumaEdgeDetection(vec2 texcoord, vec4 offset[3]) {
+    vec2 threshold = vec2(SMAA_THRESHOLD, SMAA_THRESHOLD);
+    const vec3 y709 = vec3(0.2126, 0.7152, 0.0722);
+    float L = dot(textureLod(colorTex, texcoord, 0.0).rgb, y709);
+    float lLeft = dot(textureLod(colorTex, offset[0].xy, 0.0).rgb, y709);
+    float lTop = dot(textureLod(colorTex, offset[0].zw, 0.0).rgb, y709);
+
+    vec4 delta;
+    delta.xy = abs(L - vec2(lLeft, lTop));
+    vec2 edges = step(threshold, delta.xy);
+    if (dot(edges, vec2(1.0, 1.0)) == 0.0)
+        return vec2(0.0);
+
+    float lRight = dot(textureLod(colorTex, offset[1].xy, 0.0).rgb, y709);
+    float lBottom = dot(textureLod(colorTex, offset[1].zw, 0.0).rgb, y709);
+    delta.zw = abs(L - vec2(lRight, lBottom));
+
+    vec2 maxDelta = max(delta.xy, delta.zw);
+
+    float lLeftLeft = dot(textureLod(colorTex, offset[2].xy, 0.0).rgb, y709);
+    float lTopTop = dot(textureLod(colorTex, offset[2].zw, 0.0).rgb, y709);
+    delta.zw = abs(vec2(lLeft, lTop) - vec2(lLeftLeft, lTopTop));
+
+    maxDelta = max(maxDelta.xy, delta.zw);
+    float finalDelta = max(maxDelta.x, maxDelta.y);
+    edges.xy *= step(finalDelta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR *
+        delta.xy);
+    return edges;
+}
+
+#endif
+
+#if defined(CROSS12_SMAA_WEIGHTS)
+vec4 smaaBlendingWeightCalculation(vec2 texcoord, vec2 pixcoord,
+        vec4 offset[3], vec4 subsampleIndices) {
+    vec4 weights = vec4(0.0, 0.0, 0.0, 0.0);
+    vec2 e = textureLod(edgesTex, texcoord, 0.0).rg;
+
+    if (e.g > 0.0) { // Edge at north
+        weights.rg = smaaCalculateDiagWeights(texcoord, e,
+            subsampleIndices);
+
+        if (weights.r == -weights.g) { // No diagonal found.
+            vec2 d;
+
+            vec3 coords;
+            coords.x = smaaSearchXLeft(offset[0].xy,
+                offset[2].x);
+            coords.y = offset[1].y;
+            d.x = coords.x;
+
+            float e1 = textureLod(edgesTex, coords.xy, 0.0).r;
+
+            coords.z = smaaSearchXRight(offset[0].zw,
+                offset[2].y);
+            d.y = coords.z;
+
+            d = abs(round(smaaMetrics.zz * d - pixcoord.xx));
+            vec2 sqrtD = sqrt(d);
+            float e2 = textureLodOffset(edgesTex, coords.zy, 0.0,
+                ivec2(1, 0)).r;
+            weights.rg = smaaArea(sqrtD, e1, e2,
+                subsampleIndices.y);
+
+            coords.y = texcoord.y;
+            smaaDetectHorizontalCornerPattern(weights.rg,
+                coords.xyzy, d);
+        } else {
+            e.r = 0.0; // Skip vertical processing.
+        }
+    }
+
+    if (e.r > 0.0) { // Edge at west
+        vec2 d;
+
+        vec3 coords;
+        coords.y = smaaSearchYUp(offset[1].xy,
+            offset[2].z);
+        coords.x = offset[0].x;
+        d.x = coords.y;
+
+        float e1 = textureLod(edgesTex, coords.xy, 0.0).g;
+        coords.z = smaaSearchYDown(offset[1].zw,
+            offset[2].w);
+        d.y = coords.z;
+
+        d = abs(round(smaaMetrics.ww * d - pixcoord.yy));
+        vec2 sqrtD = sqrt(d);
+        float e2 = textureLodOffset(edgesTex, coords.xz, 0.0,
+            ivec2(0, 1)).g;
+        weights.ba = smaaArea(sqrtD, e1, e2, subsampleIndices.x);
+
+        coords.x = texcoord.x;
+        smaaDetectVerticalCornerPattern(weights.ba,
+            coords.xyxz, d);
+    }
+
+    return weights;
+}
+
+#endif
+
+#if defined(CROSS12_SMAA_BLEND)
+vec4 smaaNeighborhoodBlending(vec2 texcoord, vec4 offset) {
+    vec4 a;
+    a.x = textureLod(blendTex, offset.xy, 0.0).a; // Right
+    a.y = textureLod(blendTex, offset.zw, 0.0).g; // Top
+    a.wz = textureLod(blendTex, texcoord, 0.0).xz; // Bottom / Left
+
+    if (dot(a, vec4(1.0, 1.0, 1.0, 1.0)) < 1e-5)
+        return textureLod(colorTex, texcoord, 0.0);
+
+    bool h = max(a.x, a.z) > max(a.y, a.w);
+    vec4 blendingOffset = vec4(0.0, a.y, 0.0, a.w);
+    vec2 blendingWeight = a.yw;
+    smaaMovc(bvec4(h, h, h, h), blendingOffset, vec4(a.x, 0.0, a.z, 0.0));
+    smaaMovc(bvec2(h, h), blendingWeight, a.xz);
+    blendingWeight /= dot(blendingWeight, vec2(1.0, 1.0));
+
+    vec4 blendingCoord = blendingOffset *
+        vec4(smaaMetrics.xy, -smaaMetrics.xy) + texcoord.xyxy;
+    vec4 color = blendingWeight.x * textureLod(colorTex, blendingCoord.xy, 0.0);
+    color += blendingWeight.y * textureLod(colorTex, blendingCoord.zw, 0.0);
+    return color;
+}
+
+#endif
+
+#if defined(CROSS12_SMAA_WEIGHTS)
+void smaaStoreWeights(ivec2 p) {
+    vec2 uv = (vec2(p) + 0.5) * smaaMetrics.xy;
+    vec2 pixcoord;
+    vec4 offset[3];
+    smaaBlendingWeightCalculationVS(uv, pixcoord, offset);
+    imageStore(outputImage, p, smaaBlendingWeightCalculation(uv, pixcoord,
+        offset, vec4(0.0)));
+}
+#endif
+
+#if defined(CROSS12_SMAA_EDGE)
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size)))
+        return;
+    vec2 inv = 1.0 / vec2(size);
+    vec2 uv = (vec2(p) + 0.5) * inv;
+    smaaMetrics = vec4(inv, vec2(size));
+    vec4 offset[3];
+    smaaEdgeDetectionVS(uv, offset);
+    vec2 edges = smaaLumaEdgeDetection(uv, offset);
+    // Universal logical-device variant: RGBA8 target, R and G carry the edge
+    // mask, B and A stay zero.
+    imageStore(outputImage, p, vec4(edges, 0.0, 0.0));
+}
+#elif defined(CROSS12_SMAA_WEIGHTS)
+#if defined(CROSS12_SMAA_COMPACT)
+shared uint edgeCount;
+shared uint edgeLanes[256];
+
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    uint i = gl_LocalInvocationIndex;
+    if (i == 0u)
+        edgeCount = 0u;
+    barrier();
+
+    bool valid = all(lessThan(p, size));
+    bool edge = false;
+    if (valid)
+        edge = any(greaterThan(texelFetch(sourceTexture, p, 0).rg, vec2(0.0)));
+    uvec4 ballot = subgroupBallot(edge);
+    uint count = subgroupBallotBitCount(ballot);
+    uint start = 0u;
+    if (subgroupElect() && count != 0u)
+        start = atomicAdd(edgeCount, count);
+    start = subgroupBroadcastFirst(start);
+    uint lane = subgroupBallotExclusiveBitCount(ballot);
+    if (edge)
+        edgeLanes[start + lane] = i;
+    else if (valid)
+        imageStore(outputImage, p, vec4(0.0));
+    barrier();
+
+    if (i < edgeCount) {
+        uint packed = edgeLanes[i];
+        ivec2 pixel = ivec2(gl_WorkGroupID.xy) * ivec2(16) +
+            ivec2(packed % 16u, packed / 16u);
+        smaaMetrics = vec4(1.0 / vec2(size), vec2(size));
+        smaaStoreWeights(pixel);
+    }
+}
+#else
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size)))
+        return;
+    smaaMetrics = vec4(1.0 / vec2(size), vec2(size));
+    // Baseline schedule for devices without subgroup compaction: skip tiles
+    // whose four edge bits are clear, otherwise evaluate the full search.
+    if (all(equal(texelFetch(sourceTexture, p, 0).rg, vec2(0.0)))) {
+        imageStore(outputImage, p, vec4(0.0));
+        return;
+    }
+    smaaStoreWeights(p);
+}
+#endif
+#else
+void main() {
+    ivec2 size = imageSize(outputImage);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size)))
+        return;
+    vec2 inv = 1.0 / vec2(size);
+    vec2 uv = (vec2(p) + 0.5) * inv;
+    smaaMetrics = vec4(inv, vec2(size));
+    vec4 offset;
+    smaaNeighborhoodBlendingVS(uv, offset);
+    vec4 color = smaaNeighborhoodBlending(uv, offset);
+    imageStore(outputImage, p, color);
+}
+#endif
+
+#else
+#error define exactly one of CROSS12_SCALE, CROSS12_SMAA_EDGE, CROSS12_SMAA_WEIGHTS, CROSS12_SMAA_BLEND
+#endif

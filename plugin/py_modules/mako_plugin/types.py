@@ -259,7 +259,9 @@ class RuntimePendingState(TypedDict):
     frame_generation_policy: Optional[RuntimePendingFrameGenerationPolicy]
 
 
-RuntimeScalingMethod = Literal["native", "mako", "ls1", "ls1-performance"]
+RuntimeScalingMethod = Literal[
+    "native", "mako", "cross12", "cross12-smaa", "ls1", "ls1-performance"
+]
 RuntimeScalingPipeline = Literal[
     "inactive", "pre-frame-generation", "post-frame-generation"
 ]

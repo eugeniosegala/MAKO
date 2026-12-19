@@ -27,6 +27,9 @@ class EmbeddedShader:
     # How messages name the payload, for example "spatial-scaling".
     label: str
     temp_prefix: str
+    # Additional files whose contents are part of the generated shader digest.
+    extra_sources: tuple[Path, ...] = ()
+    include_dirs: tuple[Path, ...] = ()
     # The generated header's licence, which follows its shader source.
     spdx: str = "GPL-3.0-or-later"
 

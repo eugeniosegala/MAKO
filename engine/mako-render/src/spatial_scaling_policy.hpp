@@ -148,17 +148,21 @@ namespace mako::layer {
             presentationFormat == VK_FORMAT_R16G16B16A16_SFLOAT;
     }
 
-    /// Storage usage is requested only for a swapchain a reconstruction pass
-    /// will write: MAKO Scaler at a usable precision, or LS1. Native Resolution
-    /// and MAKO's display resize keep transfer usage, as does a shader layer
-    /// below MAKO that cannot keep its own views valid with storage usage.
+    /// MAKO Scaler at a usable precision, LS1, and Cross12 can write directly
+    /// to the swapchain. Native Resolution, display resize, and shader layers
+    /// with incompatible views keep transfer-only usage. Cross12 still needs
+    /// exact p/(p-1) SDR RGBA8 at pipeline bind time; unsupported formats keep the
+    /// private-output copy path without changing the saved method.
     [[nodiscard]] constexpr bool directSpatialPresentationRequested(
             const bool spatialScalingActive, const bool scalingRequested,
             const ls::ScalingMethod method, const bool fp16Usable,
             const bool shaderLayerBlocksStorage) noexcept {
         return spatialScalingActive && scalingRequested &&
-            method != ls::ScalingMethod::Native &&
-            (method != ls::ScalingMethod::Mako || fp16Usable) &&
+            (method == ls::ScalingMethod::Ls1 ||
+                method == ls::ScalingMethod::Ls1Performance ||
+                method == ls::ScalingMethod::Cross12 ||
+                method == ls::ScalingMethod::Cross12Smaa ||
+                (method == ls::ScalingMethod::Mako && fp16Usable)) &&
             !shaderLayerBlocksStorage;
     }
 
@@ -1112,6 +1116,34 @@ namespace mako::layer {
         return divided > 1 ? divided & ~uint32_t{1} : divided;
     }
 
+    /// Resolve both axes together. A common fractional ratio (2x, 3:2, 4:3,
+    /// 5:4, 6:5) snaps to its exact integer split when the presentation is
+    /// divisible by the numerator and the requested factor is within 0.1% of
+    /// that ratio. This avoids float floor loss such as 1.2f producing
+    /// 1598x898 instead of 1600x900, which would also prevent exact-ratio
+    /// Cross12 kernels from activating.
+    [[nodiscard]] inline VkExtent2D scaledSourceExtent(
+            const VkExtent2D presentation, const float factor) noexcept {
+        for (const uint32_t numerator : {2U, 3U, 4U, 5U, 6U}) {
+            const float ratio = static_cast<float>(numerator) /
+                static_cast<float>(numerator - 1U);
+            if (std::abs(static_cast<double>(factor) - ratio) > 1e-3 ||
+                    presentation.width % numerator != 0 ||
+                    presentation.height % numerator != 0)
+                continue;
+            const VkExtent2D source{
+                .width = presentation.width / numerator * (numerator - 1U),
+                .height = presentation.height / numerator * (numerator - 1U),
+            };
+            if (source.width > 0 && source.height > 0)
+                return source;
+        }
+        return {
+            .width = scaledSourceDimension(presentation.width, factor),
+            .height = scaledSourceDimension(presentation.height, factor),
+        };
+    }
+
     /// Resolve a fixed-size WSI surface into the low-resolution application
     /// extent and native presentation extent. Variable-size desktop surfaces
     /// remain untouched until a compositor-owned output extent is available.
@@ -1126,14 +1158,8 @@ namespace mako::layer {
             return std::nullopt;
         }
 
-        const VkExtent2D source{
-            .width = scaledSourceDimension(
-                capabilities.currentExtent.width, policy.factor
-            ),
-            .height = scaledSourceDimension(
-                capabilities.currentExtent.height, policy.factor
-            ),
-        };
+        const VkExtent2D source = scaledSourceExtent(
+            capabilities.currentExtent, policy.factor);
         if (sameExtent(source, capabilities.currentExtent))
             return std::nullopt;
 

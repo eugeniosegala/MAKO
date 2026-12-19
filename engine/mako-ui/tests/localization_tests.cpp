@@ -306,7 +306,7 @@ void test_scaling_catalogs(const QByteArray& catalog, const QString& settings_fi
                 .contains(QStringLiteral("input may already fill the display")),
         "English scale-factor help does not explain the display-sized input workaround");
     require(english.value(QStringLiteral("scalingSharpnessDesc")).toString() ==
-            QStringLiteral("MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants."),
+            QStringLiteral("MAKO: 0–100% of its 3x sharpening baseline. Cross12: 0–100% of its fused sharpening strength. LS1: one of five learned sharpness variants."),
         "English sharpening help does not describe the MAKO baseline");
     require(english.value(QStringLiteral("flowScaleDesc")).toString() ==
             QStringLiteral("Frame Generation motion-estimation resolution. Lower saves GPU work; higher improves quality and reduces ghosting."),

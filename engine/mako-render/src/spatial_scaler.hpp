@@ -47,6 +47,7 @@ namespace mako::layer {
         /// that same result back to the real WSI image, avoiding the previous
         /// presentation-sized private-output copy. Clearing the bindings
         /// restores the copy-based path without changing pipeline ordering.
+        /// Copy-only methods leave the direct output count at zero.
         void configureDirectFrameGenerationOutputs(
             const vk::Vulkan& vk,
             std::span<const std::reference_wrapper<const vk::Image>> outputs);

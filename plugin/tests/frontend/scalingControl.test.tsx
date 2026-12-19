@@ -137,6 +137,8 @@ import {
   SCALING_ENABLED,
   SCALING_FACTOR,
   SCALING_METHOD,
+  SCALING_METHOD_CROSS12,
+  SCALING_METHOD_CROSS12_SMAA,
   SCALING_METHOD_LS1,
   SCALING_METHOD_MAKO,
   SCALING_METHOD_NATIVE,
@@ -157,9 +159,15 @@ describe("Scaling controls", () => {
         onConfigChange={onConfigChange}
       />,
     );
-    const toggle = screen.getByRole("button", { name: "Anti-Alias Before Scaling" });
+    const toggle = screen.getByRole("button", {
+      name: "Anti-Alias Before Scaling",
+    });
     expect(toggle.getAttribute("data-checked")).toBe("false");
-    expect(screen.getByText(/Smooths jagged edges with SMAA at the game's resolution/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Smooths jagged edges with SMAA at the game's resolution/,
+      ),
+    ).toBeTruthy();
     fireEvent.click(toggle);
     expect(onConfigChange).toHaveBeenCalledWith(SCALING_ANTI_ALIASING, true);
 
@@ -175,7 +183,9 @@ describe("Scaling controls", () => {
           onConfigChange={onConfigChange}
         />,
       );
-      expect(screen.queryByRole("button", { name: "Anti-Alias Before Scaling" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Anti-Alias Before Scaling" }),
+      ).toBeNull();
     }
 
     // Ultra Performance runs MAKO Scaler whatever method is saved.
@@ -197,6 +207,41 @@ describe("Scaling controls", () => {
         .getAttribute("data-checked"),
     ).toBe("true");
   });
+  test.each([
+    [
+      SCALING_METHOD_CROSS12,
+      "Cross12",
+      /Cross12 reconstructs SDR 8-bit images at exact ratios/,
+    ],
+    [
+      SCALING_METHOD_CROSS12_SMAA,
+      "Cross12 + SMAA",
+      /Cross12 \+ SMAA smooths edges before scaling/,
+    ],
+  ])(
+    "keeps %s selectable without Lossless Scaling and exposes fused sharpening",
+    (method, label, tip) => {
+      window.SP_REACT = React;
+      const onConfigChange = vi.fn(async () => undefined);
+      render(
+        <ScalingControl
+          config={{
+            ...getDefaults(),
+            scaling_enabled: true,
+            scaling_method: method,
+          }}
+          onConfigChange={onConfigChange}
+        />,
+      );
+
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText("Scaling Sharpness (80%)")).toBeTruthy();
+      expect(screen.getByText(tip)).toBeTruthy();
+      expect(screen.getByText(/exact ratios/)).toBeTruthy();
+      expect(screen.getByText(/use MAKO Scaler instead/)).toBeTruthy();
+    },
+  );
+
   test("LS1 stays selectable without Lossless Scaling and built-in scaling stays editable", () => {
     window.SP_REACT = React;
     const onConfigChange = vi.fn(async () => undefined);
@@ -522,7 +567,11 @@ describe("Scaling controls", () => {
     window.SP_REACT = React;
     render(
       <ScalingControl
-        config={{ ...getDefaults(), scaling_enabled: true, scaling_method: SCALING_METHOD_MAKO }}
+        config={{
+          ...getDefaults(),
+          scaling_enabled: true,
+          scaling_method: SCALING_METHOD_MAKO,
+        }}
         runtimeActivationSupported={false}
         runtimeInactiveReason="offscreen-x11-window"
         onConfigChange={vi.fn(async () => undefined)}

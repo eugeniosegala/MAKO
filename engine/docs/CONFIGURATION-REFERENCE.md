@@ -97,10 +97,10 @@ See [Adaptive validation](ADAPTIVE-VALIDATION.md) for scheduling details.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `scaling_enabled` | `false` | Enables scaling at process start. Requires restart. |
-| `scaling_method` | `mako` | `native`, `mako`, `ls1`, or `ls1-performance`. On LS1 failure, the Renderer tries MAKO Scaler at the [configured precision](SCALING.md#driver-compatibility-and-fallback). |
+| `scaling_method` | `mako` | `native`, `mako`, `cross12`, `cross12-smaa`, `ls1`, or `ls1-performance`. Cross12 variants require an exact supported ratio and SDR 8-bit; unsupported Cross12 or LS1 requests fall back to MAKO Scaler. |
 | `scaling_factor` | `1.5` | Target output-to-source ratio per dimension from 1.0–2.0; the surface, display target, and resource limits may reduce the effective ratio. |
 | `scaling_supersampling` | `false` | Allows supported variable Gamescope surfaces to render beyond the display target before downsampling. |
-| `scaling_sharpness` | `0.8` | Sharpening strength from 0.0–1.0. |
+| `scaling_sharpness` | `0.8` | Sharpening strength from 0.0–1.0 for MAKO Scaler, Cross12 (fused source-space detail; 0.8 maps to 0.5 internal strength), LS1 Quality, and LS1 Performance. |
 | `scaling_anti_aliasing` | `false` | Anti-aliases SDR frames with SMAA 1x before MAKO Scaler reconstructs them. Dormant for Native Resolution and LS1; HDR output scales without it. See [anti-aliasing](SCALING.md#anti-aliasing). |
 | `hdr_quality` | `'performance'` | Live HDR quality: `'quality'` retains full-precision shader/scaling buffers; `'balanced'` uses compact shader/scaling buffers; with LSFG it retains full motion analysis and linear-light generation. `'performance'` also uses approximate HDR10 interpolation and halves motion Flow Scale for LSFG, bounded at 0.25. MAKO FG uses its own HDR processing and selected Flow Scale. Output resolution and saved Flow Scale are preserved. SDR ignores it. See [HDR quality](HDR-PIPELINE.md#hdr-quality). |
 | `swapchain_image_count_compatibility` | `false` | Preserves the game's requested swapchain image minimum. Use only for games that otherwise fail to start. Requires restart. |

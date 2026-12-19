@@ -431,6 +431,25 @@ int main(int argc, char** argv) {
     const auto activate = [](QObject* picker, int index) {
         return picker && QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, index));
     };
+    auto* scaling = window->findChild<QObject*>("scalingMethod");
+    backend.scalingEnabledUpdated(true);
+    int scalingIndex = 2;
+    for (const auto& choice : {QStringLiteral("Cross12"), QStringLiteral("Cross12 + SMAA")}) {
+        if (!activate(scaling, scalingIndex++)) {
+            problems << QStringLiteral("Could not activate %1").arg(choice);
+            break;
+        }
+        QCoreApplication::processEvents();
+        if (scaling->property("currentText").toString() != choice)
+            problems << QStringLiteral("Scaling picker did not select %1").arg(choice);
+        checkRow("scalingSharpnessDesc", true);
+    }
+    if (!activate(scaling, 1))
+        problems << QStringLiteral("Could not restore MAKO Scaler");
+    QCoreApplication::processEvents();
+    checkRow("scalingSharpnessDesc", true);
+    backend.scalingEnabledUpdated(false);
+
     const auto language = localization.language();
     selected(1, 2, 1);
     localization.set_language(language == "de" ? "en" : "de");
@@ -519,7 +538,7 @@ int main(int argc, char** argv) {
     QCoreApplication::processEvents();
     if (!backend.isLosslessScalingMissing() || !activate(entryPicker("fg_model"), 2) ||
             backend.getFrameGenerationModel() != QStringLiteral("lossless-scaling") || !backend.getPerformanceMode() ||
-            !activate(entryPicker("scaling_method"), 2) || backend.getScalingMethod() != QStringLiteral("ls1"))
+            !activate(entryPicker("scaling_method"), 4) || backend.getScalingMethod() != QStringLiteral("ls1"))
         problems << QStringLiteral("LSFG or LS1 could not be selected without Lossless Scaling");
     noticeShows("fg_model", makoFgNotice({strings.value(QStringLiteral("losslessLsfgMissing")).toString()}));
     noticeShows("scaling_method", strings.value(QStringLiteral("losslessLs1Missing")).toString());

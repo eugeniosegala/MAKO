@@ -31,7 +31,7 @@ For [Heroic](LAUNCHERS.md#heroic) and [Lutris](LAUNCHERS.md#lutris), set the wra
 
 ## Lossless Scaling availability
 
-**MAKO FG, MAKO Scaler and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG Quality, LSFG Performance, LS1 Quality and LS1 Performance.
+**MAKO FG, MAKO Scaler, Cross12 and Shaders work without Lossless Scaling.** Only the Lossless Scaling frame generation model and LS1 require it. Once MAKO Renderer is installed, the editor stays available without Lossless Scaling, and you can always select LSFG Quality, LSFG Performance, Cross12, Cross12 + SMAA, LS1 Quality and LS1 Performance.
 
 Warnings appear above each picker for the profile and power mode you're editing, even when R1 hides help text. Decky keeps your choice. If the DLL is missing or a model fails to load, the Renderer tries MAKO FG for LSFG or [MAKO Scaler for LS1](#spatial-scaling). A separate notice indicates an inconclusive check or compatible but untested shaders. If MAKO recommends `lsfg-vk`, select that branch under **Lossless Scaling > Properties > Betas**.
 
@@ -149,13 +149,17 @@ Turn on **Enable Scaling (Restart)**. Gamescope/Game Mode is recommended. Set St
 | --- | --- |
 | **Native Resolution** | Simple model-free reconstruction |
 | **MAKO Scaler** | Open scaling with anti-ringing and sharpening |
+| **Cross12** | Built-in exact-ratio reconstruction without sharpening |
+| **Cross12 + SMAA** | Cross12 with SMAA anti-aliasing before scaling |
 | **LS1 Quality** | Highest-quality LS1 scaling; requires Lossless Scaling |
 | **LS1 Performance** | Lower-cost LS1 scaling; requires Lossless Scaling |
 
 - **Scale Factor:** targets 1.0x–2.0x output dimensions, within display limits.
-- **Scaling Sharpness:** adjusts sharpening; hidden for Native Resolution.
+- **Scaling Sharpness:** adjusts sharpening; hidden for Native Resolution, Cross12, and Cross12 + SMAA.
 - **Anti-Alias Before Scaling:** shown for MAKO Scaler. Smooths jagged edges with SMAA at the game's resolution before MAKO Scaler upscales it; suits games without their own anti-aliasing. It costs less than **Shaders** anti-aliasing, which works on the upscaled output, so use one or the other. HDR output scales without it, and **Live Status** says when it is active or why it is not.
 - **Quality Supersampling:** can improve quality on supported Gamescope surfaces, with higher GPU and memory use.
+
+Cross12 methods reconstruct SDR 8-bit images at exact supported ratios — 2× (period 2), 3:2 / 1.5× (period 3), 4:3 (period 4), 5:4 / 1.25× (period 5) and 6:5 / 1.2× (period 6) — for example 720p → 1080p, 800p → 1200p or 1080p → 1440p, and never apply sharpening. They do not need Lossless Scaling. Cross12 honours the global FP16 colour setting on the 1.5× path when the GPU enables it; the other ratios stay FP32. HDR output, other scale ratios, or unsupported GPU capabilities fall back to MAKO Scaler instead; **Live Status** reports the fallback.
 
 Check **Live Status** for the active method. If LS1 fails to load and MAKO Scaler cannot use the requested FP16 precision, MAKO uses Native Resolution. To try MAKO Scaler at FP32, turn off **Allow FP16 (Restart)** and restart the game.
 

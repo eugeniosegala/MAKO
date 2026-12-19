@@ -1374,9 +1374,9 @@ void test_feature_group_order_and_ownership() {
         "Scaling group does not bind the sharpness property");
     require(scaling_group.count(
             QStringLiteral("visible: backend.scaling_enabled")) == 5 &&
-            scaling_group.count(QStringLiteral(
-                "visible: backend.scaling_enabled && backend.scaling_method !== \"native\"")) == 1,
-        "Native must retain Scale Factor while hiding model-only sharpness");
+            scaling_group.contains(QStringLiteral(
+                "visible: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === \"mako\"")),
+        "Cross12 now exposes fused sharpening while Native hides model-only sharpness and Ultra Performance keeps MAKO Scaler sharpness");
     // Anti-aliasing is a MAKO Scaler stage, which Ultra Performance selects too.
     require(scaling_group.contains(
                 QStringLiteral("checked: backend.scaling_anti_aliasing")) &&
@@ -1384,13 +1384,13 @@ void test_feature_group_order_and_ownership() {
                 "(backend.ultra_performance || backend.scaling_method === \"mako\")")),
         "Scaling must show anti-aliasing only for MAKO Scaler");
     require(scaling_group.contains(QStringLiteral(
-            "model: [t.scalingMethodNative, t.scalingMethodMako, t.scalingMethodLs1, t.scalingMethodLs1Performance]")),
-        "Scaling method order must expose Native before every scaler");
+            "model: [t.scalingMethodNative, t.scalingMethodMako, \"Cross12\", \"Cross12 + SMAA\", t.scalingMethodLs1, t.scalingMethodLs1Performance]")),
+        "Scaling method order must expose Native before MAKO Scaler, Cross12, and LS1");
     require(scaling_group.contains(QStringLiteral(
             "enabled: backend.scaling_enabled && !backend.ultra_performance")),
         "Ultra Performance must visibly lock the Renderer scaling method");
     require(scaling_group.contains(QStringLiteral(
-            "return backend.ultra_performance ? 1")),
+            "return backend.ultra_performance || saved < 0 ? 1 : saved")),
         "Ultra Performance must visibly select MAKO Scaler");
     require(!scaling_group.contains(QStringLiteral("backend.adaptive")),
         "Scaling group is coupled to Adaptive");
