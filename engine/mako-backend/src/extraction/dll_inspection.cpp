@@ -74,6 +74,17 @@ mako::backend::ModelCompatibility mako::backend::inspectLs1Model(
     }
 }
 
+void mako::backend::primeLosslessDllArchive(const std::filesystem::path& dll) {
+    const auto archive = loadDllResourceArchive(dll);
+    for (const auto mode : {Ls1Mode::Quality, Ls1Mode::Performance}) {
+        try {
+            static_cast<void>(resolveLs1ModelResources(*archive, mode));
+        } catch (const std::exception&) {
+            // A DLL without this LS1 table is reported when LS1 is selected.
+        }
+    }
+}
+
 mako::backend::LosslessDllInspection mako::backend::inspectLosslessDll(
         const std::filesystem::path& dll) {
     const auto archive = loadDllResourceArchive(dll);

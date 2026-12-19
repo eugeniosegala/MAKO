@@ -1478,13 +1478,14 @@ public:
         // boundary, while model selection remains live. Prime the immutable
         // DLL archive here so the first later LS1 selection does not place
         // file hashing and structural inspection inside vkQueuePresentKHR.
+        // Only the archive and LS1 tables: full inspection would translate
+        // and convert every LSFG shader, about a second with Lossless
+        // Scaling 3.3, and a live switch builds this role inside present.
         // Native Resolution and MAKO do not depend on the licensed input, so
         // a missing or incompatible DLL must not prevent their construction.
         if (shaderDllPath && !ls::licensedScalingModelRequested(requested)) {
             try {
-                static_cast<void>(
-                    mako::backend::inspectLosslessDll(*shaderDllPath)
-                );
+                mako::backend::primeLosslessDllArchive(*shaderDllPath);
             } catch (const std::exception&) {
             }
         }

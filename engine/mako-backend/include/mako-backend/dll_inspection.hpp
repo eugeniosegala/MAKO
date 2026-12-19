@@ -57,6 +57,12 @@ namespace mako::backend {
         const std::filesystem::path& dll
     );
 
+    /// Parse, fingerprint and cache a DLL's resource archive and resolve its
+    /// LS1 model tables, without translating or converting any shader, so a
+    /// later LS1 selection does not hash the file inside presentation.
+    /// @throws ls::error when the DLL cannot be read
+    void primeLosslessDllArchive(const std::filesystem::path& dll);
+
     /// Inspect the complete runtime registry of the selected Lossless Scaling
     /// model at the selected precision, including DirectX translation only
     /// for FP32, without a Vulkan device or any LS1 model. Native SPIR-V
