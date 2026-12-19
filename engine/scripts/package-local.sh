@@ -297,7 +297,8 @@ $(< /etc/os-release)
 vulkan-headers ${MAKO_VULKAN_HEADERS_REVISION:-}
 $(dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' | LC_ALL=C sort)"
     ccache_key="$(printf '%s\n' "$ccache_key_input" | sha256sum | cut -c1-16)"
-    ccache_root="$build_cache_root/ccache"
+    # Kept apart from the SteamOS development builder's build/cache/ccache.
+    ccache_root="$build_cache_root/package-ccache"
     export CCACHE_DIR="$ccache_root/native-$ccache_key"
     mkdir -p "$CCACHE_DIR"
     # Caches from earlier package sets can never be hit again.
