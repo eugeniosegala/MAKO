@@ -27,8 +27,10 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <sys/stat.h>
@@ -1007,6 +1009,33 @@ namespace {
 }
 
 namespace {
+    // The recorded fingerprints in lossless-tested-models.json hash the same
+    // manifest as these synthetic tables: its prefix, the lane name and every
+    // stage. A change here silently invalidates every recorded build, as the
+    // LSFG 4.0 lane rename did, so the digests are pinned.
+    void testFingerprintManifestIsPinned() {
+        using namespace mako::backend;
+        Resources canonical;
+        addLsfgTable(canonical, 0);
+        addLsfgDxbcTable(canonical, 0);
+        addLsfg40Table(canonical, 0);
+        addLs1Table(canonical, 0);
+        const DllResourceArchive archive{.resources = canonical};
+        const std::array<std::pair<ModelFingerprint, std::string_view>, 6> pinned{{
+            {lsfgModelFingerprint(archive, LsfgLane::SpirvFp32), "c2091bf1696470034ad014066a9b906fadc8c1b43e743248e8c55f88f4355a81"},
+            {lsfgModelFingerprint(archive, LsfgLane::SpirvFp16), "f758c5726d4ea7e792ec08ecc2fc29e210700b1bf2ac35ed3caa90d20443ee42"},
+            {lsfgModelFingerprint(archive, LsfgLane::Dxbc), "d3d6f4c4956c7b9b8d550c593d6310f5c22773e990895caea1eb8c73d63cea4a"},
+            {lsfg40ModelFingerprint(archive), "1e909260a540e1e4b956b8bb99a0b521753012d3096f3b5321c6d074a21ae6af"},
+            {ls1ModelFingerprint(archive, Ls1Mode::Quality), "d5f55ec7205c4502d9ddb3af5c8a1661e4db3e75f14b7e4344ad4a2b3c1d762d"},
+            {ls1ModelFingerprint(archive, Ls1Mode::Performance), "5aa8054b2e8b6813950b5c9dd3b0a121b9513d05deba5135d960fe6ed43245b7"},
+        }};
+        for (const auto& [fingerprint, expected] : pinned)
+            require(fingerprint.sha256 == expected, "the " + fingerprint.lane +
+                " fingerprint manifest changed (now " + fingerprint.sha256 + "); re-record every "
+                "fingerprint in engine/mako-backend/lossless-tested-models.json with mako-cli "
+                "inspect-dll before updating this pin");
+    }
+
     void testModelFingerprints() {
         using namespace mako::backend;
         const auto hex = [](const std::string& digest) {
@@ -1103,6 +1132,7 @@ int main() {
         const TemporaryDirectory temporary;
         testSha256();
         testModelFingerprints();
+        testFingerprintManifestIsPinned();
         testLsfg40Resolution();
         testLsfgDxbcResolutionAndTranslation();
         testPeExtractionAndIdentity(temporary);

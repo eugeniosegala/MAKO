@@ -37,10 +37,10 @@
       "steam_build": "27515791",
       "dll_sha256": "91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540",
       "recorded": "2026-12-18",
-      "evidence": "mako-cli inspect-dll reported LSFG 3.1 (DirectX, FP32 and converted FP16) and LSFG 4.0 compatible; quality-regression passed every procedural scene for both models at FP32 and FP16, and benchmark --profile ran both models on Navi 33. LSFG 3.1 reuses the DirectX shaders of 3.2.2.",
+      "evidence": "mako-cli inspect-dll reported LSFG 3.1 (DirectX, FP32 and converted FP16) and LSFG 4.0 compatible; quality-regression passed every procedural scene for both models at FP32 and FP16, and benchmark --profile ran both models on Navi 33. LSFG 3.1 reuses the DirectX shaders of 3.2.2. The LSFG 4.0 fingerprint was re-recorded on 2026-12-19 because the lane name it hashes changed from lsfg4-dxbc to lsfg-4.0-dxbc; the DLL and its shaders are unchanged.",
       "fingerprints": {
         "lsfg-dxbc": "6897760afcf83eae52a13d7a6f7d2d271bc97b35f7d9bba69657f51f3e91f6cc",
-        "lsfg-4.0-dxbc": "740feb004b73e37d7fb7d311b070473441fc82f5d4ab62e4668b7036725d38d4",
+        "lsfg-4.0-dxbc": "6075c9d6e4f240b00dca88857b4a2c15e7a41c84db023a648be701498227c031",
         "ls1-quality": "680ab81b77c39abfa90891cc689963833cb64d0cdea32ea2defebeed471df35b",
         "ls1-performance": "d4a3a35e84ce4aba2c4b486c97fea131619e18dfaecf86b6496b7959c0a9196e"
       }
