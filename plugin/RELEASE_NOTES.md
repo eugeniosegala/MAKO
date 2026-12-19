@@ -29,4 +29,5 @@
 - **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
 - **Controls:** Clearer camera and movement setup tips.
 - **Game Swapchain Images:** If unscaled Fixed 2× or capped Fixed 2×–5× skips frames, try [Extra Swapchain Image](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#compatibility-and-external-tools) with Mailbox Presentation off. Restart the game to apply the change.
+- **Smaller download:** The MAKO Decky ZIP is about 70% smaller because its bundled Flatpak runtime extensions no longer include debugging data.
 - **MAKO FG V1.34 (SDR):** Fewer bright patches around moving characters at low frame rates. At 2× and 3×, Extra Performance reduces wobble after sudden camera stops. At 2×, Quality can save GPU time during steady turns with a mapped camera stick.

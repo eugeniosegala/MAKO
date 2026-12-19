@@ -28,4 +28,5 @@
 - **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
 - **Controls:** Clearer camera and movement setup tips in Qt.
 - **Extra Swapchain Image:** If Fixed mode skips frames, turn off Mailbox Presentation and try one extra image. Use 2× with Scaling off. With a Real FPS Limit, you can use 2×–5× with Scaling off or set to Native Resolution. Restart the game to apply the change.
+- **Smaller Flatpak download:** The Flatpak runtime extensions are about 75% smaller because they no longer include debugging data.
 - **MAKO FG V1.34 (SDR):** Fewer bright patches around moving characters at low frame rates. At 2× and 3×, Extra Performance reduces wobble after sudden camera stops. At 2×, Quality can save GPU time during steady turns with a mapped camera stick.
