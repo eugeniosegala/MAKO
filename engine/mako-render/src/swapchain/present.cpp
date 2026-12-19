@@ -38,10 +38,13 @@ using namespace mako::layer;
 using namespace mako::layer::present_detail;
 
 namespace {
+    /// Reports an engagement at its first held batch, and a release only of
+    /// such an engagement: one that never held output changed no presentation.
     void logSourceIntervalSpacing(const uint64_t contextId, const size_t frame,
             const SourceIntervalOutputSpacing::Observation& observation) {
         using Transition = SourceIntervalOutputSpacing::Transition;
-        if (observation.transition == Transition::None || !presentDiagnosticsEnabled())
+        if (observation.transition == Transition::None || !observation.heldOutput ||
+                !presentDiagnosticsEnabled())
             return;
         const char* reason = "ineligible";
         switch (observation.transition) {
@@ -1173,6 +1176,8 @@ VkResult Swapchain::presentFrame(const vk::Vulkan& vk,
         if (invocation.pacedOutputs)
             invocation.originalPresentDeadline = invocation.pacedOutputs->at(
                 invocation.pacedOutputs->count - 1);
+        logSourceIntervalSpacing(this->diagnosticsState.contextId,
+            this->frameState.realFrameIndex, this->sourceIntervalSpacing.takeFirstHold());
         // Without a cap the game would have idled in its own limiter for
         // this hold. With one, it returns at the cap deadline either way.
         invocation.spacingHoldReplacesIdle = invocation.pacedOutputs &&

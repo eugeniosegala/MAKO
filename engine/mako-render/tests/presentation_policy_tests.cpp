@@ -1813,6 +1813,40 @@ void testSourceIntervalSpacing() {
         }
     }
 
+    // Diagnostics report an engagement at its first held batch, once, and a
+    // release only from an engagement that held. 72 FPS x2 at 144 Hz fills
+    // the refresh, so FIFO already shows it evenly and its engagement holds
+    // nothing: neither it nor its release is reported. 30 FPS x2 at 144 Hz
+    // holds and reports both. A requalified engagement starts unheld.
+    for (const auto& [period, spaced] : {std::pair{13889us, false}, std::pair{33333us, true}}) {
+        Spacing spacing;
+        for (int64_t frame = 0; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            spacing.observe(start + period * frame, true);
+        auto arrival = start + period * static_cast<int64_t>(Spacing::windowSize);
+        expect(spacing.engaged() && spacing.takeFirstHold().transition == Transition::None,
+            "spacing reported an engagement before it held an output");
+        for (size_t frame = 0; frame < 3; ++frame) {
+            const bool held = spacing.schedule(arrival + prepare, 2, 144).has_value();
+            const auto first = spacing.takeFirstHold();
+            expect(held == spaced &&
+                    (first.transition == Transition::Engaged) == (spaced && frame == 0) &&
+                    first.heldOutput == (spaced && frame == 0) &&
+                    (!first.heldOutput || first.sourceInterval == period),
+                "spacing misreported whether an engagement held its first batch");
+            arrival += period;
+            spacing.observe(arrival, true);
+        }
+        const auto released = spacing.observe(arrival + 300ms, true);
+        expect(released.transition == Transition::Stalled && released.heldOutput == spaced,
+            "a release did not carry whether its engagement held output");
+        arrival += 300ms;
+        for (int64_t frame = 1; frame <= static_cast<int64_t>(Spacing::windowSize); ++frame)
+            spacing.observe(arrival + period * frame, true);
+        arrival += period * static_cast<int64_t>(Spacing::windowSize);
+        expect(spacing.engaged() && !spacing.observe(arrival + 300ms, true).heldOutput,
+            "a requalified engagement inherited the previous one's held output");
+    }
+
     // The displayed first output re-anchors the rest half a refresh before
     // each whole-refresh step, so a source clock sitting on a vblank latch
     // cannot pair them again; a batch that would end past the next source

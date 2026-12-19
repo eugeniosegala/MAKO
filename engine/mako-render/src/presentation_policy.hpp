@@ -2625,6 +2625,9 @@ namespace mako::layer {
             Transition transition{Transition::None};
             Clock::duration sourceInterval{};
             Clock::duration retryAfter{};
+            /// Whether the engagement this transition belongs to has held an
+            /// output. One that never did changed no presentation.
+            bool heldOutput{false};
         };
 
         /// Record one application present. Ineligible frames release spacing
@@ -2709,8 +2712,20 @@ namespace mako::layer {
                 return std::nullopt;
             }
             this->heldPrevious = true;
+            this->firstHold = !std::exchange(this->engagementHeld, true);
             this->firstOutputLate = firstLate;
             return OutputBatch{first, interval, count};
+        }
+
+        /// The engagement whose first batch `schedule` just held, once;
+        /// otherwise no transition. Diagnostics report an engagement here and
+        /// a release only when `heldOutput` is set: 72 FPS x2 at 144 Hz, which
+        /// FIFO already shows evenly, never holds, yet its jitter released and
+        /// requalified it every few dozen frames.
+        [[nodiscard]] Observation takeFirstHold() {
+            if (!std::exchange(this->firstHold, false) || !this->baseline)
+                return {};
+            return {Transition::Engaged, *this->baseline, {}, true};
         }
 
         struct FirstOutput {
@@ -3030,7 +3045,7 @@ namespace mako::layer {
         Observation release(const Transition reason) {
             Observation result;
             if (this->baseline)
-                result = {reason, *this->baseline, {}};
+                result = {reason, *this->baseline, {}, this->engagementHeld};
             // A slowed source disproves idle time a cap probe or a run of
             // self-limited frames inferred.
             if (reason == Transition::Slowed) {
@@ -3042,12 +3057,16 @@ namespace mako::layer {
             this->lowerMedianFrames = 0;
             this->spacedSince.reset();
             this->probing = false;
+            this->engagementHeld = false;
+            this->firstHold = false;
             return result;
         }
 
         std::optional<TimePoint> lastArrival;
         bool heldPrevious{false};
         std::optional<Clock::duration> baseline;
+        bool engagementHeld{false};
+        bool firstHold{false};
         Window window;
         size_t lowerMedianFrames{0};
         Clock::duration lowerMedian{};
