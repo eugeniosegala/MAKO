@@ -35,7 +35,7 @@
 
 - **Older LSFG models:** LSFG 3.1 Quality and Performance are still supported.
 - **Compatibility:** LSFG 4.0 needs the latest Lossless Scaling from Steam’s default branch. Older versions and the `lsfg-vk` branch include only LSFG 3.1, which keeps working as before. If LSFG 4.0 isn’t available for your version or GPU, MAKO FG takes over when the game starts, Qt shows a warning and, if enabled, the MAKO Overlay notes the switch.
-- **MAKO FG V1.34:**
+- **MAKO FG V1.34:** Cleaner fast turns and moving characters.
     - Fast camera turns leave fewer dark streaks along the sides of the screen, most noticeably in dark scenes.
     - In SDR games at low frame rates, MAKO FG leaves fewer bright patches around moving characters.
     - In SDR games at 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans, which reduces background wobble even without mapped controls.
