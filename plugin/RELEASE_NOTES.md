@@ -17,9 +17,9 @@
 
 ---
 
-**MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling. Choose it per game, with separate settings for battery and plugged-in play. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
+**MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling. MAKO is still optimizing it, so it hasn’t reached its full potential on AMD GPUs and Linux yet. Choose it per game, with separate settings for battery and plugged-in play. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
 
-- **Enable LSFG 4.0:** On the **Frame-gen** tab, open **Frame Generation Model (Restart)** and select **LSFG 4.0**, directly below MAKO FG. MAKO loads it from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game to apply it. MAKO is still optimizing LSFG 4.0, so it hasn’t reached its full potential on AMD GPUs and Linux yet.
+- **Enable LSFG 4.0:** On the **Frame-gen** tab, open **Frame Generation Model (Restart)** and select **LSFG 4.0**, directly below MAKO FG. MAKO loads it from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game to apply it.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/winter-lsfg-4-0.png" alt="The Frame Generation Model list is open. LSFG 4.0 is highlighted directly below MAKO FG, above LSFG 3.1 Quality and LSFG 3.1 Performance." width="70%"><br>
