@@ -180,6 +180,17 @@ namespace {
         }
         expect(profile.lsfg_model == ls::LsfgModel::Lsfg31,
             "Profiles default to LSFG 3.1");
+        writeText(path, "version = 2\n[[profile]]\nname = 'early'\nlsfg_model = 'lsfg-4'\n");
+        {
+            ls::ConfigFile early(path);
+            const bool readAsLsfg40 = early.profiles().front().lsfg_model == ls::LsfgModel::Lsfg40;
+            early.write(path);
+            std::ifstream saved(path);
+            const std::string text((std::istreambuf_iterator<char>(saved)), std::istreambuf_iterator<char>());
+            expect(readAsLsfg40 && text.find("lsfg-4.0") != std::string::npos &&
+                    text.find("'lsfg-4'") == std::string::npos && text.find("\"lsfg-4\"") == std::string::npos,
+                "Profiles from tester builds before 5.9.0 read lsfg-4 as LSFG 4.0 and save lsfg-4.0");
+        }
         writeText(path, "version = 2\n[[profile]]\nname = 'unset'\nframe_generation_model = 'lossless-scaling'\n");
         expect(ls::ConfigFile(path).profiles().front().lsfg_model == ls::LsfgModel::Lsfg31,
             "Profiles saved before LSFG models existed keep LSFG 3.1");

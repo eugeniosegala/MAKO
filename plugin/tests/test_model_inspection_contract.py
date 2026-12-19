@@ -12,6 +12,7 @@ import re
 import unittest
 
 from shared_config import (
+    LEGACY_LSFG_MODEL_NAMES,
     LSFG_MODEL_VALUES,
     SCALING_METHOD_LS1,
     SCALING_METHOD_LS1_PERFORMANCE,
@@ -125,7 +126,9 @@ class ModelInspectionContractTests(unittest.TestCase):
             r'if \(name == "([a-z0-9.-]+)"\) return LsfgModel::',
             _source(RENDERER_CONFIG),
         )
-        self.assertEqual(tuple(lsfg_models), LSFG_MODEL_VALUES)
+        self.assertEqual(
+            tuple(lsfg_models), LSFG_MODEL_VALUES + tuple(LEGACY_LSFG_MODEL_NAMES)
+        )
 
     def test_fingerprint_lanes_match_the_backend(self):
         tree = ast.parse(_source(LANE_GENERATOR))

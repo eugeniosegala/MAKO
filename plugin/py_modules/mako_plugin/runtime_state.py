@@ -11,7 +11,7 @@ import stat
 import tempfile
 from typing import Any, Optional, cast
 
-from shared_config import PARTITIONED_REAL_FPS_MAX
+from shared_config import LEGACY_LSFG_MODEL_NAMES, PARTITIONED_REAL_FPS_MAX
 
 from .base_service import BaseService
 from .constants import STEAM_FRAME_LIMIT_FILENAME
@@ -96,6 +96,10 @@ def _string(value: object, field: str) -> str:
     return value
 
 
+def _lsfg_model_name(value: str) -> str:
+    return LEGACY_LSFG_MODEL_NAMES.get(value, value)
+
+
 def _hdr_quality(value: object, field: str) -> str:
     quality = _string(value, field)
     if quality not in ("quality", "balanced", "performance"):
@@ -119,7 +123,10 @@ def _profile(value: object, field: str) -> RuntimeProfileSnapshot:
         ),
         "frame_generation_model": _string(value.get("frame_generation_model", "lossless-scaling"), f"{field}.frame_generation_model"),
         # Renderers before LSFG model selection omit the field: they run LSFG 3.1.
-        "lsfg_model": _string(value.get("lsfg_model", "lsfg-3.1"), f"{field}.lsfg_model"),
+        # Tester builds before the 5.9.0 release report LSFG 4.0 as "lsfg-4".
+        "lsfg_model": _lsfg_model_name(
+            _string(value.get("lsfg_model", "lsfg-3.1"), f"{field}.lsfg_model")
+        ),
         "frame_generation_enabled": _boolean(
             value.get("frame_generation_enabled"),
             f"{field}.frame_generation_enabled",

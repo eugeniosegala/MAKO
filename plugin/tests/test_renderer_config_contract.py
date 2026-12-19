@@ -34,6 +34,7 @@ from shared_config import (
     FG_CAMERA_INPUT_VALUES,
     FG_MOVEMENT_INPUT_VALUES,
     FG_MOTION_BOOST_VALUES,
+    LEGACY_LSFG_MODEL_NAMES,
     LSFG_MODEL_VALUES,
     OVERLAY_SIZE_VALUES,
     SCALING_SHARPNESS_MIN,
@@ -363,9 +364,11 @@ class RendererConfigContractTests(unittest.TestCase):
         config = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()
         body = re.search(r"lsfgModelFromName\([^{]+\{(.*?)return std::nullopt;", config, flags=re.DOTALL)
         self.assertIsNotNone(body)
-        self.assertEqual(
-            tuple(re.findall(r'name == "([a-z0-9.-]+)"', body[1])), LSFG_MODEL_VALUES
-        )
+        models = dict(re.findall(r'name == "([a-z0-9.-]+)"\) return LsfgModel::(\w+);', body[1]))
+        self.assertEqual(tuple(models), LSFG_MODEL_VALUES + tuple(LEGACY_LSFG_MODEL_NAMES))
+        # Each legacy name reads as the model Decky renames it to.
+        for legacy, current in LEGACY_LSFG_MODEL_NAMES.items():
+            self.assertEqual(models[legacy], models[current])
         self.assertEqual(CONFIG_SCHEMA_DEF["lsfg_model"]["default"], LSFG_MODEL_VALUES[0])
         self.assertIn("LsfgModel lsfgModel = LsfgModel::Lsfg31;", config)
 

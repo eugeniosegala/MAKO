@@ -84,6 +84,10 @@ class ConfigurationBoundaryTests(unittest.TestCase):
         self.assertEqual(ConfigurationManager.validate_config({})["lsfg_model"], "lsfg-3.1")
         for model in ("lsfg-3.1", "lsfg-4.0"):
             self.assertEqual(ConfigurationManager.validate_config({"lsfg_model": model})["lsfg_model"], model)
+        # Tester builds before the 5.9.0 release saved "lsfg-4"; it reads as LSFG 4.0.
+        self.assertEqual(
+            ConfigurationManager.validate_config({"lsfg_model": "lsfg-4"})["lsfg_model"], "lsfg-4.0"
+        )
         for invalid in ("", "lsfg-5", "LSFG 3.1", "lsfg 3.1", 3.1, True):
             with self.subTest(invalid=invalid), self.assertRaises((ValueError, TypeError)):
                 ConfigurationManager.validate_config({"lsfg_model": invalid})
@@ -506,6 +510,8 @@ lsfg_model = "lsfg-3.1"
     def test_profile_sidecar_bytes_are_characterized(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             self.service.config_dir = Path(temp_dir)
+            # setUp names /home/deck; keep a real configuration there out of the test.
+            self.service.config_file_path = self.service.config_dir / "conf.toml"
             self.service.wrapper_profile_settings_path = (
                 self.service.config_dir / "profile-wrapper-settings.json"
             )

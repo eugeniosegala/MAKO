@@ -30,6 +30,7 @@ from shared_config import (
     FRAME_GENERATION_REFRESH_THRESHOLD_UI_MIN,
     GAMESCOPE_VRR_MODE_VALUES,
     FRAME_GENERATION_MODEL_VALUES,
+    LEGACY_LSFG_MODEL_NAMES,
     LSFG_MODEL_VALUES,
     MAKO_FG_MODE_VALUES,
     FG_CAMERA_INPUT_VALUES,
@@ -247,6 +248,8 @@ class ConfigurationManager:
             raise ValueError("frame_generation_model must be 'lossless-scaling' or 'mako-fg'")
         validated["frame_generation_model"] = model
         lsfg_model = validated["lsfg_model"].strip().lower()
+        # The next canonical write saves the current name.
+        lsfg_model = LEGACY_LSFG_MODEL_NAMES.get(lsfg_model, lsfg_model)
         if lsfg_model not in LSFG_MODEL_VALUES:
             raise ValueError("lsfg_model must be 'lsfg-3.1' or 'lsfg-4.0'")
         validated["lsfg_model"] = lsfg_model

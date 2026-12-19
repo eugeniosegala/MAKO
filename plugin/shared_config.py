@@ -249,6 +249,8 @@ class ConfigFieldDefinition(TypedDict):
 
 FRAME_GENERATION_MODEL_VALUES = ("lossless-scaling", "mako-fg")
 LSFG_MODEL_VALUES = ("lsfg-3.1", "lsfg-4.0")
+# Tester builds before the 5.9.0 release saved LSFG 4.0 as "lsfg-4"; see CLEANUPS.md.
+LEGACY_LSFG_MODEL_NAMES = {"lsfg-4": "lsfg-4.0"}
 MAKO_FG_MODE_VALUES = ("quality", "balanced", "performance", "extra-performance")
 FG_CAMERA_INPUT_VALUES = ("off", "right-stick", "left-stick", "mouse")
 FG_MOVEMENT_INPUT_VALUES = ("off", "left-stick", "right-stick", "wasd", "arrows")

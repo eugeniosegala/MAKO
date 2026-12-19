@@ -62,6 +62,9 @@ namespace ls {
     lsfgModelFromName(std::string_view name) noexcept {
         if (name == "lsfg-3.1") return LsfgModel::Lsfg31;
         if (name == "lsfg-4.0") return LsfgModel::Lsfg40;
+        // Tester builds before the 5.9.0 release saved LSFG 4.0 as "lsfg-4".
+        // Read it rather than reject the whole file; saving writes "lsfg-4.0".
+        if (name == "lsfg-4") return LsfgModel::Lsfg40;
         return std::nullopt;
     }
 

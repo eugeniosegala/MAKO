@@ -481,8 +481,15 @@ class RuntimeStateTests(unittest.TestCase):
         invalid = self._record(context=3)
         invalid["applied"]["lsfg_model"] = 31
         self._write("invalid-lsfg.json", invalid)
+        # Tester builds before the 5.9.0 release report LSFG 4.0 as "lsfg-4".
+        early = self._record(context=4)
+        early["requested"]["lsfg_model"] = "lsfg-4"
+        early["applied"]["lsfg_model"] = "lsfg-4"
+        self._write("early-lsfg.json", early)
         contexts = {entry["context"]: entry for entry in self.service.get_status()["contexts"]}
-        self.assertEqual({1, 2}, contexts.keys())
+        self.assertEqual({1, 2, 4}, contexts.keys())
+        self.assertEqual("lsfg-4.0", contexts[4]["requested"]["lsfg_model"])
+        self.assertEqual("lsfg-4.0", contexts[4]["applied"]["lsfg_model"])
         self.assertEqual("lsfg-3.1", contexts[1]["requested"]["lsfg_model"])
         self.assertEqual("lsfg-3.1", contexts[1]["applied"]["lsfg_model"])
         self.assertEqual("lsfg-4.0", contexts[2]["requested"]["lsfg_model"])
