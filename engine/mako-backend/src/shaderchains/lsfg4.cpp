@@ -49,6 +49,12 @@ namespace {
         };
     }
 
+    /// The largest extent an unbound input or output stands in for: level 2,
+    /// or level L when fewer levels exist (401 then writes from level L).
+    VkExtent2D helperExtent(const VkExtent2D flow, const uint32_t levels) {
+        return levelExtent(flow, std::min(2U, levels));
+    }
+
     VkExtent2D groups(const VkExtent2D extent, const uint32_t x, const uint32_t y) {
         return {ceilDivide(extent.width, x), ceilDivide(extent.height, y)};
     }
@@ -98,9 +104,14 @@ Lsfg4Graph::Lsfg4Graph(const Ctx& ctx,
         tail1(internalImage(ctx, scaledExtent(ctx.flowExtent, 0.25F), VK_FORMAT_R16_SFLOAT)),
         uiMask(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R8_UNORM)),
         uiHistory(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R16_SFLOAT)),
-        zero(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R8G8B8A8_UNORM)),
-        sink(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R8G8B8A8_UNORM)),
-        sinkB(internalImage(ctx, ctx.flowExtent, VK_FORMAT_R8G8B8A8_UNORM)) {
+        // Unbound inputs and outputs never exceed a quarter of the flow size:
+        // the missing pyramid levels (L or deeper), coarser motion and
+        // refinement, and the scratch levels below level 1. Only the UI mask,
+        // read at flow size, needs more when UI detection is off.
+        zero(internalImage(ctx, uiDetection ? helperExtent(ctx.flowExtent, levelCount)
+            : ctx.flowExtent, VK_FORMAT_R8G8B8A8_UNORM)),
+        sink(internalImage(ctx, helperExtent(ctx.flowExtent, levelCount), VK_FORMAT_R8G8B8A8_UNORM)),
+        sinkB(internalImage(ctx, helperExtent(ctx.flowExtent, levelCount), VK_FORMAT_R8G8B8A8_UNORM)) {
     // Every LSFG 4 stage writes without a declared storage format.
     for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16_SFLOAT,
             VK_FORMAT_R16_SFLOAT, VK_FORMAT_R8_UNORM, sourceFormat, destFormat})
