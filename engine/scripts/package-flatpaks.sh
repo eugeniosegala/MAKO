@@ -198,6 +198,13 @@ if [[ "$flatpak_ccache" != "0" && "$flatpak_ccache" != "1" ]]; then
 fi
 ccache_root="$cache_root/ccache"
 
+# A simultaneous Decky or standalone build may still be using another cache
+# when an SDK update lands between their starts, so a cache is removed only
+# after a day without use. Every build marks its own cache as used.
+ccache_idle_for_a_day() {
+    [[ -z "$(find "$1/last-used" -mmin -1440 2>/dev/null)" ]]
+}
+
 # Set flatpak_ccache_dir to one runtime's cache and link it into the
 # builder's state directory, or fail if any toolchain commit is unknown.
 prepare_flatpak_ccache() {
@@ -219,7 +226,9 @@ prepare_flatpak_ccache() {
     refs+=("${extensions[@]}")
     key_input="mako-flatpak-ccache-v1 $runtime_version"
     for ref in "${refs[@]}"; do
-        if ! commit="$(flatpak info --user --show-commit "$ref//$runtime_version")" ||
+        # Builds use the user installation first, then a system one.
+        if ! commit="$(flatpak info --user --show-commit "$ref//$runtime_version" 2>/dev/null ||
+                    flatpak info --system --show-commit "$ref//$runtime_version")" ||
                 [[ ! "$commit" =~ ^[0-9a-f]{64}$ ]]; then
             echo "Flatpak packaging failed: cannot identify $ref//$runtime_version for the compiler cache" >&2
             return 1
@@ -228,14 +237,14 @@ prepare_flatpak_ccache() {
     done
     key="$(printf '%s\n' "$key_input" | sha256sum | cut -c1-16)"
     flatpak_ccache_dir="$ccache_root/$runtime_version-$key"
-    mkdir -p "$ccache_root"
+    mkdir -p "$flatpak_ccache_dir/bin" "$state_dir"
+    touch "$flatpak_ccache_dir/last-used"
     # Caches from this runtime's earlier toolchains can never be hit again.
     for stale in "$ccache_root/$runtime_version"-*; do
-        if [[ -d "$stale" && "$stale" != "$flatpak_ccache_dir" ]]; then
+        if [[ -d "$stale" && "$stale" != "$flatpak_ccache_dir" ]] && ccache_idle_for_a_day "$stale"; then
             rm -rf -- "$stale"
         fi
     done
-    mkdir -p "$flatpak_ccache_dir/bin" "$state_dir"
     printf '%s\n' "$key_input" >"$flatpak_ccache_dir/toolchain.txt"
     # Record the resolved toolchain in the build log.
     printf 'Flatpak toolchain: %s\n' "${key_input//$'\n'/; }"
@@ -588,6 +597,18 @@ done < "$runtime_versions_file"
 if ((runtime_count == 0)); then
     echo "Flatpak runtime matrix is empty: $runtime_versions_file" >&2
     exit 1
+fi
+
+# Remove idle caches of runtimes the catalogue no longer builds.
+if [[ "$flatpak_ccache" == "1" && -d "$ccache_root" ]]; then
+    for cache in "$ccache_root"/*-*; do
+        cached_runtime="${cache##*/}"
+        cached_runtime="${cached_runtime%%-*}"
+        if [[ -d "$cache" ]] && ! grep -Fxq "$cached_runtime" "$runtime_versions_file" &&
+                ccache_idle_for_a_day "$cache"; then
+            rm -rf -- "$cache"
+        fi
+    done
 fi
 
 # Keep the Flatpak bundles self-contained for users who prefer a graphical

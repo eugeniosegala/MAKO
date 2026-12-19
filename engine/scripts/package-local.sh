@@ -301,9 +301,13 @@ $(dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' | LC_ALL=C sort)"
     ccache_root="$build_cache_root/package-ccache"
     export CCACHE_DIR="$ccache_root/native-$ccache_key"
     mkdir -p "$CCACHE_DIR"
-    # Caches from earlier package sets can never be hit again.
+    touch "$CCACHE_DIR/last-used"
+    # Caches from earlier package sets can never be hit again. A simultaneous
+    # build may still be using one after a package update, so remove a cache
+    # only after a day without use.
     for stale in "$ccache_root"/native-*; do
-        if [[ -d "$stale" && "$stale" != "$CCACHE_DIR" ]]; then
+        if [[ -d "$stale" && "$stale" != "$CCACHE_DIR" &&
+                -z "$(find "$stale/last-used" -mmin -1440 2>/dev/null)" ]]; then
             rm -rf -- "$stale"
         fi
     done
