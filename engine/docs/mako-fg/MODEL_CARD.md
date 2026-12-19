@@ -29,7 +29,12 @@ MAKO FG is a free, non-commercial research project. Training used motion supervi
 
 ### What's new in V1.34
 
-**2× Quality** can now save GPU time during steady turns with a mapped camera stick, including when generating 60 FPS from 30 FPS. When you release the stick or reverse direction, MAKO FG estimates motion from scratch. At 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans to reduce background wobble, even without mapped controls. Both changes apply to SDR games on SteamOS and Linux.
+- **Fewer edge streaks in fast turns.** When the camera turns quickly, fewer dark horizontal streaks appear along the sides of the screen, most noticeably in dark scenes.
+- **Fewer bright patches** around moving characters at low frame rates in SDR games.
+- **Faster 2× Quality turns.** In SDR games, 2× Quality can now save GPU time during steady turns with a mapped camera stick, including when generating 60 FPS from 30 FPS. When you release the stick or reverse direction, MAKO FG estimates motion from scratch.
+- **Steadier stops in Extra Performance.** In SDR games at 2× and 3×, Extra Performance checks for sudden stops after fast camera pans to reduce background wobble, even without mapped controls.
+
+These changes apply on SteamOS and Linux.
 
 ## Intended use
 
@@ -219,7 +224,7 @@ MAKO FG learned from X4K1000FPS, the 4K, 1000 FPS video dataset created by Hyeon
 
 ## Release notes
 
-MAKO FG V1.34 helps reduce bright patches around moving characters at low frame rates. In SDR games on SteamOS and Linux, 2× Quality can save GPU time during steady turns with a mapped camera stick. Extra Performance helps reduce wobble after sudden camera stops at 2× and 3×.
+MAKO FG V1.34 leaves fewer dark streaks at the screen edges during fast camera turns and helps reduce bright patches around moving characters at low frame rates. In SDR games on SteamOS and Linux, 2× Quality can save GPU time during steady turns with a mapped camera stick. Extra Performance helps reduce wobble after sudden camera stops at 2× and 3×.
 
 ## Files and integrity
 
