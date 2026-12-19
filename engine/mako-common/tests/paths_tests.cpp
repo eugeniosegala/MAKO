@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 int main() {
@@ -101,6 +102,35 @@ int main() {
         std::filesystem::create_directory_symlink(installed.parent_path(), linked);
         expectBranch(linked / "Lossless.dll", "lsfg-vk",
             "a configured path through a symlink lost its library");
+
+        // Steam installations: XDG_DATA_HOME first, then each folder below HOME.
+        const auto roots = ls::steamRootDirectories();
+        if (roots.size() != 1 + ls::steamRootFragments.size() || roots.front() != xdg / "Steam" ||
+                roots[1] != home / ".local/share/Steam")
+            throw std::runtime_error("Steam roots: XDG_DATA_HOME, then each folder below HOME");
+
+        // Steam's library list: absolute paths in file order, and never a throw.
+        const auto steamRoot = temporary / "steam root";
+        std::filesystem::create_directories(steamRoot / "steamapps");
+        const auto writeLibraries = [&](const std::string& text) {
+            std::ofstream(steamRoot / "steamapps/libraryfolders.vdf", std::ios::trunc) << text;
+        };
+        const auto expectLibraries = [&](const std::vector<std::filesystem::path>& expected,
+                const char* what) {
+            if (ls::steamLibraryFolders(steamRoot) != expected)
+                throw std::runtime_error(std::string("Steam libraries: ") + what);
+        };
+        expectLibraries({}, "a missing library list must be empty");
+        writeLibraries(R"("libraryfolders" { "0" { "path" "/home/deck/.local/share/Steam" "label" "" }
+            "1" { "path"		"/run/media/deck/SD_MMC CRW" "contentid" "1" }
+            "2" { "path" "relative/library" } "3" { "path" "/mnt/back\\slash" } })");
+        expectLibraries({"/home/deck/.local/share/Steam", "/run/media/deck/SD_MMC CRW",
+                "/mnt/back\\slash"},
+            "paths with spaces and escapes, in order, without relative ones");
+        writeLibraries(R"("libraryfolders" { "0" { "path" "/unterminated)");
+        expectLibraries({"/unterminated"}, "a truncated file keeps what it holds");
+        writeLibraries(std::string(2U << 20U, ' ') + R"("path" "/too/large")");
+        expectLibraries({}, "an implausibly large file must be ignored");
 
         // The layer and the tools start the one 64-bit program in mako-fg/ beside the 64-bit Renderer library.
         const auto expectHost = [](const std::filesystem::path& directory,

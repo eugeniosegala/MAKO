@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 #include "extraction/content_hash.hpp"
+#include "extraction/dxbc_translation.hpp"
 #include "extraction/dll_reader.hpp"
 #include "extraction/model_fingerprint.hpp"
 #include "extraction/model_resource_validation.hpp"
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -191,6 +193,66 @@ namespace {
         }
         std::filesystem::path path;
     };
+
+    // Steam keeps its runtimes in one library, so a DLL installed on an SD card
+    // or another drive must still find the translator in the main library.
+    void testTranslatorSearchAcrossSteamLibraries(const TemporaryDirectory& temporary) {
+#if INTPTR_MAX == INT64_MAX
+        const std::string architecture = "x86_64-linux-gnu";
+#else
+        const std::string architecture = "i386-linux-gnu";
+#endif
+        const auto root = temporary.path / "translator-search";
+        const auto home = root / "home";
+        const auto main = home / ".local/share/Steam";
+        const auto sdCard = root / "SD Card";
+        const auto other = root / "Other";
+        const auto runtimeLibrary = [&](const std::filesystem::path& library,
+                const std::string& runtime) {
+            const auto folder = library / "steamapps/common" / runtime /
+                "platform_TEST/files/lib" / architecture;
+            std::filesystem::create_directories(folder);
+            const auto path = folder / "libvkd3d-shader.so.1";
+            std::ofstream(path) << "stub";
+            return path;
+        };
+        const auto mainRuntime = runtimeLibrary(main, "SteamLinuxRuntime_sniper");
+        const auto otherRuntime = runtimeLibrary(other, "SteamLinuxRuntime_soldier");
+        const auto dll = sdCard / "steamapps/common/Lossless Scaling/Lossless.dll";
+        std::filesystem::create_directories(dll.parent_path());
+        std::ofstream(dll) << "stub";
+        // The same installation through Steam's usual link is searched once.
+        std::filesystem::create_directories(home / ".steam");
+        std::filesystem::create_directory_symlink(main, home / ".steam/steam");
+        std::ofstream(main / "steamapps/libraryfolders.vdf")
+            << "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" << main.string()
+            << "\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" << sdCard.string()
+            << "\"\n\t\t\"label\"\t\t\"\"\n\t}\n\t\"2\"\n\t{\n\t\t\"path\"\t\t\""
+            << other.string() << "\"\n\t}\n}\n";
+
+        const auto saved = [](const char* name) {
+            const char* value = std::getenv(name);
+            return value ? std::optional<std::string>(value) : std::nullopt;
+        };
+        const auto previousHome = saved("HOME");
+        const auto previousData = saved("XDG_DATA_HOME");
+        ::setenv("HOME", home.c_str(), 1);
+        ::unsetenv("XDG_DATA_HOME");
+        const auto search = [&] {
+            return mako::backend::detail::steamRuntimeTranslatorCandidates(dll);
+        };
+        const auto acrossLibraries = search();
+        const auto local = runtimeLibrary(sdCard, "SteamLinuxRuntime_sniper");
+        const auto besideDll = search();
+        if (previousHome) ::setenv("HOME", previousHome->c_str(), 1);
+        else ::unsetenv("HOME");
+        if (previousData) ::setenv("XDG_DATA_HOME", previousData->c_str(), 1);
+
+        require(acrossLibraries == std::vector<std::filesystem::path>{mainRuntime, otherRuntime},
+            "a DLL on another Steam library finds each runtime once, main library first");
+        require(besideDll == std::vector<std::filesystem::path>{local, mainRuntime, otherRuntime},
+            "a runtime in the DLL's own Steam library is still tried first");
+    }
 
     [[nodiscard]] uint32_t instruction(
             const uint16_t opcode, const size_t operandCount) {
@@ -1049,6 +1111,7 @@ int main() {
         testRelocatedTables();
         testUnsafeDiscoveryAndCanonicalPreference();
         testReflectionAndIdBounds();
+        testTranslatorSearchAcrossSteamLibraries(temporary);
     } catch (const std::exception& error) {
         std::cerr << "DLL inspection test failed: " << error.what() << '\n';
         return 1;

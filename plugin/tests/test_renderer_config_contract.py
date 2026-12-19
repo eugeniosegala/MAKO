@@ -46,6 +46,7 @@ from shared_config import (
 from py_modules.mako_plugin.config_schema import CONFIG_FORMAT_VERSION
 from py_modules.mako_plugin.launcher_exclusions_generated import EXCLUDED_WINDOWS_LAUNCHERS
 from py_modules.mako_plugin.constants import (
+    STEAM_ROOT_DIRECTORIES,
     TRANSLATOR_RUNTIME_DIRECTORIES,
     CONFIG_DIR,
     CONFIG_FILENAME,
@@ -383,6 +384,13 @@ class RendererConfigContractTests(unittest.TestCase):
         self.assertEqual(
             tuple(re.findall(r'"([A-Za-z0-9_]+)"', names[1])), TRANSLATOR_RUNTIME_DIRECTORIES
         )
+        # Flatpak setups also search the Renderer's Steam installations.
+        paths = (
+            REPOSITORY_ROOT / "engine/mako-common/include/mako-common/helpers/paths.hpp"
+        ).read_text()
+        roots = re.search(r"steamRootFragments\{(.*?)\};", paths, re.DOTALL)
+        self.assertIsNotNone(roots)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"', roots[1])), STEAM_ROOT_DIRECTORIES)
 
     def test_overlay_identifiers_match_renderer(self):
         config = (REPOSITORY_ROOT / "engine/mako-common/include/mako-common/configuration/config.hpp").read_text()

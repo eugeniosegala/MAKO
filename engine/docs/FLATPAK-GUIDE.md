@@ -65,15 +65,21 @@ mako_dll_directory="/absolute/path/to/steamapps/common/Lossless Scaling"
 flatpak override --user --filesystem="$mako_dll_directory:ro" "$appid"
 ```
 
-Lossless Scaling 3.3 ships its models as DirectX shaders, which MAKO translates with the shader translator from the Steam Linux Runtime folders beside that folder. Without them, LSFG falls back to MAKO FG. Grant each one that exists:
+Lossless Scaling 3.3 ships its models as DirectX shaders, which MAKO translates with the shader translator from Steam Linux Runtime. Without it, LSFG falls back to MAKO FG. Steam keeps its runtimes in its main library, even when Lossless Scaling is on an SD card, so grant the runtime folders of both libraries and Steam's library list:
 
 ```bash
-for runtime in SteamLinuxRuntime_4 SteamLinuxRuntime_sniper SteamLinuxRuntime_soldier SteamLinuxRuntime; do
-    if [ -d "$mako_dll_directory/../$runtime" ]; then
-        flatpak override --user --filesystem="$(realpath "$mako_dll_directory/../$runtime"):ro" "$appid"
-    fi
+steam_library="$HOME/.local/share/Steam"
+for common in "$mako_dll_directory/.." "$steam_library/steamapps/common"; do
+    for runtime in SteamLinuxRuntime_4 SteamLinuxRuntime_sniper SteamLinuxRuntime_soldier SteamLinuxRuntime; do
+        if [ -d "$common/$runtime" ]; then
+            flatpak override --user --filesystem="$(realpath "$common/$runtime"):ro" "$appid"
+        fi
+    done
 done
+flatpak override --user --filesystem="$steam_library/steamapps/libraryfolders.vdf:ro" "$appid"
 ```
+
+For Flatpak Steam, set `steam_library` to `$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam`.
 
 Apply the activation settings:
 

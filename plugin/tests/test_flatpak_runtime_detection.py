@@ -57,10 +57,12 @@ class FlatpakRuntimeDetectionTests(unittest.TestCase):
         # case explicitly overrides this boundary. Host detection itself has
         # dedicated coverage in test_dual_arch_installation.py.
         self.service._host_architecture_supported = lambda: True
-        # Runtime records must never reach the real home directory.
+        # Runtime records and Steam discovery must never reach the real home
+        # directory.
         records = tempfile.TemporaryDirectory()
         self.addCleanup(records.cleanup)
         self.service.runtime_state_file = Path(records.name) / "flatpak-runtimes.json"
+        self.service.user_home = Path(records.name) / "home"
 
     def test_runtime_descriptor_owns_bundle_and_extension_identity(self):
         self.assertEqual(

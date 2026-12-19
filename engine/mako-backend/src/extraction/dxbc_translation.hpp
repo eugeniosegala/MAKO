@@ -20,6 +20,12 @@ namespace mako::backend::detail {
         using ls::error::error;
     };
 
+    /// The Steam Linux Runtime copies of libvkd3d-shader to try, in order: those
+    /// in the DLL's own Steam library first, then those in each Steam
+    /// installation and the libraries it lists. Never throws.
+    [[nodiscard]] std::vector<std::filesystem::path> steamRuntimeTranslatorCandidates(
+        const std::filesystem::path& shaderDllPath);
+
     /// Shared, dynamically loaded vkd3d-shader boundary for licensed models.
     /// Translation and library discovery are setup-only; no payload is saved.
     class DxbcShaderTranslator {

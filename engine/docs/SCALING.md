@@ -188,7 +188,7 @@ scaling_anti_aliasing = false
 
 Set `frame_generation_provisioned = false` before launch for scaling alone. Use `frame_generation_enabled = false` to pause generation live while retaining its resources. See the [scaling fields](CONFIGURATION-REFERENCE.md#scaling) for defaults and ranges and [environment-only configuration](CONFIGURATION-REFERENCE.md#environment-only-configuration) for the corresponding `MAKO_SCALING_*` variables.
 
-`MAKO_VKD3D_SHADER_PATH=/absolute/path/to/libvkd3d-shader.so.1` overrides the shared LS1/LSFG DirectX translator discovery for a nonstandard installation. It affects setup only.
+The shared LS1/LSFG DirectX translator comes from Steam Linux Runtime. MAKO looks for `libvkd3d-shader.so.1` in the runtime folders of the DLL's own Steam library, then of each Steam installation and every library its `libraryfolders.vdf` lists, so a DLL on an SD card or another drive finds the runtime in Steam's main library. A system copy is the last resort. `MAKO_VKD3D_SHADER_PATH=/absolute/path/to/libvkd3d-shader.so.1` overrides this discovery for a nonstandard installation. It affects setup only.
 
 Check [runtime transitions](RUNTIME-TRANSITIONS.md#transition-matrix) before changing factor, supersampling, method, sharpness or anti-aliasing during play.
 

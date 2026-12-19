@@ -436,7 +436,8 @@ class PathAndPackageContractTests(unittest.TestCase):
             f'/ "{LOSSLESS_SCALING_DIRECTORY.as_posix()}" '
             f'/ "{LOSSLESS_DLL_NAME}"'
         )
-        self.assertEqual(renderer_paths.count(renderer_relative_dll), 2)
+        # One search covers XDG_DATA_HOME and every Steam folder below HOME.
+        self.assertEqual(renderer_paths.count(renderer_relative_dll), 1)
         self.assertIn(
             f'current_path() / "{LOSSLESS_DLL_NAME}"',
             renderer_paths,

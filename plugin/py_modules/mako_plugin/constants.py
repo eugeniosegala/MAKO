@@ -60,6 +60,17 @@ USER_VULKAN_LAYER_DIR = ".local/share/vulkan/implicit_layer.d"
 CONFIG_DIR = ".config/mako-render"
 RUNTIME_STATE_DIRNAME = "runtime-state"
 STEAM_FRAME_LIMIT_FILENAME = "steam-frame-limit"
+# Steam installation folders below the user's home, in the Renderer's search
+# order (ls::steamRootFragments in engine/mako-common's paths.hpp).
+STEAM_ROOT_DIRECTORIES = (
+    ".local/share/Steam",
+    ".steam/steam",
+    ".steam/debian-installation",
+    ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    "snap/steam/common/.local/share/Steam",
+    ".steam/root",
+    ".var/app/com.valvesoftware.Steam/data/Steam",
+)
 # Steam Linux Runtime folders in a Steam library's steamapps/common. The
 # Renderer loads libvkd3d-shader from them to translate Lossless Scaling 3.3's
 # DirectX models (engine/mako-backend/src/extraction/dxbc_translation.cpp).

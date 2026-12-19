@@ -52,6 +52,25 @@ class _ModelInspectionCache:
     status: ModelStatusResponse
 
 
+
+def library_folders_in_vdf(vdf_path: Path) -> List[Path]:
+    """Return the absolute library folders a libraryfolders.vdf lists, in order.
+
+    Unreadable or missing files list none; existence is left to the caller.
+    """
+    try:
+        if vdf_path.stat().st_size > 1 << 20:
+            return []
+        content = vdf_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+    folders = []
+    for value in re.findall(r'"path"\s*"([^"]+)"', content, re.IGNORECASE):
+        folder = Path(value.replace("\\\\", "/").replace("\\", "/"))
+        if folder.is_absolute():
+            folders.append(folder)
+    return folders
+
 class DllDetectionService(BaseService):
     """Service for detecting Lossless Scaling DLL"""
 
@@ -371,16 +390,7 @@ class DllDetectionService(BaseService):
         library_paths = []
 
         try:
-            with open(vdf_path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
-
-            path_pattern = r'"path"\s*"([^"]+)"'
-            matches = re.findall(path_pattern, content, re.IGNORECASE)
-
-            for path_match in matches:
-                path = path_match.replace('\\\\', '/').replace('\\', '/')
-                library_path = Path(path)
-
+            for library_path in library_folders_in_vdf(vdf_path):
                 if library_path.exists() and (library_path / "steamapps").exists():
                     library_paths.append(str(library_path))
                     self.log.info(f"Found additional Steam library: {library_path}")

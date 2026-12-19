@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, TypedDict
 
 from .base_service import BaseService
 from .config_schema import ConfigurationManager
+from .dll_detection import library_folders_in_vdf
 from .constants import (
     BIN_DIR,
     COMPETING_LSFG_DISABLE_ENVS,
@@ -32,6 +33,7 @@ from .constants import (
     MAKO_ROOT,
     PER_GAME_WRAPPER_FLATPAK_APPS,
     PLUGIN_ROOT,
+    STEAM_ROOT_DIRECTORIES,
     TRANSLATOR_RUNTIME_DIRECTORIES,
     VK_ADD_IMPLICIT_LAYER_PATH_ENV,
     VK_IMPLICIT_LAYER_PATH_ENV,
@@ -242,20 +244,79 @@ class FlatpakService(BaseService):
 
         return config_path, dll_directory
 
-    def _translator_runtime_directories(self, dll_directory: str) -> list[str]:
-        """Return the Steam Linux Runtime folders beside the DLL's own folder.
+    def _steam_roots(self) -> list[Path]:
+        """Return the Steam installations below the user's home that exist."""
+        return [
+            self.user_home / fragment
+            for fragment in STEAM_ROOT_DIRECTORIES
+            if (self.user_home / fragment).is_dir()
+        ]
+
+    def _translator_access(self, dll_directory: str) -> tuple[list[str], list[str]]:
+        """Return the runtime folders and library lists the translator needs.
 
         Lossless Scaling 3.3 ships its frame generation models as DirectX
-        shaders, which the Renderer translates with libvkd3d-shader from these
-        folders. A configured DLL path grants only the DLL's folder, so grant
-        them as well. The default steamapps/common grant already includes them.
+        shaders, which the Renderer translates with libvkd3d-shader from the
+        Steam Linux Runtime folders. It searches the DLL's own Steam library,
+        then each Steam installation and the libraries its libraryfolders.vdf
+        lists, so a DLL on an SD card still finds the runtime in the main
+        library. Grant the same folders, read-only, and the library lists the
+        sandbox reads to follow them. Folders the DLL grant already covers are
+        left out.
         """
-        common = Path(dll_directory).parent
-        return [
-            str(common / name)
-            for name in TRANSLATOR_RUNTIME_DIRECTORIES
-            if (common / name).is_dir()
-        ]
+        dll_root = Path(dll_directory)
+        libraries: list[Path] = [dll_root.parent]
+        library_lists: list[str] = []
+        seen_lists: set[Path] = set()
+        for root in self._steam_roots():
+            libraries.append(root / "steamapps" / "common")
+            vdf = root / "steamapps" / "libraryfolders.vdf"
+            if vdf.is_file() and vdf.resolve() not in seen_lists:
+                seen_lists.add(vdf.resolve())
+                library_lists.append(str(vdf.resolve()))
+            libraries.extend(
+                folder / "steamapps" / "common" for folder in library_folders_in_vdf(vdf)
+            )
+
+        runtimes: list[str] = []
+        seen: set[Path] = set()
+        for index, library in enumerate(libraries):
+            for name in TRANSLATOR_RUNTIME_DIRECTORIES:
+                folder = library / name
+                if not folder.is_dir():
+                    continue
+                identity = folder.resolve()
+                if identity in seen or identity.is_relative_to(dll_root.resolve()):
+                    continue
+                seen.add(identity)
+                # Beside the DLL, grant the path as configured, like the DLL
+                # folder itself; elsewhere grant the real path the Renderer
+                # reaches through its own list of Steam installations.
+                runtimes.append(str(folder if index == 0 else identity))
+        return runtimes, library_lists
+
+    def _translator_runtime_directories(self, dll_directory: str) -> list[str]:
+        """Return the Steam Linux Runtime folders to grant; see _translator_access."""
+        return self._translator_access(dll_directory)[0]
+
+    def _filesystem_override_covers(self, filesystem_section: str, host_path: str) -> bool:
+        """Whether a grant of the path, a folder above it, or home reaches it."""
+        path = Path(host_path)
+        entries = {
+            entry.strip()
+            for entry in filesystem_section.partition("=")[2].split(";")
+            if entry.strip()
+        }
+        if any(entry.split(":", 1)[0] == "host" for entry in entries):
+            return True
+        if path.is_relative_to(self.user_home) and any(
+                entry.split(":", 1)[0] == "home" for entry in entries):
+            return True
+        return any(
+            self._filesystem_override_present(filesystem_section, str(candidate))
+            for candidate in (path, *path.parents)
+            if candidate != Path(candidate.anchor)
+        )
 
     def _get_clean_env(self):
         """Get a clean environment without PyInstaller's bundled libraries"""
@@ -823,11 +884,13 @@ class FlatpakService(BaseService):
                 vkbasalt_config_directory,
             )
 
-            # Setups from before 5.9.0 lack the translator runtime folders and
-            # show as incomplete, so preparing them again adds the access.
-            has_translator_fs = all(
-                self._filesystem_override_present(filesystem_section, directory)
-                for directory in self._translator_runtime_directories(dll_directory)
+            # Setups from before 5.9.0 reach no translator runtime and show as
+            # incomplete, so preparing them again adds the access. One runtime
+            # is enough: Steam may add another later without breaking LSFG.
+            translator_runtimes = self._translator_runtime_directories(dll_directory)
+            has_translator_fs = not translator_runtimes or any(
+                self._filesystem_override_covers(filesystem_section, directory)
+                for directory in translator_runtimes
             )
 
             filesystem_override = (
@@ -1084,14 +1147,12 @@ class FlatpakService(BaseService):
             vkbasalt_config_directory = str(
                 self.vkbasalt_global_config_path.parent
             )
+            translator_runtimes, library_lists = self._translator_access(dll_directory)
 
             filesystem_overrides = [
                 f"--filesystem={config_path}:rw",
                 f"--filesystem={dll_directory}:ro",
-                *(
-                    f"--filesystem={directory}:ro"
-                    for directory in self._translator_runtime_directories(dll_directory)
-                ),
+                *(f"--filesystem={path}:ro" for path in translator_runtimes + library_lists),
                 f"--filesystem={wrapper_path}:ro",
                 f"--filesystem={self.gamescope_wsi_compatibility_dir}:ro",
                 f"--filesystem={vkbasalt_config_directory}:rw",
@@ -1181,12 +1242,10 @@ class FlatpakService(BaseService):
                 self.vkbasalt_global_config_path.parent
             )
 
+            translator_runtimes, library_lists = self._translator_access(dll_directory)
             filesystem_overrides = [
                 f"--nofilesystem={dll_directory}",
-                *(
-                    f"--nofilesystem={directory}"
-                    for directory in self._translator_runtime_directories(dll_directory)
-                ),
+                *(f"--nofilesystem={path}" for path in translator_runtimes + library_lists),
                 f"--nofilesystem={config_path}",
                 f"--nofilesystem={wrapper_path}",
                 f"--nofilesystem={self.gamescope_wsi_compatibility_dir}",

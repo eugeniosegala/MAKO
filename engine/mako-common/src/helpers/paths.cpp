@@ -160,37 +160,58 @@ std::filesystem::path ls::makoFgPackagePath() {
     return path;
 }
 
+std::vector<std::filesystem::path> ls::steamRootDirectories() {
+    std::vector<std::filesystem::path> roots;
+    if (const char* data = std::getenv("XDG_DATA_HOME"); data && *data != '\0')
+        roots.push_back(std::filesystem::path(data) / "Steam");
+    if (const char* home = std::getenv("HOME"); home && *home != '\0')
+        for (const auto fragment : steamRootFragments)
+            roots.push_back(std::filesystem::path(home) / fragment);
+    return roots;
+}
+
+std::vector<std::filesystem::path> ls::steamLibraryFolders(
+        const std::filesystem::path& steamRoot) {
+    std::vector<std::filesystem::path> folders;
+    try {
+        const auto file = steamRoot / "steamapps/libraryfolders.vdf";
+        std::error_code error;
+        const auto size = std::filesystem::file_size(file, error);
+        if (error || size > maximumManifestBytes)
+            return folders;
+        std::ifstream stream(file, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(stream), {}};
+        // Each library block has a line such as: "path"  "/run/media/deck/SD".
+        // VDF escapes backslashes and quotes inside values.
+        constexpr std::string_view key = "\"path\"";
+        for (auto at = text.find(key); at != std::string::npos; at = text.find(key, at)) {
+            at += key.size();
+            while (at < text.size() && (text[at] == ' ' || text[at] == '\t'))
+                ++at;
+            if (at >= text.size() || text[at] != '"')
+                continue;
+            std::string value;
+            for (++at; at < text.size() && text[at] != '"' && text[at] != '\n'; ++at) {
+                if (text[at] == '\\' && at + 1 < text.size())
+                    ++at;
+                value.push_back(text[at]);
+            }
+            if (!value.empty() && value.front() == '/')
+                folders.emplace_back(value);
+        }
+    } catch (const std::exception&) {
+        // A library list is advisory; the caller searches without it.
+        folders.clear();
+    }
+    return folders;
+}
+
 std::filesystem::path ls::findShaderDll() {
-    const std::vector<std::filesystem::path> FRAGMENTS{{
-        ".local/share/Steam/steamapps/common",
-        ".steam/steam/steamapps/common",
-        ".steam/debian-installation/steamapps/common",
-        ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common",
-        "snap/steam/common/.local/share/Steam/steamapps/common"
-    }};
-
-    // check XDG overridden location
-    const char* xdgPath = std::getenv("XDG_DATA_HOME");
-    if (xdgPath && *xdgPath != '\0') {
-        auto base = std::filesystem::path(xdgPath);
-
-        auto full = base / "Steam/steamapps/common" / "Lossless Scaling" / "Lossless.dll";
+    for (const auto& root : steamRootDirectories()) {
+        auto full = root / "steamapps/common" / "Lossless Scaling" / "Lossless.dll";
         std::error_code error;
         if (std::filesystem::is_regular_file(full, error))
             return full;
-    }
-
-    // check home directory
-    const char* homePath = std::getenv("HOME");
-    if (homePath && *homePath != '\0') {
-        auto base = std::filesystem::path(homePath);
-
-        for (const auto& frag : FRAGMENTS) {
-            auto full = base / frag / "Lossless Scaling" / "Lossless.dll";
-            std::error_code error;
-            if (std::filesystem::is_regular_file(full, error))
-                return full;
-        }
     }
 
     // fallback to same directory

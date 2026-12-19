@@ -4,6 +4,7 @@
 #include "dxbc_translation_abi.hpp"
 #include "spirv_image_format.hpp"
 #include "mako-common/helpers/errors.hpp"
+#include "mako-common/helpers/paths.hpp"
 
 #include <algorithm>
 #include <array>
@@ -87,10 +88,40 @@ namespace {
         return selected;
     }
 
+    /// steamapps/common folders that may hold Steam Linux Runtime, nearest
+    /// first: the DLL's own library, then each Steam installation and the
+    /// libraries it lists. Steam keeps its runtimes in one library, so a DLL
+    /// on an SD card or another drive still finds them.
+    std::vector<std::filesystem::path> runtimeSearchFolders(
+            const std::filesystem::path& shaderDllPath) {
+        std::vector<std::filesystem::path> folders{
+            shaderDllPath.parent_path().parent_path()};
+        for (const auto& root : ls::steamRootDirectories()) {
+            folders.push_back(root / "steamapps/common");
+            for (const auto& library : ls::steamLibraryFolders(root))
+                folders.push_back(library / "steamapps/common");
+        }
+        // Keep each existing folder once, however a link reaches it.
+        std::vector<std::filesystem::path> unique;
+        std::vector<std::filesystem::path> seen;
+        for (const auto& folder : folders) {
+            std::error_code error;
+            if (!std::filesystem::is_directory(folder, error))
+                continue;
+            auto identity = std::filesystem::canonical(folder, error);
+            if (error)
+                identity = folder.lexically_normal();
+            if (std::ranges::find(seen, identity) != seen.end())
+                continue;
+            seen.push_back(std::move(identity));
+            unique.push_back(folder);
+        }
+        return unique;
+    }
+
     void appendSteamRuntimeCandidates(
             std::vector<std::filesystem::path>& candidates,
-            const std::filesystem::path& shaderDllPath) {
-        const auto common = shaderDllPath.parent_path().parent_path();
+            const std::filesystem::path& common) {
         constexpr std::array runtimeNames{
             "SteamLinuxRuntime_4",
             "SteamLinuxRuntime_sniper",
@@ -157,7 +188,8 @@ namespace {
                 configured && *configured != '\0') {
             candidates.emplace_back(configured);
         }
-        appendSteamRuntimeCandidates(candidates, shaderDllPath);
+        const auto runtimes = mako::backend::detail::steamRuntimeTranslatorCandidates(shaderDllPath);
+        candidates.insert(candidates.end(), runtimes.begin(), runtimes.end());
 
         std::vector<std::string> attempts;
         attempts.reserve(candidates.size() + 1);
@@ -320,4 +352,16 @@ std::vector<uint8_t> mako::backend::detail::DxbcShaderTranslator::translate(
         const std::string& sourceName, const bool requireFp32) const {
     return ::translate(this->impl->translator, dxbc, binding, required,
         storageImageFormat, sourceName, requireFp32);
+}
+
+std::vector<std::filesystem::path> mako::backend::detail::steamRuntimeTranslatorCandidates(
+        const std::filesystem::path& shaderDllPath) {
+    std::vector<std::filesystem::path> candidates;
+    try {
+        for (const auto& common : runtimeSearchFolders(shaderDllPath))
+            appendSteamRuntimeCandidates(candidates, common);
+    } catch (const std::exception&) {
+        // Discovery is best effort; the caller still tries the system library.
+    }
+    return candidates;
 }
