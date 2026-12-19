@@ -17,17 +17,25 @@
 
 ---
 
-**LSFG 4.0 is here.** Choose the new frame generation model from Lossless Scaling 3.3 per game, with separate settings for battery and plugged-in play.
+**MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling. Choose it per game, with separate settings for battery and plugged-in play. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
 
-- **Enable LSFG 4.0:** On the **Frame-gen** tab, select **LSFG 4.0** under **Frame Generation Model (Restart)** and restart the game.
-- **Switching back:** Decky remembers your LSFG 3.1 Quality or Performance choice. Restart the game when leaving LSFG 4.0. You can still switch between the two LSFG 3.1 modes while playing.
-- **Compatibility:** Use the public Lossless Scaling 3.3 release. If your version doesn’t include LSFG 4.0 (for example, the `lsfg-vk` branch), Decky shows a warning above the picker and MAKO FG runs instead.
-- **SteamOS and Decky Loader 4.0:** More reliable refresh rate and frame limit detection.
-- **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
-- **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
-- **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.
-- **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
-- **Controls:** Clearer camera and movement setup tips.
+- **Enable LSFG 4.0:** On the **Frame-gen** tab, open **Frame Generation Model (Restart)** and select **LSFG 4.0**, directly below MAKO FG. MAKO loads it from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game to apply it.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/winter-lsfg-4-0.png" alt="The Frame Generation Model list is open. LSFG 4.0 is highlighted directly below MAKO FG, above LSFG 3.1 Quality and LSFG 3.1 Performance." width="70%"><br>
+  <em>Illustration of the Frame Generation Model list on MAKO Decky’s Frame-gen tab.</em>
+</p>
+
+- **Switching back:** When you leave LSFG 4.0, MAKO Decky restores your previous LSFG 3.1 Quality or Performance choice. Restart the game when switching to or from LSFG 4.0. You can still switch between the two LSFG 3.1 modes while playing, without a restart.
+- **LSFG performance:** With the latest Lossless Scaling, LSFG 4.0 and both LSFG 3.1 modes can run in FP16, in native and Flatpak games. **Allow FP16** on the **Performance** tab is on by default, and FP16 used less GPU time than FP32 in our AMD tests. On AMD GPUs using RADV, MAKO also splits the heaviest LSFG 4.0 and LSFG 3.1 Quality stages into smaller GPU jobs, so they can use less GPU time.
+- **Compatibility:** LSFG 4.0 needs the latest version of Lossless Scaling from Steam’s default branch. Older versions and the `lsfg-vk` branch only include LSFG 3.1, which keeps working as before. If your version doesn’t include LSFG 4.0, Decky shows a warning above the picker and MAKO FG runs instead.
+- **Still being optimized:** LSFG 4.0 support is brand new and MAKO is still optimizing it, so it hasn’t yet reached its full potential on AMD GPUs and Linux. Expect further improvements in upcoming releases.
+- **MAKO FG V1.34 (SDR):** At low frame rates, MAKO FG now leaves fewer bright patches around moving characters. At 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans, which reduces background wobble even without mapped controls. At 2×, **Quality** can save GPU time during steady turns when **Camera Control** is mapped to your camera stick, including when going from 30 to 60 FPS. When you release the stick or reverse direction, MAKO FG estimates motion from scratch.
+- **SteamOS and Decky Loader 4.0:** MAKO Decky now reads your display’s refresh rate and Steam’s frame limit more reliably on newer SteamOS versions and with Decky Loader 4.0, so Partitioned frame generation plans around the right values.
+- **Anti-Lag:** Steadier frame pacing in **Partitioned** and capped **Fixed** modes. With a Real FPS Limit, MAKO now keeps the expected mix of generated frames for each real frame, instead of letting one long run of generated frames lead to another while Anti-Lag stops the game from queuing ahead.
+- **Fractional Adaptive:** After a slowdown, Real FPS can now climb back up instead of staying at the lower rate. This works with **Smooth Cadence** on or off, on the desktop and in Gaming Mode. MAKO raises the share of real frames in small measured steps so recovery stays smooth, and games that MAKO’s own queue held at half your refresh rate recover within seconds.
+- **Gamescope:** In Gaming Mode, Fractional Adaptive with **Smooth Cadence** off now follows refresh rate changes, such as a change from Steam’s Performance menu, and keeps its frame timing current.
+- **Vulkan:** Fixes frame generation crashes reported on NVIDIA GPUs in some DirectX 12 games. MAKO now submits its frame generation work on the same queue the game presents from, so it no longer collides with the game’s own GPU submissions. Thanks to bannert1337 for the detailed report. [Issue #149](https://github.com/eugeniosegala/MAKO/issues/149)
+- **Controls:** Clearer camera and movement setup tips. The **Camera Control** and **Movement Control** descriptions now explain in plain words which stick, mouse or keys to choose.
 - **Game Swapchain Images:** If unscaled Fixed 2× or capped Fixed 2×–5× skips frames, try [Extra Swapchain Image](https://github.com/eugeniosegala/MAKO/blob/main/plugin/docs/CONFIGURATION.md#compatibility-and-external-tools) with Mailbox Presentation off. Restart the game to apply the change.
-- **Smaller download:** The MAKO Decky ZIP is about 70% smaller because its bundled Flatpak runtime extensions no longer include debugging data.
-- **MAKO FG V1.34 (SDR):** Fewer bright patches around moving characters at low frame rates. At 2× and 3×, Extra Performance reduces wobble after sudden camera stops. At 2×, Quality can save GPU time during steady turns with a mapped camera stick.
+- **Smaller download:** The MAKO Decky ZIP is about 70% smaller because its bundled Flatpak runtime extensions no longer include debugging data, so installs and updates finish sooner.

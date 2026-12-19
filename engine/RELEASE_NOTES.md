@@ -17,16 +17,23 @@
 
 ---
 
-**LSFG 4.0 is here.** MAKO Renderer now runs the new frame generation model from Lossless Scaling 3.3 alongside LSFG 3.1 Quality and Performance.
+**MAKO 5.9 introduces LSFG 4.0 and improves MAKO FG.** LSFG 4.0 is the newest frame generation model in Lossless Scaling, and MAKO Renderer now runs it alongside LSFG 3.1 Quality and Performance. MAKO FG V1.34 reduces bright patches around moving characters, steadies backgrounds after fast camera stops and can save GPU time during steady turns.
 
-- **Enable LSFG 4.0:** Select **LSFG 4.0** under **Frame Generation Model** in Qt or set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4.0"` in TOML. Restart the game when switching to or from LSFG 4.0.
-- **LSFG performance:** Native and Flatpak builds now support FP16 for both models from Lossless Scaling 3.3. On AMD GPUs using RADV, LSFG 4.0 and LSFG 3.1 Quality can now use less GPU time in both FP16 and FP32.
-- **Compatibility:** Use the public Lossless Scaling 3.3 release for LSFG 4.0. If your DLL or GPU doesn’t support LSFG 4.0, MAKO FG takes over at startup.
-- **Anti-Lag:** Steadier frame pacing in Partitioned and capped Fixed modes.
-- **Fractional Adaptive:** Real FPS can recover after slowdowns with Smooth Cadence on or off.
-- **Gamescope:** Fractional Adaptive now tracks refresh rate changes with Smooth Cadence off.
-- **Vulkan:** Fixed a frame generation conflict in games that use multiple queues.
-- **Controls:** Clearer camera and movement setup tips in Qt.
+- **Enable LSFG 4.0:** In Qt, open the **Frame Generation Model** list in the **Frame Generation** group and select **LSFG 4.0**, directly below MAKO FG. In a TOML profile, set `frame_generation_model = "lossless-scaling"` and `lsfg_model = "lsfg-4.0"`. MAKO loads LSFG 4.0 from your existing Lossless Scaling installation, just like LSFG 3.1. Restart the game when switching to or from LSFG 4.0.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/eugeniosegala/MAKO/refs/heads/main/assets/winter-lsfg-4-0.png" alt="The Frame Generation Model list is open. LSFG 4.0 is highlighted directly below MAKO FG, above LSFG 3.1 Quality and LSFG 3.1 Performance." width="70%"><br>
+  <em>Illustration of Qt’s Frame Generation Model list. LSFG 4.0 appears when Lossless Scaling includes it.</em>
+</p>
+
+- **LSFG performance:** With the latest Lossless Scaling, LSFG 4.0 and both LSFG 3.1 modes can run in FP16 in native and Flatpak builds. **Allow FP16 for All Profiles** is on by default, and FP16 used less GPU time than FP32 in our AMD tests. On AMD GPUs using RADV, MAKO also splits the heaviest LSFG 4.0 and LSFG 3.1 Quality stages into smaller GPU jobs, so they can use less GPU time in both FP16 and FP32.
+- **Compatibility:** LSFG 4.0 needs the latest version of Lossless Scaling from Steam’s default branch. Older versions and the `lsfg-vk` branch only include LSFG 3.1, which keeps working as before. If your Lossless Scaling version or GPU doesn’t support LSFG 4.0, MAKO FG takes over when the game starts, Qt shows a warning and, if enabled, the MAKO Overlay notes the switch.
+- **Still being optimized:** LSFG 4.0 support is brand new and MAKO is still optimizing it, so it hasn’t yet reached its full potential on AMD GPUs and Linux. Expect further improvements in upcoming releases.
+- **MAKO FG V1.34 (SDR):** At low frame rates, MAKO FG now leaves fewer bright patches around moving characters. At 2× and 3×, **Extra Performance** checks for sudden stops after fast camera pans, which reduces background wobble even without mapped controls. At 2×, **Quality** can save GPU time during steady turns with a mapped camera stick, including when going from 30 to 60 FPS. When you release the stick or reverse direction, MAKO FG estimates motion from scratch.
+- **Anti-Lag:** Steadier frame pacing in **Partitioned** and capped **Fixed** modes. With a Real FPS Limit, MAKO now keeps the expected mix of generated frames for each real frame, instead of letting one long run of generated frames lead to another while Anti-Lag stops the game from queuing ahead.
+- **Fractional Adaptive:** After a slowdown, Real FPS can now climb back up instead of staying at the lower rate. This works with **Smooth Cadence** on or off, on the desktop and in Gaming Mode. MAKO raises the share of real frames in small measured steps so recovery stays smooth, and games that MAKO’s own queue held at half your refresh rate recover within seconds.
+- **Gamescope:** In Gaming Mode, Fractional Adaptive with **Smooth Cadence** off now follows refresh rate changes, such as a change from Steam’s Performance menu, and keeps its frame timing current.
+- **Vulkan:** Fixes frame generation crashes reported on NVIDIA GPUs in some DirectX 12 games. MAKO now submits its frame generation work on the same queue the game presents from, so it no longer collides with the game’s own GPU submissions. Thanks to bannert1337 for the detailed report. [Issue #149](https://github.com/eugeniosegala/MAKO/issues/149)
+- **Controls:** Clearer camera and movement setup tips in Qt. The **Camera Control** and **Movement Control** descriptions now explain in plain words which stick, mouse or keys to choose.
 - **Extra Swapchain Image:** If Fixed mode skips frames, turn off Mailbox Presentation and try one extra image. Use 2× with Scaling off. With a Real FPS Limit, you can use 2×–5× with Scaling off or set to Native Resolution. Restart the game to apply the change.
-- **Smaller Flatpak download:** The Flatpak runtime extensions are about 75% smaller because they no longer include debugging data.
-- **MAKO FG V1.34 (SDR):** Fewer bright patches around moving characters at low frame rates. At 2× and 3×, Extra Performance reduces wobble after sudden camera stops. At 2×, Quality can save GPU time during steady turns with a mapped camera stick.
+- **Smaller Flatpak download:** The Flatpak runtime extensions are about 75% smaller because they no longer include debugging data, so installs and updates finish sooner.
