@@ -442,7 +442,7 @@ int main(int argc, char** argv) {
         QCoreApplication::processEvents();
         if (scaling->property("currentText").toString() != choice)
             problems << QStringLiteral("Scaling picker did not select %1").arg(choice);
-        checkRow("scalingSharpnessDesc", false);
+        checkRow("scalingSharpnessDesc", true);
     }
     if (!activate(scaling, 1))
         problems << QStringLiteral("Could not restore MAKO Scaler");

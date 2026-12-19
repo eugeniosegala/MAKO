@@ -152,13 +152,13 @@ export function ScalingControl({
                   {cross12Active && (
                     <MakoInlineTip tone="info">
                       {effectiveScalingMethod === SCALING_METHOD_CROSS12_SMAA
-                        ? t(
+                          ? t(
                             "SCALING_METHOD_CROSS12_SMAA_TIP",
-                            "Cross12 + SMAA smooths edges before scaling. It reconstructs SDR 8-bit images at exact ratios — 2x, 1.5x, 4:3, 1.25x and 1.2x — without sharpening, for example 720p → 1080p, 800p → 1200p or 1080p → 1440p. Other scale ratios, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
+                            "Cross12 + SMAA smooths edges before scaling. It reconstructs SDR 8-bit images at exact ratios — 2x, 1.5x, 4:3, 1.25x and 1.2x — with optional fused sharpening, for example 720p → 1080p, 800p → 1200p or 1080p → 1440p. Other scale ratios, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
                           )
                         : t(
                             "SCALING_METHOD_CROSS12_TIP",
-                            "Cross12 reconstructs SDR 8-bit images at exact ratios — 2x, 1.5x, 4:3, 1.25x and 1.2x — without sharpening, for example 720p → 1080p, 800p → 1200p or 1080p → 1440p. Other scale ratios, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
+                            "Cross12 reconstructs SDR 8-bit images at exact ratios — 2x, 1.5x, 4:3, 1.25x and 1.2x — with optional fused sharpening, for example 720p → 1080p, 800p → 1200p or 1080p → 1440p. Other scale ratios, HDR output, or unsupported GPUs use MAKO Scaler instead; Live Status reports the fallback.",
                           )}
                     </MakoInlineTip>
                   )}
@@ -288,14 +288,14 @@ export function ScalingControl({
             />
           </PanelSectionRow>
 
-          {scalerActive && !cross12Active && (
+          {scalerActive && (
             <MakoRevealed>
               <PanelSectionRow>
                 <SliderField
                   label={`${t("SCALING_SHARPNESS", "Scaling Sharpness")} (${Math.round(config.scaling_sharpness * 100)}%)`}
                   description={t(
                     "SCALING_SHARPNESS_DESC",
-                    "MAKO: 0–100% of its 3x sharpening baseline. LS1: one of five learned sharpness variants.",
+                    "MAKO: 0–100% of its 3x sharpening baseline. Cross12: 0–100% of its fused sharpening strength. LS1: one of five learned sharpness variants.",
                   )}
                   value={config.scaling_sharpness}
                   min={SCALING_SHARPNESS_MIN}

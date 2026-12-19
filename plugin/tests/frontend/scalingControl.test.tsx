@@ -219,7 +219,7 @@ describe("Scaling controls", () => {
       /Cross12 \+ SMAA smooths edges before scaling/,
     ],
   ])(
-    "keeps %s selectable without Lossless Scaling and hides sharpening",
+    "keeps %s selectable without Lossless Scaling and exposes fused sharpening",
     (method, label, tip) => {
       window.SP_REACT = React;
       const onConfigChange = vi.fn(async () => undefined);
@@ -235,7 +235,7 @@ describe("Scaling controls", () => {
       );
 
       expect(screen.getByText(label)).toBeTruthy();
-      expect(screen.queryByText("Scaling Sharpness (80%)")).toBeNull();
+      expect(screen.getByText("Scaling Sharpness (80%)")).toBeTruthy();
       expect(screen.getByText(tip)).toBeTruthy();
       expect(screen.getByText(/exact ratios/)).toBeTruthy();
       expect(screen.getByText(/use MAKO Scaler instead/)).toBeTruthy();

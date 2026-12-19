@@ -21,6 +21,7 @@
 #include "spatial_anti_aliasing.hpp"
 #include "spatial_scaling_policy.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -1033,16 +1034,18 @@ namespace {
                 const VkExtent2D sourceExtent,
                 const VkExtent2D presentationExtent,
                 const bool smaa, const bool fp16,
-                const uint32_t period) :
+                const uint32_t period, const float sharpness) :
             sourceSize(sourceExtent),
             presentationSize(presentationExtent),
             period(period),
+            sharpness(std::clamp(sharpness, 0.0F, 1.0F)),
             sourceImage(vk, sourceExtent, VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT),
             reconstructedImage(vk, presentationExtent,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
-            scaleShader(vk, cross12ScaleSpirv(period, fp16), 1, 1, 0, 1),
+            scaleShader(vk, cross12ScaleSpirv(period, fp16), 1, 1, 0, 1,
+                sizeof(float)),
             sampler(vk, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                 VK_COMPARE_OP_NEVER, false),
             descriptorPool(vk, cross12DescriptorLimits(smaa)),
@@ -1258,6 +1261,9 @@ namespace {
                 const vk::Shader& shader, const VkDescriptorSet set,
                 const VkExtent2D extent) const {
             bindPass(vk, commandBuffer, shader, set);
+            const float sharpness = this->sharpness;
+            vk.df().CmdPushConstants(commandBuffer, shader.pipelinelayout(),
+                VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(sharpness), &sharpness);
             if (this->period == 2) {
                 // 4x2 output block per lane: 32 columns by 16 rows per WG.
                 vk.df().CmdDispatch(commandBuffer,
@@ -1397,6 +1403,7 @@ namespace {
         VkExtent2D sourceSize{};
         VkExtent2D presentationSize{};
         uint32_t period{3};
+        float sharpness{0.0F};
         vk::Image sourceImage;
         vk::Image reconstructedImage;
         std::optional<vk::Image> edgeImage;
@@ -2093,7 +2100,7 @@ public:
                     this->pipeline = std::make_unique<Cross12Pipeline>(
                         vk, sourceExtent, presentationExtent,
                         requested == ls::ScalingMethod::Cross12Smaa,
-                        cross12Fp16, *cross12Period
+                        cross12Fp16, *cross12Period, sharpness
                     );
                     this->fp16 = cross12Fp16;
                     return;

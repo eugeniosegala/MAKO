@@ -1245,8 +1245,10 @@ ApplicationWindow {
                         description: t.scalingSharpnessDesc
                         revealDepth: 1
                         visible: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === "mako" ||
+                            backend.scaling_method === "cross12" || backend.scaling_method === "cross12-smaa" ||
                             backend.scaling_method === "ls1" || backend.scaling_method === "ls1-performance")
                         enabled: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === "mako" ||
+                            backend.scaling_method === "cross12" || backend.scaling_method === "cross12-smaa" ||
                             backend.scaling_method === "ls1" || backend.scaling_method === "ls1-performance")
 
                         FlowSlider {

@@ -1376,7 +1376,7 @@ void test_feature_group_order_and_ownership() {
             QStringLiteral("visible: backend.scaling_enabled")) == 5 &&
             scaling_group.contains(QStringLiteral(
                 "visible: backend.scaling_enabled && (backend.ultra_performance || backend.scaling_method === \"mako\"")),
-        "Native and Cross12 must hide model-only sharpness while Ultra Performance keeps MAKO Scaler sharpness");
+        "Cross12 now exposes fused sharpening while Native hides model-only sharpness and Ultra Performance keeps MAKO Scaler sharpness");
     // Anti-aliasing is a MAKO Scaler stage, which Ultra Performance selects too.
     require(scaling_group.contains(
                 QStringLiteral("checked: backend.scaling_anti_aliasing")) &&
