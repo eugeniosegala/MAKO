@@ -1371,12 +1371,26 @@ class InstallationService(BaseService):
             {"MANGOHUD": "1"},
             {"DISABLE_MANGOHUD": "1"},
         )
+        # Both installers share the manifests, but their libraries live in
+        # different prefixes. A stale copy must not mask a missing active one.
+        owner = self._active_manifest_owner()
         vkbasalt_changed = False
-        for library, manifest in (
-            (self.vkbasalt_lib_file, self.vkbasalt_manifest),
-            (self.vkbasalt_lib32_file, self.vkbasalt_manifest32),
+        for manifest, decky, standalone in (
+            (self.vkbasalt_manifest, self.vkbasalt_lib_file,
+             self.standalone_vkbasalt_lib_file),
+            (self.vkbasalt_manifest32, self.vkbasalt_lib32_file,
+             self.standalone_vkbasalt_lib32_file),
         ):
-            if manifest.is_file() and not library.is_file():
+            if not manifest.is_file():
+                continue
+            if owner == ACTIVE_RENDERER_OWNER_STANDALONE:
+                present = standalone.is_file()
+            elif owner == ACTIVE_RENDERER_OWNER_DECKY:
+                present = decky.is_file()
+            else:
+                # Without a selector only remove unambiguous orphans.
+                present = decky.is_file() or standalone.is_file()
+            if not present:
                 vkbasalt_changed = (
                     self._remove_if_exists(manifest) or vkbasalt_changed
                 )

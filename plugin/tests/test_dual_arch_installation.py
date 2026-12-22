@@ -799,6 +799,36 @@ class DualArchInstallationTests(unittest.TestCase):
 
         self.assertFalse(self.service.mangohud_manifest.exists())
 
+    def test_refresh_uses_standalone_vkbasalt_libraries_for_both_architectures(self):
+        self._touch_minimal_standalone_64bit_installation()
+        service = self.service
+        service.standalone_vkbasalt_lib32_file.parent.mkdir(parents=True, exist_ok=True)
+        service.standalone_vkbasalt_lib32_file.touch()
+        service.vkbasalt_manifest32.touch()
+
+        with patch.object(service, "_stage_guarded_host_manifest", return_value=False):
+            self.assertFalse(service.refresh_guarded_postprocess_manifests_if_needed())
+            self.assertTrue(service.vkbasalt_manifest.is_file())
+            self.assertTrue(service.vkbasalt_manifest32.is_file())
+
+            service.standalone_vkbasalt_lib32_file.unlink()
+            service.vkbasalt_lib32_file.parent.mkdir(parents=True, exist_ok=True)
+            service.vkbasalt_lib32_file.touch()
+            self.assertTrue(service.refresh_guarded_postprocess_manifests_if_needed())
+            self.assertTrue(service.vkbasalt_manifest.is_file())
+            self.assertFalse(service.vkbasalt_manifest32.exists())
+            self.assertFalse(service.refresh_guarded_postprocess_manifests_if_needed())
+
+    def test_unresolved_owner_preserves_possible_standalone_manifest(self):
+        self._touch_minimal_standalone_64bit_installation()
+        service = self.service
+        service.lib_file.parent.mkdir(parents=True, exist_ok=True)
+        service.lib_file.touch()
+        service.json_file.write_text("{", encoding="utf-8")
+        with patch.object(service, "_stage_guarded_host_manifest", return_value=False):
+            self.assertFalse(service.refresh_guarded_postprocess_manifests_if_needed())
+        self.assertTrue(service.vkbasalt_manifest.is_file())
+
     def test_bundled_vkbasalt_manifest_without_library_is_removed(self):
         self.service.lib_file.parent.mkdir(parents=True)
         self.service.lib_file.write_bytes(b"installed")
