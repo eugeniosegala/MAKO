@@ -320,6 +320,9 @@ std::optional<std::filesystem::path> sharedNvidiaCache() {
 // The host's environment, taken while the caller's layer-disabling overrides apply so a later restart keeps them.
 std::vector<std::string> hostEnvironment() {
     std::vector<std::string> variables{"DISABLE_VK_LAYER_VALVE_steam_overlay_1=1","DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1"};
+#if defined(__aarch64__)
+    if(!std::getenv("FEX_THUNKS"))variables.push_back("FEX_THUNKS=1");
+#endif
     const auto mesa=sharedMesaCache(),nvidia=sharedNvidiaCache();
     for(char** entry=environ;entry&&*entry;entry++) {
         const std::string_view variable(*entry);
@@ -381,6 +384,20 @@ std::vector<std::string> hostLauncher() {
     for(unsigned int index=0;index<search->dls_cnt;index++)
         path+=(path.empty()?"":":")+std::string(search->dls_serpath[index].dls_name);
     return {linker,"--library-path",path};
+#elif defined(__aarch64__)
+    // The published MAKO FG host is an x86-64 program. On AArch64 it runs
+    // through FEX, whose Vulkan thunk reaches the native host driver.
+    for(const char* candidate:{
+            "/usr/local/bin/droiddeck-fex",
+            "/usr/bin/droiddeck-fex",
+            "/usr/local/bin/FEX",
+            "/usr/bin/FEX",
+            "/usr/local/bin/FEXInterpreter",
+            "/usr/bin/FEXInterpreter",
+            "/usr/bin/FEXLoader"}) {
+        if(access(candidate,X_OK)==0)return {candidate};
+    }
+    throw error("MAKO FG needs FEX to run mako-fg-host on AArch64");
 #else
     return {};
 #endif

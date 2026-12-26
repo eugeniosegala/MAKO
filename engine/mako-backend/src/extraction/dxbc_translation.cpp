@@ -133,7 +133,9 @@ namespace {
             "SteamLinuxRuntime_soldier",
             "SteamLinuxRuntime",
         };
-#if INTPTR_MAX == INT64_MAX
+#if defined(__aarch64__)
+        constexpr std::string_view architecture = "aarch64-linux-gnu";
+#elif INTPTR_MAX == INT64_MAX
         constexpr std::string_view architecture = "x86_64-linux-gnu";
 #else
         constexpr std::string_view architecture = "i386-linux-gnu";

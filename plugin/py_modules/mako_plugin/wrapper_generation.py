@@ -77,9 +77,10 @@ from .profile_storage import (
 from .process_detection import is_matchable_process_name
 
 
-WRAPPER_FORMAT_VERSION = 89
+WRAPPER_FORMAT_VERSION = 90
 WRAPPER_FORMAT_MARKER = f"# mako-wrapper-format: {WRAPPER_FORMAT_VERSION}"
 HOST_COMPATIBILITY_MARKER = "# mako-host-compatibility: aarch64-passthrough-v1"
+AARCH64_SUPPORTED_MARKER = "# mako-host-compatibility: aarch64-native-v1"
 DIAGNOSTICS_DEFAULT_MARKER = (
     "# development presentation diagnostics default: disabled"
 )
@@ -303,6 +304,8 @@ class WrapperGenerationContext:
     vkbasalt_manifest_filename_32: str
     armada_device_env: Path
     armada_game_launch: Path
+    aarch64_supported: bool = False
+    droiddeck: bool = False
 
 
 def has_active_in(config: ConfigurationData) -> bool:
@@ -458,8 +461,15 @@ def host_compatibility_guard_lines(
         armada_game_launch: Path,
         compatibility_marker: str = HOST_COMPATIBILITY_MARKER,
         passthrough_lines: Optional[list[str]] = None,
+        aarch64_supported: bool = False,
 ) -> list[str]:
     """Bypass MAKO before any exports on unsupported AArch64 hosts."""
+    if aarch64_supported:
+        return [
+            compatibility_marker,
+            AARCH64_SUPPORTED_MARKER,
+            "# This package includes a native AArch64 Renderer.",
+        ]
     device_env = armada_device_env.as_posix()
     return [
         compatibility_marker,
@@ -479,10 +489,24 @@ def host_compatibility_guard_lines(
     ]
 
 
+def droiddeck_environment_lines() -> list[str]:
+    """Keep DroidDeck's own presentation path and leave Gamescope WSI off."""
+    return [
+        'if [ -x /usr/local/bin/droiddeck-game-env ] || [ -d /root/.config/droiddeck ] || [ -d "${HOME:-}/.config/droiddeck" ]; then',
+        "    # DroidDeck presents through its own WSI/hybris layers. Gamescope",
+        "    # WSI is disabled by the session and would steal frames from MAKO.",
+        f"    export {GAMESCOPE_WSI_DISABLE_ENV}=1",
+        f"    export {GAMESCOPE_WSI_ENABLE_ENV}=0",
+        "    export MAKO_DROIDDECK=1",
+        "fi",
+    ]
+
+
 def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
     """Activate MAKO through its deterministic Vulkan discovery boundary."""
     if PRESENT_DIAGNOSTICS_RETAINED_SESSION_COUNT < 1:
         raise ValueError("managed diagnostics must retain at least one session")
+    droiddeck_lines = droiddeck_environment_lines()
     diagnostics_log_path = context.config_dir / PRESENT_DIAGNOSTICS_LOG_FILENAME
     mangohud_config_path = shlex.quote(str(context.config_dir / MANGOHUD_CONFIG_FILENAME))
     diagnostics_history_paths = " ".join(
@@ -562,6 +586,7 @@ def layer_environment_lines(context: WrapperGenerationContext) -> list[str]:
             "done",
         ))
     return [
+        *droiddeck_lines,
         f'export {PRESENT_ACQUIRE_TIMEOUT_ENV}="${{{PRESENT_ACQUIRE_TIMEOUT_ENV}:-{PRESENT_ACQUIRE_TIMEOUT_MS}}}"',
         # Presentation logging is intentionally opt-in for every build.
         # Slow-path records are synchronous and can distort the timing problem
@@ -1237,6 +1262,7 @@ def generate_script_content(
             context.armada_device_env,
             context.armada_game_launch,
             context.host_compatibility_marker,
+            aarch64_supported=context.aarch64_supported,
         ),
         [
             *script_configuration_lines(config),
@@ -1281,6 +1307,7 @@ def generate_profile_script_content(
             context.armada_device_env,
             context.armada_game_launch,
             context.host_compatibility_marker,
+            aarch64_supported=context.aarch64_supported,
         ),
         wrapper_profile_configuration_lines(
             profile_data,

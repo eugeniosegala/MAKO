@@ -67,6 +67,7 @@ The release packager builds the 64-bit CLI, UI, launcher, and both Renderer role
 | --- | --- | --- |
 | Incremental native Renderer work on SteamOS | `engine/scripts/build-steamos-dev.sh` | Reuses a development tree and builds both 64-bit Renderer roles and the CLI; no distributable archive |
 | Standalone Renderer archive | `engine/scripts/package-local.sh` | Tests and packages the host Renderer payload; does not build MAKO Decky or publish |
+| Local AArch64 Renderer archive | `engine/scripts/package-aarch64.sh` | Cross-builds or natively builds an AArch64 host archive for the DroidDeck package; does not publish |
 | Complete local Renderer release-shaped set | `engine/scripts/package-local-release.sh` | Builds the portable host archive, Flatpak archive, verified Arch package, and `SHA256SUMS` without changing release pins or publishing |
 | Complete MAKO Decky tester package from current Renderer source | `pnpm --dir plugin run package:local-engine` from the repository root | Builds and embeds the native and Flatpak Renderer payloads in a self-contained local ZIP |
 | Complete local release candidate | `MAKO_PORTABLE_PACKAGE=1 pnpm --dir plugin run package:local-engine`, then `scripts/check-release-candidate.sh PATH-TO-ZIP` from the repository root | Builds once from a clean pushed commit and checks the existing complete Decky ZIP without a CI rebuild or installation |

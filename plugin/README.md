@@ -14,7 +14,7 @@ Open the <a href="https://github.com/eugeniosegala/MAKO/releases/latest" target=
 
 For direct Vulkan-layer installation without Decky, open the <a href="https://github.com/eugeniosegala/MAKO/releases/tag/render-v5.9.0" target="_blank" rel="noopener noreferrer">latest MAKO Renderer release</a> and download the Linux archive under **Assets**.
 
-Published MAKO Renderer packages target x86_64 Linux hosts, with 64-bit and 32-bit x86 game-process layers. MAKO Decky safely refuses incompatible native AArch64/Armada installation; see <a href="docs/ARMADA.md" target="_blank" rel="noopener noreferrer">Armada and native AArch64 support</a> for that boundary.
+Published MAKO Renderer packages target x86_64 Linux hosts, with 64-bit and 32-bit x86 game-process layers. MAKO Decky safely refuses incompatible native AArch64/Armada installation; see <a href="docs/ARMADA.md" target="_blank" rel="noopener noreferrer">Armada and native AArch64 support</a> for that boundary. A source-built DroidDeck/AArch64 ZIP is documented in <a href="docs/DROIDDECK.md" target="_blank" rel="noopener noreferrer">MAKO Decky on DroidDeck and AArch64</a>.
 
 ## What it manages
 

@@ -8,6 +8,27 @@ from typing import Any, Optional
 from .constants import ARMADA_DEVICE_ENV
 
 
+DROIDDECK_MARKERS = (
+    Path("/usr/local/bin/droiddeck-game-env"),
+    Path("/usr/local/bin/droiddeck-fex"),
+    Path("/root/.config/droiddeck"),
+)
+
+
+def detect_droiddeck(
+        markers: Optional[tuple[Path, ...]] = None,
+        android_build_prop: Optional[Path] = None,
+        android_linker: Optional[Path] = None,
+) -> bool:
+    """Return whether this Linux session is DroidDeck on Android."""
+    for marker in DROIDDECK_MARKERS if markers is None else markers:
+        if marker.exists():
+            return True
+    build_prop = Path("/system/build.prop") if android_build_prop is None else android_build_prop
+    linker = Path("/system/bin/linker64") if android_linker is None else android_linker
+    return build_prop.is_file() and linker.is_file()
+
+
 @dataclass(frozen=True)
 class HostEnvironment:
     """Describe the plugin process and the native host beneath translation."""
@@ -15,6 +36,7 @@ class HostEnvironment:
     process_architecture: str
     native_architecture: str
     armada: bool
+    droiddeck: bool = False
 
     @property
     def translated(self) -> bool:
@@ -70,6 +92,7 @@ def detect_host_environment(
             process_architecture=process_architecture,
             native_architecture="aarch64",
             armada=True,
+            droiddeck=detect_droiddeck(),
         )
 
     native_architecture = process_architecture
@@ -91,6 +114,7 @@ def detect_host_environment(
         process_architecture=process_architecture,
         native_architecture=native_architecture,
         armada=False,
+        droiddeck=detect_droiddeck(),
     )
 
 

@@ -38,7 +38,8 @@ from .constants import (
     VKBASALT_MANIFEST_FILENAME_32,
     VKBASALT_SHADER_ASSET_FILENAMES,
 )
-from .host_environment import detect_power_source
+from .host_environment import detect_droiddeck, detect_power_source
+from .package_paths import packaged_host_architectures
 from .managed_files import managed_install_transaction, write_managed_text_atomically
 from .process_detection import (
     detect_processes_for_steam_app,
@@ -120,6 +121,8 @@ class ConfigurationService(BaseService):
             vkbasalt_manifest_filename_32=VKBASALT_MANIFEST_FILENAME_32,
             armada_device_env=ARMADA_DEVICE_ENV,
             armada_game_launch=ARMADA_GAME_LAUNCH,
+            aarch64_supported="aarch64" in packaged_host_architectures(),
+            droiddeck=detect_droiddeck(),
         )
 
     @staticmethod
@@ -1032,6 +1035,7 @@ class ConfigurationService(BaseService):
             ConfigurationService._generate_unsupported_host_passthrough_lines(
                 "    "
             ),
+            aarch64_supported="aarch64" in packaged_host_architectures(),
         )
 
     def _get_profile_data(self) -> ProfileData:

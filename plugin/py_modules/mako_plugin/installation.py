@@ -54,6 +54,7 @@ from .constants import (
 from .config_schema import ConfigurationManager, DEFAULT_PROFILE_NAME
 from .remote_play_launch import SDR_HELPER_RELATIVE_PATH
 from .host_environment import detect_host_environment
+from .package_paths import packaged_host_architectures
 from .layer_manifests import manifest_owner
 from .build_flavor import LOCAL_DEVELOPMENT_BUILD
 from .development_renderer import read_development_receipt
@@ -534,6 +535,11 @@ class InstallationService(BaseService):
             armada_marker=ARMADA_DEVICE_ENV,
         ).native_architecture
 
+    def _vkbasalt_required(self) -> bool:
+        """x86 packages ship vkBasalt; native AArch64 packages may omit it."""
+        architectures = packaged_host_architectures()
+        return "x86_64" in architectures or "aarch64" not in architectures
+
     def _host_compatibility(
             self,
             archive_metadata: RendererArchiveMetadata,
@@ -545,12 +551,18 @@ class InstallationService(BaseService):
             return detected, True, None
 
         supported_text = ", ".join(supported)
+        host = detect_host_environment(self.log, armada_marker=ARMADA_DEVICE_ENV)
+        launch_path = (
+            "DroidDeck launch path"
+            if host.droiddeck
+            else "Armada launch path"
+        )
         return detected, False, (
             "MAKO Renderer is disabled on this host: this package supports "
             f"native host architecture {supported_text}, but this device is "
             f"{detected}. The current release does not include a validated "
             "native Armada/AArch64 Renderer. Games remain on their normal "
-            "Armada launch path."
+            f"{launch_path}."
         )
 
     def current_package_host_compatibility(
@@ -745,6 +757,16 @@ class InstallationService(BaseService):
                 for filename in VKBASALT_SHADER_ASSET_FILENAMES
             },
         }
+        vkbasalt_destinations = {
+            member: destination
+            for member, destination in required_destinations.items()
+            if "vkbasalt" in member
+        }
+        # The published vkBasalt payload is x86-only. Native AArch64 packages
+        # can omit it; Frame Generation and Scaling still install.
+        if not self._vkbasalt_required():
+            for member in vkbasalt_destinations:
+                required_destinations.pop(member)
         optional_32bit_destinations = {
             f"lib32/{LIB_FILENAME}": self.lib32_file,
             f"share/vulkan/implicit_layer.d/{JSON32_FILENAME}": self.json32_file,
@@ -763,7 +785,8 @@ class InstallationService(BaseService):
             # Published 4.0 archives predate native Remote Play. They remain
             # installable; enabling the override requires the current helper.
             # MAKO FG is a separate program: the Renderer works without it.
-            optional_archive={**{
+            optional_archive={**({} if self._vkbasalt_required() else vkbasalt_destinations),
+                              **{
                                   f"lib/{MAKO_FG_DIRECTORY}/{name}":
                                       self.lib_file.parent / MAKO_FG_DIRECTORY / name
                                   for name in MAKO_FG_FILES
@@ -827,6 +850,7 @@ class InstallationService(BaseService):
             name: path for name, path in self._renderer_file_inventory().optional_archive.items()
             if name not in (f"bin/{CLI_FILENAME}", f"bin/{SHADER_TOOL_FILENAME}", SDR_HELPER_RELATIVE_PATH)
             and f"/{MAKO_FG_DIRECTORY}/" not in name
+            and "vkbasalt" not in name
         }
 
     def _packaged_management_updates(self) -> list[tuple[Path, Path]]:
@@ -975,7 +999,10 @@ class InstallationService(BaseService):
                     has_32bit_library != has_32bit_scaling_library or
                     has_32bit_vkbasalt_library !=
                         has_32bit_vkbasalt_manifest or
-                    has_32bit_library != has_32bit_vkbasalt_library
+                    (
+                        self._vkbasalt_required()
+                        and has_32bit_library != has_32bit_vkbasalt_library
+                    )
                 ):
                     raise OSError(
                         "Archive contained an incomplete 32-bit MAKO layer chain"
@@ -1000,14 +1027,20 @@ class InstallationService(BaseService):
                     SPATIAL_SCALING_LAYER_BUILD_MARKER,
                     *scaling_binaries,
                 )
-                vkbasalt_binaries = [
-                    staged_files[self.vkbasalt_lib_file][0]
-                ]
-                if has_32bit_vkbasalt_library:
-                    vkbasalt_binaries.append(
-                        staged_files[self.vkbasalt_lib32_file][0]
+                if self.vkbasalt_lib_file in staged_files:
+                    vkbasalt_binaries = [
+                        staged_files[self.vkbasalt_lib_file][0]
+                    ]
+                    if has_32bit_vkbasalt_library:
+                        vkbasalt_binaries.append(
+                            staged_files[self.vkbasalt_lib32_file][0]
+                        )
+                    self._validate_vkbasalt_binary_identity(*vkbasalt_binaries)
+                elif self._vkbasalt_required():
+                    raise OSError(
+                        "Archive did not contain required MAKO Renderer files: "
+                        + str(self.vkbasalt_lib_file)
                     )
-                self._validate_vkbasalt_binary_identity(*vkbasalt_binaries)
 
                 for destination, (temp_file, filename) in staged_files.items():
                     destination.parent.mkdir(parents=True, exist_ok=True)

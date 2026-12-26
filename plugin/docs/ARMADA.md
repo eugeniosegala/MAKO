@@ -4,7 +4,7 @@
 
 MAKO Decky can identify Armada and other native AArch64 hosts, but the current MAKO Renderer payload is **not supported or activated there**. Published host and Flatpak packages are built for an x86_64 native host; their 64-bit and 32-bit entries describe Vulkan client-process coverage, not native AArch64 host compatibility.
 
-This is an intentional release boundary, not a claim that Armada support is complete. Games continue through Armada's normal FEX launch path without MAKO: frame generation, Scaling and Shaders stay off.
+This is an intentional release boundary, not a claim that Armada support is complete. Games continue through Armada's normal FEX launch path without MAKO: frame generation, Scaling and Shaders stay off. A separate source-built DroidDeck/AArch64 package is documented in [DROIDDECK.md](DROIDDECK.md); that local path does not enable Armada or change published `host_architectures`.
 
 | Situation | Current behavior |
 | --- | --- |

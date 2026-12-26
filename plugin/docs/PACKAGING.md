@@ -58,6 +58,10 @@ Local packages embed the Renderer archive under `bundled_renderer` and omit Deck
 
 Artifacts are keyed by the Renderer commit, dirty-worktree fingerprint, and portable/default builder mode, allowing UI-only rebuilds to reuse a verified engine without crossing build paths. Local packages record the complete repository commit and dirty state as well as Renderer source identity, checksums, host ISA, and Vulkan process bitness; the release-candidate check uses that repository commit to reject an older ZIP. `host_architectures` currently declares x86_64; `architectures` declares 64/32-bit game-process layers. These are different contracts. Incompatible AArch64/Armada hosts fail closed as documented in [Armada support](ARMADA.md).
 
+## Build a DroidDeck AArch64 ZIP
+
+Published packages stay x86_64. For an Odin 3 or other DroidDeck host, build the native AArch64 Renderer with `engine/scripts/package-aarch64.sh`, build the frontend, then run `python3 plugin/scripts/package-droiddeck.py`. The resulting `plugin/out/MAKO-Decky-droiddeck-aarch64.zip` declares `host_architectures: ["aarch64"]` and 64-bit layers only. Follow [DROIDDECK.md](DROIDDECK.md) for install steps and remaining device limits. Do not publish that local ZIP through the release workflow.
+
 Local package identity comes from the current component release notes without changing the tracked release pin. Package tests remain necessary because unit tests do not prove archive layout, manifest activation, permissions, or embedded checksums.
 
 `MAKO_RELEASE_SKIP_TESTS=1` omits automated Decky and native Renderer tests only for an explicitly requested maintainer exception. It retains build freshness and package verification. See [the hotfix exception](../../HOW_TO_RELEASE.md#maintainer-directed-hotfix-without-automated-validation) for publication and evidence requirements.

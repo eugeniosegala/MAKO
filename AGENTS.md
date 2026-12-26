@@ -142,6 +142,7 @@ Start with the root `README.md`, then read `engine/README.md` or `plugin/README.
 | Change Decky's public RPC mappings | `plugin/README.md`, `TESTING.md` | `plugin/py_modules/mako_plugin/types.py`, owning service types, `plugin/src/api/makoApi.ts`, `plugin/tests/test_rpc_contract.py` |
 | Change Decky or Qt translations | This file and the owning component README | `plugin/defaults/i18n/`, `plugin/scripts/i18n-contract.mjs`, `plugin/scripts/manage-i18n.mjs`, `engine/mako-ui/rsc/i18n/translations.json`, localization tests |
 | Review Armada/native AArch64 behavior | `plugin/docs/ARMADA.md` | `plugin/py_modules/mako_plugin/host_environment.py`, host/wrapper/Flatpak boundary tests |
+| Build or install the local DroidDeck/AArch64 Decky package | `plugin/docs/DROIDDECK.md`, `plugin/docs/ARMADA.md` | `engine/scripts/package-aarch64.sh`, `plugin/scripts/package-droiddeck.py`, `plugin/tests/test_droiddeck_aarch64.py` |
 | Add or remove transitional compatibility | `CLEANUPS.md` | Owning migration/generator and its focused regression tests |
 | Track confirmed work triggered by a SteamOS or Gamescope release | `FOLLOW-UPS.md` | Each entry names the release, the affected code or MAKO Gym checks, and the result that closes it. |
 | Change native Steam Remote Play override | `plugin/docs/REMOTE-PLAY.md`, `INSTALLATION-TRANSACTIONS.md` | `engine/scripts/mako_remote_play/`, `engine/scripts/mako-remote-play`, `engine/scripts/generate-remote-play-bindings.py`, Qt/Decky adapters, `just generate-remote-play`, `just check-remote-play`, and focused Remote Play tests |

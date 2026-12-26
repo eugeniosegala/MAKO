@@ -332,10 +332,10 @@ lsfg_model = "lsfg-3.1"
         defaults = ConfigurationManager.get_defaults()
         content = self.service._generate_script_content(defaults)
 
-        self.assertEqual(len(content.encode("utf-8")), 27721)
+        self.assertEqual(len(content.encode("utf-8")), 28086)
         self.assertEqual(
             _sha256(content),
-            "bcbeac5ec1b6404b4f54cbc3993fa7db7f47a00a6d60f82b7f796c7961555288",
+            "e79718f92a2926c40a6bbd051410e3b3a89dd1b0a273855ab9da5678006e348c",
         )
         self.assertEqual(
             wrapper_generation.generate_script_content(
@@ -402,10 +402,10 @@ lsfg_model = "lsfg-3.1"
                 profile_data
             )
 
-        self.assertEqual(len(content.encode("utf-8")), 30760)
+        self.assertEqual(len(content.encode("utf-8")), 31125)
         self.assertEqual(
             _sha256(content),
-            "581172d3d3b7c3a65c5b3810a2676bb78f7d6de56b0087a9843db92004532b24",
+            "c8212513105f3545f42d20aae72a7fb7bbe0748eeaab50fbdaeb6a1a0069e99d",
         )
         self.assertEqual(
             wrapper_generation.generate_profile_script_content(
@@ -504,7 +504,7 @@ lsfg_model = "lsfg-3.1"
         self.assertEqual(len(content.encode("utf-8")), 515)
         self.assertEqual(
             _sha256(content),
-            "70ec9d84523dffc7306dd2bb436db198ed3994b64302c78679dc112b078fa5b0",
+            "25c928cbc40f5e46cf21aecfae64e2c320e295c023c89ab14e4104de194e2902",
         )
 
     def test_profile_sidecar_bytes_are_characterized(self):
